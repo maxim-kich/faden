@@ -1,0 +1,241 @@
+// Which browser spec files a change to each file can affect, for
+// `npm run check:quick -- --affected` (scripts/affected-specs.mjs).
+//
+// One line per pattern: [pattern, specs] or [pattern, specs, { desktop: true }].
+// specs is a list of spec names (tests/browser/<name>.spec.ts), ALL, NONE, or
+// a function of the pattern's match that returns names, or DESKTOP_ONLY for a
+// line that only sets the desktop flag. Every line a file matches counts,
+// and their specs add up; no line takes a spec away. A file that matches no
+// line but DESKTOP_ONLY ones runs every spec, so a new file needs a line
+// here. `desktop: true` reminds the writer of the change to run the desktop
+// tests.
+//
+// When unsure, choose more specs or ALL, never fewer. A narrow line names the
+// spec files that use what the file shows: say how they were found. A
+// component that every page renders can have a narrow line, since its crash
+// fails those specs too; CSS that every page loads can't, so it is ALL.
+export const ALL = "ALL";
+export const NONE = "NONE";
+export const DESKTOP_ONLY = "DESKTOP_ONLY";
+
+const specs = (names) => names.split(" ");
+
+// Spec files whose text mentions the feature: the words searched for are
+// above each list, a word starting small in either case.
+// "Export"
+const EXPORT = specs(
+  "cloudflare comments export history offline replace settings tree-order ui-components writer",
+);
+// "goal", "Statistics"
+const GOALS = specs("goals two-tabs");
+// "comment"
+const COMMENTS = specs(
+  "cloudflare comments history history-cleanup offline phone-bars replace storage tree-order two-tabs writer",
+);
+// "version history", "History"
+const HISTORY = specs(
+  "comments history history-cleanup motion offline replace settings storage ui-components writing-focus",
+);
+// "in all files"
+const REPLACE_ALL = specs("comments offline replace tree-order ui-components");
+// "quick open", "search", "Go to file"
+const SEARCH = specs(
+  "comments keybindings lazy-parts motion offline replace tree-order ui-components writer writing-focus writing-surface",
+);
+// "heading", "Sections", "section rail"
+const HEADINGS = specs(
+  "comments goals history settings ui-components writing-surface",
+);
+// "tree", "drag", "Move", "reorder"
+const TREE = specs(
+  "comments export lazy-parts motion tree-order ui-components welcome writer writing-surface",
+);
+// "settings"
+const SETTINGS = specs(
+  "cloudflare comments history history-cleanup keybindings offline replace settings storage tree-order two-tabs ui-components welcome writer writing-focus",
+);
+// "Text style"
+const TEXT_STYLE = specs("phone-bars replace ui-components writing-surface");
+// "update", "Reload"
+const UPDATE = specs(
+  "cloudflare comments history history-cleanup offline replace retry-save settings storage tree-order two-tabs writer writing-surface",
+);
+// "focus mode", "typewriter", "fullscreen"
+const FOCUS = specs(
+  "comments history keybindings offline phone-bars ui-components writer writing-focus writing-surface",
+);
+// "Storage and backup"
+const STORAGE = specs("history-cleanup offline settings storage two-tabs");
+// "Appearance", "theme"
+const APPEARANCE = specs(
+  "history-cleanup motion offline settings storage two-tabs ui-components welcome writer writing-focus",
+);
+// "shortcut"
+const SHORTCUTS = specs(
+  "comments history keybindings replace settings storage ui-components writing-focus",
+);
+// The spec files that build the app and serve it themselves.
+const BUILT = specs("cloudflare offline welcome");
+// The smallest spec file: enough to run the browser part of the check.
+const ONE = specs("lazy-parts");
+// What every writer does: type, save, reload, leave. A module that App.tsx
+// or start-up code calls on ordinary renders or saves needs at least these.
+const CORE = specs("retry-save writer");
+
+const desktop = { desktop: true };
+
+export default [
+  // Repository files that no page uses.
+  [
+    /^\.env\.example$|^\.gitignore$|^\.prettierignore$|^components\.json$/,
+    NONE,
+  ],
+  [/^\.githooks\/|^\.github\//, NONE],
+  // The linter's settings and its old exceptions: only `npm run lint` reads
+  // them.
+  [/^eslint\.config\.js$|^eslint-suppressions\.json$/, NONE],
+  [
+    /^(README|AGENTS|CLAUDE|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|TRADEMARK)\.md$|^docs\//,
+    NONE,
+  ],
+  [/^\.nvmrc$/, NONE],
+  // Served as /licenses.txt, which Settings → About shows.
+  [/^LICENSE$|^THIRD_PARTY_NOTICES\.md$/, ["settings"], desktop],
+  [/^assets\//, NONE, desktop],
+  [/^brand\//, NONE],
+  [/^cloudflare\/.+\.md$/, NONE],
+  [/^cloudflare\/worker\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
+  [/^desktop\//, NONE, desktop],
+  [
+    /^index\.html$|^package(-lock)?\.json$|^tsconfig\.json$|^vite\.config\.ts$/,
+    ALL,
+  ],
+  [/^package\.json$/, NONE, desktop],
+  // The desktop tests drive most of the app (saving, closing, export,
+  // history, folder order, full screen, find, welcome, comments), so any
+  // change to what the app is built from asks for them.
+  [
+    /^src\/|^public\/|^pwa\/|^index\.html$|^package-lock\.json$|^vite\.config\.ts$/,
+    DESKTOP_ONLY,
+    desktop,
+  ],
+  [/^playwright\.(web\.)?config\.ts$/, ALL],
+  [/^playwright\.desktop\.config\.ts$/, NONE, desktop],
+  [/^public\/_headers$/, ["cloudflare", "offline"]],
+  [/^public\/first-paint\.js$/, ALL],
+  [/^public\/(favicon\.svg|manifest\.webmanifest|icons\/)/, BUILT],
+  [/^pwa\/service-worker\.js$/, BUILT],
+  [/^pwa\/vite-plugin\.ts$/, ALL],
+
+  // The check's own scripts have unit tests; one small spec runs the
+  // browser part of the check with them.
+  [
+    /^scripts\/(budget|deploy|deploy-preflight|first-steps|icon|verify-deploy)\.mjs$/,
+    NONE,
+  ],
+  [/^scripts\/(check-queue|check-supervisor|temp-dir)\.mjs$/, NONE],
+  [/^scripts\/(affected-specs)\.mjs$/, NONE],
+  [/^scripts\/lint-boundaries\.js$/, NONE],
+  // A plugin of every build and of the development server.
+  [/^scripts\/licenses\.(mjs|d\.mts)$/, ALL],
+  [/^scripts\/write-licenses\.mjs$/, NONE],
+  [
+    /^scripts\/(check|check-reporter|mac-remote|mac-share|run-check|spec-files|test-accounting)\.mjs$/,
+    ONE,
+  ],
+  [/^scripts\/web-version\.(mjs|d\.mts)$|^web-version\.txt$/, ALL],
+  // Read by playwright.config.ts, so by every browser test.
+  [/^scripts\/old-names\.mjs$/, ALL],
+
+  [/^server\/index\.js$/, ["offline", "welcome"]],
+  [/^server\/storage\.js$/, ["offline", "welcome"], desktop],
+
+  [/^src\/App\.tsx$/, ALL],
+  [
+    /^src\/(Comments|CommentsUI)\.tsx$|^src\/(comments|commentHighlight)\.css$/,
+    COMMENTS,
+  ],
+  [
+    /^src\/(commentAnchors|commentMark|commentTracking|conversations)\.ts$/,
+    ALL,
+  ],
+  // Names and paths: the file tree on every render; new, renamed, moved,
+  // forked and imported files and folders. The extra specs make, fork or
+  // import files.
+  [
+    /^src\/core\/names\.ts$/,
+    [
+      ...TREE,
+      ...CORE,
+      "history",
+      "phone-bars",
+      "replace",
+      "settings",
+      "writing-focus",
+    ],
+  ],
+  [/^src\/components\/FdnWordmark\.tsx$/, ALL],
+  [/^src\/components\/ui\//, ALL],
+  [
+    /^src\/(appearance|applyAppearance|color|confirmGuard|desktop|documentLinks)\.ts$/,
+    ALL,
+  ],
+  [/^src\/(Editor|FindBar|Panel|SourceEditor)\.tsx$/, ALL],
+  [/^src\/ExportDialog\.tsx$|^src\/export\//, EXPORT],
+  [
+    /^src\/(flagged|flags|focusSettings|goals|history|historyStorage|id|keybindings)\.ts$/,
+    ALL,
+  ],
+  [/^src\/goals\.css$/, ALL],
+  [/^src\/fullscreen\.ts$/, [...FOCUS, ...CORE]],
+  [/^src\/HistoryPanel\.tsx$|^src\/versions\.ts$/, [...HISTORY, ...CORE]],
+  [/^src\/(lazyPart|onDemand)\.tsx$|^src\/lib\//, ALL],
+  [/^src\/(main\.tsx|markdownPolicy\.ts)$/, ALL],
+  [/^src\/offline\/offline\.ts$/, ALL],
+  [/^src\/offline\/offline\.css$/, ALL],
+  [/^src\/offline\/OfflineUi\.tsx$/, [...UPDATE, ...CORE]],
+  [/^src\/offline\/OfflineUi\.tsx$/, SETTINGS],
+  [/^src\/(phoneBars|platform)\.ts$|^src\/phoneBars\.css$/, ALL],
+  [/^src\/PhoneTextStyle\.tsx$/, [...TEXT_STYLE, ...CORE, "writing-focus"]],
+  [
+    /^src\/ProjectReplaceDialog\.tsx$|^src\/(projectReplace|readingText)\.ts$|^src\/projectReplace\.css$/,
+    REPLACE_ALL,
+  ],
+  [
+    /^src\/(replace|sourceFocus|sourceModel)\.ts$|^src\/richExtensions\.tsx$/,
+    ALL,
+  ],
+  [
+    /^src\/(SearchList|SearchResults)\.tsx$|^src\/search\.ts$/,
+    [...SEARCH, ...CORE],
+  ],
+  [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
+  // Settings → About's licenses, and their copy for offline use.
+  [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
+  [/^src\/settings\//, SETTINGS],
+  [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
+  [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],
+  [/^src\/settings\/KeybindingsSettings\.tsx$/, SHORTCUTS],
+  [/^src\/settings\/StorageSettings\.tsx$/, STORAGE],
+  [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
+  [/^src\/storage\//, ALL],
+  [/^src\/store\//, ALL],
+  [/^src\/(style|theme)\.css$/, ALL],
+  [/^src\/treeOrder\.ts$/, ALL],
+  [/^src\/treeReorder\.tsx$/, [...TREE, ...CORE]],
+  [
+    /^src\/(types|typewriter|useKeybindings|useLeaving|visibleArea|welcome|wordCount)\.ts$/,
+    ALL,
+  ],
+  [/^src\/useWritingFocus\.tsx$/, [...FOCUS, ...CORE]],
+  [/^src\/workspace\.ts$/, ALL],
+  [/^src\/WritingGoals\.tsx$/, [...GOALS, ...CORE]],
+  [/^src\/writingFocus\.(css|ts)$/, ALL],
+
+  [/^tests\/[^/]+\.(test\.)?js$/, NONE],
+  [/^tests\/browser\/affects\.mjs$/, NONE],
+  [/^tests\/browser\/built\.ts$/, BUILT],
+  [/^tests\/browser\/(helpers|test)\.ts$/, ALL],
+  [/^tests\/browser\/(.+)\.spec\.ts$/, (match) => [match[1]]],
+  [/^tests\/desktop\//, NONE, desktop],
+];

@@ -1,0 +1,116 @@
+// Names that must never change, in one place. Faden was called Margin while
+// it was built, and many of these still say so on purpose:
+//
+// - Stored writing and settings: the browser finds what a writer saved by
+//   these keys. A renamed key opens the app without it.
+// - Hooks for a writer's custom CSS: the classes and element ids saved style
+//   sheets can target. We can't see or change those style sheets.
+// - Installed copies: the offline worker's cache prefix and the message open
+//   tabs of an older version send it to update.
+// - Names shared with checkouts of other ages and with the Mac: the check
+//   queue's folder, the names crash clean-up looks for, and the Mac's folder
+//   with its lock, PAUSE and MAX_WORKERS.
+//
+// Each is defined with a comment pointing here. Never change one to make
+// this test pass.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { loadTs } from "./load-ts.js";
+
+globalThis.window ??= {};
+const H = await loadTs("historyStorage.ts");
+const R = await loadTs("store/records.ts");
+const S = await loadTs("store/saved.ts");
+const F = await loadTs("flags.ts");
+const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
+
+test("stored writing keeps its keys", () => {
+  assert.equal(H.WORKSPACE_KEY, "margin.workspace.v1");
+  assert.equal(H.HISTORY_PREFIX, "margin.history.v1.");
+  assert.equal(H.SAVE_ID_KEY, "margin.saveId.v1");
+  assert.equal(H.RESTORE_COPY_PREFIX, "margin.beforeRestore.v1.");
+  assert.equal(H.RESTORE_PENDING_PREFIX, "margin.beforeRestorePending.v1.");
+  assert.equal(S.MOVED_KEY, "margin.workspace.v1.beforeRecords");
+  assert.equal(S.RECORDS_PREFIX, "faden.");
+  assert.equal(R.FORMAT_KEY, "faden.format");
+  assert.equal(F.FLAGS_KEY, "faden.flags");
+});
+
+test("records keep their keys, made and read back by the code's own builders", () => {
+  const s = { workspace: "w1", person: "p1", device: "d1" };
+  const expected = {
+    workspace: [[], "faden.w.w1.workspace"],
+    settings: [[], "faden.w.w1.settings"],
+    node: [["n"], "faden.w.w1.node.n"],
+    folder: [["f"], "faden.w.w1.folder.f"],
+    body: [["n"], "faden.w.w1.body.n"],
+    version: [["n", "v"], "faden.w.w1.version.n.v"],
+    source: [["x"], "faden.w.w1.source.x"],
+    targets: [[], "faden.w.w1.u.p1.targets"],
+    assistant: [[], "faden.w.w1.u.p1.assistant"],
+    mine: [["n"], "faden.w.w1.u.p1.doc.n"],
+    prefs: [[], "faden.u.p1.prefs"],
+    goals: [[], "faden.u.p1.goals"],
+    day: [["2026-12-04", "t"], "faden.u.p1.day.2026-12-04.t"],
+    goal: [["2026-12-04"], "faden.u.p1.goal.2026-12-04"],
+    open: [[], "faden.w.w1.d.d1.open"],
+    file: [["n"], "faden.w.w1.d.d1.file.n"],
+  };
+  assert.deepEqual(Object.keys(R.keys).sort(), Object.keys(expected).sort());
+  for (const [kind, [ids, key]] of Object.entries(expected)) {
+    assert.equal(R.keys[kind](s, ...ids), key, kind);
+    assert.equal(R.parseKey(key)?.kind, kind, `${key} reads back`);
+  }
+  assert.equal(R.keys.node(s, "a.b"), "faden.w.w1.node.a~002eb");
+});
+
+test("saved appearance keeps its theme id", () => {
+  assert.equal(DEFAULT_THEME_ID, "margin");
+  assert.equal(BUILT_IN_THEMES[0].id, "margin");
+});
+
+// Not exported, or not code the tests can load: their definitions.
+const DEFINED = {
+  "src/storage/storageStatus.ts": [
+    'const BACKUP_KEY = "margin.lastBackup";',
+    'const DECLINED_KEY = "margin.storageDeclined";',
+    'createStore("keyval-store", "keyval")',
+    'name.startsWith("margin-")',
+  ],
+  "src/historyStorage.ts": ['createStore("keyval-store", "keyval")'],
+  "src/ExportDialog.tsx": ['const KEY = "margin.export";'],
+  "src/applyAppearance.ts": [
+    'const BOOT_KEY = "margin.appearance.v1";',
+    'const THEME_STYLE_ID = "margin-theme";',
+    'const CUSTOM_CSS_ID = "margin-custom-css";',
+  ],
+  "public/first-paint.js": ['localStorage.getItem("margin.appearance.v1")'],
+  "src/typewriter.ts": ['TYPEWRITER_CLASS = "margin-typewriter";'],
+  "src/useWritingFocus.tsx": ['classList.toggle("margin-fullscreen"'],
+  "desktop/backups.js": [
+    "const NAME = /^faden-workspace-\\d{8}-\\d{6}-\\d{3}\\.json$/;",
+  ],
+  "pwa/service-worker.js": [
+    'const PREFIX = "margin-";',
+    'event.data === "margin:activate"',
+  ],
+  "src/offline/offline.ts": ['waiting.postMessage("margin:activate");'],
+  "scripts/check-queue.mjs": [
+    'path.join(os.userInfo().homedir, ".cache", "margin-check")',
+    "`--unit=margin-check-${id}-${++scopes}`",
+    "cgroup.includes(`/margin-check-${id}-`)",
+    "env.includes(`MARGIN_CHECK_RUN=${id}`)",
+  ],
+  "scripts/check-supervisor.mjs": ["MARGIN_CHECK_RUN: turn.id,"],
+  "scripts/mac-share.mjs": [
+    '"~/margin-check"',
+    'export const attemptVar = "MARGIN_CHECK_ATTEMPT";',
+  ],
+};
+for (const [file, names] of Object.entries(DEFINED))
+  test(`${file} keeps the names it shares`, () => {
+    const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+    for (const name of names)
+      assert.ok(source.includes(name), `${file} no longer has ${name}`);
+  });

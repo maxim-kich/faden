@@ -1,0 +1,751 @@
+/* Comment cards in the margin, and the panel listing them (CommentsUI). */
+@layer components {
+  .comment-margin {
+    position: absolute;
+    top: 0;
+    left: calc(100% - var(--document-gutter) + 28px);
+    width: 248px;
+    height: 100%;
+    pointer-events: none;
+  }
+  .comment-margin > .comment-card {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    pointer-events: auto;
+    /* Comes in from the side and goes back the same way, like the other
+       right-hand panels (side-in in style.css): sideways only. Its height
+       is set with `top`, which never animates, so it is level with its
+       passage from its very first frame. */
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .comment-margin > .comment-card.leaving {
+    animation: side-out var(--motion-base) var(--motion-ease-exit) both;
+  }
+  /* A thread: one card. Each message has two columns: the initial on the
+     left (or, for a reply grouped under the same author, its time), and
+     the name and text on the right, so all the text lines up. */
+  .comment-card {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    background: var(--popover);
+    font-family: var(--font-interface);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--foreground);
+    cursor: default;
+  }
+  /* The open thread lifts out of the page and steps out of the margin. */
+  .comment-card.active {
+    border-color: transparent;
+    box-shadow:
+      0 1px 3px #2832220d,
+      0 10px 30px #28322224;
+  }
+  .comment-margin > .comment-card.active {
+    margin-left: -8px;
+    margin-right: 8px;
+  }
+  .comment-message {
+    position: relative;
+    display: grid;
+    grid-template-columns: 22px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .comment-body {
+    grid-column: 2;
+    min-width: 0;
+  }
+  .comment-card > .comment-body {
+    margin-left: 30px;
+  }
+  /* "You · Yesterday": the initial, the name, the time beside it. */
+  .comment-byline {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+    margin-bottom: 1px;
+  }
+  .comment-byline > time {
+    margin-left: -2px;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    white-space: nowrap;
+  }
+  .comment-avatar {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--primary) 22%, var(--popover));
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .comment-author {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .comment-text {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .comment-message.first .comment-text {
+    font-size: 13.5px;
+  }
+  .comment-card.resolved .comment-text {
+    color: var(--muted-foreground);
+  }
+  /* Under the text, only when there is something to say: resolved, the
+     passage deleted, or the question before deleting. */
+  .comment-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    min-height: 24px;
+    margin-top: 4px;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .comment-tag {
+    margin-right: 4px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--muted);
+    font-size: 11px;
+  }
+  .comment-confirm {
+    display: inline-flex;
+    margin-left: auto;
+  }
+  .comment-replies {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .comment-reply {
+    margin-top: 10px;
+  }
+  .comment-reply.grouped {
+    margin-top: 6px;
+  }
+  /* A grouped reply's time, small in the left column, level with its first
+     line. */
+  .comment-rail-time {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+    padding-top: 3px;
+    color: var(--muted-foreground);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .comment-reply.grouped > .comment-body {
+    grid-row: 1;
+  }
+
+  /* The corner toolbar: ✓ for the thread and ⋯ for the first note over the
+     card's top-right corner; ⋯ over each reply's. Shown while the pointer
+     is over the message, a key has moved into it, or its menu is open;
+     grouped replies' times show the same way. */
+  .comment-toolbar {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    z-index: 1;
+    display: inline-flex;
+    padding: 1px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--popover);
+    box-shadow: 0 1px 4px #28322214;
+  }
+  .comment-toolbar,
+  .comment-rail-time {
+    opacity: 0;
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .comment-message:hover > .comment-toolbar,
+  .comment-message:focus-within > .comment-toolbar,
+  .comment-toolbar:has([data-state="open"]),
+  .comment-message:hover > .comment-rail-time,
+  .comment-message:focus-within > .comment-rail-time {
+    opacity: 1;
+  }
+  /* Touch screens have no hover: everything shows, and a grouped reply
+     keeps room so its ⋯ doesn't cover the text. */
+  @media (hover: none) {
+    .comment-toolbar,
+    .comment-rail-time {
+      opacity: 1;
+    }
+    .comment-reply.grouped > .comment-body {
+      padding-right: 28px;
+    }
+  }
+  .comment-act {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .comment-act:hover,
+  .comment-act[data-state="open"] {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .comment-act:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+  }
+  .comment-form {
+    display: grid;
+    gap: 6px;
+    padding: 2px 0 6px;
+  }
+  .comment-form textarea {
+    min-height: 56px;
+    max-height: 40vh;
+    font-size: 13px;
+    background: var(--popover);
+  }
+  /* The reply box: one rounded line until something is typed. */
+  .comment-card > .comment-body > .comment-form.compact {
+    margin-top: 8px;
+  }
+  .comment-form.compact textarea {
+    resize: none;
+    border-radius: 16px;
+    padding-inline: 12px;
+  }
+  .comment-form.compact:not(:focus-within) .comment-form-actions {
+    display: none;
+  }
+  .comment-form-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+  .comment-quote {
+    margin: 0 0 8px;
+    padding-left: 9px;
+    border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+    color: var(--muted-foreground);
+    font-family: var(--font-writing);
+    font-style: italic;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .comment-card.orphaned .comment-quote {
+    border-left-style: dashed;
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+
+  /* The list sits where version history does; the two take turns. It comes
+     in from the side, as the cards do, and leaves the same way. */
+  .comments-panel {
+    position: absolute;
+    top: 64px;
+    right: 16px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+    max-height: calc(100% - 84px);
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow:
+      0 1px 2px #2832220d,
+      0 12px 40px #28322224;
+    font-size: 13px;
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .comments-panel.leaving {
+    animation: side-out var(--motion-base) var(--motion-ease-exit) both;
+    pointer-events: none;
+  }
+  .comments-open {
+    margin-right: auto;
+    margin-left: 8px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .comments-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 4px 6px 10px;
+    list-style: none;
+    display: grid;
+    gap: 4px;
+    align-content: start;
+  }
+  /* In the list, closed threads sit flat on the panel; the open one is the
+     lifted card. */
+  .comments-list .comment-card:not(.active) {
+    border-color: transparent;
+    background: transparent;
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  .comments-list .comment-card:not(.active):hover {
+    background: var(--muted);
+  }
+  /* A shadow barely shows on a dark panel, so the open thread is also
+     tinted and outlined there. */
+  .comments-list .comment-card.active {
+    border-color: var(--border);
+    background: color-mix(in srgb, var(--primary) 6%, var(--popover));
+  }
+  .comments-empty {
+    margin: 0;
+    padding: 6px 14px 16px;
+    color: var(--muted-foreground);
+    line-height: 1.5;
+  }
+  /* On wider screens the panel joins the right-hand column with find and
+     version history (style.css): below the top bar, below find when that is
+     open, below the exit button in focus mode, and the text slides left to
+     make room, exactly as it does for version history. As the panel leaves,
+     the text already slides back. */
+  @media (min-width: 760px) {
+    .main .comments-panel {
+      top: 76px;
+      max-height: calc(100% - 96px);
+    }
+    .main:has(> .document-find:not(.leaving)) .comments-panel {
+      top: calc(84px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 104px - var(--find-bar-height, 0px));
+    }
+    .focus-mode .main .comments-panel {
+      top: 60px;
+      max-height: calc(100% - 80px);
+    }
+    .focus-mode .main:has(> .document-find:not(.leaving)) .comments-panel {
+      top: calc(68px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
+    }
+    .main:has(> .comments-panel:not(.leaving)) {
+      --history-area: calc(100cqw - 316px);
+    }
+    .main:has(> .comments-panel:not(.leaving)) .document-scroll > * {
+      transform: translateX(-158px);
+    }
+    .main:has(> .comments-panel:not(.leaving)) .document {
+      padding-inline: calc(
+        (
+            min(100cqw, var(--writing-width) + 2 * var(--document-gutter)) -
+              min(var(--writing-width), var(--history-area) - 48px)
+          ) /
+          2
+      );
+    }
+    .main:has(> .comments-panel:not(.leaving)) .formatbar {
+      transform: translateX(
+        calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
+      );
+    }
+  }
+
+  /* Phones (Comments.tsx says when): one thread, or the list, full screen.
+     It covers the part of the screen you can see (useVisibleArea), so with
+     the keyboard up the reply bar at its foot sits on top of it. It comes
+     in from the right edge and goes back there; reduced motion fades. */
+  .comment-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: var(--visible-top, 0px);
+    height: var(--visible-height, 100%);
+    z-index: 48;
+    display: flex;
+    flex-direction: column;
+    padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) 0
+      env(safe-area-inset-left, 0px);
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-interface);
+    font-size: 15px;
+    overscroll-behavior: contain;
+    box-shadow: -10px 0 30px #2832221f;
+    --side-from: 100% 0;
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .comment-sheet:focus {
+    outline: none;
+  }
+  .comment-sheet.leaving {
+    animation: side-out var(--motion-base) var(--motion-ease-exit) both;
+    pointer-events: none;
+  }
+  .comment-sheet-header {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: 52px;
+    padding: 0 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .comment-sheet-back {
+    display: inline-flex;
+    align-items: center;
+    min-width: 84px;
+    height: 44px;
+    padding: 0 10px 0 2px;
+    border-radius: 10px;
+    color: var(--primary);
+    font-size: 16px;
+  }
+  .comment-sheet-title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+  .comment-sheet-title h2 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .comment-sheet-title .comments-open {
+    margin: 0 0 0 6px;
+  }
+  .comment-sheet-position {
+    min-width: 52px;
+    color: var(--muted-foreground);
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .comment-sheet-nav,
+  .comment-sheet-end {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+  }
+  .comment-sheet-end {
+    width: 84px;
+    justify-content: flex-end;
+    padding-right: 10px;
+    color: var(--primary);
+  }
+  .comment-sheet-nav:disabled {
+    opacity: 0.3;
+  }
+  .comment-sheet-back:focus-visible,
+  .comment-sheet-nav:focus-visible,
+  .comment-sheet-end:focus-visible,
+  .comment-context-show:focus-visible,
+  .comment-send:focus-visible,
+  .comment-row:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .comment-sheet-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px 16px 24px;
+  }
+  /* Sideways with the keyboard up, the reply bar needs this room. */
+  @media (max-height: 500px) {
+    .comment-sheet[data-keyboard] .comment-sheet-body {
+      padding-block: 8px;
+    }
+  }
+  /* The passage inside its sentence, above the thread. */
+  .comment-context {
+    margin: 0 0 18px;
+    padding: 12px 14px 4px;
+    border-radius: 12px;
+    background: var(--muted);
+    font: italic 16px/1.6 var(--font-writing);
+  }
+  .comment-context-text {
+    display: block;
+    overflow-wrap: anywhere;
+  }
+  .comment-context .dim {
+    color: var(--muted-foreground);
+  }
+  .comment-context mark {
+    color: inherit;
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    box-shadow: inset 0 -1.5px
+      color-mix(in srgb, var(--primary) 60%, transparent);
+    border-radius: 2px;
+  }
+  .comment-context.orphaned {
+    padding-bottom: 12px;
+  }
+  .comment-context.orphaned mark {
+    background: none;
+    box-shadow: none;
+    text-decoration: line-through;
+    text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  }
+  .comment-context-show {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 40px;
+    margin-left: -8px;
+    padding: 0 8px;
+    border-radius: 8px;
+    color: var(--primary);
+    font: 500 13px/1.3 var(--font-interface);
+  }
+  /* The thread at touch sizes: the desktop card's layout, larger, with its
+     actions always shown as 40 px targets. */
+  .comment-sheet .comment-card,
+  .comment-sheet .comment-card.active {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 15px;
+  }
+  .comment-sheet .comment-message {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 10px;
+  }
+  .comment-sheet .comment-card > .comment-body {
+    margin-left: 36px;
+  }
+  .comment-sheet .comment-avatar {
+    width: 26px;
+    height: 26px;
+    font-size: 11.5px;
+  }
+  .comment-sheet .comment-byline {
+    min-height: 28px;
+    padding-right: 84px;
+  }
+  .comment-sheet .comment-reply .comment-byline {
+    padding-right: 44px;
+  }
+  .comment-sheet .comment-author {
+    font-size: 14px;
+  }
+  .comment-sheet .comment-byline > time {
+    font-size: 12.5px;
+  }
+  .comment-sheet .comment-rail-time {
+    font-size: 10.5px;
+  }
+  .comment-sheet .comment-message.first .comment-text,
+  .comment-sheet .comment-text {
+    font-size: 15px;
+  }
+  .comment-sheet .comment-reply {
+    margin-top: 14px;
+  }
+  .comment-sheet .comment-reply.grouped {
+    margin-top: 8px;
+  }
+  .comment-sheet .comment-reply.grouped > .comment-body {
+    padding-right: 44px;
+  }
+  .comment-sheet .comment-toolbar {
+    top: -8px;
+    right: -8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+  }
+  .comment-sheet .comment-rail-time {
+    opacity: 1;
+  }
+  .comment-sheet .comment-act {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+  }
+  .comment-sheet .comment-meta {
+    min-height: 40px;
+  }
+  .comment-sheet .comment-form textarea {
+    font-size: 16px;
+    line-height: 22px;
+    resize: none;
+    overscroll-behavior: contain;
+  }
+  .comment-sheet .comment-form-actions [data-slot="button"] {
+    min-height: 40px;
+    padding-inline: 14px;
+  }
+  /* The reply bar: the last thing in the view, so on the keyboard when it
+     is up; above the home indicator when it isn't. */
+  .comment-bar {
+    flex: none;
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+    background: var(--background);
+  }
+  .comment-sheet[data-keyboard] .comment-bar {
+    padding-bottom: 8px;
+  }
+  .comment-bar textarea {
+    flex: 1;
+    min-width: 0;
+    min-height: 42px;
+    max-height: 9.5em;
+    padding: 9px 14px;
+    border: 1px solid var(--input);
+    border-radius: 21px;
+    background: var(--popover);
+    color: var(--foreground);
+    /* 16 px, or iOS zooms the page in when the box takes focus. */
+    font: 16px/22px var(--font-interface);
+    resize: none;
+    overscroll-behavior: contain;
+    outline: none;
+  }
+  .comment-bar textarea:focus {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 30%, transparent);
+  }
+  .comment-send {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .comment-send:disabled {
+    opacity: 0.35;
+  }
+  /* The list: one row per thread. */
+  .comment-sheet-rows {
+    padding: 0 0 30px;
+  }
+  .comment-sheet-rows ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .comment-sheet-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 52px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 14px;
+  }
+  .comment-row {
+    position: relative;
+    display: grid;
+    gap: 3px;
+    width: 100%;
+    padding: 14px 40px 14px 16px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  .comment-row:active {
+    background: var(--muted);
+  }
+  .comment-row-quote {
+    overflow: hidden;
+    padding-left: 9px;
+    border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+    color: var(--muted-foreground);
+    font: italic 15px/1.4 var(--font-writing);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .comment-row.orphaned .comment-row-quote {
+    border-left-style: dashed;
+    text-decoration: line-through;
+  }
+  .comment-row-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow-wrap: anywhere;
+  }
+  .comment-row.resolved .comment-row-text {
+    color: var(--muted-foreground);
+  }
+  .comment-row-text b {
+    margin-right: 2px;
+    font-weight: 600;
+  }
+  .comment-row-meta {
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+  }
+  .comment-row-draft {
+    color: var(--destructive);
+    font-weight: 600;
+  }
+  .comment-row-go {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    translate: 0 -50%;
+    color: var(--muted-foreground);
+  }
+  .comment-sheet .comments-empty {
+    padding: 18px 16px;
+    font-size: 15px;
+  }
+  /* Reduced motion: things fade in and out where they are. */
+  @media (prefers-reduced-motion: reduce) {
+    .comment-margin > .comment-card,
+    .comment-toolbar,
+    .comment-rail-time,
+    .comment-act,
+    .comments-list .comment-card {
+      transition: none;
+    }
+  }
+}

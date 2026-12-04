@@ -1,0 +1,76 @@
+# Files and folders
+
+Your writing in Faden is a set of Markdown files, which you can put in
+folders. Everything lives in one workspace.
+
+## Creating, renaming and deleting
+
+- **New file** and **New folder** are at the top of the file panel. A
+  folder's **…** menu can also make a file or folder inside it.
+- **Rename**, **Move** and **Delete** are in each file's and folder's **…**
+  menu, and for the open file in the **File** menu at the top.
+- Deleting a file can't be undone. Faden asks first, and lists the files
+  whose links to it will break. Export a copy first if you might want it
+  back.
+- A folder can only be deleted when no file is left in it or in its
+  folders. Empty folders inside it go with it.
+
+## Moving and ordering
+
+Drag a file or folder in the file panel. Drop it on a folder to move it
+inside, or on the edge between two rows to place it there. The order you
+choose is the order a folder is exported in.
+
+Without a mouse: focus a row and press Alt+↑ or Alt+↓, or use **Move up**
+and **Move down** in its **…** menu. **Move…** picks a folder from a list.
+
+When you rename or move a file, links to it in your other files are updated.
+See [Links between files](links.md).
+
+## Finding things
+
+- **Search** at the top of the file panel finds files by their text, with a
+  snippet of each match.
+- **Go to file** (Ctrl+O) jumps to a file by name.
+- **Find** (Ctrl+F) and **Find and replace** (Ctrl+H; ⌘⌥F on a Mac) work in
+  the open file.
+- **Replace in all files** (Ctrl+Shift+H) shows every change before you make
+  it. Each changed file keeps its earlier text in version history.
+
+**Hide files** hides the file panel; **Show files** brings it back.
+
+## Writing
+
+- The visual editor shows formatting as you type. **Edit Markdown source**
+  in the toolbar switches to the Markdown text, for anything the visual
+  editor can't show.
+- **Focus mode** (Ctrl+Shift+F), **Typewriter** (Ctrl+Shift+L), which keeps
+  the line you are writing in the middle of the screen, and **Full screen**
+  (Ctrl+Shift+Enter).
+- Click the word count for the file's reading time and a word target with an
+  optional deadline. The statistics button shows the words you wrote today, a
+  daily goal and the last 14 days.
+
+## Keyboard shortcuts
+
+| Command               | Shortcut              |
+| --------------------- | --------------------- |
+| Settings              | Ctrl+,                |
+| Go to file            | Ctrl+O                |
+| Go back               | Alt+←                 |
+| Find                  | Ctrl+F                |
+| Find and replace      | Ctrl+H (⌘⌥F on a Mac) |
+| Replace in all files  | Ctrl+Shift+H          |
+| Insert link           | Ctrl+K                |
+| Focus mode            | Ctrl+Shift+F          |
+| Typewriter            | Ctrl+Shift+L          |
+| Full screen           | Ctrl+Shift+Enter      |
+| Version history       | Ctrl+Alt+Shift+H      |
+| Turn off your own CSS | Ctrl+Shift+,          |
+
+Settings → Keybindings lists every shortcut and lets you change most of
+them. Some are fixed: the editor's own keys (Undo, Redo, copy and paste,
+formatting), moving a file with Alt+↑ and Alt+↓, and the shortcut that turns
+off your own CSS. Settings lists them too. Keys
+another shortcut already uses swap with it, and a changed shortcut has a
+button to reset it.

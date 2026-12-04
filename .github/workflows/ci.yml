@@ -1,0 +1,100 @@
+name: CI
+# Every pull request and every push to main: the same steps as
+# `npm run check`, split across parallel jobs on standard hosted runners.
+#
+# Each job runs only while the repository is public
+# (`!github.event.repository.private`): in a private copy every job is
+# skipped, and a skipped job uses no runner minutes.
+on:
+  pull_request:
+  push:
+    branches: [main]
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+# Read-only, and no secrets: pull requests from forks run this too.
+permissions:
+  contents: read
+jobs:
+  static:
+    name: Lint, types, build, size, unit tests
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Formatting
+        run: npx prettier --check .
+      - name: Lint
+        run: npm run lint
+      - name: Types and build
+        run: npm run build
+      - name: Size budget
+        run: node scripts/budget.mjs
+      - name: Unit tests
+        run: npm test
+
+  browser:
+    name: Browser tests (${{ matrix.browser }} ${{ matrix.shard }}/2)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser tests
+        run: >-
+          npx playwright test --config playwright.web.config.ts
+          --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
+          --retries=1 --forbid-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: browser-results-${{ matrix.browser }}-${{ matrix.shard }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  desktop:
+    name: Desktop tests (Linux)
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Desktop tests, under a virtual display
+        run: xvfb-run -a npm run test:desktop -- --forbid-only
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: desktop-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore

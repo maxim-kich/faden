@@ -1,0 +1,71 @@
+@layer components {
+  /* Phones, upright or sideways. The same query as in phoneBars.ts. */
+  @media (max-width: 759px), (max-height: 500px) and (pointer: coarse) {
+    .formatbar {
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    }
+    .document-scroll {
+      scroll-padding-bottom: 72px;
+    }
+    /* With the keyboard up, or anything else the browser puts there while a
+       field has focus (the strip a hardware keyboard brings), the app takes
+       only what you can see. Naming a version scrolls itself into view. */
+    .app:is([data-keyboard], :has(:read-write:focus)):not(
+        :has(.history-panel :focus)
+      ) {
+      position: fixed;
+      top: var(--visible-top, 0px);
+      left: 0;
+      right: 0;
+      height: var(--visible-height, 100dvh);
+      /* Unlike hidden, the browser can't scroll it to a focused field when
+         the file list doesn't fit. */
+      overflow: clip;
+    }
+    /* So the page doesn't lose its height and scroll. */
+    #root {
+      min-height: 100dvh;
+    }
+    .app[data-keyboard] .formatbar {
+      bottom: 8px;
+    }
+  }
+  /* Typing sideways, the top bar lies over the writing and slides up out of
+     view until the writer scrolls (data-tucked, phoneBars.ts). */
+  @media (max-height: 500px) and (pointer: coarse) {
+    /* There is no room here for both Find and the formatting bar. */
+    .app[data-keyboard]:has(.document-find :focus) .formatbar {
+      display: none;
+    }
+    .app[data-keyboard]:has(:is(.document-scroll, .document-find) :focus) {
+      .topbar {
+        position: absolute;
+        inset: 0 0 auto;
+        z-index: 21;
+        background: var(--background);
+        transition:
+          translate var(--motion-base) var(--motion-ease),
+          visibility var(--motion-base);
+      }
+      /* Find starts at the top and scrolls inside, off the formatting bar
+         or, in use, down to the keyboard. */
+      .document-find {
+        top: 4px;
+        flex: none;
+        max-height: calc(100% - 64px);
+        margin-top: 0;
+        overflow-y: auto;
+        &:focus-within {
+          max-height: calc(100% - 8px);
+        }
+      }
+      &:has(.document-find) .exit-focus {
+        visibility: hidden;
+      }
+      &[data-tucked] .topbar {
+        translate: 0 -100%;
+        visibility: hidden;
+      }
+    }
+  }
+}

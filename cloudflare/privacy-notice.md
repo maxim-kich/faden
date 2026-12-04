@@ -1,0 +1,35 @@
+# Privacy notice and legal notice (draft)
+
+A draft for the owner to review before it is published. It is not legal advice. What it must say depends on where the operator is based. This draft cites EU and German law (Impressum, § 5 DDG; privacy notice, Art. 13 GDPR) as a starting point: check which laws apply. Have both notices checked by someone qualified, and publish them in every language the law requires. Fill in every `[…]` and remove this paragraph.
+
+Both pages need a place that every page of writer.fdn.md links to, such as fdn.md/privacy and fdn.md/legal, because the installed app answers every address on writer.fdn.md itself (see [README.md](README.md)).
+
+---
+
+## Legal notice
+
+[Full name]
+[Street and number]
+[Postcode and town]
+[Country]
+
+Email: [address]
+[Second quick way to reach you, such as a contact form or phone number]
+
+## Privacy notice
+
+_Last updated: [date]_
+
+**Who is responsible.** [Full name, address and email, as in the legal notice.]
+
+**Your writing stays on your device.** Faden, the app at writer.fdn.md, saves everything you write, your settings and your backups in your browser's storage, on your device. None of it is sent to us. We can't see it, and we can't restore it if it is deleted: make backups. Clearing the site's data in your browser deletes it.
+
+**Storage in your browser.** The app uses your browser's storage only to keep your writing and settings, and its offline copy of the app. That is needed to provide the editor you open, so it needs no consent (§ 25 (2) no. 2 TDDDG). The app sets no cookies and uses no analytics, tracking or advertising.
+
+**Hosting.** The app's files are delivered by Cloudflare, Inc. (USA). When your browser loads them, Cloudflare processes technical data such as your IP address, the address requested, the time, and your browser's identification, to deliver the files and protect the service from attacks. The legal basis is our legitimate interest in a secure, working website (Art. 6 (1) (f) GDPR). We keep no logs of these requests ourselves. Cloudflare may process data outside the EU; [it is certified under the EU-U.S. Data Privacy Framework, and we have agreed its data processing terms, including the EU standard contractual clauses — check both before publishing]. Cloudflare's privacy policy: https://www.cloudflare.com/privacypolicy/
+
+**Other websites.** A document can show a picture from another website, and Export can download such pictures when you choose "Include web images". Your browser then loads the picture from that website, which receives your IP address and the usual technical data. The same happens with links you open. We have no influence on those websites.
+
+**Your rights.** You have the right to access, rectification, erasure, restriction of processing, data portability, and to object to processing based on legitimate interest (Art. 15–21 GDPR). You can also complain to a data protection supervisory authority, for example the one in your state or [the authority responsible for the owner's state]. Because we store nothing about you on a server, a request to us will usually find nothing; your writing is on your own device.
+
+**Changes.** If the app adds accounts or sync, this notice will be updated before that is available.

@@ -1,0 +1,130 @@
+/* Comment highlights and the room made for the margin: loaded before the
+   app starts when comments are on, so a file shows them at once. Every
+   color comes from the theme tokens, so the highlight follows each theme
+   in light and dark. */
+@layer components {
+  .comment-anchor {
+    --comment-mark-open: 13%;
+    --comment-mark-active: 28%;
+    --comment-mark: var(--comment-mark-open);
+    background: color-mix(
+      in srgb,
+      var(--primary) var(--comment-mark),
+      transparent
+    );
+    box-shadow: inset 0 -1.5px
+      color-mix(
+        in srgb,
+        var(--primary) calc(var(--comment-mark) * 3),
+        transparent
+      );
+    border-radius: 2px;
+    transition:
+      background-color var(--motion-base) var(--motion-ease),
+      box-shadow var(--motion-base) var(--motion-ease);
+  }
+  /* Typewriter mode: a passage in a faded paragraph fades with it. */
+  .tiptap[data-fade]
+    :is(p, h1, h2, h3, h4, h5, h6, pre):not(.is-focus-block)
+    .comment-anchor {
+    --comment-mark-open: 5%;
+  }
+  @media (forced-colors: active) {
+    .comment-anchor {
+      text-decoration: underline dotted;
+    }
+  }
+
+  /* Room for the margin, when a file has comments to show beside it: the
+     writing slides left, as it does for version history (style.css glides
+     this transform), so opening the comments list or history is one smooth
+     move rather than a re-wrap and a slide at once. */
+  .document-scroll[data-comment-room] > * {
+    transform: translateX(calc(-1 * var(--comment-room, 0px)));
+  }
+  /* The comment button beside a selection: in the margin just right of the
+     text, or at the text's edge where there is no margin (phones). */
+  .comment-add {
+    position: absolute;
+    left: min(calc(100% - var(--document-gutter) + 10px), calc(100% - 34px));
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    color: var(--muted-foreground);
+    box-shadow: 0 2px 8px #28322214;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+    transition:
+      color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease);
+  }
+  .comment-add:hover,
+  .comment-add:focus-visible {
+    color: var(--foreground);
+    border-color: var(--ring);
+  }
+  /* Phones: the comment button is a 40 px target, below the selection. */
+  .comment-add.phone {
+    left: auto;
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    --motion-shift: 4px;
+  }
+  /* Phones: the icon a tap on a passage shows, in the right margin level
+     with the passage's first line; its badge counts the messages. */
+  .comment-open {
+    position: absolute;
+    right: 2px;
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    color: var(--primary);
+    box-shadow: 0 3px 12px #2832221f;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+    -webkit-tap-highlight-color: transparent;
+  }
+  .comment-open-count {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-foreground);
+    font: 700 10.5px/17px var(--font-interface);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .comment-count {
+    gap: 5px;
+    padding: 0 8px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .comment-anchor {
+      transition: none;
+    }
+  }
+  /* Back from a thread on a phone, its passage flashes once. */
+  @keyframes comment-flash {
+    0%,
+    40% {
+      background-color: color-mix(in srgb, var(--primary) 45%, transparent);
+    }
+  }
+}

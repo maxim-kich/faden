@@ -1,0 +1,218 @@
+@layer theme, base, components, utilities;
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-error-surface: var(--error-surface);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-accent-visible: var(--accent-visible);
+  --color-accent-visible-foreground: var(--accent-visible-foreground);
+  --color-link: var(--link);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-row-hover: var(--sidebar-row-hover);
+  --color-sidebar-row-selected: var(--sidebar-row-selected);
+  --font-sans: var(--font-interface);
+  --font-serif: var(--font-writing);
+  --font-mono: var(--font-source);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  /* Tailwind's transition utilities (transition-colors and the like) take
+     the motion tokens below unless a component asks for another duration. */
+  --default-transition-duration: var(--motion-fast);
+  --default-transition-timing-function: var(--motion-ease);
+}
+/* Timing for tw-animate-css enter and exit animations, from the motion
+   tokens: menus, popovers, tooltips and dialogs appear at the base pace and
+   leave faster; a sheet travels at the slow pace. */
+@utility motion-surface {
+  --tw-duration: var(--motion-base);
+  --tw-ease: var(--motion-ease);
+  &[data-state="closed"] {
+    --tw-duration: var(--motion-fast);
+    --tw-ease: var(--motion-ease-exit);
+  }
+}
+@utility motion-sheet {
+  --tw-duration: var(--motion-slow);
+  --tw-ease: var(--motion-ease);
+  &[data-state="closed"] {
+    --tw-duration: var(--motion-base);
+    --tw-ease: var(--motion-ease-exit);
+  }
+}
+:root {
+  --radius: 0.625rem;
+  --dialog-radius: calc(var(--radius) + 6px);
+  --background: #fcfbf8;
+  --foreground: #292c28;
+  --card: #fcfbf8;
+  --card-foreground: #292c28;
+  --popover: #fffefb;
+  --popover-foreground: #292c28;
+  --primary: #42694a;
+  --primary-foreground: #ffffff;
+  --primary-hover: #3a5c41;
+  --accent-visible: #42694a;
+  --accent-visible-foreground: #ffffff;
+  --destructive-hover: #9e3a30;
+  --secondary: #f1f1eb;
+  --secondary-foreground: #292c28;
+  --muted: #f1f1eb;
+  --muted-foreground: #58615a;
+  --accent: #ebeee5;
+  --accent-foreground: #292c28;
+  --destructive: #b44236;
+  --destructive-foreground: #ffffff;
+  --border: #e7e6e0;
+  --input: #8a958c;
+  --ring: #6f8973;
+  /* Faden's own roles. applyAppearance.ts overrides all of these from the
+     chosen theme; these defaults match the Faden light theme. */
+  --link: #42694a;
+  --sidebar: #f3f3ee;
+  --sidebar-foreground: #292c28;
+  --sidebar-row-hover: #ebede5;
+  --sidebar-row-selected: #e3e8dc;
+  --code-background: #f0f1e9;
+  --selection: #bbccbe;
+  --search-match: #dce5ce;
+  --search-match-foreground: #292c28;
+  --error-surface: #f8eee7;
+  --font-writing:
+    Literata, Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-interface:
+    Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --font-source:
+    ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --writing-size: 20px;
+  --writing-line-height: 1.85;
+  --writing-width: 660px;
+  /* Motion: short and quiet, so the interface answers without performing.
+     Fast is for feedback (hover, press, focus, small toggles, and anything
+     leaving), base for things that appear (menus, tooltips, dialogs,
+     panels), slow only for a sheet that travels its own width. Nothing
+     overshoots: one easing settles in, the other accelerates out. */
+  --motion-fast: 120ms;
+  --motion-base: 160ms;
+  --motion-slow: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+  /* For panels that come in from the side (side-in in style.css): an even
+     curve, so the fade and the travel are seen instead of being over in
+     the first few frames. */
+  --motion-ease-even: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+/* Before the app has loaded, for someone who uses dark mode
+   (public/first-paint.js sets the class): the Faden dark palette. */
+.dark {
+  --background: #1b1d1a;
+  --foreground: #e1ebe3;
+  --card: #1b1d1a;
+  --card-foreground: #e1ebe3;
+  --popover: #252a26;
+  --popover-foreground: #e1ebe3;
+  --primary: #8fbf98;
+  --primary-foreground: #171717;
+  --primary-hover: #9cc7a4;
+  --accent-visible: #8fbf98;
+  --accent-visible-foreground: #171717;
+  --destructive-hover: #f48f81;
+  --secondary: #202521;
+  --secondary-foreground: #e1ebe3;
+  --muted: #202521;
+  --muted-foreground: #9aa69c;
+  --accent: #29362b;
+  --accent-foreground: #e1ebe3;
+  --destructive: #f28070;
+  --destructive-foreground: #171717;
+  --border: #323a33;
+  --input: #5f6a61;
+  --ring: #8fbf98;
+  --link: #8fbf98;
+  --sidebar: #1e241f;
+  --sidebar-foreground: #e1ebe3;
+  --sidebar-row-hover: #272e28;
+  --sidebar-row-selected: #2a392d;
+  --code-background: #232724;
+  --selection: #445646;
+  --search-match: #3a5740;
+  --search-match-foreground: #e9f2ea;
+  --error-surface: #392b26;
+  color-scheme: dark;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  ::selection {
+    background: var(--selection);
+    color: var(--foreground);
+  }
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([data-disabled]) {
+    cursor: pointer;
+  }
+}
+
+/* Reduced motion, everywhere: nothing slides, zooms, spins or scrolls
+   smoothly. Menus, dialogs and panels still fade, briefly; transitions keep
+   their color and opacity changes but drop any movement. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    --tw-enter-translate-x: 0 !important;
+    --tw-enter-translate-y: 0 !important;
+    --tw-enter-scale: 1 !important;
+    --tw-enter-rotate: 0 !important;
+    --tw-exit-translate-x: 0 !important;
+    --tw-exit-translate-y: 0 !important;
+    --tw-exit-scale: 1 !important;
+    --tw-exit-rotate: 0 !important;
+    --motion-shift: 0px !important;
+    transition-property:
+      color, background-color, border-color, outline-color,
+      text-decoration-color, fill, stroke, opacity, box-shadow !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* While the theme changes, nothing transitions: every color switches in the
+   same frame instead of buttons fading after the page. */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}

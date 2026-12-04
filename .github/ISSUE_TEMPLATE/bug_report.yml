@@ -1,0 +1,68 @@
+name: Bug report
+description: Something in Faden doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting a bug. Please don't attach real writing: if a
+        document is needed to show the bug, make a small one.
+
+        Security problems go through private reporting instead: see SECURITY.md.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Make a new file
+        2. Type …
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: app
+    attributes:
+      label: Which app
+      options:
+        - Web app (writer.fdn.md)
+        - Desktop app
+        - Both
+        - Running from the source code
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Settings → About shows it.
+      placeholder: "0.1.44"
+  - type: input
+    id: system
+    attributes:
+      label: Browser and operating system
+      placeholder: "Firefox 140 on Windows 11"
+    validations:
+      required: true
+  - type: dropdown
+    id: writing-lost
+    attributes:
+      label: Did you lose writing?
+      description: If you did, make a backup now (Settings → Storage and backup → Back up) before trying anything else.
+      options:
+        - "No"
+        - "Yes"
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, messages Faden showed, or errors from the browser console.

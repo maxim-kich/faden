@@ -1,0 +1,85 @@
+@layer components {
+  /* Typewriter mode: room above the first line and below the last, so
+     both can reach the middle of the screen. Not around a version being
+     previewed: nothing is typed there. */
+  .margin-typewriter .document:not(.version-document) {
+    padding-top: calc(50dvh - 1em);
+    padding-bottom: 50dvh;
+  }
+  /* Typewriter mode places the text itself. The browser's own anchoring
+     (moving the page when lines above change height, as the source view
+     measures them) would read as someone else scrolling and stop it. */
+  .margin-typewriter .document-scroll {
+    overflow-anchor: none;
+  }
+  @media (max-width: 759px) {
+    .margin-typewriter .history-open .document:not(.version-document) {
+      padding-bottom: 62dvh;
+    }
+  }
+
+  /* Fading. Each block outside the focus fades by itself (not its list or
+     quote), so a focused paragraph inside a quote keeps the quote's color. */
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre):not(.is-focus-block),
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre):not(.is-focus-block) *,
+  .tiptap[data-fade] li:not(:has(> .is-focus-block))::marker,
+  .cm-editor[data-fade] .cm-line:not(.cm-focus-line) {
+    color: var(--text-dimmed);
+  }
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre),
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) *,
+  .cm-editor[data-fade] .cm-line {
+    transition: color var(--motion-slow) var(--motion-ease);
+  }
+  /* Images and other content outside the focus fade too. */
+  .tiptap[data-fade]
+    > :not(.is-focus-block):is([data-node-view-wrapper], img, figure) {
+    opacity: 0.45;
+    transition: opacity var(--motion-slow) var(--motion-ease);
+  }
+  /* Find matches stay at full strength, so a search reads the same with or
+     without fading; the current match keeps its own colors. */
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match,
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match *,
+  .cm-editor[data-fade] .find-match {
+    color: var(--foreground);
+  }
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match.current,
+  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match.current *,
+  .cm-editor[data-fade] .find-match.current {
+    color: var(--search-match-foreground);
+  }
+
+  /* What a focus shortcut just changed, shown briefly. */
+  .focus-notice {
+    position: fixed;
+    left: 50%;
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 30;
+    pointer-events: none;
+  }
+  .focus-notice-text {
+    display: block;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted-foreground);
+    border: 1px solid var(--line);
+    font-size: 12px;
+    white-space: nowrap;
+    animation: focus-notice 1.6s ease forwards;
+  }
+  @keyframes focus-notice {
+    0% {
+      opacity: 0;
+    }
+    12%,
+    75% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+}

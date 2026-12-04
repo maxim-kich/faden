@@ -1,0 +1,35 @@
+// The only code that runs on Cloudflare. Built files are served straight from
+// dist/ without it; it answers the rest (see wrangler.jsonc):
+// - /api/* is kept for the account and sync API to come. Until then it says
+//   that nothing is available here, never with the app.
+// - "/" is the app. With html_handling "none" it has no file of its own, so
+//   the page at /index.html is served there.
+// - Any other address the build has no file for: opening it in the browser
+//   shows the app (it has one page), as the Node server and the offline worker
+//   do. A missing script or picture gets a plain 404, so an old chunk is never
+//   answered with the page and cached as if it were the chunk.
+const plain = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
+};
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
+      return Response.json(
+        { error: "Not available: this version has no accounts or sync." },
+        { status: 404, headers: plain },
+      );
+    const page =
+      (request.method === "GET" || request.method === "HEAD") &&
+      (url.pathname === "/" ||
+        request.headers.get("Sec-Fetch-Mode") === "navigate" ||
+        (!request.headers.has("Sec-Fetch-Mode") &&
+          (request.headers.get("Accept") || "").includes("text/html")));
+    if (page)
+      return env.ASSETS.fetch(
+        new Request(new URL("/index.html", url), request),
+      );
+    return new Response("Not found", { status: 404, headers: plain });
+  },
+};

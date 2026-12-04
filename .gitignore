@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.env
+*.tsbuildinfo
+.playwright/
+test-results/
+test-results-mac/
+playwright-report/
+
+.margin/
+release/
+.wrangler/

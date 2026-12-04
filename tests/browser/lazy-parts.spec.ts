@@ -1,0 +1,65 @@
+import { test, expect } from "./test";
+
+// The Markdown source view is loaded on demand. Pointing at its button starts
+// loading it, so switching shows the source at once, never a loading notice.
+test("the source view loads on demand and opens without a loading flash", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const writing = page.getByRole("textbox", { name: "Document text" });
+  await expect(writing).toBeVisible();
+  await writing.fill("A first line.");
+  const loaded = () =>
+    page.evaluate(
+      () =>
+        performance
+          .getEntriesByType("resource")
+          .find((e) => /SourceEditor/.test(e.name))?.name,
+    );
+  expect(await loaded()).toBeUndefined();
+  // Note any moment the loading notice is on screen.
+  await page.evaluate(() => {
+    const w = window as unknown as { flashed: boolean };
+    w.flashed = false;
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("Opening source…"))
+        w.flashed = true;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const toggle = page.getByRole("button", {
+    name: "Edit Markdown source",
+    exact: true,
+  });
+  await toggle.hover();
+  await expect.poll(loaded).toBeTruthy();
+  // Its file has arrived, but not yet everything it imports. Importing the
+  // same module waits until it has run, as the app does.
+  await page.evaluate(async (url) => void (await import(url)), await loaded());
+  await toggle.click();
+  await expect(
+    page.getByRole("textbox", { name: "Markdown source editor" }),
+  ).toContainText("A first line.");
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { flashed: boolean }).flashed,
+    ),
+  ).toBe(false);
+});
+
+// Quick open loads on demand too. Opened the moment the app starts, before
+// it has loaded, it still takes focus and finds files.
+test("quick open works straight after starting, before it has loaded", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByRole("textbox", { name: "Document text" }),
+  ).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+o");
+  const find = page.getByRole("combobox", { name: "Find file", exact: true });
+  await expect(find).toBeFocused();
+  await page.keyboard.type("Untitled");
+  await expect(
+    page.getByRole("option").filter({ hasText: "Untitled" }),
+  ).toBeVisible();
+});

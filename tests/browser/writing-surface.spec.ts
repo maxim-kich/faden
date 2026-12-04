@@ -1,0 +1,537 @@
+import { test, expect, type Page } from "./test";
+import { holdFrames, keys } from "./helpers";
+
+async function openWriter(page: Page) {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+}
+async function importFiles(page: Page, files: Record<string, string>) {
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles(
+      Object.entries(files).map(([name, markdown]) => ({
+        name,
+        mimeType: "text/markdown",
+        buffer: Buffer.from(markdown),
+      })),
+    );
+  await expect(
+    page.getByRole("textbox", { name: "Document title", exact: true }),
+  ).toHaveValue(Object.keys(files)[0].replace(/\.md$/, ""));
+}
+const px = (value: string) => Number.parseFloat(value);
+
+test("the writing column keeps its gutters, typography, bullets and quotes above Tailwind's reset", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWriter(page);
+  await importFiles(page, {
+    "Styled.md":
+      "# A heading\n\nBody text with [a link](Notes.md).\n\n- first\n- second\n\n1. one\n\n> A quotation.",
+  });
+  const styles = await page.evaluate(() => {
+    const get = (selector: string) =>
+      getComputedStyle(document.querySelector(selector)!);
+    const documentBox = document
+      .querySelector(".document")!
+      .getBoundingClientRect();
+    const main = document.querySelector(".main")!.getBoundingClientRect();
+    return {
+      paddingLeft: get(".document").paddingLeft,
+      documentLeft: documentBox.left - main.left,
+      documentRight: main.right - documentBox.right,
+      h1Size: get(".tiptap h1").fontSize,
+      h1Weight: get(".tiptap h1").fontWeight,
+      pSize: get(".tiptap p").fontSize,
+      pFamily: get(".tiptap p").fontFamily,
+      ul: get(".tiptap ul").listStyleType,
+      ulPadding: get(".tiptap ul").paddingLeft,
+      ol: get(".tiptap ol").listStyleType,
+      quoteBorder: get(".tiptap blockquote").borderLeftWidth,
+      linkColor: get(".tiptap a").color,
+      bodyColor: get(".tiptap p").color,
+      treeAlign: get(".tree-name").justifyContent,
+    };
+  });
+  expect(px(styles.paddingLeft)).toBeGreaterThanOrEqual(40);
+  // The text column is centered in the writing area.
+  expect(
+    Math.abs(styles.documentLeft - styles.documentRight),
+  ).toBeLessThanOrEqual(2);
+  expect(px(styles.h1Size)).toBeGreaterThan(px(styles.pSize) * 1.5);
+  expect(Number(styles.h1Weight)).toBeGreaterThanOrEqual(600);
+  expect(styles.pFamily).toMatch(/Literata|Georgia/);
+  expect(styles.ul).toBe("disc");
+  expect(px(styles.ulPadding)).toBeGreaterThan(0);
+  expect(styles.ol).toBe("decimal");
+  expect(px(styles.quoteBorder)).toBeGreaterThan(0);
+  expect(styles.linkColor).not.toBe(styles.bodyColor);
+  expect(styles.treeAlign).not.toBe("center");
+});
+
+test("the caret at the end of a long page clears the floating format panel", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await openWriter(page);
+  await importFiles(page, {
+    "Long.md": Array.from(
+      { length: 30 },
+      (_, i) => `Paragraph ${i + 1} of a long draft.`,
+    ).join("\n\n"),
+  });
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" The last words.");
+  const { caretBottom, toolbarTop } = await page.evaluate(() => {
+    const range = getSelection()!.getRangeAt(0);
+    return {
+      caretBottom: range.getBoundingClientRect().bottom,
+      toolbarTop: document.querySelector(".formatbar")!.getBoundingClientRect()
+        .top,
+    };
+  });
+  expect(caretBottom).toBeLessThan(toolbarTop);
+});
+
+test("editing an existing link changes its address, keeps its words, and can remove it", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Draft.md": "See [Notes](Notes.md) here.",
+    "Notes.md": "Supporting notes.",
+  });
+  const link = page.locator(".tiptap a");
+  // Click inside the word, with no selection.
+  const box = (await link.boundingBox())!;
+  const actions = page.getByRole("toolbar", { name: "Link actions" });
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(actions).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  const dialog = page.getByRole("dialog", { name: "Edit link" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Link text" })).toHaveValue(
+    "Notes",
+  );
+  const address = dialog.getByRole("textbox", { name: "Link address" });
+  await expect(address).toHaveValue("Notes.md");
+  // It opens on the address, where Enter keeps the link; in the file search
+  // it would link to the first file instead.
+  await expect(address).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(link).toHaveAttribute("href", "Notes.md");
+  await link.click();
+  await expect(actions).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await address.fill("https://example.com/");
+  await dialog.getByRole("button", { name: "Update link" }).click();
+  await expect(page.locator(".tiptap p")).toHaveText("See Notes here.");
+  await expect(link).toHaveCount(1);
+  await expect(link).toHaveAttribute("href", "https://example.com/");
+
+  // Changing the label replaces the linked words in place.
+  await link.click();
+  await expect(actions).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+k");
+  await dialog.getByRole("textbox", { name: "Link text" }).fill("the notes");
+  await dialog.getByRole("button", { name: "Update link" }).click();
+  await expect(page.locator(".tiptap p")).toHaveText("See the notes here.");
+  await expect(link).toHaveText("the notes");
+
+  await link.click();
+  await actions.getByRole("button", { name: "Edit", exact: true }).click();
+  await dialog.getByRole("button", { name: "Remove link" }).click();
+  await expect(link).toHaveCount(0);
+  await expect(page.locator(".tiptap p")).toHaveText("See the notes here.");
+  await expect(page.locator(".tiptap")).toBeFocused();
+});
+
+test("links open from the keyboard and from a touch-friendly action, and typing after a link stays plain", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Draft.md": "Read [the notes](Notes.md)",
+    "Notes.md": "Supporting notes.",
+  });
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await page.locator(".tiptap a").click();
+  const actions = page.getByRole("toolbar", { name: "Link actions" });
+  await expect(actions).toBeVisible();
+  await expect(actions).toContainText("Notes.md");
+  // The actions never take focus away from the text.
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(actions).toHaveCount(0);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowRight");
+  await expect(actions).toHaveCount(0);
+  await page.keyboard.press(keys.documentEnd);
+  await page.locator(".tiptap a").click();
+  await expect(actions).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(title).toHaveValue("Notes");
+  await page
+    .getByRole("navigation", { name: "Documents" })
+    .getByRole("button", { name: "Draft", exact: true })
+    .click();
+  await expect(title).toHaveValue("Draft");
+
+  await page.locator(".tiptap a").click();
+  await actions.getByRole("button", { name: /^Open/ }).click();
+  await expect(title).toHaveValue("Notes");
+  await page
+    .getByRole("navigation", { name: "Documents" })
+    .getByRole("button", { name: "Draft", exact: true })
+    .click();
+
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await expect(actions).toHaveCount(0);
+  await page.keyboard.type(" and more.");
+  await expect(page.locator(".tiptap a")).toHaveText("the notes");
+});
+
+test("prices stay in the visual editor and Source-only files say why", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Budget.md": "It cost $20, or $5-$10." });
+  await expect(page.locator(".tiptap")).toHaveText("It cost $20, or $5-$10.");
+  await page
+    .getByRole("button", { name: "Edit Markdown source", exact: true })
+    .click();
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await source.click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" Still $3.");
+  await expect(
+    page.getByRole("button", { name: "Visual editor", exact: true }),
+  ).toBeEnabled();
+  await page.keyboard.type(" Then $x$ math.");
+  await expect(
+    page.getByRole("button", { name: "Visual editor", exact: true }),
+  ).toBeDisabled();
+  await expect(page.getByRole("note")).toContainText("Math needs");
+});
+
+// Not at the page's next frame, which a busy page paints late: a backup
+// restored in between took the new name too.
+test("Enter in the title saves the name at once, Esc drops it", async ({
+  page,
+}) => {
+  await openWriter(page);
+  const title = page.getByRole("textbox", { name: "Document title" });
+  const release = await holdFrames(page);
+  await title.fill("Renamed");
+  await title.press("Enter");
+  await expect(title).toHaveAttribute("title", "Renamed.md");
+  await title.fill("Not this");
+  await title.press("Escape");
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await expect(title).toHaveValue("Renamed");
+  await release();
+  await page.keyboard.type("Text.");
+  await expect(page.locator(".tiptap")).toHaveText("Text.");
+  await expect(title).toHaveAttribute("title", "Renamed.md");
+});
+
+test("formatting buttons follow the caret, not only text selections", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Marks.md": "# Title\n\nplain **strong** tail" });
+  const bold = page.getByRole("button", { name: "Bold", exact: true });
+  const style = page.getByRole("combobox", { name: "Text style" });
+  await page.locator(".tiptap strong").click();
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(keys.lineStart);
+  await expect(bold).toHaveAttribute("aria-pressed", "false");
+  await expect(style).toHaveText("Normal text");
+  await page.keyboard.press("ArrowUp");
+  await expect(style).toHaveText("Heading 1");
+  await page.keyboard.press("ArrowDown");
+  await page.getByRole("button", { name: "Numbered list" }).click();
+  await expect(page.locator(".tiptap ol li")).toHaveText("plain strong tail");
+  await expect(
+    page.getByRole("button", { name: "Numbered list" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type("A quotation");
+  await page.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(page.locator(".tiptap blockquote")).toHaveText("A quotation");
+  await expect(
+    page.getByRole("button", { name: "Quote", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("phones open to the document with a compact panel", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await openWriter(page);
+  await expect(page.getByRole("dialog", { name: "Files" })).toHaveCount(0);
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const fits = await page.evaluate(() => {
+    const bar = document.querySelector(".formatbar")!;
+    return (
+      bar.scrollWidth <= bar.clientWidth + 1 &&
+      bar.getBoundingClientRect().right <= innerWidth &&
+      document.documentElement.scrollWidth <= innerWidth
+    );
+  });
+  expect(fits).toBe(true);
+  // Common phone widths keep the panel to one compact row.
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    const bar = await page.locator(".formatbar").boundingBox();
+    expect(bar!.height).toBeLessThan(52);
+    expect(bar!.x + bar!.width).toBeLessThanOrEqual(width);
+  }
+});
+
+test("focus mode removes the top bar, and find returns to the text", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".topbar")).toHaveCount(0);
+  const exit = page.getByRole("button", { name: /Exit focus/ });
+  await expect(exit).toBeVisible();
+  // Focus mode keeps only the writing; word count and save state return with
+  // the top bar.
+  await expect(page.locator(".document-status")).toHaveCount(0);
+  await exit.click();
+  await expect(page.locator(".topbar")).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByRole("textbox", { name: "Find in document" }).fill("quiet");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.type("calm");
+  await expect(page.locator(".tiptap")).toHaveText("A calm focused paragraph.");
+});
+
+test("browser Ctrl/⌘+S confirms the device save instead of downloading", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await page.locator(".tiptap").fill("Saved words.");
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await page.waitForTimeout(300);
+  expect(downloads).toBe(0);
+});
+
+test("word count ignores Markdown syntax and an emptied title restores the name", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Counted.md": "# Opening\n\n- one\n- [two](Other.md)",
+  });
+  await expect(page.locator(".document-status")).toContainText("3 words");
+  // Selecting text shows how many of those words are selected.
+  await page.locator(".tiptap li").first().click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(page.locator(".word-count")).toHaveText("3 of 3 words");
+  await page.locator(".tiptap h1").click();
+  await page.keyboard.press(keys.lineStart);
+  await page.keyboard.press(keys.selectToLineEnd);
+  await expect(page.locator(".word-count")).toHaveText("1 of 3 words");
+  await page.locator(".tiptap h1").click();
+  await expect(page.locator(".word-count")).toHaveText("3 words");
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await title.fill("");
+  await title.press("Enter");
+  await expect(title).toHaveValue("Counted");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("deleting a linked file names the files that link to it", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Draft.md": "See [notes](Notes.md).",
+    "Notes.md": "Supporting notes.",
+  });
+  await page
+    .getByRole("button", { name: "File actions: Notes", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Delete file" })).toContainText(
+    "1 file links here and will have a broken link: Draft.md",
+  );
+});
+
+test("numbered list and quote also format Markdown source", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await page.locator(".tiptap").fill("One line.");
+  await page
+    .getByRole("button", { name: "Edit Markdown source", exact: true })
+    .click();
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await source.click();
+  await page.getByRole("button", { name: "Numbered list" }).click();
+  await expect(source).toContainText("1. One line.");
+  await page.getByRole("button", { name: "Numbered list" }).click();
+  await page.getByRole("button", { name: "Quote", exact: true }).click();
+  await expect(source).toContainText("> One line.");
+});
+
+test("the file panel keeps its actions in one row, files drag into folders, and the title lives in the top bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWriter(page);
+  await importFiles(page, { "Chapter.md": "Some words." });
+
+  // The name is the editable title, without the extension, and the document
+  // itself starts with the writing.
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await expect(title).toHaveValue("Chapter");
+  await expect(page.locator(".topbar")).not.toContainText(".md");
+  // The field fits its name instead of cutting it short.
+  expect(
+    await title.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await expect(page.locator(".document .document-title")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Back" })).toHaveCount(0);
+  expect(
+    px(await title.evaluate((el) => getComputedStyle(el).fontSize)),
+  ).toBeGreaterThanOrEqual(16);
+  await expect(page.locator(".topbar .document-status")).toHaveText(/^2 words/);
+  // A successful save stays quiet; the state is still announced.
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await expect(page.locator(".save-indicator")).toHaveClass(/sr-only/);
+  await expect(page.locator(".editor-footer")).toHaveCount(0);
+
+  // Search, new folder and new file share one line.
+  const search = page.getByRole("textbox", { name: "Search files" });
+  await expect(search).toHaveAttribute("placeholder", "Search");
+  const searchBox = (await search.boundingBox())!;
+  for (const name of ["New folder", "New file"]) {
+    const box = (await page
+      .getByRole("button", { name, exact: true })
+      .boundingBox())!;
+    expect(
+      Math.abs(box.y + box.height / 2 - (searchBox.y + searchBox.height / 2)),
+    ).toBeLessThan(6);
+  }
+  await expect(page.getByText("Files", { exact: true })).toHaveCount(0);
+  await expect(page.locator(".file-actions button")).toHaveCount(2);
+
+  // The file menu sits at the right end of the top bar.
+  const menuBox = (await page
+    .getByRole("button", { name: "File menu", exact: true })
+    .boundingBox())!;
+  const focusBox = (await page
+    .getByRole("button", { name: /^Focus mode/ })
+    .boundingBox())!;
+  expect(menuBox.x).toBeGreaterThan(focusBox.x);
+
+  // Typing a search gives it the whole row, wider but no taller.
+  const restingHeight = (await page.locator(".file-search").boundingBox())!
+    .height;
+  await search.fill("words");
+  expect((await page.locator(".file-search").boundingBox())!.height).toBe(
+    restingHeight,
+  );
+  await expect(page.getByRole("button", { name: "New file" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear search" }).click();
+  await expect(page.getByRole("button", { name: "New file" })).toBeVisible();
+
+  // The actions button sits inside its row, with a short tooltip.
+  const tree = page.getByRole("navigation", { name: "Documents" });
+  const row = page.locator(".tree-row").filter({ hasText: "Chapter" });
+  await row.getByRole("button", { name: "File actions: Chapter" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("More");
+  const rowBox = (await row.boundingBox())!;
+  const actionsBox = (await row
+    .getByRole("button", { name: "File actions: Chapter" })
+    .boundingBox())!;
+  expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual(
+    rowBox.x + rowBox.width,
+  );
+  // After a click the actions hide again once the pointer leaves the row.
+  const rowActions = row.getByRole("button", { name: "File actions: Chapter" });
+  await row.getByRole("button", { name: "Chapter", exact: true }).click();
+  await page.mouse.move(700, 400);
+  await expect(rowActions).toHaveCSS("opacity", "0");
+  await row.hover();
+  await expect(rowActions).toHaveCSS("opacity", "1");
+
+  // Dragging a file onto a folder moves it there.
+  await page.getByRole("button", { name: "New folder", exact: true }).click();
+  await page.keyboard.type("Drafts");
+  await page.keyboard.press("Enter");
+  const folder = page.locator(".tree-row").filter({ hasText: "Drafts" });
+  await row.dragTo(folder);
+  // One level in: rows step in 15px a level.
+  await expect(row).toHaveCSS("padding-left", "15px");
+  await expect(title).toHaveAttribute("title", "Drafts/Chapter.md");
+  await expect(
+    tree.getByRole("button", { name: "Chapter", exact: true }),
+  ).toBeVisible();
+});
+
+test("the section rail names each heading on hover and jumps to it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await openWriter(page);
+  const prose = "Words that fill the page with prose. ".repeat(40);
+  await importFiles(page, {
+    "Novel.md": ["Part one", "The harbour", "Night shift", "Winter"]
+      .map((title, i) => `${i ? "##" : "#"} ${title}\n\n${prose}`)
+      .join("\n\n"),
+  });
+  const rail = page.getByRole("navigation", { name: "Sections" });
+  await expect(rail.getByRole("button")).toHaveCount(4);
+  await expect(rail.locator("[aria-current]")).toHaveAccessibleName("Part one");
+
+  const winter = rail.getByRole("button", { name: "Winter" });
+  await winter.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Winter");
+  // The mark grows with a short transition, so wait for it to settle.
+  await expect
+    .poll(() =>
+      winter.locator("span").evaluate((el) => el.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(20);
+
+  await winter.click();
+  // The jump is quick: the heading reaches the top within a short moment.
+  await expect
+    .poll(
+      async () =>
+        Math.abs(
+          (await page.evaluate(
+            () =>
+              document.querySelectorAll(".tiptap h2")[2].getBoundingClientRect()
+                .top -
+              document
+                .querySelector(".document-scroll")!
+                .getBoundingClientRect().top,
+          )) - 32,
+        ),
+      { timeout: 1000 },
+    )
+    .toBeLessThan(4);
+  await expect(rail.locator("[aria-current]")).toHaveAccessibleName("Winter");
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await page.keyboard.type(" ends");
+  await expect(page.locator(".tiptap h2").last()).toHaveText("Winter ends");
+
+  // Phones keep the full width for the text.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(rail).toBeHidden();
+});

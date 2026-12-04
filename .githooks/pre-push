@@ -1,0 +1,3 @@
+#!/bin/sh
+# Opt in with `npm run hooks`. Skip once with `git push --no-verify`.
+exec npm run check -- --quick

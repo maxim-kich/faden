@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Ideas and features
+    url: https://github.com/maxim-kich/faden/blob/main/CONTRIBUTING.md#what-is-welcome
+    about: New features start with an issue that describes the idea, before any code. Open a blank issue for it.
+  - name: Security problems
+    url: https://github.com/maxim-kich/faden/security/advisories/new
+    about: Report them privately, not in a public issue.
+  - name: Conduct reports
+    url: https://github.com/maxim-kich/faden/blob/main/CODE_OF_CONDUCT.md#scope-and-enforcement
+    about: Report unacceptable behaviour privately, as the code of conduct says.

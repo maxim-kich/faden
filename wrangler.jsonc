@@ -1,0 +1,30 @@
+// The web app on Cloudflare: Workers static assets serving the production
+// build at https://writer.fdn.md. See docs/maintainers/deploying-web.md for what each
+// setting is for, how to deploy and how to roll back.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "writer",
+  "compatibility_date": "2026-11-01",
+  // Runs only for /api/* (kept for a future sync API; "not available" today)
+  // and for addresses with no file. Every file from dist/ is served without
+  // starting it.
+  "main": "cloudflare/worker.js",
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"],
+    // An address with no file goes to cloudflare/worker.js, which opens the
+    // app for a page and answers 404 for anything else.
+    "not_found_handling": "none",
+    // Files are served at their own names. The offline worker caches
+    // /index.html, which must not redirect to "/".
+    "html_handling": "none",
+  },
+  "routes": [{ "pattern": "writer.fdn.md", "custom_domain": true }],
+  // Only writer.fdn.md: no second address, which would keep a second, separate
+  // copy of people's writing in their browser.
+  "workers_dev": false,
+  "preview_urls": false,
+  // No request logs are kept for the /api/* answers.
+  "observability": { "enabled": false },
+}

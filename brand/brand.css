@@ -1,0 +1,10 @@
+/* Faden brand tokens. These match the existing Margin theme in src/theme.css: no colour changes. */
+:root {
+  --brand-ink: #292c28;        /* = --foreground */
+  --brand-sage: #42694a;       /* = --primary; not used in the logo, kept for brand accents */
+  --brand-paper: #fcfbf8;      /* = --background */
+  --brand-tile: #f1f0eb;       /* app icon tile, same as the old "m." icon */
+  --brand-ink-inverse: #ecebe4;
+  --brand-sage-inverse: #8fb39a;
+  --brand-font: "Space Mono", ui-monospace, monospace; /* logo only; the logo ships as outlines, no font load needed */
+}

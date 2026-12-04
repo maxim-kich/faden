@@ -1,0 +1,1867 @@
+@layer components {
+  :root {
+    font-family: var(--font-interface);
+    color: var(--foreground);
+    background: var(--background);
+    font-synthesis: none;
+    --line: var(--border);
+    /* Quiet rules in the writing (quotes, tables, placeholders) sit between
+       the line color and the stronger field border. */
+    --rule: color-mix(in srgb, var(--input) 50%, var(--border));
+    --surface: var(--popover);
+    --ink: var(--foreground);
+  }
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  a:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  input,
+  textarea,
+  select {
+    color: inherit;
+  }
+  a {
+    color: var(--link);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+  /* Links in the writing are underlined, so they never rely on color alone
+     (a theme's link color can match its text, and selected cells use it). */
+  .tiptap a {
+    text-decoration-line: underline;
+  }
+  kbd {
+    font:
+      11px ui-monospace,
+      monospace;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  /* Tooltips never take pointer events (see the tooltip component); their
+     positioning wrapper doesn't either. A file tree name's tooltip lies over
+     the row above, which must still take hovers and clicks. */
+  [data-radix-popper-content-wrapper]:has(> [data-slot="tooltip-content"]) {
+    pointer-events: none;
+  }
+  .app {
+    display: flex;
+    height: 100dvh;
+    overflow: hidden;
+  }
+  .sidebar {
+    width: 244px;
+    flex-shrink: 0;
+    background: var(--sidebar);
+    color: var(--sidebar-foreground);
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    padding: 0 11px;
+  }
+  .sidebar-heading {
+    height: 68px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    /* The right edge matches the file controls below, so the hide button
+       lines up with the new file button. */
+    padding: 0 1px 0 10px;
+  }
+  .brand {
+    display: block;
+    color: var(--foreground);
+  }
+  .icon-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 31px;
+    height: 31px;
+    border-radius: 6px;
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .icon-button.active {
+    background: var(--accent);
+    color: var(--foreground);
+  }
+  .file-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0 1px 15px;
+  }
+  .file-actions {
+    display: flex;
+    flex-shrink: 0;
+  }
+  .file-search {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    background: var(--sidebar-row-hover);
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 7px 9px;
+    color: var(--muted-foreground);
+    transition: border-color var(--motion-fast) var(--motion-ease);
+  }
+  .file-search:focus-within {
+    border-color: var(--ring);
+  }
+  .file-search input {
+    min-width: 0;
+    width: 100%;
+    border: 0;
+    outline: 0 !important;
+    background: none;
+    font-size: 12px;
+  }
+  .file-search .icon-button {
+    width: 17px;
+    height: 17px;
+  }
+  .file-tree {
+    flex: 1;
+    overflow: auto;
+    padding-bottom: 25px;
+  }
+  /* The scroll area sizes its content like a table, which lets a long name
+     push every row wider than the sidebar: names stopped shortening, the
+     row's menu button ended up out of view and the list could slide
+     sideways. As a block, rows are exactly as wide as the sidebar. */
+  .file-tree [data-slot="scroll-area-viewport"] > div {
+    display: block !important;
+  }
+  .tree-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0;
+    min-height: 35px;
+    border-radius: 5px;
+    margin: 1px 0;
+    padding-right: 2px;
+    font-size: 13px;
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  .tree-row:hover,
+  .tree-row.drop-target {
+    background: var(--sidebar-row-hover);
+  }
+  .tree-row.drop-target {
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  /* Where a dragged file or folder will land between its siblings. */
+  .tree-row.drop-before::before,
+  .tree-row.drop-after::after {
+    content: "";
+    position: absolute;
+    left: var(--drop-indent, 8px);
+    right: 6px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ring);
+    pointer-events: none;
+    animation: drop-line-in var(--motion-fast) var(--motion-ease);
+  }
+  .tree-row.drop-before::before {
+    top: -2px;
+  }
+  .tree-row.drop-after::after {
+    bottom: -2px;
+  }
+  @keyframes drop-line-in {
+    from {
+      opacity: 0;
+      transform: scaleX(0.96);
+    }
+  }
+  @keyframes drop-line-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* Reduced motion: the line still fades in, without growing. */
+  @media (prefers-reduced-motion: reduce) {
+    .tree-row.drop-before::before,
+    .tree-row.drop-after::after {
+      animation-name: drop-line-fade;
+    }
+  }
+  .tree-row.selected {
+    background: var(--sidebar-row-selected);
+    color: var(--sidebar-foreground);
+  }
+  .tree-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 0;
+    padding: 8px 0;
+    text-align: left;
+  }
+  /* The row starts with the search field, so 11px puts a top-level row's
+     first icon right under the search icon. Beats the button's own px-3. */
+  .tree-row > .tree-name {
+    padding-left: 11px !important;
+  }
+  .tree-name:hover {
+    background: none;
+  }
+  .tree-name > span {
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .tree-name > svg {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+  }
+  .folder-name {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    gap: 6px;
+  }
+  .tree-row > .icon-button {
+    opacity: 0;
+    width: 26px;
+    height: 26px;
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .tree-row:hover > .icon-button,
+  .tree-row > .icon-button:focus-visible {
+    opacity: 1;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    position: relative;
+    /* The writing column's gutter, shared with the version history layout
+       so it can centre the text beside the panel. */
+    container-type: inline-size;
+    --document-gutter: 50px;
+  }
+  .topbar {
+    height: 58px;
+    min-height: 58px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 23px;
+    border-bottom: 1px solid var(--line);
+    gap: 15px;
+  }
+  .document-location {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 6px;
+  }
+  /* The title field grows with its text, so the file menu sits beside it. */
+  .title-field {
+    display: inline-grid;
+    min-width: 0;
+    max-width: 100%;
+    margin-left: -7px;
+  }
+  .title-field::after,
+  .document-title {
+    grid-area: 1 / 1;
+    font: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.2px;
+    padding: 3px 6px;
+    border: 1px solid transparent;
+  }
+  .title-field::after {
+    content: attr(data-value) " ";
+    /* Inputs reserve a little room for the caret beyond their text. */
+    padding-right: 12px;
+    visibility: hidden;
+    white-space: pre;
+    overflow: hidden;
+  }
+  .document-title {
+    width: 100%;
+    min-width: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--foreground);
+    text-overflow: ellipsis;
+    outline: 0;
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      border-color var(--motion-fast) var(--motion-ease);
+  }
+  /* The keyboard ring matches the other text fields: the border plus a soft
+     halo, instead of a second outline around the border. */
+  .document-title:focus-visible {
+    outline: 0;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
+  }
+  .document-title:hover {
+    background: var(--muted);
+  }
+  .document-title:focus {
+    border-color: var(--ring);
+    background: transparent;
+  }
+  .document-status {
+    display: flex;
+    gap: 6px;
+    margin-right: 6px;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .save-indicator.unsaved {
+    color: var(--destructive);
+  }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-shrink: 0;
+  }
+  .menu-anchor {
+    position: relative;
+    display: flex;
+  }
+  .formatbar {
+    position: absolute;
+    left: 50%;
+    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    align-self: center;
+    justify-content: flex-start;
+    flex: 0 0 auto;
+    gap: 3px;
+    width: max-content;
+    max-width: calc(100% - 32px);
+    min-height: 44px;
+    margin: 0;
+    padding: 6px 9px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    box-shadow:
+      0 4px 14px color-mix(in srgb, var(--foreground) 5%, transparent),
+      0 1px 3px color-mix(in srgb, var(--foreground) 3%, transparent);
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+  .formatbar > * {
+    flex-shrink: 0;
+  }
+
+  .formatbar select {
+    border: 0;
+    background: none;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    padding: 6px;
+    max-width: 110px;
+  }
+  .divider {
+    width: 1px;
+    height: 16px;
+    background: var(--line);
+    margin: 0 7px;
+  }
+  .document-scroll {
+    overflow: auto;
+    flex: 1;
+    overscroll-behavior: contain;
+    scroll-padding-bottom: 120px;
+  }
+  /* The writing and the formatting bar glide aside for version history. */
+  .document-scroll > *,
+  .formatbar {
+    transition: transform var(--motion-base) var(--motion-ease);
+  }
+  .document {
+    position: relative;
+    max-width: calc(var(--writing-width) + 2 * var(--document-gutter));
+    width: 100%;
+    padding: 60px var(--document-gutter) 140px;
+    margin: 0 auto;
+  }
+  .writing-editor {
+    font-family: var(--font-writing);
+    font-size: var(--writing-size);
+    line-height: var(--writing-line-height);
+    letter-spacing: -0.13px;
+  }
+  .tiptap {
+    min-height: 50vh;
+    outline: none;
+  }
+  .tiptap > *:first-child {
+    margin-top: 0;
+  }
+  .tiptap p {
+    margin: 0 0 1.2em;
+  }
+  .tiptap h1,
+  .tiptap h2,
+  .tiptap h3,
+  .tiptap h4,
+  .tiptap h5,
+  .tiptap h6 {
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.4px;
+    margin: 1.65em 0 0.6em;
+  }
+  .tiptap h1 {
+    font-size: 1.9em;
+  }
+  .tiptap h2 {
+    font-size: 1.5em;
+  }
+  .tiptap h3 {
+    font-size: 1.25em;
+  }
+  .tiptap h4,
+  .tiptap h5,
+  .tiptap h6 {
+    font-size: 1em;
+  }
+  .tiptap ul,
+  .tiptap ol {
+    padding-left: 1.3em;
+  }
+  .tiptap li p {
+    margin: 0.3em 0;
+  }
+  .tiptap blockquote {
+    margin: 1.5em 0;
+    padding-left: 22px;
+    border-left: 2px solid var(--rule);
+    color: var(--muted-foreground);
+  }
+  .tiptap code {
+    font-family: var(--font-source);
+    background: var(--code-background);
+    padding: 2px 5px;
+    font-size: 0.8em;
+    border-radius: 3px;
+  }
+  .tiptap pre {
+    background: var(--code-background);
+    padding: 18px;
+    overflow: auto;
+    border-radius: 5px;
+  }
+  .tiptap pre code {
+    background: none;
+    padding: 0;
+  }
+  .tiptap hr {
+    border: 0;
+    border-top: 1px solid var(--line);
+    margin: 2em 0;
+  }
+  .tiptap table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.85em;
+  }
+  .tiptap th,
+  .tiptap td {
+    border: 1px solid var(--rule);
+    padding: 7px;
+    vertical-align: top;
+    min-width: 50px;
+  }
+  .tiptap th {
+    background: var(--muted);
+  }
+  .tiptap .selectedCell {
+    background: var(--selection);
+    /* Inside a quote, cells inherit the muted quote color otherwise. */
+    color: var(--foreground);
+  }
+  /* Selected cells keep text at the color the selection was checked with. */
+  .tiptap .selectedCell a {
+    color: var(--foreground);
+  }
+  .tiptap .is-editor-empty:first-child:before {
+    content: attr(data-placeholder);
+    float: left;
+    color: var(--muted-foreground);
+    height: 0;
+    pointer-events: none;
+  }
+  .source-editor {
+    font-size: 15px;
+    line-height: 1.75;
+    min-height: 50vh;
+  }
+  .source-notice {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    line-height: 1.6;
+    margin: -12px 0 23px;
+  }
+  .source-editor .cm-editor {
+    outline: none;
+  }
+  .focus-mode .document {
+    padding-top: 80px;
+  }
+  .exit-focus {
+    position: absolute;
+    right: 22px;
+    top: 16px;
+    transition: color var(--motion-fast) var(--motion-ease);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 9px;
+    font-size: 11px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    z-index: 5;
+  }
+  .error-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    background: var(--error-surface);
+    color: var(--destructive);
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 20px;
+  }
+  .restore-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 15px;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px 20px;
+  }
+  .restore-banner > button:not(.icon-button) {
+    white-space: nowrap;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 8px;
+  }
+  .search-results {
+    padding: 0 2px;
+  }
+  .search-result-document {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    text-align: left;
+    width: 100%;
+    padding: 12px 10px;
+    border-radius: 5px;
+    margin-bottom: 3px;
+  }
+  .search-result-title {
+    font-weight: 500;
+    font-size: 12px;
+  }
+  .search-result-snippet {
+    font-family: var(--font-writing);
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .search-result-path {
+    color: var(--muted-foreground);
+    font-size: 10px;
+  }
+  .search-result-document mark {
+    color: var(--search-match-foreground);
+    background: var(--search-match);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+  .search-empty {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    padding: 10px;
+  }
+  .loading,
+  .recovery {
+    padding: 70px 30px;
+    max-width: 700px;
+    margin: auto;
+    color: var(--muted-foreground);
+    font-size: 14px;
+  }
+  .recovery h1 {
+    font-family: Georgia, serif;
+    color: var(--foreground);
+    font-size: 25px;
+    font-weight: 400;
+  }
+  .recovery button {
+    padding: 9px 13px;
+    border: 1px solid var(--rule);
+    border-radius: 5px;
+    margin: 10px 8px 0 0;
+  }
+  .image-placeholder {
+    border: 1px dashed var(--rule);
+    padding: 18px;
+    border-radius: 5px;
+    font:
+      13px/1.6 ui-sans-serif,
+      sans-serif;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .image-placeholder small {
+    color: var(--muted-foreground);
+  }
+  .image-placeholder button {
+    padding: 5px 8px;
+    border: 1px solid var(--rule);
+    margin-right: 8px;
+    border-radius: 4px;
+  }
+  .document-image img {
+    max-width: 100%;
+    height: auto;
+  }
+  .document-image {
+    margin: 1.4em 0;
+  }
+  .mobile-scrim {
+    display: none;
+  }
+  .exit-focus:hover,
+  .exit-focus:focus-visible {
+    color: var(--foreground);
+  }
+  .link-actions {
+    font-size: 12px;
+  }
+  .link-actions-href {
+    min-width: 0;
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 8px;
+    color: var(--muted-foreground);
+  }
+  .link-actions kbd {
+    margin-left: 2px;
+  }
+  @media (max-width: 1050px) {
+    .sidebar {
+      width: 222px;
+    }
+    .main {
+      --document-gutter: 38px;
+    }
+    .document {
+      padding-top: 45px;
+      padding-bottom: 110px;
+    }
+  }
+  @media (max-width: 759px) {
+    .sidebar {
+      position: fixed;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      z-index: 50;
+      width: min(285px, 85vw);
+      box-shadow: 12px 0 60px color-mix(in srgb, #000 12%, transparent);
+    }
+    .mobile-scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      background: color-mix(in srgb, #000 27%, transparent);
+      z-index: 45;
+    }
+    .topbar {
+      padding: 0 12px;
+      gap: 8px;
+    }
+    .topbar-actions {
+      gap: 2px;
+    }
+    .document-location {
+      gap: 5px;
+    }
+    .main {
+      --document-gutter: 24px;
+    }
+    .document {
+      padding-top: 36px;
+      padding-bottom: 100px;
+    }
+    .writing-editor {
+      font-size: calc(var(--writing-size) * 0.9);
+    }
+    .formatbar {
+      max-width: calc(100% - 24px);
+      margin: 0;
+      padding: 5px 6px;
+      min-height: 42px;
+      gap: 0;
+    }
+    .formatbar .icon-button {
+      width: 29px;
+    }
+
+    .formatbar select {
+      max-width: 94px;
+    }
+    .divider {
+      margin: 0 4px;
+    }
+    .focus-mode .document {
+      padding-top: 80px;
+    }
+  }
+  @media (max-width: 359px) {
+    .formatbar {
+      flex-wrap: wrap;
+      justify-content: center;
+      overflow-x: visible;
+    }
+    .link-actions-href {
+      display: none;
+    }
+  }
+
+  /* Find and replace: a small panel in the right-hand column, where version
+     history also sits (below it, when both are open). On phones, a bar at
+     the top of the writing. */
+  .document-find {
+    display: flex;
+    flex-direction: column;
+    margin: 0 12px 8px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    background: var(--popover);
+    box-shadow:
+      0 1px 2px #2832220d,
+      0 12px 40px #28322224;
+    /* Comes in from the side like the other right-hand panels (side-in). */
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .find-match {
+    background: color-mix(in srgb, var(--search-match) 55%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+  .find-match.current {
+    background: var(--search-match);
+    color: var(--search-match-foreground);
+    box-shadow: 0 0 0 1px
+      color-mix(in srgb, var(--search-match-foreground) 35%, transparent);
+  }
+  .document-find:focus-within {
+    border-color: var(--ring);
+  }
+  .document-find .find-row {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 3px 4px 3px 8px;
+  }
+  .find-replace,
+  .find-options {
+    border-top: 1px solid var(--border);
+  }
+  .find-replace {
+    animation: find-row-in var(--motion-base) var(--motion-ease);
+  }
+  @keyframes find-row-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .document-find input {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 28px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    outline: none;
+    padding: 4px 2px;
+    font-size: 12px;
+  }
+  .document-find input[aria-invalid="true"] {
+    box-shadow: none;
+    text-decoration: underline wavy var(--destructive);
+    text-underline-offset: 3px;
+  }
+  .find-status {
+    white-space: nowrap;
+    min-width: 44px;
+    padding: 0 4px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .find-status.invalid {
+    color: var(--destructive);
+  }
+  .document-find .find-close {
+    margin-left: 8px;
+  }
+  .document-find .find-actions {
+    justify-content: flex-end;
+    padding-top: 0;
+  }
+  .find-actions button {
+    height: 26px;
+    padding: 0 8px;
+    font-size: 11px;
+    font-weight: 500;
+  }
+  .find-actions .find-in-files {
+    margin-right: auto;
+    color: var(--muted-foreground);
+  }
+  .document-find .find-options {
+    padding-left: 4px;
+  }
+  .find-show-replace {
+    margin-left: auto;
+    font-size: 11px;
+  }
+  /* The up and down arrows, as one pair (widths in FindBar). */
+  .find-steps {
+    display: flex;
+  }
+  @media (min-width: 760px) {
+    .main > .document-find {
+      position: absolute;
+      top: 76px;
+      right: 16px;
+      z-index: 31;
+      width: 300px;
+      margin: 0;
+    }
+    /* In focus mode the column starts below the exit button (16px from the
+       top, 36px tall, then the usual 8px gap), so the button stays in view. */
+    .focus-mode .main > .document-find {
+      top: 60px;
+    }
+    /* The right column starts a little below the top bar; version history
+       starts there too, and moves down by the find panel's height (measured
+       by FindBar) when both are open. */
+    .main .history-panel {
+      top: 76px;
+      max-height: calc(100% - 96px);
+    }
+    .main.history-open:has(> .document-find:not(.leaving)) .history-panel {
+      top: calc(84px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 104px - var(--find-bar-height, 0px));
+    }
+    .focus-mode
+      .main.history-open:has(> .document-find:not(.leaving))
+      .history-panel {
+      top: calc(68px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
+    }
+  }
+  @media (max-width: 759px) {
+    .document-find input {
+      font-size: 16px;
+    }
+    /* On phones the find bar starts below the exit button, not under it. */
+    .focus-mode .main > .document-find {
+      margin-top: 60px;
+    }
+    /* It sits at the top there, so it comes down from above. */
+    .document-find {
+      --side-from: 0 -16px;
+    }
+  }
+
+  .file-recovery {
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .file-recovery summary {
+    padding: 9px 10px;
+    cursor: pointer;
+  }
+  .file-recovery[open] {
+    max-height: 190px;
+    overflow: auto;
+    background: var(--muted);
+  }
+  .file-recovery button {
+    font-size: 11px;
+  }
+  .error-banner > button:not(.icon-button) {
+    white-space: nowrap;
+    border: 1px solid color-mix(in srgb, var(--destructive) 45%, transparent);
+    border-radius: 4px;
+    padding: 5px 8px;
+  }
+}
+
+@layer components {
+  .tree-row > .icon-button[data-state="open"] {
+    opacity: 1;
+  }
+  .search-result-document {
+    height: auto;
+    align-items: flex-start;
+    justify-content: flex-start;
+    white-space: normal;
+  }
+}
+@layer components {
+  .tiptap ul {
+    list-style-type: disc;
+  }
+  .tiptap ul ul {
+    list-style-type: circle;
+  }
+  .tiptap ol {
+    list-style-type: decimal;
+  }
+}
+
+/* Unlayered on purpose: these narrow-screen overrides must beat the shadcn
+   size utilities on the toolbar buttons. */
+@media (max-width: 759px) {
+  .formatbar .icon-button {
+    width: 29px;
+  }
+  /* Undo and redo stay on the keyboard and system gestures; the panel keeps
+     the formatting a writer reaches for. */
+  .formatbar .history-control {
+    display: none;
+  }
+}
+
+/* Unlayered on purpose: the row carries the hover, so the actions button
+   inside it doesn't draw a second box over the shadcn ghost hover. */
+.tree-row > .icon-button:hover,
+.tree-row > .icon-button[data-state="open"] {
+  background: transparent;
+  color: var(--sidebar-foreground);
+}
+.tree-name:hover {
+  background: transparent;
+}
+@media (max-width: 759px) {
+  .document-status .word-count {
+    display: none;
+  }
+}
+/* Without hover (touch screens), row actions stay visible. */
+@media (hover: none) {
+  .tree-row > .icon-button {
+    opacity: 1;
+  }
+}
+/* The clear button keeps the search field at its resting height. */
+.file-search .icon-button {
+  width: 16px;
+  height: 16px;
+}
+
+/* Section navigator: one mark per heading at the left edge of the page. */
+.section-nav {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100% - 160px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.section-mark {
+  display: flex;
+  align-items: center;
+  width: 40px;
+  height: 11px;
+  padding: 0 8px;
+  cursor: pointer;
+  outline: 0;
+}
+.section-mark > span {
+  display: block;
+  height: 2px;
+  /* Drawn at the hover length and scaled down, so hovering moves no layout. */
+  width: 24px;
+  border-radius: 1px;
+  transform: scaleX(calc(16 / 24));
+  transform-origin: left center;
+  /* Field-border color: derived to 3:1 on the page, like other controls. */
+  background: var(--input);
+  transition:
+    transform var(--motion-fast) var(--motion-ease),
+    background-color var(--motion-fast) var(--motion-ease);
+}
+.section-mark[data-depth="1"] > span {
+  transform: scaleX(calc(11 / 24));
+}
+.section-mark[data-depth="2"] > span {
+  transform: scaleX(calc(7 / 24));
+}
+.section-mark[aria-current] > span {
+  background: var(--muted-foreground);
+}
+.section-mark:hover > span,
+.section-mark:focus-visible > span {
+  transform: none;
+  background: var(--foreground);
+}
+@media (max-width: 759px) {
+  .section-nav {
+    display: none;
+  }
+}
+
+/* Version history: a floating panel over the writing area, and a read-only
+   preview with a banner. Colors come from the theme tokens. */
+@layer components {
+  .history-panel {
+    position: absolute;
+    top: 64px;
+    right: 16px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+    max-height: calc(100% - 84px);
+    /* Only the list shrinks to make room; when even that isn't enough (a
+       form on a short screen), the panel scrolls instead of letting the
+       form's buttons hang out of the box. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow:
+      0 1px 2px #2832220d,
+      0 12px 40px #28322224;
+    font-size: 13px;
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 8px 6px 14px;
+  }
+  .history-header h2 {
+    font-size: 13px;
+    font-weight: 600;
+    outline: none;
+  }
+  .history-save {
+    padding: 10px 12px 2px;
+  }
+  .history-form {
+    display: grid;
+    gap: 10px;
+    margin: 10px 8px 4px;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--muted);
+  }
+  .history-form input,
+  .history-form textarea {
+    background: var(--popover);
+  }
+  .history-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px 10px;
+    border-bottom: 1px solid var(--border);
+  }
+  .history-toggle label {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .history-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 4px 6px 10px;
+    list-style: none;
+  }
+  .history-list ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .history-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    border-radius: 7px;
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  .history-row:hover {
+    background: var(--muted);
+  }
+  .history-row.selected {
+    background: var(--accent);
+  }
+  /* A rail marks where each version sits on the timeline. */
+  .history-row::before,
+  .history-group-trigger::before {
+    content: "";
+    position: absolute;
+    left: 13px;
+    top: 15px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted-foreground);
+    opacity: 0.5;
+  }
+  .history-row.named::before,
+  .history-row.current::before {
+    width: 9px;
+    height: 9px;
+    left: 12px;
+    top: 14px;
+    background: var(--primary);
+    opacity: 1;
+  }
+  .history-row.nested::before {
+    left: 29px;
+    width: 5px;
+    height: 5px;
+    top: 16px;
+  }
+  .history-row-main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+    padding: 8px 4px 8px 32px;
+    text-align: left;
+    border-radius: 7px;
+  }
+  .history-row.nested .history-row-main {
+    padding-left: 44px;
+  }
+  .history-row-title {
+    overflow-wrap: anywhere;
+    color: var(--muted-foreground);
+  }
+  .history-row.named .history-row-title,
+  .history-row.current .history-row-title {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .history-row-meta,
+  .history-row-description {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .history-row-description {
+    color: var(--foreground);
+    opacity: 0.85;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .history-notice:empty {
+    display: none;
+  }
+  .history-notice {
+    margin: 0 12px 8px;
+    padding: 7px 10px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    color: var(--foreground);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .history-form-hint {
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .history-confirm {
+    display: grid;
+    gap: 8px;
+    margin: 4px 2px;
+    padding: 10px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--destructive) 8%, transparent);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .history-row-menu {
+    margin: 4px 2px 0 0;
+    opacity: 0;
+    color: var(--muted-foreground);
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .history-row:hover .history-row-menu,
+  .history-row:focus-within .history-row-menu,
+  .history-row-menu[data-state="open"] {
+    opacity: 1;
+  }
+  .history-group {
+    position: relative;
+  }
+  .history-group-trigger {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 7px 4px 7px 28px;
+    border-radius: 7px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .history-group-trigger::before {
+    display: none;
+  }
+  .history-group-trigger:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .history-row-main:focus-visible,
+  .history-group-trigger:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .history-empty {
+    padding: 4px 14px 14px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .version-banner {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: calc(100% - 24px);
+    max-width: 760px;
+    margin: 8px auto 0;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+    font-size: 13px;
+  }
+  .version-banner-title {
+    flex: 1 1 160px;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    outline: none;
+  }
+  .version-banner-title > span {
+    color: var(--muted-foreground);
+  }
+  .version-banner-title > strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .version-banner-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .version-document {
+    padding-top: 36px;
+  }
+  .version-document .tiptap {
+    outline: none;
+  }
+  /* Changes are shown in the Markdown itself, so in a code face. */
+  .version-diff {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0;
+    font: 15px/1.75 var(--font-source);
+  }
+  /* A replaced word reads as two words, not one run-together one. */
+  .version-diff del + ins,
+  .version-diff ins + del {
+    margin-left: 3px;
+  }
+  .version-diff ins,
+  .version-legend ins {
+    border-radius: 2px;
+    /* Theme colors whose contrast Settings checks: the hover fill under the
+       text (and the error banner below), and an underline that stands out
+       from the page, which forced colors keep too. */
+    background: var(--accent);
+    text-decoration: underline 2px var(--accent-visible);
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: none;
+  }
+  .version-diff del,
+  .version-legend del {
+    border-radius: 2px;
+    color: var(--destructive);
+    background: var(--error-surface);
+    text-decoration-thickness: 1px;
+  }
+  .version-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0 0 20px;
+    font-size: 12px;
+  }
+  .version-legend > span {
+    color: var(--muted-foreground);
+  }
+  .version-legend ins,
+  .version-legend del {
+    padding: 1px 5px;
+    text-decoration: none;
+  }
+
+  /* On wider screens the writing makes room for the panel instead of
+     sliding under it. */
+  @media (min-width: 760px) {
+    /* Below the exit button, as find is. */
+    .focus-mode .history-panel {
+      top: 60px;
+      max-height: calc(100% - 80px);
+    }
+    /* The text and the formatting bar centre between the sidebar (or the
+       window edge) and the right-hand column (version history, find, or
+       both), which takes the right 316px: a fixed 158px slide, as a
+       transform that glides. The even gaps on each side shrink from the
+       usual gutter to 24px before any line re-wraps; only a window narrower
+       than that makes the text itself narrower. */
+    .history-open,
+    .main:has(> .document-find:not(.leaving)) {
+      --history-area: calc(100cqw - 316px);
+    }
+    .history-open .document-scroll > *,
+    .main:has(> .document-find:not(.leaving)) .document-scroll > * {
+      transform: translateX(-158px);
+    }
+    .history-open .document,
+    .main:has(> .document-find:not(.leaving)) .document {
+      padding-inline: calc(
+        (
+            min(100cqw, var(--writing-width) + 2 * var(--document-gutter)) -
+              min(var(--writing-width), var(--history-area) - 48px)
+          ) /
+          2
+      );
+    }
+    .history-open .formatbar,
+    .main:has(> .document-find:not(.leaving)) .formatbar {
+      /* Never past the left edge on a narrow window. */
+      transform: translateX(
+        calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
+      );
+    }
+    /* The preview banner centres in the same space. */
+    .history-open .version-banner {
+      --banner-width: min(760px, var(--history-area) - 24px);
+      transform: none;
+      max-width: none;
+      width: var(--banner-width);
+      margin-left: calc((var(--history-area) - var(--banner-width)) / 2);
+    }
+  }
+  @media (max-width: 759px) {
+    /* On phones the panel docks at the bottom, above the formatting bar. */
+    .history-panel {
+      --side-from: 0 24px;
+      top: auto;
+      left: 8px;
+      right: 8px;
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      width: auto;
+      max-height: min(60dvh, calc(100% - 80px));
+    }
+    /* While a version is open, the panel gives the text most of the screen,
+       and the text can scroll out from under it. */
+    .history-panel.previewing {
+      max-height: 36dvh;
+    }
+    /* Naming a version needs the panel's usual room, preview or not. */
+    .history-panel.previewing:has(.history-form) {
+      max-height: min(60dvh, calc(100% - 80px));
+    }
+    .history-open .document {
+      padding-bottom: 62dvh;
+    }
+    /* Closing the panel at the end of a text gives the space back gently,
+       so the text glides down instead of dropping. No line moves, so this
+       stays cheap. */
+    .document {
+      transition:
+        transform var(--motion-base) var(--motion-ease),
+        padding-bottom var(--motion-base) var(--motion-ease);
+    }
+    .history-row-menu {
+      opacity: 1;
+    }
+    .version-banner {
+      width: calc(100% - 16px);
+      margin: 6px 8px 0;
+      padding: 4px 4px 4px 10px;
+      gap: 4px;
+    }
+    /* In focus mode the banner spans the screen, so it keeps below the exit
+       button, even while the text scrolls. */
+    .focus-mode .version-banner {
+      top: 60px;
+      margin-top: 60px;
+    }
+    .version-document {
+      padding-top: 24px;
+    }
+  }
+  @media (hover: none) {
+    .history-row-menu {
+      opacity: 1;
+    }
+  }
+}
+
+/* Forced colors: the section marks are drawn with backgrounds, which the
+   system would paint as canvas. */
+@media (forced-colors: active) {
+  .section-mark > span {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .section-mark[aria-current] > span,
+  .section-mark:hover > span,
+  .section-mark:focus-visible > span {
+    background: Highlight;
+  }
+  .section-mark:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+/* Forced colors: selected table cells use the system selection colors. */
+@media (forced-colors: active) {
+  .tiptap .selectedCell {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  /* forced-color-adjust: none reaches the content too: links and code take
+     the selection colors as well. */
+  .tiptap .selectedCell * {
+    background: transparent;
+    color: HighlightText;
+  }
+}
+
+/* The Writing settings preview follows the editor's text size, which phones
+   show a little smaller. */
+.writing-preview {
+  font-size: var(--writing-size);
+}
+@media (max-width: 759px) {
+  .writing-preview {
+    font-size: calc(var(--writing-size) * 0.9);
+  }
+}
+
+/* Settings sits at the bottom of the file list. */
+.sidebar-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  margin: 0 -11px;
+  padding: 8px 11px calc(8px + env(safe-area-inset-bottom, 0px));
+}
+.sidebar-settings {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  height: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--sidebar-foreground);
+}
+.sidebar-settings:hover {
+  background: var(--sidebar-row-hover);
+}
+
+/* The right-hand panels and cards (find, version history, the comment list
+   and the comment card beside the text) fade in as they slide in from the
+   right, and fade out as they slide back. On phones, where they dock at the
+   top or bottom, each sets --side-from to come from its own edge. Reduced
+   motion keeps only the fade. */
+@keyframes side-in {
+  from {
+    opacity: 0;
+    translate: var(--side-from, 32px 0);
+  }
+}
+@keyframes side-out {
+  to {
+    opacity: 0;
+    translate: var(--side-from, 32px 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @keyframes side-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes side-out {
+    to {
+      opacity: 0;
+    }
+  }
+}
+
+/* Closing, the right-hand panels go back the way they came, a little
+   faster; while they do, nothing in them can be used (they are inert). */
+.document-find.leaving,
+.history-panel.leaving {
+  animation: side-out var(--motion-base) var(--motion-ease-exit) both;
+  pointer-events: none;
+}
+
+/* Small surfaces the app mounts itself (the comment button) arrive like the
+   menus and dialogs do: a short fade with a few pixels of travel. Reduced
+   motion sets the travel to zero. */
+@keyframes margin-surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--motion-shift, -4px));
+  }
+}
+
+/* The text style picker in the formatting bar has no border, so it shows
+   the same keyboard ring as the buttons beside it. */
+.formatbar [data-slot="select-trigger"]:focus-visible {
+  box-shadow: none;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* On phones the file list opens in a sheet, and the sidebar simply fills
+   it. The older fixed-position phone layout made it jump to the full screen
+   width as soon as the sheet finished sliding in. */
+@media (max-width: 759px) {
+  [data-slot="sheet-content"] > .sidebar {
+    position: static;
+    width: 100%;
+    box-shadow: none;
+  }
+}
+
+/* A dialog (Panel.tsx): a title, a search or another field as its first row,
+   what follows it, which scrolls, and a footer. Its top edge stays put, and
+   only its bottom edge moves, down to just above the bottom of the window or the
+   on-screen keyboard (visibleArea.ts). Outside the layers, to win over the
+   dialog's and the list's own classes; :where() keeps these rules easy to
+   override from custom CSS. */
+.dialog-panel {
+  --panel-gap: min(12vh, 6rem);
+  --panel-inset: 16px;
+  --panel-row: 56px;
+  --panel-foot: 51px;
+  --panel-height: calc(
+    var(--visible-height, 100dvh) - var(--panel-gap) - 0.5rem
+  );
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  top: calc(var(--visible-top, 0px) + var(--panel-gap));
+  max-width: min(36rem, calc(100% - 2rem));
+  max-height: var(--panel-height);
+  padding: 0;
+  overflow: hidden;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  translate: -50% 0;
+  transform-origin: top;
+}
+/* The list gives way first when there is less room, but keeps space for the
+   search and one file, unless that would push the buttons out. */
+:where(.dialog-panel) [data-slot="command"] {
+  flex: 0 1000 auto;
+  height: auto;
+  min-height: min(
+    calc(var(--panel-row) + 52px),
+    calc(var(--panel-height) - var(--panel-foot))
+  );
+  border-radius: 0;
+}
+:where(.dialog-panel) [data-slot="command-input-wrapper"],
+.panel-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: var(--panel-row);
+  padding: 0 var(--panel-end, var(--panel-inset)) 0 var(--panel-inset);
+  border: 0;
+  color: var(--muted-foreground);
+}
+.panel-title {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-height: var(--panel-row);
+  padding: 6px var(--panel-end, var(--panel-inset)) 6px var(--panel-inset);
+}
+.panel-body {
+  display: grid;
+  gap: 16px;
+  min-height: 0;
+  padding: 4px var(--panel-inset) 16px;
+  overflow-y: auto;
+  font-size: 14px;
+}
+.panel-hint {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+.panel-error {
+  color: var(--destructive);
+  font-size: 13px;
+}
+:where(.dialog-panel) [data-slot="command-input"],
+.panel-search input {
+  flex: 1;
+  height: 100%;
+  padding: 0;
+  font-size: 16px;
+  color: var(--foreground);
+}
+:where(.dialog-panel) [data-slot="command-list"] {
+  max-height: 24rem;
+  padding-bottom: 8px;
+}
+:where(.dialog-panel) [cmdk-group] {
+  padding: 0 8px;
+}
+:where(.dialog-panel) [cmdk-group-heading] {
+  padding: 4px 8px 6px;
+}
+:where(.dialog-panel) [cmdk-item] {
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+:where(.dialog-panel) [data-unchosen] [cmdk-item]:hover {
+  background: var(--accent);
+}
+:where(.dialog-panel) [cmdk-item] small {
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.panel-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.panel-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 0;
+  padding: 12px var(--panel-inset);
+  border-top: 1px solid var(--border);
+  overflow-y: auto;
+}
+.panel-fields > .panel-error {
+  grid-column: 1 / -1;
+}
+.dialog-panel > .panel-error {
+  flex: none;
+  padding: 0 var(--panel-inset) 12px;
+}
+.panel-footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 8px var(--panel-inset);
+  border-top: 1px solid var(--border);
+}
+/* Enter does nothing until something is chosen. */
+.dialog-panel:not(:has([cmdk-item][aria-selected="true"]:not([data-none])))
+  .panel-key-select {
+  display: none;
+}
+.panel-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-right: auto;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+.panel-keys > span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.panel-keys kbd {
+  min-width: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: center;
+}
+.panel-close {
+  display: none;
+}
+/* Without those keys (touch), or the room for them, there is a close button
+   in the first row instead. Placed by the panel, so it is there even while
+   a list loads. */
+@media (pointer: coarse), (max-width: 639px), (max-height: 500px) {
+  .panel-keys,
+  .panel-footer.keys-only {
+    display: none;
+  }
+  .dialog-panel:has(> .panel-close) {
+    --panel-end: 50px;
+  }
+  .panel-close {
+    position: absolute;
+    top: calc((var(--panel-row) - 32px) / 2);
+    right: 10px;
+    z-index: 1;
+    display: inline-flex;
+  }
+}
+/* iOS zooms in on smaller fields, which would move the panel. */
+@media (pointer: coarse) {
+  :where(.dialog-panel) input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 639px), (max-height: 500px) {
+  .dialog-panel {
+    --panel-gap: 1rem;
+  }
+}
+/* A phone on its side: with the keyboard up too, little height is left, and
+   the search, a result and the buttons must still fit. */
+@media (max-height: 500px) {
+  .dialog-panel {
+    --panel-gap: 0.5rem;
+    --panel-row: 42px;
+    --panel-foot: 43px;
+  }
+  :where(.dialog-panel) [cmdk-group-heading] {
+    display: none;
+  }
+  /* The link's fields and buttons share one row, named by placeholders;
+     their labels stay for screen readers. */
+  .panel-body {
+    gap: 12px;
+    padding-bottom: 8px;
+  }
+  .panel-link {
+    flex-direction: row;
+    min-height: 41px;
+    border-top: 1px solid var(--border);
+  }
+  .panel-link > * {
+    border: 0;
+  }
+  .panel-fields {
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding-block: 4px;
+    padding-right: 0;
+  }
+  .panel-fields label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .panel-fields input {
+    height: 32px;
+  }
+  .panel-link .panel-footer {
+    flex-wrap: nowrap;
+    align-self: flex-start;
+  }
+  .panel-footer {
+    padding-block: 4px;
+  }
+}

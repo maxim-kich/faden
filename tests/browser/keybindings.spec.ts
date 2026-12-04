@@ -1,0 +1,206 @@
+import { test, expect, type Page } from "./test";
+import { appOnMac, waitForSave } from "./helpers";
+
+/** How the app shows keys: ⌘⇧L on a Mac, Ctrl+Shift+L elsewhere. */
+let mac = false;
+const label = (keys: string) =>
+  mac
+    ? keys.replace("Mod+", "⌘").replace("Alt+", "⌥").replace("Shift+", "⇧")
+    : keys.replace("Mod+", "Ctrl+");
+
+async function start(page: Page) {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  mac = await appOnMac(page);
+}
+async function openKeybindings(page: Page) {
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("tab", { name: "Keybindings" }).click();
+  return dialog;
+}
+const row = (page: Page, command: string) =>
+  page.locator(`[data-keybinding="${command}"]`);
+const pill = (page: Page, command: string) =>
+  row(page, command).getByRole("button", { name: /^Change shortcut for/ });
+const field = (page: Page, command: string) =>
+  row(page, command).getByRole("textbox", { name: /^New shortcut for/ });
+async function closeSettings(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("button", { name: "Close settings" }).last().click();
+  await expect(dialog).toHaveCount(0);
+}
+const findBar = (page: Page) =>
+  page.getByRole("form", { name: "Find and replace" });
+
+test("a recorded shortcut saves, works at once and after a reload, and shows in menus; Esc cancels", async ({
+  page,
+}) => {
+  await start(page);
+  const dialog = await openKeybindings(page);
+  // The shortcuts moved here from About.
+  await expect(pill(page, "replace")).toHaveText(mac ? "⌘⌥F" : "Ctrl+H");
+
+  // Esc cancels recording and leaves Settings open.
+  await pill(page, "replace").click();
+  await expect(field(page, "replace")).toBeFocused();
+  await expect(field(page, "replace")).toHaveAttribute(
+    "placeholder",
+    "Press shortcut",
+  );
+  await page.keyboard.press("Escape");
+  await expect(field(page, "replace")).toHaveCount(0);
+  await expect(pill(page, "replace")).toBeFocused();
+  await expect(dialog).toBeVisible();
+
+  // A modifier on its own doesn't end recording; the combination does.
+  await pill(page, "replace").click();
+  await page.keyboard.down("Shift");
+  await page.keyboard.up("Shift");
+  await expect(field(page, "replace")).toHaveAttribute(
+    "placeholder",
+    "Press shortcut",
+  );
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(field(page, "replace")).toHaveValue(label("Mod+J"));
+  // Nothing is saved until Save.
+  await expect(row(page, "replace").getByText("Custom")).toHaveCount(0);
+  await row(page, "replace").getByRole("button", { name: "Save" }).click();
+  await expect(pill(page, "replace")).toHaveText(label("Mod+J"));
+  await expect(pill(page, "replace")).toBeFocused();
+  await expect(row(page, "replace").getByText("Custom")).toBeVisible();
+
+  // It works at once; menus show no shortcuts.
+  await closeSettings(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(findBar(page)).toBeVisible();
+  await expect(
+    page.getByRole("textbox", { name: "Replace with", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(findBar(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "File menu" }).click();
+  await expect(page.getByRole("menuitem", { name: /^Find/ })).toHaveText(
+    "Find",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // And after a reload.
+  await waitForSave(page);
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await openKeybindings(page);
+  await expect(pill(page, "replace")).toHaveText(label("Mod+J"));
+  await closeSettings(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+j");
+  await expect(findBar(page)).toBeVisible();
+});
+
+test("keys another command uses swap, refused keys can't be saved, and changed rows reset", async ({
+  page,
+}) => {
+  await start(page);
+  const dialog = await openKeybindings(page);
+  const typewriterKeys = label("Mod+Shift+L");
+  const quickOpenKeys = label("Mod+O");
+  await expect(pill(page, "typewriter")).toHaveText(typewriterKeys);
+  // No row menu, and nothing to reset yet.
+  await expect(dialog.getByRole("button", { name: /^More for/ })).toHaveCount(
+    0,
+  );
+  await expect(
+    dialog.getByRole("button", { name: /to its default$/ }),
+  ).toHaveCount(0);
+
+  // Typewriter mode's keys, given to Go to file, swap with its ⌘O.
+  await pill(page, "quickOpen").click();
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await expect(row(page, "quickOpen").getByRole("status")).toHaveText(
+    `${typewriterKeys} is the shortcut for Typewriter mode. Saving swaps them: Typewriter mode gets ${quickOpenKeys}.`,
+  );
+  await row(page, "quickOpen").getByRole("button", { name: "Save" }).click();
+  await expect(pill(page, "quickOpen")).toHaveText(typewriterKeys);
+  await expect(pill(page, "typewriter")).toHaveText(quickOpenKeys);
+  await expect(row(page, "quickOpen").getByText("Custom")).toBeVisible();
+  await expect(row(page, "typewriter").getByText("Custom")).toBeVisible();
+
+  // The editor's own keys and keys that type are refused.
+  await pill(page, "link").click();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(row(page, "link").getByRole("status")).toContainText(
+    `The editor uses ${label("Mod+B")} for bold.`,
+  );
+  const save = row(page, "link").getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("j");
+  await expect(row(page, "link").getByRole("status")).toContainText(
+    "types or moves the caret",
+  );
+  await expect(save).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(pill(page, "link")).toHaveText(label("Mod+K"));
+  await expect(dialog).toBeVisible();
+
+  // Both swapped shortcuts work at once.
+  await closeSettings(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await expect(
+    page.getByRole("combobox", { name: "Find file", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+
+  // Resetting one swaps the keys back, so both are defaults again.
+  await openKeybindings(page);
+  const reset = row(page, "typewriter").getByRole("button", {
+    name: "Reset Typewriter mode to its default",
+  });
+  await reset.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    `Reset to ${typewriterKeys}`,
+  );
+  await reset.click();
+  await expect(pill(page, "typewriter")).toHaveText(typewriterKeys);
+  await expect(pill(page, "typewriter")).toBeFocused();
+  await expect(pill(page, "quickOpen")).toHaveText(quickOpenKeys);
+  await expect(dialog.getByText("Custom", { exact: true })).toHaveCount(0);
+
+  // Reset all brings back every default.
+  await pill(page, "focusMode").click();
+  await page.keyboard.press("ControlOrMeta+j");
+  await row(page, "focusMode").getByRole("button", { name: "Save" }).click();
+  await expect(pill(page, "focusMode")).toHaveText(label("Mod+J"));
+  await dialog.getByRole("button", { name: "Reset all" }).click();
+  await expect(pill(page, "focusMode")).toHaveText(label("Mod+Shift+F"));
+  await expect(dialog.getByText("Custom", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Reset all" })).toHaveCount(
+    0,
+  );
+
+  // Search narrows the list; Esc clears it first, then closes Settings.
+  const search = dialog.getByRole("searchbox", { name: "Search keybindings" });
+  await search.fill("typewriter");
+  await expect(dialog.locator("[data-keybinding]")).toHaveCount(1);
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("[data-keybinding]")).not.toHaveCount(1);
+  await search.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // The defaults work again.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.getByRole("button", { name: /Exit focus/ })).toBeVisible();
+});

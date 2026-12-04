@@ -1,0 +1,98 @@
+@layer components {
+  .update-notice {
+    position: fixed;
+    z-index: 40;
+    left: 50%;
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    max-width: calc(100vw - 32px);
+    padding: 4px 4px 4px 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 6px 24px -12px rgb(0 0 0 / 0.25);
+    font-size: 12px;
+    line-height: 1.4;
+    animation: update-notice-in 240ms ease-out both;
+  }
+  .update-notice-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .update-notice-action {
+    margin-left: 6px;
+    border-radius: 999px;
+    font-weight: 500;
+  }
+  .update-notice-dismiss {
+    border-radius: 999px;
+    color: var(--muted-foreground);
+  }
+  .offline-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--muted-foreground);
+  }
+  @keyframes update-notice-in {
+    from {
+      opacity: 0;
+      translate: -50% 6px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .update-notice {
+      animation: none;
+    }
+  }
+  @media print {
+    .update-notice {
+      display: none;
+    }
+  }
+}
+
+/* The update button beside Writing statistics, in the same colour as it, so
+   it is as readable as its neighbours in any theme, with a dot to mark it as
+   new. Outside the layers, like the Settings row, so the button's own styles
+   give way. */
+.sidebar-footer {
+  position: relative;
+}
+.sidebar-update.sidebar-update {
+  position: relative;
+  flex-shrink: 0;
+  color: var(--sidebar-foreground);
+}
+.sidebar-update.sidebar-update:hover {
+  background: var(--sidebar-row-hover);
+}
+.sidebar-update::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sidebar-foreground);
+}
+/* Shown above the row when the writing couldn't be saved first. */
+.sidebar-update-note {
+  position: absolute;
+  left: 11px;
+  right: 11px;
+  bottom: 100%;
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  background: var(--sidebar);
+  font-size: 12px;
+  color: var(--muted-foreground);
+}

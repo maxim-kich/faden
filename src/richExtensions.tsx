@@ -1,0 +1,109 @@
+import { Button } from "./components/ui/button";
+import { createContext, useContext, useState } from "react";
+import { Editor, mergeAttributes } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { Markdown } from "@tiptap/markdown";
+import { TableKit } from "@tiptap/extension-table";
+import Image from "@tiptap/extension-image";
+import Link from "@tiptap/extension-link";
+import {
+  NodeViewWrapper,
+  ReactNodeViewRenderer,
+  type NodeViewProps,
+} from "@tiptap/react";
+
+export const ImagePermission = createContext({ all: false, loadAll: () => {} });
+function ImageView({ node }: NodeViewProps) {
+  const { all, loadAll } = useContext(ImagePermission);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const src = String(node.attrs.src || "");
+  let host = "Unavailable image",
+    allowed = false;
+  try {
+    const url = new URL(src);
+    allowed = ["https:", "http:"].includes(url.protocol);
+    host = url.host;
+  } catch {
+    /* Relative images remain portable in Markdown; browser has no file grant. */
+  }
+  return (
+    <NodeViewWrapper className="document-image" contentEditable={false}>
+      {allowed && (loadedSrc === src || all) ? (
+        <img
+          src={src}
+          alt={node.attrs.alt || ""}
+          title={node.attrs.title || undefined}
+        />
+      ) : (
+        <div className="image-placeholder">
+          <span>{node.attrs.alt || "Image"}</span>
+          <small>{host}</small>
+          {allowed ? (
+            <div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setLoadedSrc(src)}
+              >
+                Load image
+              </Button>
+              <Button variant="ghost" size="sm" onClick={loadAll}>
+                Load all for this document
+              </Button>
+            </div>
+          ) : (
+            <small>Image address retained in Markdown.</small>
+          )}
+        </div>
+      )}
+    </NodeViewWrapper>
+  );
+}
+export const SafeImage = Image.extend({
+  parseHTML() {
+    return [
+      {
+        tag: "span[data-image-src]",
+        getAttrs: (element) => ({
+          src: element.getAttribute("data-image-src"),
+        }),
+      },
+      ...(this.parent?.() || []),
+    ];
+  },
+  renderHTML({ HTMLAttributes }) {
+    // Serialization and offscreen conversion must never fetch remote resources.
+    const { src, ...attrs } = HTMLAttributes;
+    return [
+      "span",
+      mergeAttributes(attrs, { "data-image-src": src }),
+      String(attrs.alt || "Image"),
+    ];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(ImageView);
+  },
+});
+export function baseExtensions() {
+  return [
+    StarterKit.configure({
+      heading: { levels: [1, 2, 3, 4, 5, 6] },
+      link: false,
+    }),
+    // Typing after a link continues as plain text instead of growing the link.
+    Link.extend({ inclusive: () => false }).configure({ openOnClick: false }),
+    Markdown,
+    TableKit,
+    SafeImage,
+  ];
+}
+export function convertedMarkdown(markdown: string) {
+  const editor = new Editor({
+    extensions: baseExtensions(),
+    content: markdown,
+    contentType: "markdown",
+  });
+  const result = editor.getMarkdown();
+  editor.destroy();
+  return result;
+}

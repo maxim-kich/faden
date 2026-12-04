@@ -1,0 +1,63 @@
+{
+  "src/App.tsx": {
+    "faden/one-place-for-platform": {
+      "count": 1
+    },
+    "faden/ui-not-storage": {
+      "count": 2
+    }
+  },
+  "src/ExportDialog.tsx": {
+    "faden/one-place-for-platform": {
+      "count": 2
+    }
+  },
+  "src/applyAppearance.ts": {
+    "faden/one-place-for-platform": {
+      "count": 4
+    }
+  },
+  "src/flags.ts": {
+    "faden/one-place-for-platform": {
+      "count": 4
+    }
+  },
+  "src/keybindings.ts": {
+    "faden/core-is-pure": {
+      "count": 2
+    }
+  },
+  "src/projectReplace.ts": {
+    "faden/core-is-pure": {
+      "count": 1
+    }
+  },
+  "src/settings/StorageSettings.tsx": {
+    "faden/ui-not-storage": {
+      "count": 3
+    }
+  },
+  "src/storage/split.ts": {
+    "faden/core-is-pure": {
+      "count": 1
+    }
+  },
+  "src/store/saved.ts": {
+    "faden/core-is-pure": {
+      "count": 3
+    },
+    "faden/one-place-for-platform": {
+      "count": 2
+    }
+  },
+  "src/versions.ts": {
+    "faden/core-is-pure": {
+      "count": 1
+    }
+  },
+  "src/workspace.ts": {
+    "faden/one-place-for-platform": {
+      "count": 1
+    }
+  }
+}

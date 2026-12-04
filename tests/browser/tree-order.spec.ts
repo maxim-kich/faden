@@ -1,0 +1,509 @@
+import { test, expect, type Page } from "./test";
+async function createFile(page: Page, title: string) {
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill(title);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue(title);
+}
+const names = (page: Page) =>
+  page.locator("nav[aria-label=Documents] .tree-name > span");
+const row = (page: Page, name: string) =>
+  page.locator(".tree-row", {
+    has: page.locator(".tree-name > span", {
+      hasText: new RegExp(`^${name}$`),
+    }),
+  });
+// A closing menu still covers the tree for a moment.
+async function menuClosed(page: Page) {
+  await expect(page.locator("[data-slot=dropdown-menu-content]")).toHaveCount(
+    0,
+  );
+}
+async function saved(page: Page) {
+  await expect(page.locator(".save-indicator")).toHaveText("Saved", {
+    timeout: 15000,
+  });
+}
+
+test("files can be put in the writer's own order by drag or keyboard, and it lasts", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  for (const name of ["Chapter 2", "Chapter 3", "Chapter 1"])
+    await createFile(page, name);
+  await expect(names(page)).toHaveText([
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+    "Untitled",
+  ]);
+
+  // Dragging onto the upper edge of a row shows a line, then puts it there.
+  const target = row(page, "Chapter 1");
+  const box = (await target.boundingBox())!;
+  await row(page, "Untitled").hover();
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + 4, { steps: 4 });
+  await page.mouse.move(box.x + 40, box.y + 3, { steps: 2 });
+  await expect(target).toHaveClass(/drop-before/);
+  await page.mouse.up();
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+  ]);
+  await expect(page.locator(".drop-before, .drop-after")).toHaveCount(0);
+  // Reloading also clears the drag WebKit's test driver leaves behind.
+  await saved(page);
+  await page.reload();
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Chapter 1",
+    "Chapter 2",
+    "Chapter 3",
+  ]);
+
+  // Alt+↓ moves the focused file one place down and keeps it focused.
+  const chapter3 = page.getByRole("button", { name: "Chapter 3", exact: true });
+  await page
+    .getByRole("button", { name: "Chapter 1", exact: true })
+    .press("Alt+ArrowDown");
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Chapter 2",
+    "Chapter 1",
+    "Chapter 3",
+  ]);
+  await expect(
+    page.getByRole("button", { name: "Chapter 1", exact: true }),
+  ).toBeFocused();
+  // The row menu's Move up does the same.
+  await page
+    .getByRole("button", { name: "File actions: Chapter 3", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: /^Move up/ }).click();
+  await menuClosed(page);
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Chapter 2",
+    "Chapter 3",
+    "Chapter 1",
+  ]);
+  await expect(chapter3).toBeVisible();
+
+  await saved(page);
+  await page.reload();
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Chapter 2",
+    "Chapter 3",
+    "Chapter 1",
+  ]);
+
+  // Renaming keeps the place; Sort A–Z goes back to alphabetical.
+  await page.getByRole("button", { name: "Chapter 2", exact: true }).click();
+  const title = page.getByRole("textbox", {
+    name: "Document title",
+    exact: true,
+  });
+  await title.fill("Zebra");
+  await title.press("Tab");
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Zebra",
+    "Chapter 3",
+    "Chapter 1",
+  ]);
+  await page
+    .getByRole("button", { name: "File actions: Zebra", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Sort A–Z", exact: true }).click();
+  await menuClosed(page);
+  await expect(names(page)).toHaveText([
+    "Chapter 1",
+    "Chapter 3",
+    "Untitled",
+    "Zebra",
+  ]);
+  await page
+    .getByRole("button", { name: "File actions: Zebra", exact: true })
+    .click();
+  await expect(
+    page.getByRole("menuitem", { name: "Sort A–Z", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("menuitem", { name: /^Move down/ }),
+  ).toBeDisabled();
+});
+
+test("a folder dragged between files keeps its contents and lands in place", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await createFile(page, "Afterword");
+  await page.getByRole("button", { name: "New folder", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Part One");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Folder actions: Part One", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "New file", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill("Scene");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Scene");
+  await expect(names(page)).toHaveText([
+    "Part One",
+    "Scene",
+    "Afterword",
+    "Untitled",
+  ]);
+  // Below the last file: the folder moves after both files.
+  const target = row(page, "Untitled");
+  const box = (await target.boundingBox())!;
+  await row(page, "Part One").hover();
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + box.height - 4, { steps: 4 });
+  await page.mouse.move(box.x + 40, box.y + box.height - 3, { steps: 2 });
+  await expect(target).toHaveClass(/drop-after/);
+  await page.mouse.up();
+  await expect(names(page)).toHaveText([
+    "Afterword",
+    "Untitled",
+    "Part One",
+    "Scene",
+  ]);
+  await saved(page);
+  await page.reload();
+  await expect(names(page)).toHaveText([
+    "Afterword",
+    "Untitled",
+    "Part One",
+    "Scene",
+  ]);
+  // Renaming the folder in place keeps its spot.
+  await page
+    .getByRole("button", { name: "Folder actions: Part One", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Act I");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(names(page)).toHaveText([
+    "Afterword",
+    "Untitled",
+    "Act I",
+    "Scene",
+  ]);
+  await saved(page);
+  await page.reload();
+  await expect(names(page)).toHaveText([
+    "Afterword",
+    "Untitled",
+    "Act I",
+    "Scene",
+  ]);
+});
+
+test("replace in all files lists files in the tree's order", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  for (const name of ["Alpha", "Beta", "Gamma"]) {
+    await createFile(page, name);
+    await page.locator(".tiptap").fill(`Anna in ${name}.`);
+  }
+  await page
+    .getByRole("button", { name: "Gamma", exact: true })
+    .press("Alt+ArrowUp");
+  await page
+    .getByRole("button", { name: "Gamma", exact: true })
+    .press("Alt+ArrowUp");
+  await expect(names(page)).toHaveText(["Gamma", "Alpha", "Beta", "Untitled"]);
+  await page.keyboard.press("ControlOrMeta+Shift+h");
+  const dialog = page.getByRole("dialog", { name: "Replace in all files" });
+  await dialog.getByRole("textbox", { name: "Find in all files" }).fill("Anna");
+  await expect(dialog.locator(".project-replace-title")).toHaveText([
+    "Gamma",
+    "Alpha",
+    "Beta",
+  ]);
+});
+
+test("tree rows start under the search icon and step in 15px a level", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await page.getByRole("button", { name: "New folder", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Part/Inner");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const left = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().left);
+  const icon = (name: string) =>
+    left(
+      `.tree-row:has(.tree-name > span:text-is("${name}")) .tree-name > svg`,
+    );
+  const search = await left(".file-search svg");
+  expect(Math.abs((await icon("Part")) - search)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await icon("Untitled")) - search)).toBeLessThanOrEqual(1);
+  expect(Math.abs((await icon("Inner")) - search - 15)).toBeLessThanOrEqual(1);
+});
+
+test("folders are named and renamed by name alone, and moved with Move", async ({
+  page,
+}) => {
+  test.slow();
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  const field = dialog.getByRole("textbox", { name: "Folder name" });
+  const title = page.getByRole("textbox", { name: "Document title" });
+  const menu = async (label: string, item?: string) => {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    if (item)
+      await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  const button = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  const closed = () => expect(dialog).toHaveCount(0);
+  for (const name of ["Novel", "Archive"]) {
+    await menu("New folder");
+    await field.fill(name);
+    await button("Create").click();
+    await closed();
+  }
+  // The menus: short names, the same for files.
+  const items = page.getByRole("menuitem");
+  await menu("Folder actions: Novel");
+  await expect(items).toHaveText([
+    "New file",
+    "New folder",
+    "Rename",
+    "Move",
+    "Export…",
+    "Move up",
+    "Move down",
+    "Delete",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await menu("File actions: Untitled");
+  await expect(items).toHaveText([
+    "Rename",
+    "Move",
+    "Move up",
+    "Move down",
+    "Delete",
+  ]);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+
+  // A new folder in another asks only for its name.
+  await menu("Folder actions: Novel", "New folder");
+  await expect(field).toHaveValue("");
+  await expect(dialog).toContainText("New folder in “Novel”");
+  await field.fill("Drafts");
+  await page.keyboard.press("Enter");
+  await closed();
+  // So does a new file in it, and it lands there.
+  await menu("Folder actions: Novel/Drafts", "New file");
+  await dialog.getByRole("textbox", { name: "File name" }).fill("Scene");
+  await page.keyboard.press("Enter");
+  await closed();
+  await expect(title).toHaveAttribute("title", "Novel/Drafts/Scene.md");
+
+  // Renaming shows only the name, chosen, and can't move the folder.
+  await menu("Folder actions: Novel/Drafts", "Rename");
+  await expect(field).toHaveValue("Drafts");
+  await expect(field).toBeFocused();
+  await field.fill("Archive/Chapters");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Enter a folder name without slashes.",
+  );
+  await field.fill("Chapters");
+  await button("Rename").click();
+  await closed();
+  await expect(title).toHaveAttribute("title", "Novel/Chapters/Scene.md");
+  // A renamed folder is a new row too.
+  await expect(row(page, "Chapters").locator(".tree-name")).toBeFocused();
+
+  // A folder can't move into itself, what is inside it, or where it is.
+  const options = dialog.getByRole("option");
+  const names = () => options.locator("span.block").allTextContents();
+  await menu("Folder actions: Novel", "Move");
+  await expect(
+    dialog.getByRole("combobox", { name: "Find a folder" }),
+  ).toBeFocused();
+  await expect.poll(names).toEqual(["Archive"]);
+  // Enter does nothing until a folder is chosen, and isn't offered.
+  const enter = dialog.locator(".panel-key-select");
+  await expect(enter).toBeHidden();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await closed();
+  const archive = row(page, "Archive").locator(".tree-name");
+  await archive.click();
+  await expect(archive).toHaveAttribute("aria-expanded", "false");
+  await menu("Folder actions: Novel/Chapters", "Move");
+  await expect.poll(names).toEqual(["Top level", "Archive"]);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("option", { selected: true })).toContainText(
+    "Archive",
+  );
+  await expect(enter).toBeVisible();
+  await page.keyboard.press("Enter");
+  await closed();
+  await expect(title).toHaveAttribute("title", "Archive/Chapters/Scene.md");
+  // Its menu button is gone; focus goes to the folder in its new place,
+  // which opens if it was closed.
+  await expect(archive).toHaveAttribute("aria-expanded", "true");
+  await expect(row(page, "Chapters").locator(".tree-name")).toBeFocused();
+
+  // A folder of that name already there: the dialog stays and says so.
+  await menu("Folder actions: Novel", "New folder");
+  await field.fill("Chapters");
+  await page.keyboard.press("Enter");
+  await closed();
+  await menu("Folder actions: Archive/Chapters", "Move");
+  await dialog.getByRole("option", { name: "Novel Top level" }).click();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "That folder already exists.",
+  );
+  // To the top level, by typing.
+  await dialog.getByRole("combobox").fill("top");
+  await expect.poll(names).toEqual(["Top level"]);
+  await page.keyboard.press("Enter");
+  await closed();
+  await expect(title).toHaveAttribute("title", "Chapters/Scene.md");
+
+  // Files move the same way.
+  await menu("File actions: Scene", "Move");
+  await options.filter({ hasText: "Archive" }).click();
+  await closed();
+  await expect(title).toHaveAttribute("title", "Archive/Scene.md");
+  await expect(row(page, "Scene").locator(".tree-name")).toBeFocused();
+  // A deleted file leaves no row; focus goes to the open file's.
+  await menu("File actions: Scene", "Delete");
+  await button("Delete").click();
+  await closed();
+  await expect(row(page, "Untitled").locator(".tree-name")).toBeFocused();
+});
+
+test("a folder that only a file's path makes is never merged into by a move, rename or new folder", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const doc = (id: string, title: string, folder: string) => ({
+    id,
+    title,
+    folder,
+    markdown: `${title} text.`,
+    updated: new Date().toISOString(),
+    comments: [],
+    proposals: [],
+    translations: {},
+    chat: [],
+  });
+  // "Archive" and "Archive/Draft" aren't listed; only a file is in them.
+  await page.locator('input[accept=".json"]').setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 1,
+        docs: [
+          doc("one", "One", "Draft"),
+          doc("two", "Two", "Archive/Draft"),
+          doc("three", "Three", "Archive/Final"),
+        ],
+        folders: ["Draft"],
+        sources: [],
+        settings: {
+          context: "",
+          style: "",
+          instructions: "",
+          language: "",
+          openToLibrary: false,
+          fontSize: 20,
+        },
+        activeId: "one",
+        chat: [],
+      }),
+    ),
+  });
+  await expect(page.locator(".tiptap")).toHaveText("One text.");
+  const tree = ["Archive", "Draft", "Two", "Final", "Three", "Draft", "One"];
+  await expect(names(page)).toHaveText(tree);
+  const dialog = page.getByRole("dialog");
+  const menu = async (label: string, item: string) => {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  const refused = async () => {
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "That folder already exists.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(names(page)).toHaveText(tree);
+  };
+  // The list offers the same folders the tree shows, this one too.
+  await menu("Folder actions: Draft", "Move");
+  await dialog.getByRole("option", { name: "Archive Top level" }).click();
+  await refused();
+  const field = dialog.getByRole("textbox", { name: "Folder name" });
+  for (const [label, item, name] of [
+    ["Folder actions: Archive/Final", "Rename", "draft"],
+    ["Folder actions: Archive", "New folder", "Draft"],
+  ]) {
+    await menu(label, item);
+    await field.fill(name);
+    await page.keyboard.press("Enter");
+    await refused();
+  }
+  // A file only joins the files there, and not one of the same name.
+  await menu("File actions: One", "Move");
+  await dialog.getByRole("option", { name: "Draft Archive" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(names(page)).toHaveText([
+    "Archive",
+    "Draft",
+    "One",
+    "Two",
+    "Final",
+    "Three",
+    "Draft",
+  ]);
+  // Nor by dragging. (Last: after any drag, even on a plain page, WebKit's
+  // test engine sends the next press no pointerdown, so it opens no menu.)
+  const before = await names(page).allTextContents();
+  await row(page, "Draft").last().dragTo(row(page, "Archive"));
+  await expect(
+    page.getByRole("alert").filter({ hasText: "That folder already exists." }),
+  ).toBeVisible();
+  await expect(names(page)).toHaveText(before);
+});

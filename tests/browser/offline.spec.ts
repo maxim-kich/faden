@@ -1,0 +1,856 @@
+// The installable, offline web app. These tests serve a copy of the built app,
+// because the development server never registers a service worker.
+import { test, expect, type Page } from "@playwright/test";
+import { cp, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import type { Server } from "node:http";
+// @ts-expect-error The server is plain JavaScript.
+import { startServer } from "../../server/index.js";
+import { writeServiceWorker } from "../../pwa/vite-plugin";
+import { built, ensureBuilt, root } from "./built";
+import { keys } from "./helpers";
+
+let dist = "";
+let server: Server | undefined;
+let origin = "";
+
+test.beforeAll(async () => {
+  test.setTimeout(180000);
+  await ensureBuilt();
+});
+test.beforeEach(async () => {
+  dist = await mkdtemp(path.join(os.tmpdir(), "faden-offline-"));
+  await cp(built, dist, { recursive: true });
+  server = await startServer({ port: 0, dist });
+  origin = `http://127.0.0.1:${(server!.address() as { port: number }).port}`;
+});
+async function stopServer() {
+  const running = server;
+  server = undefined;
+  if (!running) return;
+  running.closeAllConnections();
+  await new Promise((done) => running.close(done));
+}
+test.afterEach(async () => {
+  await stopServer();
+  await rm(dist, { recursive: true, force: true });
+});
+
+async function firstVisit(page: Page, address = "/") {
+  await page.goto(origin + address);
+  await expect(page.locator(".tiptap")).toBeVisible();
+  // The worker installs after the page loads and takes over this page.
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, {
+    timeout: 20000,
+  });
+}
+async function type(page: Page, text: string) {
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(text);
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+}
+/** Deploys a new version, a changed page and so a new sw.js, and checks. */
+async function deploy(page: Page) {
+  const index = path.join(dist, "index.html");
+  await writeFile(
+    index,
+    (await readFile(index, "utf8")).replace(
+      "<head>",
+      '<head><meta name="faden-build" content="next" />',
+    ),
+  );
+  await writeServiceWorker(dist);
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+}
+/** The update button beside Writing statistics, at the foot of the file
+ *  panel; its name says when it tries again. */
+const updateButton = (page: Page) =>
+  page.getByRole("button", {
+    name: /^(Update to the new version|Try the update again)$/,
+  });
+/** The line above it when the writing couldn't be saved first. */
+const notSaved = (page: Page) =>
+  page.locator(".sidebar-update-note", {
+    hasText: "Your latest changes aren't saved yet.",
+  });
+
+test("after one visit the app opens and edits with no network", async ({
+  page,
+  context,
+}) => {
+  // Comments are behind a flag; a reload keeps it, with or without network.
+  await firstVisit(page, "/?flags=comments&remember");
+  await expect(page).toHaveURL(origin + "/");
+  await expect(page.locator('link[rel="manifest"]')).toHaveCount(1);
+  await type(page, " Written online.");
+
+  // No server and no network at all.
+  await stopServer();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.locator(".tiptap")).toContainText("Written online.");
+  await expect(page.getByText("Offline", { exact: true })).toBeVisible();
+  await type(page, " Written offline.");
+
+  // Every built file, including each part loaded on demand, comes from the
+  // cache.
+  const files: string[] = JSON.parse(
+    (await readFile(path.join(dist, "sw.js"), "utf8")).match(
+      /const FILES = (\[.*?\]);/,
+    )![1],
+  );
+  for (const part of [
+    "Comments-",
+    "CommentsUI",
+    "HistoryPanel",
+    "SearchList",
+    "ProjectReplaceDialog",
+  ])
+    expect(files.some((f) => f.includes(part))).toBe(true);
+  expect(
+    await page.evaluate(
+      (files) =>
+        Promise.all(
+          files.map((f) =>
+            fetch(f).then(
+              (r) => (r.ok ? "" : `${f} ${r.status}`),
+              () => `${f} failed`,
+            ),
+          ),
+        ).then((all) => all.filter(Boolean)),
+      files,
+    ),
+  ).toEqual([]);
+
+  // Parts loaded on demand open and work.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content")).toContainText("Written offline.");
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings).toBeVisible();
+  await settings.getByRole("tab", { name: "About" }).click();
+  await expect(settings.locator('[data-row="Works offline"]')).toContainText(
+    "Ready",
+  );
+  // No new version: just the number, with nothing to update.
+  await expect(settings.getByText(/^Version \S+$/)).toBeVisible();
+  await expect(settings.getByRole("button", { name: /update/i })).toHaveCount(
+    0,
+  );
+  await settings.getByRole("tab", { name: "Storage and backup" }).click();
+  // The offline copy of the app counts in the space used.
+  await settings.getByRole("button", { name: "Show details" }).click();
+  await expect(settings.locator('[data-row="Space used"]')).toContainText(
+    /Offline app\s*[1-9][\d.,]* MB/,
+  );
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+  const note = page.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(note).toBeFocused();
+  await note.fill("Noted offline.");
+  await note.press("ControlOrMeta+Enter");
+  await expect(note).toHaveCount(0);
+  await expect(page.locator(".tiptap .comment-anchor")).not.toHaveCount(0);
+
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Export…" }).click();
+  const exporting = page.getByRole("dialog", { name: "Export" });
+  await expect(exporting).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(exporting).toHaveCount(0);
+
+  await page.keyboard.press("ControlOrMeta+Shift+h");
+  const replace = page.getByRole("dialog", { name: "Replace in all files" });
+  await replace
+    .getByRole("textbox", { name: "Find in all files" })
+    .fill("offline");
+  await expect(replace.locator(".project-replace-title")).not.toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(replace).toHaveCount(0);
+
+  await page.keyboard.press("ControlOrMeta+o");
+  const find = page.getByRole("combobox", { name: "Find file", exact: true });
+  await expect(find).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(find).toHaveCount(0);
+
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Version history/ }).click();
+  const history = page.getByRole("dialog", { name: "Version history" });
+  await expect(history.getByText("Current version")).toBeVisible();
+  await history.getByRole("button", { name: "Close version history" }).click();
+  await expect(history).toHaveCount(0);
+
+  await page.reload();
+  await expect(page.locator(".tiptap")).toContainText("Written offline.");
+});
+
+test("the licenses load only when asked, from this build's own file, and say where they are when they can't load", async ({
+  page,
+  context,
+}) => {
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    if (r.url().includes("licenses")) asked.push(r.url());
+  });
+  await firstVisit(page);
+  // The offline worker doesn't download them with the app.
+  expect(await readFile(path.join(dist, "sw.js"), "utf8")).not.toContain(
+    "licenses",
+  );
+  expect(asked).toEqual([]);
+
+  const openLicenses = async () => {
+    await page.keyboard.press("ControlOrMeta+,");
+    const settings = page.getByRole("dialog", { name: "Settings" });
+    await settings.getByRole("tab", { name: "About" }).click();
+    await settings.getByRole("button", { name: "Show licenses" }).click();
+    return settings.getByRole("region", { name: "Licenses" });
+  };
+
+  // The first press with no network: a sentence, never an empty box.
+  const port = (server!.address() as { port: number }).port;
+  await stopServer();
+  await context.setOffline(true);
+  const licenses = await openLicenses();
+  await expect(licenses).toContainText("couldn’t be loaded here");
+  await expect(licenses).toContainText(
+    "github.com/maxim-kich/faden/blob/main/THIRD_PARTY_NOTICES.md",
+  );
+
+  // Online again, the next press loads them, from the build's own file.
+  await context.setOffline(false);
+  server = await startServer({ port, dist });
+  await page.getByRole("button", { name: "Hide licenses" }).click();
+  await expect(licenses).toHaveCount(0);
+  await page.getByRole("button", { name: "Show licenses" }).click();
+  await expect(licenses).toContainText("Third-party notices");
+  expect(asked.at(-1)).toMatch(/\/assets\/licenses-[^/]+\.txt$/);
+});
+
+test("a new deploy waits for the writer, then reloads into it with the writing kept", async ({
+  page,
+}) => {
+  await firstVisit(page);
+  await type(page, " Kept across the update.");
+  await page.evaluate(() => ((window as any).sameDocument = true));
+
+  // Deploy a new version: a changed page, so a new sw.js.
+  const index = path.join(dist, "index.html");
+  await writeFile(
+    index,
+    (await readFile(index, "utf8")).replace(
+      "<head>",
+      '<head><meta name="faden-build" content="next" />',
+    ),
+  );
+  await writeServiceWorker(dist);
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+
+  // An icon at the foot of the file panel, right of Writing statistics; the
+  // floating notice isn't needed while the panel is in view.
+  const notice = updateButton(page);
+  await expect(notice).toBeVisible({ timeout: 20000 });
+  await expect(notice).toHaveAccessibleName("Update to the new version");
+  await expect(
+    page.locator(".sidebar-footer .stats-trigger + .sidebar-update"),
+  ).toHaveCount(1);
+  // In the colour of Writing statistics beside it, dot included, so it is
+  // as readable as its neighbours in any theme.
+  const colours = await page.evaluate(() => {
+    const stats = document.querySelector(".stats-trigger")!;
+    const update = document.querySelector(".sidebar-update")!;
+    return [
+      getComputedStyle(stats).color,
+      getComputedStyle(update).color,
+      getComputedStyle(update, "::after").backgroundColor,
+    ];
+  });
+  expect(new Set(colours).size).toBe(1);
+  await expect(page.locator(".update-notice")).toHaveCount(0);
+  // Settings → About offers it too, above the version number.
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "About" }).click();
+  const update = settings.getByRole("button", {
+    name: "Update to the new version",
+  });
+  await expect(update).toBeVisible();
+  const version = settings.getByText(/^Version \S+$/);
+  expect((await update.boundingBox())!.y).toBeLessThan(
+    (await version.boundingBox())!.y,
+  );
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  // A pause on purpose: nothing reloads by itself, the same page stays open.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as any).sameDocument)).toBe(true);
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+
+  await updateButton(page).click();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+    timeout: 20000,
+  });
+  await expect(page.locator(".tiptap")).toContainText(
+    "Kept across the update.",
+  );
+  await expect(notice).toHaveCount(0);
+});
+
+test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({
+  page,
+}) => {
+  await firstVisit(page);
+  await deploy(page);
+  const notice = page.locator(".update-notice");
+  await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Hide files" }).click();
+  await expect(notice).toContainText("Update available");
+  await expect(updateButton(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Show files" }).click();
+  await expect(updateButton(page)).toBeVisible();
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole("button", { name: /^Focus mode/ }).click();
+  await expect(notice).toBeVisible();
+  await expect(updateButton(page)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Exit focus/ }).click();
+  await expect(updateButton(page)).toBeVisible();
+
+  // On a phone the file panel is closed: the notice sits above the
+  // formatting bar, not over it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(notice).toBeVisible();
+  const bar = (await page.locator(".formatbar").boundingBox())!;
+  const box = (await notice.boundingBox())!;
+  expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+  // Narrower, the bar wraps onto two rows, and the notice still clears it.
+  await page.setViewportSize({ width: 320, height: 700 });
+  await expect
+    .poll(async () => {
+      const bar = (await page.locator(".formatbar").boundingBox())!;
+      const box = (await notice.boundingBox())!;
+      return box.y + box.height <= bar.y && bar.height > 60;
+    })
+    .toBe(true);
+  // Opened, the file panel shows the button.
+  await page.getByRole("button", { name: "Show files" }).click();
+  await expect(
+    page.getByRole("dialog").locator(".sidebar-update"),
+  ).toBeVisible();
+  await expect(notice).toHaveCount(0);
+});
+
+test("an update started from the file panel carries over to the notice when the panel is hidden", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  // Once told to, holds every save of the writing for good.
+  await page.addInitScript(() => {
+    const saves = ((window as any).saves = { holding: false });
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      value: any,
+      key?: IDBValidKey,
+    ) {
+      if (!saves.holding || !/^faden\.w\.[^.]+\.body\.[^.]+$/.test(String(key)))
+        return put.call(this, value, key);
+      const wait = () => {
+        const request = this.count(key);
+        request.onsuccess = () => wait();
+        return request;
+      };
+      return wait();
+    };
+  });
+  page.on("dialog", (dialog) => dialog.dismiss());
+  await firstVisit(page);
+  await deploy(page);
+  await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
+  await page.evaluate(() => ((window as any).saves.holding = true));
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" Held.");
+  await expect(page.locator(".save-indicator")).not.toHaveText("Saved");
+
+  await updateButton(page).click();
+  await page.getByRole("button", { name: "Hide files" }).click();
+  // The same attempt, still under way: Reload can't start a second one.
+  const notice = page.locator(".update-notice");
+  await expect(notice.getByRole("button", { name: "Reload" })).toBeDisabled();
+  // When it gives up, the notice says why, and can try again.
+  await expect(notice).toContainText("Your latest changes aren't saved yet.", {
+    timeout: 20000,
+  });
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+  await expect(page.locator(".tiptap")).toContainText(" Held.");
+});
+
+for (const outcome of ["works", "fails"])
+  test(`when more is typed while an update takes over, and saving it ${outcome}, ${outcome === "works" ? "the page reloads after that" : "the page stays and says so"}`, async ({
+    page,
+  }) => {
+    // Types as the app tells the new version to take over: later, on a busy
+    // machine, the page could have reloaded first, with nothing to save.
+    // From then on, holds each save of the writing just before it is written.
+    await page.addInitScript(() => {
+      // The app gives up on a save after 10 seconds. Not here, however slow
+      // the machine is; the next test is about that.
+      const timeout = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms?: number, ...args: any[]) =>
+        ms === 10_000
+          ? 0
+          : timeout(run, ms, ...args)) as typeof window.setTimeout;
+      const test = ((window as any).updateTest = {
+        holding: false,
+        held: [] as string[],
+        tookOver: false,
+        outcome: "" as "" | "works" | "fails",
+      });
+      const post = ServiceWorker.prototype.postMessage;
+      ServiceWorker.prototype.postMessage = function (
+        this: ServiceWorker,
+        message: any,
+      ) {
+        test.holding = true;
+        document.querySelector<HTMLElement>(".tiptap")!.focus();
+        document.execCommand("insertText", false, " Two.");
+        post.call(this, message);
+      };
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (
+        this: IDBObjectStore,
+        value: any,
+        key?: IDBValidKey,
+      ) {
+        if (
+          !test.holding ||
+          !/^faden\.w\.[^.]+\.body\.[^.]+$/.test(String(key))
+        )
+          return put.call(this, value, key);
+        test.held.push(value.markdown);
+        // Each request keeps the transaction open until the next one.
+        const wait = () => {
+          const request = this.count(key);
+          request.onsuccess = () => {
+            if (!test.outcome) wait();
+            else if (test.outcome === "works") put.call(this, value, key);
+            else this.transaction.abort();
+          };
+          return request;
+        };
+        return wait();
+      };
+    });
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.type());
+      return dialog.dismiss();
+    });
+    await firstVisit(page);
+    await type(page, " One.");
+    const index = path.join(dist, "index.html");
+    await writeFile(
+      index,
+      (await readFile(index, "utf8")).replace(
+        "<head>",
+        '<head><meta name="faden-build" content="next" />',
+      ),
+    );
+    await writeServiceWorker(dist);
+    await page.evaluate(() =>
+      navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+    );
+    await page.waitForFunction(() =>
+      navigator.serviceWorker.getRegistration().then((r) => !!r!.waiting),
+    );
+    await page.evaluate(() => {
+      navigator.serviceWorker.addEventListener(
+        "controllerchange",
+        () => ((window as any).updateTest.tookOver = true),
+      );
+    });
+    await updateButton(page).click();
+    await page.waitForFunction(() => (window as any).updateTest.tookOver);
+    await page.waitForFunction(() =>
+      (window as any).updateTest.held.at(-1)?.endsWith(" One. Two."),
+    );
+    // A pause on purpose, longer than the app waits for the new version:
+    // the page neither reloads nor asks whether to leave.
+    await page.waitForTimeout(4500);
+    expect(dialogs).toEqual([]);
+    await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+
+    await page.evaluate((outcome) => {
+      (window as any).updateTest.outcome = outcome;
+    }, outcome);
+    if (outcome === "fails") {
+      await expect(notSaved(page)).toBeVisible();
+      await expect(page.getByRole("alert")).toContainText("couldn’t be saved");
+      await expect(page.locator(".tiptap")).toContainText(" One. Two.");
+      await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+      // Once saving works again, so does the update.
+      await page.evaluate(() => {
+        (window as any).updateTest.outcome = "works";
+      });
+      await page.getByRole("button", { name: "Try the update again" }).click();
+    }
+    await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+      timeout: 20000,
+    });
+    await expect(page.locator(".tiptap")).toContainText(" One. Two.");
+    expect(dialogs).toEqual([]);
+  });
+
+test("when saving never finishes, Reload can be used again and says why", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  // Once told to, holds each save of the writing, until enough may go.
+  await page.addInitScript(() => {
+    const saves = ((window as any).saves = {
+      holding: false,
+      held: [] as string[],
+      go: 0,
+    });
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      value: any,
+      key?: IDBValidKey,
+    ) {
+      if (!saves.holding || !/^faden\.w\.[^.]+\.body\.[^.]+$/.test(String(key)))
+        return put.call(this, value, key);
+      const number = saves.held.push(value.markdown);
+      const wait = () => {
+        const request = this.count(key);
+        request.onsuccess = () => {
+          if (number > saves.go) wait();
+          else put.call(this, value, key);
+        };
+        return request;
+      };
+      return wait();
+    };
+    const post = ServiceWorker.prototype.postMessage;
+    ServiceWorker.prototype.postMessage = function (
+      this: ServiceWorker,
+      message: any,
+    ) {
+      // Typed as the new version takes over, as above.
+      saves.holding = true;
+      document.querySelector<HTMLElement>(".tiptap")!.focus();
+      document.execCommand("insertText", false, " Two.");
+      post.call(this, message);
+    };
+  });
+  const dialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    dialogs.push(dialog.type());
+    return dialog.dismiss();
+  });
+  await firstVisit(page);
+  await type(page, " One.");
+  const index = path.join(dist, "index.html");
+  await writeFile(
+    index,
+    (await readFile(index, "utf8")).replace(
+      "<head>",
+      '<head><meta name="faden-build" content="next" />',
+    ),
+  );
+  await writeServiceWorker(dist);
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+  await page.waitForFunction(() =>
+    navigator.serviceWorker.getRegistration().then((r) => !!r!.waiting),
+  );
+  await updateButton(page).click();
+
+  // Once after the new version took over, once as Reload is first pressed.
+  for (let i = 0; i < 2; i++) {
+    const again = page.getByRole("button", { name: "Try the update again" });
+    await expect(again).toBeEnabled({ timeout: 25000 });
+    await expect(notSaved(page)).toBeVisible();
+    if (!i) {
+      await again.click();
+      await expect(again).toBeDisabled();
+    }
+  }
+  await expect(page.locator(".tiptap")).toContainText(" One. Two.");
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+
+  // An older save finishing says nothing about the newest text.
+  const held = (text: string) =>
+    page.waitForFunction(
+      (text) => (window as any).saves.held.at(-1)?.endsWith(text),
+      text,
+    );
+  await held(" One. Two.");
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.insertText(" Three.");
+  await expect(page.locator(".tiptap")).toContainText(" Two. Three.");
+  await page.evaluate(() => (window as any).saves.go++);
+  await held(" One. Two. Three.");
+  await page.waitForTimeout(500); // On purpose: the line stays.
+  await expect(notSaved(page)).toBeVisible();
+
+  // Once that is saved, the line goes, and nothing reloads by itself.
+  await page.evaluate(() => {
+    (window as any).saves.go = Infinity;
+  });
+  await expect(updateButton(page)).toHaveAccessibleName(
+    "Update to the new version",
+  );
+  await expect(notSaved(page)).toHaveCount(0);
+  await page.waitForTimeout(500); // On purpose, as above.
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(0);
+  await updateButton(page).click();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+    timeout: 20000,
+  });
+  await expect(page.locator(".tiptap")).toContainText(" Two. Three.");
+  expect(dialogs).toEqual([]);
+});
+
+test("Reload moves to the new version even if the browser offers it a moment late", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const { get } = Object.getOwnPropertyDescriptor(
+      ServiceWorkerRegistration.prototype,
+      "waiting",
+    )!;
+    let clicked = -Infinity;
+    addEventListener("click", () => (clicked = performance.now()), true);
+    Object.defineProperty(ServiceWorkerRegistration.prototype, "waiting", {
+      get() {
+        return performance.now() - clicked < 25 ? null : get!.call(this);
+      },
+    });
+  });
+  await firstVisit(page);
+  await type(page, " Kept.");
+  const index = path.join(dist, "index.html");
+  await writeFile(
+    index,
+    (await readFile(index, "utf8")).replace(
+      "<head>",
+      '<head><meta name="faden-build" content="next" />',
+    ),
+  );
+  await writeServiceWorker(dist);
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+  // The floating notice, with the file panel hidden, works the same way.
+  await page.getByRole("button", { name: "Hide files" }).click();
+  await page
+    .locator(".update-notice")
+    .getByRole("button", { name: "Reload" })
+    .click();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+    timeout: 20000,
+  });
+  await expect(page.locator(".tiptap")).toContainText(" Kept.");
+});
+
+test("an update keeps only its own page, and a changed header is an update", async ({
+  page,
+}) => {
+  await firstVisit(page);
+  const update = () =>
+    page.evaluate(async () => {
+      const registration = (await navigator.serviceWorker.getRegistration())!;
+      const worker = new Promise<ServiceWorker>((found) =>
+        registration.addEventListener(
+          "updatefound",
+          () => found(registration.installing!),
+          { once: true },
+        ),
+      );
+      // A failed install may reject the check itself in some browsers.
+      registration.update().catch(() => {});
+      const installing = await worker;
+      return new Promise<string>((done) => {
+        const settled = () => {
+          if (installing.state !== "installing") done(installing.state);
+        };
+        installing.addEventListener("statechange", settled);
+        settled();
+      });
+    });
+  const before = await page.evaluate(() => caches.keys());
+  // Only the headers change, and while that deploy spreads the server still
+  // answers with the page from before it.
+  const index = path.join(dist, "index.html");
+  const oldPage = await readFile(index, "utf8");
+  await writeFile(
+    path.join(dist, "_headers"),
+    (await readFile(path.join(dist, "_headers"), "utf8")) + "\n# Changed.\n",
+  );
+  await writeServiceWorker(dist);
+  const newPage = await readFile(index, "utf8");
+  expect(newPage).not.toBe(oldPage);
+  await writeFile(index, oldPage);
+  expect(await update()).toBe("redundant");
+  await expect.poll(() => page.evaluate(() => caches.keys())).toEqual(before);
+  // Once the matching page is served, the next check installs it.
+  await writeFile(index, newPage);
+  expect(await update()).toBe("installed");
+  await expect(updateButton(page)).toBeVisible();
+});
+
+test("an older tab can't save over writing from a newer version, and the recovery screen offers the update", async ({
+  page,
+}) => {
+  await firstVisit(page);
+  await type(page, " Saved before.");
+  // A newer version in another tab has saved its own format.
+  const saved = (change: boolean) =>
+    page.evaluate(
+      (change) =>
+        new Promise<any>((resolve, reject) => {
+          const open = indexedDB.open("keyval-store");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const tx = open.result.transaction("keyval", "readwrite");
+            const store = tx.objectStore("keyval");
+            let value: any;
+            const get = store.get("faden.format");
+            get.onsuccess = () => {
+              value = get.result;
+              if (change) {
+                value = { ...value, format: 3, future: "kept" };
+                store.put(value, "faden.format");
+              }
+            };
+            tx.oncomplete = () => {
+              open.result.close();
+              resolve(value);
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+        }),
+      change,
+    );
+  const newer = await saved(true);
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("Typed in the old tab. ");
+  await expect(page.locator(".save-indicator")).toHaveText("Not saved");
+  const alert = page.getByRole("alert").filter({ hasText: "newer version" });
+  await expect(alert).toBeVisible();
+  await expect(
+    alert.getByRole("button", { name: "Storage and backup" }),
+  ).toBeVisible();
+  expect(await saved(false)).toEqual(newer);
+
+  // Reloaded into the same old version: the recovery screen, with the update.
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  await expect(page.locator("main.recovery")).toContainText("newer version");
+  const index = path.join(dist, "index.html");
+  await writeFile(
+    index,
+    (await readFile(index, "utf8")).replace(
+      "<head>",
+      '<head><meta name="faden-build" content="next" />',
+    ),
+  );
+  await writeServiceWorker(dist);
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+  await page
+    .locator("main.recovery")
+    .getByRole("status")
+    .getByRole("button", { name: "Reload" })
+    .click();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+    timeout: 20000,
+  });
+  expect(await saved(false)).toEqual(newer);
+});
+
+test("an app installed as Margin updates to Faden with its writing", async ({
+  page,
+}) => {
+  // The version people installed before the rename: same address, same
+  // worker and cache names, the old name in the page and the manifest.
+  const edit = async (file: string, change: (text: string) => string) =>
+    writeFile(
+      path.join(dist, file),
+      change(await readFile(path.join(dist, file), "utf8")),
+    );
+  await edit("index.html", (t) =>
+    t.replace("<title>Faden</title>", "<title>Margin — Writing</title>"),
+  );
+  await edit("manifest.webmanifest", (t) =>
+    t
+      .replace('"name": "Faden"', '"name": "Margin"')
+      .replace('"short_name": "fdn"', '"short_name": "Margin"'),
+  );
+  await writeServiceWorker(dist);
+  await firstVisit(page);
+  await expect(page).toHaveTitle("Margin — Writing");
+  await type(page, " Written before the rename.");
+
+  // Deploy this build.
+  for (const file of ["index.html", "manifest.webmanifest", "sw.js"])
+    await cp(path.join(built, file), path.join(dist, file));
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => r!.update()),
+  );
+  // This time from Settings → About, which does the same.
+  await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("tab", { name: "About" }).click();
+  await settings
+    .getByRole("button", { name: "Update to the new version" })
+    .click();
+
+  await expect(page).toHaveTitle("Faden", { timeout: 20000 });
+  await expect(page.locator(".tiptap")).toContainText(
+    "Written before the rename.",
+  );
+  await expect(page.getByRole("img", { name: "Faden" })).toBeVisible();
+  // The manifest and icons the browser reads next come from the new version.
+  const served = await page.evaluate(async () => {
+    const manifest = await (await fetch("/manifest.webmanifest")).json();
+    const icon = await (await fetch("/icons/icon-512.png")).arrayBuffer();
+    return {
+      name: manifest.name,
+      short: manifest.short_name,
+      icon: icon.byteLength,
+    };
+  });
+  expect(served).toEqual({
+    name: "Faden",
+    short: "fdn",
+    icon: (await stat(path.join(built, "icons/icon-512.png"))).size,
+  });
+  // The old version's cache stays only as the one before, as after any update.
+  expect(
+    (await page.evaluate(() => caches.keys())).filter((name) =>
+      name.startsWith("margin-"),
+    ),
+  ).toHaveLength(2);
+});

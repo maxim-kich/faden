@@ -1,0 +1,151 @@
+// `npm run lint`: where code may reach, and nothing else. No style rules.
+// The rules are in scripts/lint-boundaries.js. A list entry is an exact path,
+// a folder ending in "/**", or "**/*.ext".
+//
+// eslint-suppressions.json holds the exceptions that existed when the rules
+// came in, counted per file and rule. It only shrinks. Adding an entry or
+// raising a count needs the owner's word: the linter can't tell, because a
+// regenerated file passes. A new violation fails, and so does an entry whose
+// violation is gone (remove it with `npm run lint -- --prune-suppressions`).
+import typescript from "@typescript-eslint/parser";
+import { rules } from "./scripts/lint-boundaries.js";
+
+// R1: no React, no screen, no platform.
+const core = {
+  files: [
+    "src/core/**",
+    "src/store/**",
+    "src/storage/split.ts",
+    "src/appearance.ts",
+    "src/color.ts",
+    "src/commentAnchors.ts",
+    "src/conversations.ts",
+    "src/documentLinks.ts",
+    "src/focusSettings.ts",
+    "src/goals.ts",
+    "src/history.ts",
+    "src/id.ts",
+    "src/keybindings.ts",
+    "src/markdownPolicy.ts",
+    "src/projectReplace.ts",
+    "src/readingText.ts",
+    "src/replace.ts",
+    "src/search.ts",
+    "src/settingsPatch.ts",
+    "src/sourceModel.ts",
+    "src/treeOrder.ts",
+    "src/types.ts",
+    "src/versions.ts",
+    "src/welcome.ts",
+    "src/wordCount.ts",
+  ],
+};
+
+// R2, R4: the only code that knows which platform it runs on.
+const platform = {
+  files: [
+    "src/platform/**",
+    "src/storage/**",
+    "src/desktop.ts",
+    "src/fullscreen.ts",
+    "src/historyStorage.ts",
+    "src/offline/offline.ts",
+    "src/phoneBars.ts",
+    "src/platform.ts",
+    "src/visibleArea.ts",
+  ],
+  except: ["src/storage/split.ts"],
+};
+
+// R3: what is on screen, and its hooks.
+const ui = {
+  files: [
+    "**/*.tsx",
+    "src/ui/**",
+    "src/commentTracking.ts",
+    "src/useKeybindings.ts",
+    "src/useLeaving.ts",
+  ],
+};
+
+// R3: what screen code may not import.
+const storage = {
+  files: [
+    "src/store/**",
+    "src/storage/**",
+    "src/historyStorage.ts",
+    "src/platform/storage.ts",
+  ],
+};
+
+export default [
+  {
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    languageOptions: { parser: typescript },
+  },
+  {
+    files: ["desktop/**/*.cjs"],
+    languageOptions: { sourceType: "commonjs" },
+  },
+  {
+    files: [
+      "src/**/*.ts",
+      "src/**/*.tsx",
+      "desktop/**/*.js",
+      "desktop/**/*.mjs",
+      "desktop/**/*.cjs",
+    ],
+    // Exceptions go in eslint-suppressions.json, where they are counted.
+    linterOptions: { noInlineConfig: true },
+    plugins: { faden: { rules } },
+    settings: {
+      boundaries: {
+        core,
+        platform,
+        ui,
+        storage,
+        coreBannedPackages: [
+          "react",
+          "react/**",
+          "react-dom",
+          "react-dom/**",
+          "@tiptap/**",
+          "@codemirror/**",
+          "lucide-react",
+          "idb-keyval",
+        ],
+        // Also when read off `window`, `globalThis` or `self`.
+        coreBannedGlobals: [
+          "window",
+          "document",
+          "navigator",
+          "location",
+          "localStorage",
+          "sessionStorage",
+          "indexedDB",
+          "IDBKeyRange",
+          "matchMedia",
+          "requestAnimationFrame",
+          "alert",
+          "confirm",
+          "fetch",
+        ],
+        // Also when read off `window`, `globalThis` or `self`.
+        platformGlobals: [
+          "indexedDB",
+          "IDBKeyRange",
+          "localStorage",
+          "fadenDesktop",
+        ],
+        platformMembers: ["navigator.storage", "navigator.serviceWorker"],
+      },
+    },
+    rules: {
+      "faden/core-is-pure": "error",
+      "faden/one-place-for-platform": "error",
+      "faden/ui-not-storage": "error",
+      "faden/platform-not-ui": "error",
+      "faden/desktop-apart": "error",
+    },
+  },
+];

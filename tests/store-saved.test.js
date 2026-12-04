@@ -1,0 +1,1457 @@
+// The writing stored as records (src/store/saved.ts), through the app's own
+// storage (`createStorage`) on a store that keeps or drops a transaction
+// whole, as IndexedDB does: every workspace the app accepts comes back as
+// it was, opening writes nothing, a save writes only what changed, and the
+// move from the writing stored before goes once, whole, or not at all.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { performance } from "node:perf_hooks";
+import { loadTs } from "./load-ts.js";
+import {
+  asValue,
+  at,
+  hostile,
+  normalV1,
+  random,
+  visible,
+} from "./store-workspaces.js";
+
+const { recordsBackend, MOVED_KEY, workspaceSave } =
+  await loadTs("store/saved.ts");
+const S = await loadTs("historyStorage.ts");
+const { validateWorkspace, readBackup, makeDoc, initialWorkspace } =
+  await loadTs("workspace.ts");
+const R = await loadTs("store/records.ts");
+
+const same = (a, b, message) => assert.equal(asValue(a), asValue(b), message);
+const clone = (v) => (v === undefined ? v : structuredClone(v));
+
+const size = (v) => (v === undefined ? 0 : JSON.stringify(v).length);
+/** A store of keys and values whose transactions are kept or dropped
+ *  whole. `fail(key)` aborts a transaction that writes `key`; with
+ *  `limit`, one that would make it hold more than that (in characters of
+ *  JSON) fails as a full browser's does. */
+function memory() {
+  const map = new Map();
+  const mem = {
+    map,
+    fail: null,
+    limit: Infinity,
+    /** How often a transaction read every record's value. */
+    rangeReads: 0,
+    /** Keys each kept transaction wrote or deleted. */
+    written: [],
+    transact: (mode, body) =>
+      new Promise((resolve, reject) => {
+        const work = new Map(map);
+        const touched = new Set();
+        let value;
+        const write = (key) => {
+          if (mode !== "readwrite") throw new Error("read-only transaction");
+          if (mem.fail?.(key)) throw new Error("cut short");
+          touched.add(key);
+        };
+        const kv = {
+          read: (keys, under, then) => (
+            under !== null && mem.rangeReads++,
+            then(
+              keys.map((k) => clone(work.get(k))),
+              under === null
+                ? []
+                : [...work]
+                    .filter(([k]) => k.startsWith(under))
+                    .sort(([a], [b]) => (a < b ? -1 : 1))
+                    .map(([k, v]) => [k, clone(v)]),
+            )
+          ),
+          keys: (under, then) =>
+            then([...work.keys()].filter((k) => k.startsWith(under)).sort()),
+          put: (key, v) => {
+            write(key);
+            work.set(key, clone(v));
+            let total = 0;
+            if (mem.limit !== Infinity)
+              for (const value of work.values()) total += size(value);
+            if (total > mem.limit) {
+              const e = new Error("Quota exceeded");
+              e.name = "QuotaExceededError";
+              throw e;
+            }
+          },
+          delete: (key) => (write(key), work.delete(key)),
+        };
+        try {
+          body(kv, (v) => (value = v));
+        } catch (e) {
+          return reject(e);
+        }
+        map.clear();
+        for (const [k, v] of work) map.set(k, v);
+        if (touched.size) mem.written.push([...touched]);
+        resolve(value);
+      }),
+    dump: () => asValue([...map].sort(([a], [b]) => (a < b ? -1 : 1))),
+  };
+  return mem;
+}
+/** The storage from before records, on the same store: what the browser
+ *  build keeps as `browserBackend`, in short. */
+function beforeBackend(mem) {
+  let seen;
+  return {
+    read: () =>
+      mem.transact("readonly", (kv, done) =>
+        kv.read([S.WORKSPACE_KEY, S.SAVE_ID_KEY], null, ([workspace, id]) => {
+          const refs = S.referencedRefs(workspace);
+          kv.read(
+            refs.map((ref) => S.HISTORY_PREFIX + ref),
+            null,
+            (records) =>
+              done({
+                workspace,
+                history: new Map(refs.map((ref, i) => [ref, records[i]])),
+                accept: () => (seen = id),
+              }),
+          );
+        }),
+      ),
+    commit: ({ workspace, put, remove }) =>
+      mem
+        .transact("readwrite", (kv, done) =>
+          kv.read([S.WORKSPACE_KEY, S.SAVE_ID_KEY], null, ([saved, id]) => {
+            if (S.isNewerFormat(saved)) throw new Error(S.NEWER_FORMAT_SAVED);
+            if (id !== seen) throw new Error(S.SAVED_ELSEWHERE);
+            for (const [ref, record] of put)
+              kv.put(S.HISTORY_PREFIX + ref, record);
+            kv.put(S.WORKSPACE_KEY, workspace);
+            const named = new Set(S.referencedRefs(workspace));
+            for (const ref of new Set([...remove, ...S.referencedRefs(saved)]))
+              if (!named.has(ref)) kv.delete(S.HISTORY_PREFIX + ref);
+            const next = `id-${Math.random()}`;
+            kv.put(S.SAVE_ID_KEY, next);
+            done(next);
+          }),
+        )
+        .then((id) => void (seen = id)),
+  };
+}
+const tab = (mem) =>
+  S.createStorage(
+    recordsBackend(mem.transact, validateWorkspace, beforeBackend(mem)),
+    validateWorkspace,
+  );
+/** The keys the last kept transaction wrote, but the save id. */
+const lastWrite = (mem) =>
+  (mem.written.at(-1) ?? []).filter((k) => k !== S.SAVE_ID_KEY).sort();
+const recordKeys = (mem) =>
+  [...mem.map.keys()].filter((k) => R.parseKey(k)).sort();
+
+/** The writing stored as before records, by the storage of that time. */
+async function storedBefore(w, extra = []) {
+  const mem = memory();
+  const before = S.createStorage(beforeBackend(mem), validateWorkspace);
+  await before.load();
+  await before.save(w);
+  mem.map.set(S.SAVE_ID_KEY, "id-before");
+  for (const [k, v] of extra) mem.map.set(k, v);
+  mem.written = [];
+  return mem;
+}
+
+/** `w` with its file `n` (the first by default) typed in. */
+const edit = (w, text, n = 0) => ({
+  ...w,
+  docs: w.docs.map((d, i) =>
+    i === n ? { ...d, markdown: `${d.markdown} ${text}` } : d,
+  ),
+});
+
+function withHistory() {
+  const w = initialWorkspace();
+  const a = makeDoc("Chapter", "Book", "Chapter text, now.");
+  a.revisions = [
+    { id: "v1", markdown: "Chapter", at: at(1) },
+    { id: "v2", markdown: "Chapter text", at: at(2), name: "Draft" },
+  ];
+  const b = makeDoc("Notes", "", "Notes.");
+  w.docs.push(a, b);
+  w.folders = ["Book", "Ideas"];
+  w.goals = {
+    daily: 300,
+    days: { "2026-11-30": { words: 0, goal: 300 } },
+  };
+  return validateWorkspace(JSON.parse(JSON.stringify(w)));
+}
+
+test("every workspace the app accepts is saved and loads back as it was; opening writes nothing", async () => {
+  for (let seed = 1; seed <= 150; seed++) {
+    const mem = memory();
+    const first = tab(mem);
+    assert.equal(await first.load(), null);
+    const w = hostile(seed);
+    await first.save(w);
+    const loaded = await tab(mem).load();
+    same(loaded, normalV1(w), `seed ${seed}`);
+    same(visible(loaded), visible(w), `seed ${seed}: what the writer sees`);
+    // The app saves what it opened, as it opens: nothing is written.
+    const writes = mem.written.length;
+    const again = tab(mem);
+    await again.save(await again.load());
+    await first.save(w);
+    assert.equal(mem.written.length, writes, `seed ${seed}: written on open`);
+  }
+});
+
+test("a save writes only the records that changed", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  let w = withHistory();
+  await s.save(w);
+  const [, chapter, notes] = w.docs;
+  const key = (kind, ...ids) => R.keys[kind](mem.formatScope, ...ids);
+  mem.formatScope = mem.map.get(R.FORMAT_KEY).scope;
+
+  // Typing: the text only.
+  w = {
+    ...w,
+    docs: w.docs.map((d) =>
+      d === notes ? { ...d, markdown: "Notes, more." } : d,
+    ),
+  };
+  await s.save(w);
+  assert.deepEqual(lastWrite(mem), [key("body", notes.id)]);
+
+  // A new version: its record, the text, and the file's list of versions;
+  // no other version.
+  const d = w.docs.find((x) => x.id === chapter.id);
+  const revisions = [
+    ...d.revisions,
+    { id: "v3", markdown: d.markdown, at: at(3) },
+  ];
+  w = {
+    ...w,
+    docs: w.docs.map((x) =>
+      x === d ? { ...x, markdown: "New.", revisions } : x,
+    ),
+  };
+  await s.save(w);
+  assert.deepEqual(
+    lastWrite(mem),
+    [key("body", chapter.id), key("version", chapter.id, "v3")].sort(),
+  );
+
+  // The oldest version goes: only it is removed, and the file's list.
+  w = {
+    ...w,
+    docs: w.docs.map((x) =>
+      x.id === chapter.id ? { ...x, revisions: x.revisions.slice(1) } : x,
+    ),
+  };
+  await s.save(w);
+  assert.deepEqual(
+    lastWrite(mem),
+    [key("body", chapter.id), key("version", chapter.id, "v1")].sort(),
+  );
+
+  // A file deleted: its records go, and no other file's are written.
+  w = {
+    ...w,
+    docs: w.docs.filter((x) => x.id !== w.docs[0].id),
+    activeId: notes.id,
+  };
+  await s.save(w);
+  assert.ok(
+    lastWrite(mem).every(
+      (k) => !k.includes(chapter.id) && !k.includes(notes.id),
+    ),
+  );
+  assert.ok(lastWrite(mem).length > 0);
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("writing stored before records moves once, whole; what was there stays", async () => {
+  const w = withHistory();
+  const copy = { version: 1, id: "c", savedAt: at(2), workspace: w };
+  const mem = await storedBefore(w, [
+    [S.RESTORE_COPY_PREFIX + "c", copy],
+    ["unrelated", 1],
+  ]);
+  const before = new Map(mem.map);
+  const loaded = await tab(mem).load();
+  same(loaded, normalV1(w));
+  // Every key that was there is as it was, but the old one: a stub now,
+  // its workspace kept beside it.
+  for (const [k, v] of before)
+    if (k === S.WORKSPACE_KEY) same(mem.map.get(MOVED_KEY), v);
+    else if (k !== S.SAVE_ID_KEY) same(mem.map.get(k), v, k);
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
+  assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
+  assert.equal(mem.written.length, 1, "one transaction");
+  // The history is in the records.
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  assert.equal(scope.workspace, w.id);
+  assert.ok(mem.map.has(R.keys.version(scope, w.docs[1].id, "v2")));
+  // Opened again: nothing moves or is written.
+  const writes = mem.written.length;
+  const again = tab(mem);
+  await again.save(await again.load());
+  assert.equal(mem.written.length, writes);
+});
+
+test("a move cut short writes nothing; the writing opens and saves as before, and the next load moves it", async () => {
+  const w = withHistory();
+  const mem = await storedBefore(w);
+  const dump = mem.dump();
+  mem.moving = true;
+  mem.fail = (key) => key === S.WORKSPACE_KEY && mem.moving;
+  const s = tab(mem);
+  const opened = await s.load();
+  same(opened, normalV1(w));
+  assert.equal(mem.dump(), dump, "the move wrote nothing");
+  mem.moving = false;
+  const edited = edit(opened, "Edited while the move couldn't be made.");
+  await s.save(edited);
+  assert.equal(mem.map.has(R.FORMAT_KEY), false, "saved as before");
+  same(await tab(mem).load(), normalV1(edited));
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB, "and moved now");
+});
+
+test("with no room to keep both, the move isn't made, and the writing still saves as before", async () => {
+  const w = withHistory();
+  const mem = await storedBefore(w);
+  let used = 0;
+  for (const v of mem.map.values()) used += size(v);
+  // Room for an edit, not for a second copy of the writing.
+  mem.limit = used + 500;
+  const s = tab(mem);
+  const opened = await s.load();
+  assert.equal(mem.map.has(R.FORMAT_KEY), false);
+  const edited = edit(opened, "A small edit.");
+  await s.save(edited);
+  for (let i = 0; i < 2; i++)
+    same(await tab(mem).load(), normalV1(edited), "a reload has it");
+  assert.equal(mem.map.has(R.FORMAT_KEY), false);
+});
+
+test("the build from before refuses the stub, and opens a backup made now", async () => {
+  // The deployed build's own checks, unchanged on this branch.
+  assert.ok(S.isNewerFormat(R.V1_STUB));
+  assert.throws(
+    () => validateWorkspace(structuredClone(R.V1_STUB)),
+    /newer version of Faden/,
+  );
+  const mem = await storedBefore(withHistory());
+  const loaded = await tab(mem).load();
+  // A backup is the open workspace as JSON, as before.
+  const { workspace } = readBackup(JSON.parse(JSON.stringify(loaded)));
+  same(normalV1(workspace), normalV1(loaded));
+});
+
+test("a newer format is neither read nor written over", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  mem.map.set(R.FORMAT_KEY, { ...mem.map.get(R.FORMAT_KEY), format: 3 });
+  const dump = mem.dump();
+  await assert.rejects(tab(mem).load(), /newer version of Faden/);
+  await assert.rejects(
+    s.save({ ...withHistory(), chat: [] }),
+    (e) => e.message === S.NEWER_FORMAT_SAVED,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("a tab that is behind never saves over newer writing", async () => {
+  const mem = memory();
+  const first = tab(mem);
+  await first.load();
+  await first.save(withHistory());
+  const a = tab(mem);
+  const b = tab(mem);
+  const wa = await a.load();
+  const wb = await b.load();
+  // Typing in a file: B's text of it is behind, and isn't saved.
+  await a.save({ ...wa, docs: wa.docs.map((d) => ({ ...d, markdown: "A" })) });
+  let dump = mem.dump();
+  await assert.rejects(
+    b.save({ ...wb, docs: wb.docs.map((d) => ({ ...d, markdown: "B" })) }),
+    (e) => e.message === S.SAVED_ELSEWHERE,
+  );
+  assert.equal(mem.dump(), dump);
+  // A change to the workspace: B's whole workspace is behind.
+  await a.save({ ...wa, folders: [...wa.folders, "Later"] });
+  assert.equal(await b.savedElsewhere(), true);
+  dump = mem.dump();
+  await assert.rejects(
+    b.save({ ...wb, folders: [...wb.folders, "Elsewhere"] }),
+    (e) => e.message === S.SAVED_ELSEWHERE,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("records that make up no workspace open on the recovery screen, every record in its download", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = withHistory();
+  await s.save(w);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  mem.map.delete(R.keys.body(scope, w.docs[1].id));
+  const broken = tab(mem);
+  await assert.rejects(broken.load());
+  const copy = await broken.recoveryCopy();
+  assert.ok(copy.unreadableRecords[R.keys.node(scope, w.docs[1].id)]);
+  // A restore from there replaces them.
+  await broken.save(w);
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("writing that can't be opened isn't moved; a restore saves it as before, and the next load moves it", async () => {
+  const mem = memory();
+  mem.map.set(S.WORKSPACE_KEY, { broken: true });
+  const s = tab(mem);
+  await assert.rejects(s.load());
+  same(await s.recoveryCopy(), { broken: true });
+  assert.deepEqual(recordKeys(mem), []);
+  const w = withHistory();
+  await s.save(w);
+  assert.deepEqual(recordKeys(mem), []);
+  same(await tab(mem).load(), normalV1(w));
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
+});
+
+test("damaged records open on the recovery screen, and nothing is written or removed", async () => {
+  const w = withHistory();
+  const [, chapter, notes] = w.docs;
+  const damages = {
+    // One file's title and place are lost; its text and versions survive.
+    "a file without its place": (m, sc) => m.delete(R.keys.node(sc, notes.id)),
+    "a version without its file": (m, sc) =>
+      m.set(R.keys.version(sc, "gone", "v"), {
+        doc: "gone",
+        i: 0,
+        revision: { id: "v", markdown: "x", at: at(1) },
+      }),
+    "a file whose folder is gone": (m, sc) =>
+      m.delete(R.keys.folder(sc, m.get(R.keys.node(sc, chapter.id)).parent)),
+    "a text of the wrong shape": (m, sc) =>
+      m.set(R.keys.body(sc, notes.id), { id: notes.id, markdown: 1 }),
+    "a key that can't be read": (m, sc) =>
+      m.set(`faden.w.${sc.workspace}.nothing`, {}),
+  };
+  for (const [name, damage] of Object.entries(damages)) {
+    const mem = memory();
+    const s = tab(mem);
+    await s.load();
+    await s.save(w);
+    const scope = mem.map.get(R.FORMAT_KEY).scope;
+    damage(mem.map, scope);
+    const dump = mem.dump();
+    const t = tab(mem);
+    await assert.rejects(t.load(), undefined, name);
+    assert.equal(mem.dump(), dump, name);
+    const copy = await t.recoveryCopy();
+    assert.ok(
+      copy.unreadableRecords,
+      `${name}: ${JSON.stringify(copy).slice(0, 80)}`,
+    );
+    assert.equal(
+      Object.keys(copy.unreadableRecords).length,
+      recordKeys(mem).length +
+        [...mem.map.keys()].filter(
+          (k) => k.startsWith("faden.") && !R.parseKey(k) && k !== R.FORMAT_KEY,
+        ).length,
+      name,
+    );
+  }
+});
+
+test("a save removes only records the tab read into its writing, or wrote", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  // Another person's records.
+  const other = { ...scope, person: "other" };
+  const theirs = [
+    [R.keys.prefs(other), { openToLibrary: false, fontSize: 20 }],
+    [R.keys.assistant(other), { chat: [], conversations: [] }],
+  ];
+  for (const [k, v] of theirs) mem.map.set(k, v);
+  const t = tab(mem);
+  const w = await t.load();
+  await t.save(edit(w, "Changed."));
+  await t.save({ ...edit(w, "Changed again."), docs: w.docs.slice(1) });
+  for (const [k, v] of theirs) same(mem.map.get(k), v, k);
+});
+
+test("a restore over a damaged format record leaves writing that opens", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  mem.map.set(R.FORMAT_KEY, { format: R.FORMAT, scope: "damaged" });
+  const t = tab(mem);
+  await assert.rejects(t.load());
+  const w = withHistory();
+  await t.save(w);
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("a restored backup keeps its own workspace id, as before records", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  const backup = { ...withHistory(), id: "from-a-backup" };
+  await s.save(backup);
+  const loaded = await tab(mem).load();
+  assert.equal(loaded.id, "from-a-backup");
+  same(loaded, normalV1(backup));
+  // The records of the writing it replaced are gone.
+  assert.ok(
+    recordKeys(mem).every((k) =>
+      [undefined, "from-a-backup"].includes(R.parseKey(k).workspace),
+    ),
+  );
+});
+
+test("a newer format's records aren't even read", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  mem.map.set(R.FORMAT_KEY, { ...mem.map.get(R.FORMAT_KEY), format: 3 });
+  mem.rangeReads = 0;
+  await assert.rejects(tab(mem).load());
+  assert.equal(mem.rangeReads, 0);
+});
+
+test("a typing save reads no version of the file typed in", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  let reads = 0;
+  const watched = (r) => {
+    const { markdown, ...rest } = r;
+    return Object.defineProperty(rest, "markdown", {
+      get: () => (reads++, markdown),
+      enumerable: true,
+    });
+  };
+  const start = withHistory();
+  let w = {
+    ...start,
+    docs: start.docs.map((d) =>
+      d.revisions ? { ...d, revisions: d.revisions.map(watched) } : d,
+    ),
+  };
+  await s.save(w);
+  reads = 0;
+  w = edit(w, "Typed.", 1);
+  await s.save(w);
+  assert.equal(reads, 0);
+});
+
+test("a first visit writes records and the stub, and nothing to keep", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  assert.equal(await s.load(), null);
+  await s.save(initialWorkspace());
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
+  assert.equal(mem.map.has(MOVED_KEY), false);
+  assert.ok(recordKeys(mem).length > 0);
+});
+
+test("a typing save in a 10 MB workspace: before and after records", async () => {
+  const w = initialWorkspace();
+  const paragraph =
+    "Words in a sentence that goes on for a while. ".repeat(20) + "\n\n";
+  for (let i = 0; i < 200; i++) {
+    const d = makeDoc(`Chapter ${i}`, `Part ${i % 10}`, paragraph.repeat(55));
+    d.revisions = [...Array(5)].map((_, v) => ({
+      id: `v${i}-${v}`,
+      markdown: d.markdown.slice(0, 40_000),
+      at: at(20 + v),
+    }));
+    w.docs.push(d);
+  }
+  let big = validateWorkspace(JSON.parse(JSON.stringify(w)));
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(big);
+  const median = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
+  const before = [];
+  const after = [];
+  for (let i = 0; i < 11; i++) {
+    big = {
+      ...big,
+      docs: big.docs.map((d, n) =>
+        n === 5 ? { ...d, markdown: `${d.markdown} word${i}` } : d,
+      ),
+    };
+    // Before: the workspace written whole (the text it is compared as, and
+    // the copy IndexedDB makes of what it stores).
+    let t = performance.now();
+    asValue(big);
+    structuredClone({
+      ...big,
+      docs: big.docs.map(({ revisions: _, ...d }) => d),
+    });
+    before.push(performance.now() - t);
+    t = performance.now();
+    await s.save(big);
+    after.push(performance.now() - t);
+  }
+  console.log(
+    `a typing save in 10 MB, median of 11: before ${median(before).toFixed(1)} ms, after ${median(after).toFixed(1)} ms`,
+  );
+  assert.equal(lastWrite(mem).length, 1);
+  assert.ok(median(after) < 2000);
+});
+
+test("a typing save in a file with 38 MB of named versions", async () => {
+  const w = initialWorkspace();
+  const d = makeDoc("Long", "", "Text. ".repeat(10_000));
+  d.revisions = [...Array(45)].map((_, v) => ({
+    id: `v${v}`,
+    markdown: `${v} `.repeat(300_000),
+    at: at(1 + (v % 28)),
+    name: `Draft ${v}`,
+  }));
+  w.docs.push(d);
+  let big = validateWorkspace(JSON.parse(JSON.stringify(w)));
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(big);
+  const times = [];
+  for (let i = 0; i < 11; i++) {
+    big = edit(big, `word${i}`, 1);
+    const t = performance.now();
+    await s.save(big);
+    times.push(performance.now() - t);
+  }
+  const median = [...times].sort((a, b) => a - b)[5];
+  console.log(
+    `a typing save beside ${(size(d.revisions) / 1e6).toFixed(1)} MB of named versions, median of 11: ${median.toFixed(1)} ms`,
+  );
+  assert.ok(median < 1000);
+});
+
+test("a version record that is lost is noticed on load, and written again by a tab that holds it", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = withHistory();
+  await s.save(w);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  const chapter = w.docs[1];
+  const lost = R.keys.version(scope, chapter.id, "v1");
+  const kept = mem.map.get(lost);
+  mem.map.delete(lost);
+  // Opened: damage, so the recovery screen, and nothing written.
+  const dump = mem.dump();
+  await assert.rejects(tab(mem).load());
+  assert.equal(mem.dump(), dump);
+  // A tab that holds it writes it again when it next saves that file.
+  await s.save(edit(w, "Typed.", 1));
+  same(mem.map.get(lost), kept);
+  same(await tab(mem).load(), normalV1(edit(w, "Typed.", 1)));
+});
+
+test("a version record nobody names is noticed on load", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = withHistory();
+  await s.save(w);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  mem.map.set(R.keys.version(scope, w.docs[1].id, "stray"), {
+    doc: w.docs[1].id,
+    i: 9,
+    revision: { id: "stray", markdown: "x", at: at(3) },
+  });
+  await assert.rejects(tab(mem).load());
+});
+
+test("a lost or unreadable format record is damage, not a newer version; a restore mends it", async () => {
+  for (const [name, damage] of [
+    ["lost", (m) => m.delete(R.FORMAT_KEY)],
+    ["unreadable", (m) => m.set(R.FORMAT_KEY, { broken: true })],
+  ]) {
+    const mem = memory();
+    const s = tab(mem);
+    await s.load();
+    await s.save(withHistory());
+    damage(mem.map);
+    const dump = mem.dump();
+    const t = tab(mem);
+    await assert.rejects(
+      t.load(),
+      (e) => !/newer version/.test(e.message),
+      name,
+    );
+    assert.equal(mem.dump(), dump, name);
+    const copy = await t.recoveryCopy();
+    assert.equal(
+      Object.keys(copy.unreadableRecords).length,
+      recordKeys(mem).length,
+      name,
+    );
+    const w = { ...withHistory(), id: "restored" };
+    await t.save(w);
+    same(await tab(mem).load(), normalV1(w), name);
+  }
+});
+
+test("a tab whose move failed while another tab's went ahead opens the records, and saves no stub over", async () => {
+  const w = withHistory();
+  const mem = await storedBefore(w);
+  mem.fail = (key) => key === S.WORKSPACE_KEY;
+  const old = beforeBackend(mem);
+  const a = S.createStorage(
+    recordsBackend(mem.transact, validateWorkspace, {
+      ...old,
+      // Between this tab's failed move and its read as before, another
+      // tab moves the writing.
+      read: async () => {
+        mem.fail = null;
+        await tab(mem).load();
+        return old.read();
+      },
+    }),
+    validateWorkspace,
+  );
+  same(await a.load(), normalV1(w));
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
+  await a.save(edit(await a.load(), "After the move."));
+  same(await tab(mem).load(), normalV1(edit(w, "After the move.")));
+});
+
+test("a tab saving as before, once another tab has moved the writing, is told another tab saved", async () => {
+  const w = withHistory();
+  const mem = await storedBefore(w);
+  mem.fail = (key) => key === S.WORKSPACE_KEY;
+  const a = tab(mem);
+  const opened = await a.load();
+  mem.fail = null;
+  await tab(mem).load();
+  same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
+  await assert.rejects(
+    a.save(edit(opened, "Late.")),
+    (e) => e.message === S.SAVED_ELSEWHERE,
+  );
+});
+
+test("a later version's stub means a newer store, even with its format record lost", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  // What a later format would leave: its records, its stub, and then its
+  // format record lost.
+  mem.map.set(S.WORKSPACE_KEY, { version: 3, movedTo: R.FORMAT_KEY });
+  mem.map.delete(R.FORMAT_KEY);
+  const dump = mem.dump();
+  const t = tab(mem);
+  await assert.rejects(t.load(), /newer version of Faden/);
+  await assert.rejects(
+    t.save(withHistory()),
+    (e) => e.message === S.NEWER_FORMAT_SAVED,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("a format record whose format is no whole number is damage", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  await s.save(withHistory());
+  mem.map.set(R.FORMAT_KEY, { ...mem.map.get(R.FORMAT_KEY), format: NaN });
+  const t = tab(mem);
+  await assert.rejects(t.load());
+  const w = withHistory();
+  await t.save(w);
+  assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("an empty list of versions is no versions", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = withHistory();
+  await s.save(w);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  const key = R.keys.body(scope, w.docs[2].id);
+  mem.map.set(key, { ...mem.map.get(key), versions: [] });
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("a typing save looks only at the versions of the file it writes", async () => {
+  for (const files of [100, 1500]) {
+    const w = initialWorkspace();
+    for (let i = 0; i < files; i++) {
+      const d = makeDoc(`File ${i}`, "", `Text ${i}.`);
+      d.revisions = [...Array(14)].map((_, v) => ({
+        id: `v${i}-${v}`,
+        markdown: `Then ${v}.`,
+        at: at(1 + v),
+      }));
+      w.docs.push(d);
+    }
+    let big = validateWorkspace(JSON.parse(JSON.stringify(w)));
+    const mem = memory();
+    const scanned = [];
+    const transact = mem.transact;
+    mem.transact = (mode, body) =>
+      transact(mode, (kv, done) =>
+        body(
+          {
+            ...kv,
+            keys: (under, then) => (scanned.push(under), kv.keys(under, then)),
+          },
+          done,
+        ),
+      );
+    const s = tab(mem);
+    await s.load();
+    await s.save(big);
+    scanned.length = 0;
+    const times = [];
+    for (let i = 0; i < 11; i++) {
+      big = edit(big, `word${i}`, 3);
+      const t = performance.now();
+      await s.save(big);
+      times.push(performance.now() - t);
+    }
+    const median = [...times].sort((a, b) => a - b)[5];
+    console.log(
+      `a typing save among ${mem.map.size} stored keys, median of 11: ${median.toFixed(1)} ms`,
+    );
+    const scope = mem.map.get(R.FORMAT_KEY).scope;
+    assert.deepEqual(
+      [...new Set(scanned)],
+      [R.prefixes.versionsOf(scope, big.docs[3].id)],
+    );
+  }
+});
+
+test("a restore over a text with a damaged field repairs it", async () => {
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = withHistory();
+  await s.save(w);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  const key = R.keys.body(scope, w.docs[1].id);
+  mem.map.set(key, { ...mem.map.get(key), originalMarkdown: 7 });
+  const t = tab(mem);
+  await assert.rejects(t.load());
+  await t.save(w);
+  same(await tab(mem).load(), normalV1(w));
+});
+
+test("tabs typing, restoring and handing back stale writing never store a text older than another tab saved", async () => {
+  let accepted = 0;
+  let refusedStale = 0;
+  let restored = 0;
+  for (let seed = 1; seed <= 120; seed++) {
+    const r = random(seed);
+    const { pick } = r;
+    const mem = memory();
+    const setup = tab(mem);
+    await setup.load();
+    await setup.save(withHistory());
+    // Each file's writes, in order, by the reading each came from: a
+    // reading is a tab's load or take-in of the file, and what it typed.
+    const writes = new Map();
+    const reading = new WeakMap();
+    const from = new Map();
+    // A restored file's reading, and the one it replaced in its tab: a
+    // restore may write over what that tab wrote, and nothing else.
+    const parent = new Map();
+    /** A reading and those it replaced. */
+    const mine = (by) => {
+      const all = new Set();
+      for (let x = by; x !== undefined; x = parent.get(x)) all.add(x);
+      return all;
+    };
+    let readings = 0;
+    const read = (d) => {
+      const id = ++readings;
+      from.set(id, (writes.get(d.id) ?? []).length);
+      reading.set(d, id);
+      return d;
+    };
+    const stored = () =>
+      new Map(
+        [...mem.map]
+          .filter(([k]) => R.parseKey(k)?.kind === "body")
+          .map(([, v]) => [v.id, v.markdown]),
+      );
+    const open = async () => {
+      const storage = tab(mem);
+      let w;
+      w = await storage.load();
+      w.docs.forEach(read);
+      // Each file's latest reading in this tab.
+      const latest = new Map(w.docs.map((d) => [d.id, reading.get(d)]));
+      return { storage, w, seen: [w], latest };
+    };
+    const tabs = [await open(), await open(), await open()];
+    let folders = tabs[0].w.folders;
+    const maker = new Map();
+    let n = 0;
+    for (let step = 0; step < 40; step++) {
+      const t = pick(tabs);
+      const doc = pick(t.w.docs);
+      const type = (d) => {
+        const typed = { ...d, markdown: `${d.markdown} ${++n}` };
+        reading.set(typed, reading.get(d));
+        return typed;
+      };
+      const put = (w, d) => ({
+        ...w,
+        docs: w.docs.map((x) => (x.id === d.id ? d : x)),
+      });
+      /** `doc` changed by `f`, in the same reading. */
+      const change = (f) => {
+        const changed = f(doc);
+        reading.set(changed, reading.get(doc));
+        return put(t.w, changed);
+      };
+      const roll = r.int(1000) / 1000;
+      let next;
+      let stale = false;
+      let restoring = false;
+      if (roll < 0.4) next = put(t.w, type(doc));
+      else if (roll < 0.45) {
+        // A version restored: its text, saved with the workspace.
+        if (!doc.revisions?.length) continue;
+        next = change((d) =>
+          workspaceSave({
+            ...d,
+            markdown: `${d.revisions[0].markdown} ${++n}`,
+          }),
+        );
+      } else if (roll < 0.55) {
+        // A handler holding a file from an earlier render puts it back.
+        const old = pick(t.seen).docs.find((d) => d.id === doc.id);
+        if (!old) continue;
+        next = put(t.w, type(old));
+        stale = reading.get(old) !== reading.get(doc);
+      } else if (roll < 0.62) {
+        // A handler holding the workspace of an earlier render changes it.
+        const old = pick(t.seen);
+        next = { ...old, folders: [...old.folders, `F${++n}`] };
+        stale = old !== t.w;
+      } else if (roll < 0.67)
+        next = { ...t.w, folders: [...t.w.folders, `F${++n}`] };
+      else if (roll < 0.72) {
+        const added = read(makeDoc(`New ${++n}`, "", `New ${n}.`));
+        t.latest.set(added.id, reading.get(added));
+        next = { ...t.w, docs: [...t.w.docs, added] };
+      } else if (roll < 0.76) {
+        if (t.w.docs.length < 2) continue;
+        const docs = t.w.docs.filter((d) => d !== doc);
+        next = {
+          ...t.w,
+          docs,
+          activeId: t.w.activeId === doc.id ? docs[0].id : t.w.activeId,
+        };
+      } else if (roll < 0.81)
+        // A file chosen in the files panel, which may be behind.
+        next = { ...t.w, activeId: doc.id };
+      else if (roll < 0.84) next = change((d) => ({ ...d, title: `T${++n}` }));
+      else if (roll < 0.87) {
+        if (!doc.revisions?.length) continue;
+        next = change((d) => ({
+          ...d,
+          revisions: d.revisions.map((v, k) =>
+            k === 0 ? { ...v, name: `N${++n}` } : v,
+          ),
+        }));
+      } else if (roll < 0.9) {
+        if (!doc.revisions?.length) continue;
+        next = change((d) => ({ ...d, revisions: d.revisions.slice(0, -1) }));
+      } else if (roll < 0.95) {
+        // A backup made earlier in this tab, restored.
+        next = validateWorkspace(JSON.parse(JSON.stringify(pick(t.seen))));
+        for (const d of next.docs) {
+          const was = t.latest.get(d.id);
+          read(d);
+          if (was !== undefined) {
+            parent.set(reading.get(d), was);
+            from.set(reading.get(d), from.get(was));
+          }
+          t.latest.set(d.id, reading.get(d));
+        }
+        t.storage.restoring(next);
+        restoring = true;
+      } else {
+        tabs[tabs.indexOf(t)] = await open();
+        continue;
+      }
+      const before = stored();
+      let refused = false;
+      try {
+        await t.storage.save(next);
+      } catch (e) {
+        assert.equal(
+          e.message,
+          S.SAVED_ELSEWHERE,
+          `seed ${seed}: ${e.message}`,
+        );
+        refused = true;
+      }
+      for (const [id, text] of stored()) {
+        if (before.get(id) === text) continue;
+        const d = next.docs.find((x) => x.id === id);
+        assert.equal(text, d?.markdown, `seed ${seed}: a text no save held`);
+        const list = writes.get(id) ?? [];
+        const by = reading.get(d);
+        // Since the reading began, only that reading wrote the file (or,
+        // for a restore, the readings it replaced).
+        assert.ok(
+          list.slice(from.get(by)).every((x) => mine(by).has(x)),
+          `seed ${seed} step ${step}: ${id} saved over another tab's text`,
+        );
+        writes.set(id, [...list, by]);
+        accepted++;
+      }
+      if (refused && stale) refusedStale++;
+      if (restoring && !refused) restored++;
+      // A tab's stale handler may drop a folder that tab made, as it
+      // could before records; never one another tab made. What is stored
+      // opens.
+      const now = await tab(mem).load();
+      for (const f of now.folders)
+        if (!folders.includes(f)) maker.set(f, t.storage);
+      assert.ok(
+        folders.every(
+          (f) => now.folders.includes(f) || maker.get(f) === t.storage,
+        ),
+        `seed ${seed} step ${step}: a folder another tab made is lost`,
+      );
+      folders = now.folders;
+      t.w = next;
+      t.seen = [...t.seen.slice(-4), next];
+    }
+  }
+  // The model saved, and refused stale writing: it tested something.
+  assert.ok(accepted > 600, `${accepted} saves`);
+  assert.ok(refusedStale > 100, `${refusedStale} stale refused`);
+  assert.ok(restored > 20, `${restored} restores saved`);
+});
+
+test("naming a version keeps the file's text current: typing after it saves", async () => {
+  const mem = memory();
+  const a = tab(mem);
+  await a.load();
+  await a.save(withHistory());
+  const b = tab(mem);
+  const wb = await b.load();
+  const i = wb.docs.findIndex((d) => d.revisions?.length);
+  const named = {
+    ...wb,
+    docs: wb.docs.map((d, n) =>
+      n === i
+        ? {
+            ...d,
+            revisions: d.revisions.map((r, k) =>
+              k === 0 ? { ...r, name: "Plan" } : r,
+            ),
+          }
+        : d,
+    ),
+  };
+  await b.save(named);
+  await b.save(edit(named, "more", i));
+  const again = await tab(mem).load();
+  assert.equal(again.docs[i].revisions[0].name, "Plan");
+  assert.ok(again.docs[i].markdown.endsWith(" more"));
+});
+
+test("a restore whose save fails is still a restore when saved again", async () => {
+  const mem = memory();
+  const a = tab(mem);
+  await a.load();
+  await a.save(withHistory());
+  const b = tab(mem);
+  const w = await b.load();
+  const backup = validateWorkspace(
+    JSON.parse(JSON.stringify(edit(w, "restored"))),
+  );
+  b.restoring(backup);
+  mem.fail = () => true;
+  await assert.rejects(b.save(backup));
+  mem.fail = null;
+  await b.save(backup);
+  const again = await tab(mem).load();
+  assert.ok(again.docs[0].markdown.endsWith(" restored"));
+});
+
+test("a save of the writing from before a restore, made while it is under way, leaves the restore to its own save", async () => {
+  const mem = memory();
+  const a = tab(mem);
+  await a.load();
+  await a.save(withHistory());
+  const b = tab(mem);
+  const w = await b.load();
+  const backup = validateWorkspace(
+    JSON.parse(JSON.stringify(edit(w, "restored"))),
+  );
+  b.restoring(backup);
+  // Typing that landed before the restore saves as typing…
+  await b.save(edit(w, "typed"));
+  // …and the restore, saved next, is still one; typing after it saves.
+  await b.save(backup);
+  const after = edit(backup, "more");
+  await b.save(after);
+  const again = await tab(mem).load();
+  assert.ok(again.docs[0].markdown.endsWith(" restored more"));
+  // A file held from before the restore isn't saved over it.
+  await assert.rejects(
+    b.save({
+      ...after,
+      docs: [edit(w, "stale").docs[0], ...after.docs.slice(1)],
+    }),
+    (e) => e.message === S.SAVED_ELSEWHERE,
+  );
+  assert.ok(
+    (await tab(mem).load()).docs[0].markdown.endsWith(" restored more"),
+  );
+});
+
+/** Two tabs open on writing with a named version, `a` and `b`. */
+async function twoTabs() {
+  const mem = memory();
+  const first = tab(mem);
+  await first.load();
+  await first.save(withHistory());
+  const a = tab(mem);
+  const b = tab(mem);
+  return { mem, a, b, wa: await a.load(), wb: await b.load() };
+}
+const refusedHere = (e) => e.message === S.SAVED_ELSEWHERE;
+const chapter = (w) => w.docs.findIndex((d) => d.title === "Chapter");
+
+test("a restore in a tab that hasn't read another tab's typing is refused, and stores nothing", async () => {
+  const { mem, a, b, wa, wb } = await twoTabs();
+  await b.save(edit(wb, "typed in b", chapter(wb)));
+  const backup = validateWorkspace(
+    JSON.parse(JSON.stringify(edit(wa, "backup", chapter(wa)))),
+  );
+  a.restoring(backup);
+  const dump = mem.dump();
+  await assert.rejects(a.save(backup), refusedHere);
+  assert.equal(mem.dump(), dump);
+});
+
+test("opening a file another tab deleted writes nothing the writing can't open with", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const notes = wb.docs.find((d) => d.title === "Notes");
+  await b.save({ ...wb, docs: wb.docs.filter((d) => d !== notes) });
+  await a.save({ ...wa, activeId: notes.id }).catch(() => {});
+  const w = await tab(mem).load();
+  assert.ok(w.docs.some((d) => d.id === w.activeId));
+});
+
+test("renaming a file in a tab behind on its versions brings back none another tab deleted", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const i = chapter(wb);
+  const unnamed = {
+    ...wb,
+    docs: wb.docs.map((d, n) =>
+      n === i
+        ? {
+            ...d,
+            revisions: d.revisions.map(({ name: _, ...r }) => r),
+          }
+        : d,
+    ),
+  };
+  await b.save(unnamed);
+  await b.save({
+    ...unnamed,
+    docs: unnamed.docs.map((d, n) =>
+      n === i ? { ...d, revisions: d.revisions.slice(0, 1) } : d,
+    ),
+  });
+  await assert.rejects(
+    a.save({
+      ...wa,
+      docs: wa.docs.map((d, n) =>
+        n === chapter(wa) ? { ...d, title: "Renamed" } : d,
+      ),
+    }),
+    refusedHere,
+  );
+  const w = await tab(mem).load();
+  assert.equal(w.docs[chapter(w)].revisions.length, 1);
+});
+
+test("naming a version in a tab behind on the workspace is refused", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  await a.save({ ...wa, folders: [...wa.folders, "Later"] });
+  const i = chapter(wb);
+  const dump = mem.dump();
+  await assert.rejects(
+    b.save({
+      ...wb,
+      docs: wb.docs.map((d, n) =>
+        n === i
+          ? {
+              ...d,
+              revisions: [
+                ...d.revisions,
+                { id: "v3", markdown: d.markdown, at: at(3), name: "Mine" },
+              ],
+            }
+          : d,
+      ),
+    }),
+    refusedHere,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("a restore of another workspace counts no day's words twice", async () => {
+  const mem = memory();
+  const first = tab(mem);
+  await first.load();
+  const w0 = withHistory();
+  w0.goals.days["2026-11-30"] = { words: 3, goal: 300 };
+  await first.save(w0);
+  const a = tab(mem);
+  const w = await a.load();
+  assert.equal(w.goals.days["2026-11-30"].words, 3);
+  const backup = validateWorkspace(
+    JSON.parse(JSON.stringify({ ...w, id: "another-workspace" })),
+  );
+  a.restoring(backup);
+  await a.save(backup);
+  const again = await tab(mem).load();
+  assert.equal(again.id, "another-workspace");
+  assert.equal(again.goals.days["2026-11-30"].words, 3);
+});
+
+test("a file with no read mark, its text stored, isn't saved", async () => {
+  const { a, wa, mem } = await twoTabs();
+  const i = chapter(wa);
+  const copy = JSON.parse(JSON.stringify(edit(wa, "unmarked", i).docs[i]));
+  const dump = mem.dump();
+  await assert.rejects(
+    a.save({ ...wa, docs: wa.docs.map((d, n) => (n === i ? copy : d)) }),
+    refusedHere,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("after another tab restores another workspace, this tab's typing saves are refused and the restore stays", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const backup = validateWorkspace(
+    JSON.parse(JSON.stringify({ ...wb, id: "restored-workspace" })),
+  );
+  b.restoring(backup);
+  await b.save(backup);
+  const other = wa.docs.find((d) => d.id !== wa.activeId);
+  await assert.rejects(a.save({ ...wa, activeId: other.id }), refusedHere);
+  await assert.rejects(a.save(edit(wa, "late", chapter(wa))), refusedHere);
+  assert.equal((await tab(mem).load()).id, "restored-workspace");
+});
+
+test("while a restore is asked for, a file held from before an earlier restore is still refused", async () => {
+  const { b, wb, mem } = await twoTabs();
+  const i = chapter(wb);
+  const old = wb.docs[i];
+  const first = validateWorkspace(
+    JSON.parse(JSON.stringify(edit(wb, "first restore", i))),
+  );
+  b.restoring(first);
+  await b.save(first);
+  b.restoring(
+    validateWorkspace(JSON.parse(JSON.stringify(edit(first, "again", i)))),
+  );
+  await assert.rejects(
+    b.save({
+      ...first,
+      docs: first.docs.map((d, n) =>
+        n === i ? { ...old, markdown: `${old.markdown} stale` } : d,
+      ),
+    }),
+    refusedHere,
+  );
+  const w = await tab(mem).load();
+  assert.ok(w.docs[chapter(w)].markdown.endsWith(" first restore"));
+});
+
+test("a file refused here stays unsaved: saving it again is refused again", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  await a.save(edit(wa, "typed in a", chapter(wa)));
+  const mine = edit(wb, "typed in b", chapter(wb));
+  await assert.rejects(b.save(mine), refusedHere);
+  await assert.rejects(b.save(mine), refusedHere);
+  const w = await tab(mem).load();
+  assert.ok(w.docs[chapter(w)].markdown.endsWith(" typed in a"));
+});
+
+test("a restore gives every file it covers a new revision: a tab typing in one it left as it was is refused", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const notes = wa.docs.findIndex((d) => d.title === "Notes");
+  await a.save(edit(wa, "typed in a", notes));
+  const shown = edit(wa, "typed in a", notes);
+  const backup = validateWorkspace(JSON.parse(JSON.stringify(shown)));
+  a.restoring(backup);
+  await a.save(backup);
+  await assert.rejects(
+    b.save(edit(wb, "typed in b", chapter(wb))),
+    refusedHere,
+  );
+  const w = await tab(mem).load();
+  assert.equal(w.docs[chapter(w)].markdown, wb.docs[chapter(wb)].markdown);
+});
+
+test("restoring a version in a tab behind on the workspace is refused, even with no version named", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  await a.save({ ...wa, folders: [...wa.folders, "Later"] });
+  const i = chapter(wb);
+  const d = wb.docs[i];
+  const dump = mem.dump();
+  await assert.rejects(
+    b.save({
+      ...wb,
+      docs: wb.docs.map((x, n) =>
+        n === i
+          ? workspaceSave({ ...d, markdown: d.revisions[0].markdown })
+          : x,
+      ),
+    }),
+    refusedHere,
+  );
+  assert.equal(mem.dump(), dump);
+});
+
+test("a workspace save keeps another tab's choice of file to open while it is there", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const notes = wb.docs.find((d) => d.title === "Notes");
+  await b.save({ ...wb, activeId: notes.id });
+  await a.save({ ...wa, folders: [...wa.folders, "Later"] });
+  assert.equal((await tab(mem).load()).activeId, notes.id);
+});
+
+test("renaming a file in a tab behind on its unnamed versions brings back none another tab deleted", async () => {
+  const { a, b, wa, wb, mem } = await twoTabs();
+  const i = chapter(wb);
+  await b.save({
+    ...wb,
+    docs: wb.docs.map((d, n) =>
+      n === i ? { ...d, revisions: d.revisions.filter((r) => r.name) } : d,
+    ),
+  });
+  await a
+    .save({
+      ...wa,
+      docs: wa.docs.map((d, n) =>
+        n === chapter(wa) ? { ...d, title: "Renamed" } : d,
+      ),
+    })
+    .catch(() => {});
+  const w = await tab(mem).load();
+  const id = wb.docs[i].id;
+  assert.deepEqual(
+    w.docs.find((d) => d.id === id).revisions.map((r) => r.id),
+    ["v2"],
+  );
+});
+
+test("a tab is told when the file it shows, and only that, was saved in another tab", async () => {
+  const { a, b, wa, wb } = await twoTabs();
+  await a.save(edit(wa, "typed in a", chapter(wa)));
+  const notes = wb.docs.find((d) => d.title === "Notes");
+  assert.equal(await b.savedElsewhere(wb.docs[chapter(wb)].id), true);
+  assert.equal(await b.savedElsewhere(notes.id), false);
+  assert.equal(await b.savedElsewhere(), false);
+});
+
+// The desktop app: what it stored before is in its files, outside the
+// database. Here a second store stands for the files.
+const desktopTab = (mem, files, reads = { n: 0 }) => {
+  const before = beforeBackend(files);
+  return S.createStorage(
+    recordsBackend(
+      mem.transact,
+      validateWorkspace,
+      { ...before, read: () => (reads.n++, before.read()) },
+      true,
+    ),
+    validateWorkspace,
+  );
+};
+
+test("the desktop's files move once, whole, into an empty database; the files stay as they were", async () => {
+  const w = withHistory();
+  const files = await storedBefore(w);
+  const kept = files.dump();
+  const mem = memory();
+  const reads = { n: 0 };
+  same(await desktopTab(mem, files, reads).load(), normalV1(w));
+  assert.equal(files.dump(), kept, "the files are untouched");
+  assert.equal(mem.written.length, 1, "one transaction");
+  assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
+  assert.equal(mem.map.has(MOVED_KEY), false);
+  assert.equal(mem.map.has(S.WORKSPACE_KEY), false);
+  const scope = mem.map.get(R.FORMAT_KEY).scope;
+  assert.ok(mem.map.has(R.keys.version(scope, w.docs[1].id, "v2")));
+  // From now on the records are the writing: the files aren't read again,
+  // and a save leaves them as they are.
+  const again = desktopTab(mem, files, reads);
+  const opened = await again.load();
+  assert.equal(reads.n, 1);
+  const edited = edit(opened, "Typed after the move.");
+  await again.save(edited);
+  same(await desktopTab(mem, files).load(), normalV1(edited));
+  assert.equal(files.dump(), kept);
+});
+
+test("a desktop move cut short writes nothing; the writing saves to the files, and the next start moves it", async () => {
+  const w = withHistory();
+  const files = await storedBefore(w);
+  const mem = memory();
+  mem.fail = () => true;
+  const s = desktopTab(mem, files);
+  const opened = await s.load();
+  same(opened, normalV1(w));
+  assert.equal(mem.map.size, 0, "the move wrote nothing");
+  mem.fail = null;
+  const edited = edit(opened, "Edited while the move couldn't be made.");
+  await s.save(edited);
+  assert.equal(mem.map.size, 0, "saved as before, in the files");
+  same(await desktopTab(memory(), files).load(), normalV1(edited));
+  same(await desktopTab(mem, files).load(), normalV1(edited), "and moved");
+  assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
+});
+
+test("desktop files whose history can't be read aren't moved, and open as before", async () => {
+  const w = withHistory();
+  const files = await storedBefore(w);
+  const ref = S.referencedRefs(files.map.get(S.WORKSPACE_KEY))[0];
+  files.map.set(S.HISTORY_PREFIX + ref, { version: 1, docId: "someone else" });
+  const mem = memory();
+  await assert.rejects(desktopTab(mem, files).load());
+  assert.equal(mem.map.size, 0);
+});
+
+test("a new desktop install, with no files, starts empty and saves records", async () => {
+  const mem = memory();
+  const s = desktopTab(mem, memory());
+  assert.equal(await s.load(), null);
+  await s.save(initialWorkspace());
+  assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
+});

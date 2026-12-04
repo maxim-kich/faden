@@ -1,0 +1,95 @@
+name: Release desktop app
+# On a version tag (v1.2.3): tests and packages the desktop app on Linux,
+# macOS and Windows, and attaches the packages to a draft release for the
+# tag, to be checked and published by hand. Started by hand from the Actions
+# tab, it only packages, and keeps the packages as artifacts.
+# docs/maintainers/releasing.md has the steps.
+#
+# Runs only while the repository is public, like ci.yml.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Package (${{ matrix.os }})
+    if: ${{ !github.event.repository.private }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # The Intel pool: the arm64 one has been slow to give a runner. Both Mac
+        # architectures are packaged there.
+        os: [ubuntu-24.04, macos-15-intel, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: xvfb-run -a npm run test:desktop -- --forbid-only
+        if: runner.os == 'Linux'
+      - run: npm run test:desktop -- --forbid-only
+        if: runner.os != 'Linux'
+      # Unsigned: no signing certificates are configured.
+      - run: npx electron-builder --publish never
+        if: runner.os != 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - run: npx electron-builder --mac --x64 --arm64 --publish never
+        if: runner.os == 'macOS'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Faden-${{ runner.os }}
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            release/*.AppImage
+            release/*.deb
+            release/*.zip
+            release/*.dmg
+            release/*.exe
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: desktop-results-${{ runner.os }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  draft-release:
+    name: Draft release
+    needs: package
+    if: ${{ !github.event.repository.private && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The only job that can write: it creates the draft release.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Faden-*
+          path: packages
+          merge-multiple: true
+      - name: Create a draft release with the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: >-
+          gh release create "$TAG" packages/*
+          --repo "$GITHUB_REPOSITORY" --draft --verify-tag
+          --title "Faden $TAG" --notes "Draft: describe what changed for writers."

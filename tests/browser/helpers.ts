@@ -1,0 +1,164 @@
+import { expect, type Page } from "@playwright/test";
+import { toV1 } from "../../src/store/convert";
+import { FORMAT_KEY, parseKey, readMap } from "../../src/store/records";
+
+/** Lets the page finish what the last step started: two animation frames,
+ *  enough for React to render and run its effects. Not a pause to wait for
+ *  something; wait for that thing itself. */
+export async function settle(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
+}
+
+/** Holds back the page's animation frames, as a busy page does by painting
+ *  late, until the returned function releases them. */
+export async function holdFrames(page: Page) {
+  await page.evaluate(() => {
+    const held = new Map<number, FrameRequestCallback>();
+    const request = window.requestAnimationFrame;
+    const cancel = window.cancelAnimationFrame;
+    let next = -1;
+    window.requestAnimationFrame = (callback) => {
+      held.set(next, callback);
+      return next--;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (!held.delete(id)) cancel.call(window, id);
+    };
+    (window as unknown as { releaseFrames(): void }).releaseFrames = () => {
+      window.requestAnimationFrame = request;
+      window.cancelAnimationFrame = cancel;
+      for (const callback of held.values()) request.call(window, callback);
+    };
+  });
+  return () =>
+    page.evaluate(() =>
+      (window as unknown as { releaseFrames(): void }).releaseFrames(),
+    );
+}
+
+/** Settings save after a short pause; waits for that save, e.g. before a
+ *  reload. (Waiting on the pending-save marker instead was tried; WebKit
+ *  reloads then failed now and then, so the pause stays until that is
+ *  understood.) */
+export async function waitForSave(page: Page) {
+  await page.waitForTimeout(700);
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+}
+
+/** Waits for every running animation and transition on the page to end,
+ *  for measuring things that slide or fade in. One that repeats forever
+ *  never ends, so it is left out. */
+export async function animationsDone(page: Page) {
+  await page.evaluate(() =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished),
+    ),
+  );
+}
+
+/** Backs up the writing in Settings → Storage and backup, closes Settings
+ *  again, and returns the backup's text. */
+export async function backUp(page: Page) {
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog
+    .getByRole("tab", { name: "Storage and backup", exact: true })
+    .click();
+  const pending = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Back up", exact: true }).click();
+  const chunks: Buffer[] = [];
+  for await (const chunk of await (await pending).createReadStream())
+    chunks.push(Buffer.from(chunk));
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  return Buffer.concat(chunks).toString();
+}
+
+/** Opens the File menu and its submenu for importing (Open in the desktop
+ *  app). */
+export async function openImportMenu(page: Page, name = "Import") {
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name, exact: true }).press("ArrowRight");
+}
+
+const mac = process.platform === "darwin";
+/** Caret keys that do the same on every platform. On macOS, Home, End and
+ *  Ctrl+End don't move the caret in a text field; ⌘ plus an arrow does. */
+export const keys = {
+  documentStart: mac ? "Meta+ArrowUp" : "Control+Home",
+  documentEnd: mac ? "Meta+ArrowDown" : "Control+End",
+  lineStart: mac ? "Meta+ArrowLeft" : "Home",
+  selectToLineEnd: mac ? "Meta+Shift+ArrowRight" : "Shift+End",
+};
+
+/** Whether the app takes the page for a Mac's (⌘ shortcuts). Not always
+ *  where the test runs: the Chromium and Firefox profiles report Windows. */
+export const appOnMac = (page: Page) =>
+  page.evaluate(() =>
+    /Mac|iPhone|iPad|iPod/i.test(
+      (navigator as Navigator & { userAgentData?: { platform?: string } })
+        .userAgentData?.platform ||
+        navigator.platform ||
+        navigator.userAgent,
+    ),
+  );
+
+/** Find and replace: Ctrl+H, or ⌘⌥F on a Mac (⌘H hides the app there). */
+export const replaceKeys = async (page: Page) =>
+  (await appOnMac(page)) ? "Meta+Alt+KeyF" : "ControlOrMeta+h";
+
+/** Whether Tab reaches buttons. WebKit on macOS skips them, as Safari
+ *  does by default; only ⌥Tab reaches them there. */
+export const tabReachesButtons = (page: Page) =>
+  !(mac && page.context().browser()?.browserType().name() === "webkit");
+
+/** Presses Tab (or Shift+Tab) so that it reaches buttons: ⌥Tab in WebKit
+ *  on macOS. (A Radix focus trap ignores ⌥Tab, so inside a dialog use
+ *  plain Tab and tabReachesButtons.) */
+export async function pressTab(page: Page, { shift = false } = {}) {
+  await page.keyboard.press(
+    `${tabReachesButtons(page) ? "" : "Alt+"}${shift ? "Shift+" : ""}Tab`,
+  );
+}
+
+/** Everything the browser has stored for the app, by key. */
+export function storedEntries(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<[string, any][]>((resolve, reject) => {
+        const open = indexedDB.open("keyval-store");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("keyval", "readonly");
+          const store = tx.objectStore("keyval");
+          const keys = store.getAllKeys();
+          const values = store.getAll();
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve(keys.result.map((k, i) => [String(k), values.result[i]]));
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+}
+
+/** The writing as stored, made up from its records, versions inline; or
+ *  undefined if nothing is saved. */
+export async function savedWorkspace(page: Page): Promise<any> {
+  const stored = new Map(await storedEntries(page));
+  const format = stored.get(FORMAT_KEY);
+  return format ? toV1(readMap(stored), format.scope).workspace : undefined;
+}
+
+/** Whether a stored key is the record of a file's text. */
+export const isTextKey = (key: unknown) =>
+  typeof key === "string" && parseKey(key)?.kind === "body";

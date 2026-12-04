@@ -1,0 +1,50 @@
+name: Deploy web app
+# Started by hand from the Actions tab, on main: builds the web app, deploys
+# it to Cloudflare with `npm run deploy` (which runs the preflight first),
+# then checks the live site and tags its version with `npm run deploy:verify`.
+# docs/maintainers/deploying-web.md has the details.
+#
+# The job uses the `production` environment, which must require a
+# maintainer's approval and holds the Cloudflare secrets. Only this manual
+# trigger can reach it: pull requests, from forks or not, never see them.
+#
+# Runs only while the repository is public, like ci.yml.
+on:
+  workflow_dispatch:
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  deploy:
+    if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: production
+    # deploy:verify pushes the web-<version> tag.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # npm run deploy needs main's full history for the version.
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      - run: npm test
+      - name: Deploy
+        run: npm run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Cloudflare needs a moment to serve the new version everywhere.
+      - name: Verify and tag
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sleep 30
+            npm run deploy:verify && exit 0
+          done
+          exit 1
