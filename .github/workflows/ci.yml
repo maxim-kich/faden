@@ -9,6 +9,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Start it by hand on any branch, from the Actions tab or `gh workflow run`.
+  workflow_dispatch:
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -98,3 +100,25 @@ jobs:
           path: test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The one check branch protection requires: it passes only when every job
+  # above succeeded. A job that failed, was cancelled or was skipped fails it.
+  # Keep its name: branch protection refers to it by name.
+  ci-passed:
+    name: CI passed
+    needs: [static, browser, desktop]
+    if: ${{ always() && !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != success ]; then
+              echo "::error::A required job did not succeed ($result)."
+              exit 1
+            fi
+          done
