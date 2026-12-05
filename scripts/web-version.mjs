@@ -215,23 +215,18 @@ export function releaseCheck(
 }
 
 /**
- * After a verified deploy: tags `commit`, the checked-out one, as
- * web-<version> and pushes that one tag, nothing else. A plain tag, which records no name. The tag is looked up
- * and pushed at one address, the one git pushes to; when fetch and push go
- * to different addresses, nothing is tagged. Returns "tagged" or "already"
- * (a tag of that name is already on this commit); throws when the tag is on
- * another commit, or the addresses differ.
+ * Where the tag web-<version> stands, at the one address git pushes to:
+ * "free" (nowhere yet), "already" (on `commit`), or "local" (only here, on
+ * `commit`: a push that failed). Throws when it is on another commit, or
+ * when fetch and push go to different addresses.
  */
-export function tagRelease(
+export function tagState(
   version,
   cwd = ROOT,
   { remote = "origin", commit = headCommit(cwd) } = {},
 ) {
   const tag = `web-${version}`;
   const ref = `refs/tags/${tag}`;
-  const head = commit;
-  if (headCommit(cwd) !== head)
-    throw new Error(`This checkout is no longer at commit ${head}.`);
   const fetchUrl = git(cwd, "remote", "get-url", remote);
   const pushUrls = git(cwd, "remote", "get-url", "--push", "--all", remote)
     .split("\n")
@@ -240,26 +235,47 @@ export function tagRelease(
     throw new Error(
       `${remote} fetches from one address and pushes to another, so the tag couldn't be checked where it would go.`,
     );
-  const url = fetchUrl;
   // An annotated tag is listed twice: itself, and ^{} for its commit.
   const listed = Object.fromEntries(
-    git(cwd, "ls-remote", url, ref, `${ref}^{}`)
+    git(cwd, "ls-remote", fetchUrl, ref, `${ref}^{}`)
       .split("\n")
       .filter(Boolean)
       .map((line) => line.split(/\s+/).reverse()),
   );
   const pushed = listed[`${ref}^{}`] ?? listed[ref];
   if (pushed) {
-    if (pushed === head) return "already";
+    if (pushed === commit) return "already";
     throw new Error(`${tag} is already on another commit.`);
   }
   let local = "";
   try {
     local = git(cwd, "rev-parse", "-q", "--verify", `${ref}^{commit}`);
   } catch {}
-  if (local && local !== head)
+  if (local && local !== commit)
     throw new Error(`The tag ${tag} here is on another commit.`);
-  if (!local) git(cwd, "-c", "tag.gpgSign=false", "tag", tag, head);
+  return local ? "local" : "free";
+}
+
+/**
+ * Before publishing to the live site: tags `commit`, the checked-out one,
+ * as web-<version> and pushes that one tag, nothing else. A plain tag,
+ * which records no name. Returns "tagged" or "already" (a tag of that name
+ * is already on this commit, as when the same version is released again);
+ * throws when the tag is on another commit, or the addresses differ (see
+ * tagState).
+ */
+export function tagRelease(
+  version,
+  cwd = ROOT,
+  { remote = "origin", commit = headCommit(cwd) } = {},
+) {
+  const tag = `web-${version}`;
+  const ref = `refs/tags/${tag}`;
+  if (headCommit(cwd) !== commit)
+    throw new Error(`This checkout is no longer at commit ${commit}.`);
+  const state = tagState(version, cwd, { remote, commit });
+  if (state === "already") return "already";
+  if (state === "free") git(cwd, "-c", "tag.gpgSign=false", "tag", tag, commit);
   // The pre-push hook runs the tests, which a tag doesn't need.
   git(
     cwd,
@@ -269,41 +285,10 @@ export function tagRelease(
     "--quiet",
     "--no-verify",
     "--no-follow-tags",
-    url,
+    git(cwd, "remote", "get-url", remote),
     `${ref}:${ref}`,
   );
   return "tagged";
-}
-
-/**
- * After the checks of the real site pass: tags its version when the site
- * runs exactly this checkout's commit, and it is on main. Returns the line
- * to print; throws when tagging was tried and failed.
- */
-export function tagLive(html, cwd = ROOT, { remote = "origin" } = {}) {
-  const live = pageInfo(html);
-  // One commit for everything below: the version, the checks and the tag.
-  let version;
-  let commit;
-  try {
-    commit = headCommit(cwd);
-    version = webVersion(cwd, commit);
-  } catch (e) {
-    return `Not tagged: ${e.message}`;
-  }
-  if (live.version !== version || live.commit !== commit)
-    return `Not tagged: the site doesn't run this checkout's version ${version} of commit ${commit}. Just after a deploy, wait a minute and try again.`;
-  const options = { remote, commit };
-  try {
-    releaseCheck(cwd, options);
-  } catch (e) {
-    return `Not tagged: ${e.message}`;
-  }
-  if (headCommit(cwd) !== commit)
-    return `Not tagged: this checkout is no longer at commit ${commit}.`;
-  return tagRelease(version, cwd, options) === "tagged"
-    ? `Tagged web-${version} and pushed it.`
-    : `web-${version} was already tagged.`;
 }
 
 /** -1, 0 or 1: how version `a` compares with `b` (major.minor.patch). */
