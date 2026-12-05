@@ -112,6 +112,20 @@ test("editing an existing link changes its address, keeps its words, and can rem
   await expect(actions).toBeVisible();
   await page.keyboard.press("ControlOrMeta+k");
   const dialog = page.getByRole("dialog", { name: "Edit link" });
+  // After each edit the caret is back in the text, just after the link; one
+  // step left puts it inside again. Not another click on the link: clicks on
+  // the same spot less than half a second apart count as a double and then a
+  // triple click, which selects the whole paragraph, even with a click on the
+  // dialog in between. A writer's clicks are further apart.
+  const backIntoLink = async () => {
+    await expect(page.locator(".tiptap")).toBeFocused();
+    // The actions that hid when the dialog opened fade out for a moment.
+    // Until they are gone, "visible" below could mean them, and Ctrl+K could
+    // come before the editor has the caret's move.
+    await expect(actions).toHaveCount(0);
+    await page.keyboard.press("ArrowLeft");
+    await expect(actions).toBeVisible();
+  };
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: "Link text" })).toHaveValue(
     "Notes",
@@ -124,8 +138,7 @@ test("editing an existing link changes its address, keeps its words, and can rem
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(link).toHaveAttribute("href", "Notes.md");
-  await link.click();
-  await expect(actions).toBeVisible();
+  await backIntoLink();
   await page.keyboard.press("ControlOrMeta+k");
   await address.fill("https://example.com/");
   await dialog.getByRole("button", { name: "Update link" }).click();
@@ -134,15 +147,14 @@ test("editing an existing link changes its address, keeps its words, and can rem
   await expect(link).toHaveAttribute("href", "https://example.com/");
 
   // Changing the label replaces the linked words in place.
-  await link.click();
-  await expect(actions).toBeVisible();
+  await backIntoLink();
   await page.keyboard.press("ControlOrMeta+k");
   await dialog.getByRole("textbox", { name: "Link text" }).fill("the notes");
   await dialog.getByRole("button", { name: "Update link" }).click();
   await expect(page.locator(".tiptap p")).toHaveText("See the notes here.");
   await expect(link).toHaveText("the notes");
 
-  await link.click();
+  await backIntoLink();
   await actions.getByRole("button", { name: "Edit", exact: true }).click();
   await dialog.getByRole("button", { name: "Remove link" }).click();
   await expect(link).toHaveCount(0);
@@ -181,6 +193,9 @@ test("links open from the keyboard and from a touch-friendly action, and typing 
     .click();
   await expect(title).toHaveValue("Draft");
 
+  // The actions shown before opening Notes may still be fading out; Open
+  // must be clicked on the ones this click brings up.
+  await expect(actions).toHaveCount(0);
   await page.locator(".tiptap a").click();
   await actions.getByRole("button", { name: /^Open/ }).click();
   await expect(title).toHaveValue("Notes");
