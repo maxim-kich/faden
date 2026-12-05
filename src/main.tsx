@@ -12,6 +12,7 @@ import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { guardConfirmButtons } from "./confirmGuard";
 import { startOfflineSupport } from "./offline/offline";
+import { UpdateStatus } from "./offline/OfflineUi";
 // Paint the last used theme before the workspace loads.
 applyBootAppearance();
 startOfflineSupport();
@@ -21,6 +22,7 @@ const render = () =>
     <React.StrictMode>
       <TooltipProvider delayDuration={400}>
         <App />
+        <UpdateStatus />
       </TooltipProvider>
     </React.StrictMode>,
   );
