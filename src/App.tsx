@@ -41,6 +41,23 @@ import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
 import { useLeaving } from "./useLeaving";
+// Creates the storage as it loads; it stays ahead of ./versions, which
+// loads ./workspace, so the storage is created when it always was.
+import {
+  getStoredWorkspace,
+  discardRestoreCopy,
+  keepRestoreCopy,
+  listRestoreCopies,
+  markRestoreCopyKept,
+  pruneRestoreCopies,
+  newRestoreCopyId,
+  readRestoreCopy,
+  loadWorkspace,
+  OUT_OF_SPACE,
+  saveWorkspace,
+  savedElsewhere,
+  restoring,
+} from "./platform/index";
 import {
   findVersion,
   versionFileTitle,
@@ -63,20 +80,7 @@ import { desktop, type DesktopFile } from "./desktop";
 import {
   download,
   downloadBackup,
-  getStoredWorkspace,
-  discardRestoreCopy,
-  keepRestoreCopy,
-  listRestoreCopies,
-  markRestoreCopyKept,
-  pruneRestoreCopies,
-  newRestoreCopyId,
-  readRestoreCopy,
-  loadWorkspace,
   makeDoc,
-  OUT_OF_SPACE,
-  saveWorkspace,
-  savedElsewhere,
-  restoring,
   workspaceSave,
   readBackup,
 } from "./workspace";

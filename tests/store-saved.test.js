@@ -167,7 +167,7 @@ const edit = (w, text, n = 0) => ({
 });
 
 function withHistory() {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const a = makeDoc("Chapter", "Book", "Chapter text, now.");
   a.revisions = [
     { id: "v1", markdown: "Chapter", at: at(1) },
@@ -560,14 +560,14 @@ test("a first visit writes records and the stub, and nothing to keep", async () 
   const mem = memory();
   const s = tab(mem);
   assert.equal(await s.load(), null);
-  await s.save(initialWorkspace());
+  await s.save(initialWorkspace(false));
   same(mem.map.get(S.WORKSPACE_KEY), R.V1_STUB);
   assert.equal(mem.map.has(MOVED_KEY), false);
   assert.ok(recordKeys(mem).length > 0);
 });
 
 test("a typing save in a 10 MB workspace: before and after records", async () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const paragraph =
     "Words in a sentence that goes on for a while. ".repeat(20) + "\n\n";
   for (let i = 0; i < 200; i++) {
@@ -615,7 +615,7 @@ test("a typing save in a 10 MB workspace: before and after records", async () =>
 });
 
 test("a typing save in a file with 38 MB of named versions", async () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const d = makeDoc("Long", "", "Text. ".repeat(10_000));
   d.revisions = [...Array(45)].map((_, v) => ({
     id: `v${v}`,
@@ -795,7 +795,7 @@ test("an empty list of versions is no versions", async () => {
 
 test("a typing save looks only at the versions of the file it writes", async () => {
   for (const files of [100, 1500]) {
-    const w = initialWorkspace();
+    const w = initialWorkspace(false);
     for (let i = 0; i < files; i++) {
       const d = makeDoc(`File ${i}`, "", `Text ${i}.`);
       d.revisions = [...Array(14)].map((_, v) => ({
@@ -1452,6 +1452,6 @@ test("a new desktop install, with no files, starts empty and saves records", asy
   const mem = memory();
   const s = desktopTab(mem, memory());
   assert.equal(await s.load(), null);
-  await s.save(initialWorkspace());
+  await s.save(initialWorkspace(false));
   assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
 });

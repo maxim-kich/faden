@@ -66,7 +66,7 @@ const changes = (commit) => ({
 
 /** A workspace saved before history moved out: versions inline. */
 function inlineWorkspace() {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const a = { ...w.docs[0], id: "a", title: "A", markdown: "A now" };
   const b = { ...makeDoc("B"), id: "b", markdown: "B now" };
   const c = { ...makeDoc("C"), id: "c", markdown: "C now", revisions: [] };
@@ -343,7 +343,7 @@ test("a backup holds every version and restores losslessly; old inline backups r
 
   // Restoring into another workspace replaces its history too.
   const second = memory();
-  second.state.workspace = initialWorkspace();
+  second.state.workspace = initialWorkspace(false);
   const storage = storageOn(second.backend);
   const before = await storage.load();
   const extra = {

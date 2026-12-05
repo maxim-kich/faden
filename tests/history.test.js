@@ -340,7 +340,7 @@ test("old versions validate and migrate; ids stay unique", () => {
 });
 
 test("a workspace from before named versions loads, and backups round-trip", () => {
-  const workspace = initialWorkspace();
+  const workspace = initialWorkspace(false);
   workspace.docs[0].markdown = "Now";
   workspace.docs[0].revisions = [
     { markdown: "Then", at: ago(2 * MINUTE) },

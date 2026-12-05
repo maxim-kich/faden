@@ -258,7 +258,7 @@ test("a restored backup keeps its shortcuts and drops damaged ones", async () =>
   globalThis.window ??= {};
   const { validateWorkspace, initialWorkspace } = await loadTs("workspace.ts");
   const backup = (keybindings) => {
-    const w = structuredClone(initialWorkspace());
+    const w = structuredClone(initialWorkspace(false));
     w.settings.keybindings = keybindings;
     return validateWorkspace(w);
   };

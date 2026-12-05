@@ -226,7 +226,7 @@ test("the 40 MB cap still drops the oldest automatic versions when kept a year",
 
 /** A workspace with a 90-day setting and history from long ago. */
 function saved() {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const a = {
     ...w.docs[0],
     id: "a",
@@ -263,7 +263,7 @@ test("a backup and its restore keep the setting; a damaged one falls back", () =
   const restored = readBackup(damaged).workspace;
   assert.equal("keepVersionsDays" in restored.settings, false);
   // A workspace without it gets none added: the usual 30 days apply.
-  const plain = readBackup(JSON.parse(JSON.stringify(initialWorkspace())));
+  const plain = readBackup(JSON.parse(JSON.stringify(initialWorkspace(false))));
   assert.equal("keepVersionsDays" in plain.workspace.settings, false);
 });
 

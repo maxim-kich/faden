@@ -75,7 +75,7 @@ test("records made again from their own workspace are the same records", () => {
 });
 
 test("a folder's id: from its path for writing made before ids, kept when given", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("One", "Book/Part one"));
   const scope = scopeOf(w);
   const { records, folderIds } = fromV1(w, scope);
@@ -139,7 +139,7 @@ test("each record has one owner: the workspace, the person, or the device", () =
 });
 
 test("writing whose versions are stored elsewhere is refused, not converted without them", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs[0].historyRef = "gone";
   assert.throws(() => fromV1(w, scopeOf(w)), /version history/);
 });
@@ -186,7 +186,7 @@ test("derived ids join their parts so no two lists of parts meet", () => {
 });
 
 test("a restored backup's folders take ids from the backup's own workspace", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.id = "theirs";
   w.docs.push(makeDoc("One", "Notes"));
   const here = { workspace: "mine", person: "me", device: "here" };
@@ -196,7 +196,7 @@ test("a restored backup's folders take ids from the backup's own workspace", () 
 });
 
 test("restoring a workspace's own backup changes no folder id", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("One", "Notes"));
   const scope = scopeOf(w);
   const given = new Map([["Notes", "assigned-id"]]);
@@ -207,7 +207,7 @@ test("restoring a workspace's own backup changes no folder id", () => {
 });
 
 test("a backup without a workspace id converts the same every time", () => {
-  const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+  const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
   delete raw.id;
   raw.docs.push({ ...raw.docs[0], id: "two", title: "Two", folder: "Notes" });
   raw.docs[0].revisions = [
@@ -224,7 +224,7 @@ test("a backup without a workspace id converts the same every time", () => {
 });
 
 test("an id given at the door doesn't change when another item goes", () => {
-  const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+  const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
   raw.docs[0].revisions = [
     { markdown: "first", at: at(1) },
     { markdown: "same", at: at(2), name: "a\u0000b", description: "c" },
@@ -256,7 +256,7 @@ test("an id given at the door doesn't change when another item goes", () => {
 });
 
 test("nothing the app can make is refused at the door; values that aren't data are", () => {
-  const w = JSON.parse(JSON.stringify(initialWorkspace()));
+  const w = JSON.parse(JSON.stringify(initialWorkspace(false)));
   w.folders = ["Part\u007fOne"];
   w.docs[0].id = "a\u0001b";
   let deep = { type: "doc", content: [] };
@@ -283,7 +283,7 @@ test("converting what the app accepts makes no damage, only names it already had
 });
 
 test("the rules find damage, and a name problem made worse", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("One", "Book"), makeDoc("one", "book"));
   const scope = scopeOf(w);
   const good = fromV1(
@@ -373,7 +373,7 @@ test("the rules find damage, and a name problem made worse", () => {
 });
 
 test("each record's shape and contents match its key", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const scope = scopeOf(w);
   const { records } = fromV1(w, scope);
   const d = w.docs[0].id;
@@ -408,7 +408,7 @@ test("each record's shape and contents match its key", () => {
 });
 
 test("required records stay, shapes are checked, and an inherited name can't get worse", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("Plan", "Book"), makeDoc("plan", "Book"));
   const scope = scopeOf(w);
   const good = fromV1(
@@ -449,7 +449,7 @@ test("required records stay, shapes are checked, and an inherited name can't get
 });
 
 test("a day's words are the sum of its sessions'; its goal is its own record", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.goals = { daily: 100, days: { "2026-12-01": { words: 30, goal: 100 } } };
   const scope = scopeOf(w);
   const records = fromV1(
@@ -470,7 +470,7 @@ test("a day's words are the sum of its sessions'; its goal is its own record", (
 });
 
 test("two folders a backup gives one id both survive, with ids of their own", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("A", "One"), makeDoc("B", "Two"));
   const raw = JSON.parse(JSON.stringify(w));
   raw.folderIds = { One: "dup", Two: "dup" };
@@ -501,7 +501,7 @@ test("two folders a backup gives one id both survive, with ids of their own", ()
 });
 
 test("ids from contents don't depend on the order fields were written in", () => {
-  const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+  const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
   raw.docs[0].revisions = [
     { markdown: "old", at: at(1), name: "N" },
     { id: "original", markdown: "o", at: at(0) },
@@ -553,7 +553,7 @@ test("the order of versions doesn't depend on the time zone", async () => {
     const { prepare } = await loadTs("store/prepare.ts");
     const { validateWorkspace, initialWorkspace } = await loadTs("workspace.ts");
     const R = await loadTs("store/records.ts");
-    const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+    const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
     raw.id = "p";
     raw.docs[0].revisions = [{ id: "a", markdown: "a", at: "2024-01-01T00:00:00" }, { id: "b", markdown: "b", at: "2024-01-01T02:00:00Z" }];
     const w = validateWorkspace(prepare(raw));
@@ -573,7 +573,7 @@ test("the order of versions doesn't depend on the time zone", async () => {
 });
 
 test("a document with versions inline and a reference to stored ones keeps the inline ones", () => {
-  const w = JSON.parse(JSON.stringify(initialWorkspace()));
+  const w = JSON.parse(JSON.stringify(initialWorkspace(false)));
   w.docs[0].revisions = [{ id: "v", markdown: "old", at: at(1) }];
   w.docs[0].historyRef = "elsewhere";
   const ready = validateWorkspace(prepare(hydrate(w, new Map())));
@@ -589,7 +589,7 @@ test("a document with versions inline and a reference to stored ones keeps the i
 });
 
 test("history is put back only as the app would read it", () => {
-  const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+  const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
   raw.docs[0].historyRef = "ref";
   const doc = raw.docs[0].id;
   for (const record of [
@@ -609,7 +609,7 @@ test("history is put back only as the app would read it", () => {
 });
 
 test("a move that puts two names alike in one folder, or a goal for a folder gone, is a problem", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.docs.push(makeDoc("essay", "f"), makeDoc("Essay", "F"));
   const scope = scopeOf(w);
   const good = fromV1(validateWorkspace(JSON.parse(JSON.stringify(w))), scope);
@@ -645,7 +645,7 @@ test("a move that puts two names alike in one folder, or a goal for a folder gon
 });
 
 test("old history gets the same ids every time, stored apart or inline, reserved id or none", () => {
-  const raw = JSON.parse(JSON.stringify(initialWorkspace()));
+  const raw = JSON.parse(JSON.stringify(initialWorkspace(false)));
   const doc = raw.docs[0];
   doc.historyRef = "ref";
   const history = new Map([

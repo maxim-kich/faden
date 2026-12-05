@@ -54,10 +54,5 @@
     "faden/core-is-pure": {
       "count": 1
     }
-  },
-  "src/workspace.ts": {
-    "faden/one-place-for-platform": {
-      "count": 1
-    }
   }
 }

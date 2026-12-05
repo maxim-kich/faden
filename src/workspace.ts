@@ -1,6 +1,5 @@
 import { validateConversations } from "./conversations";
 import { sourceOnlyReason } from "./markdownPolicy";
-import { desktop } from "./desktop";
 import type { Workspace, WritingDoc } from "./types";
 import { uid } from "./id";
 import { sanitizeOrder } from "./treeOrder";
@@ -11,19 +10,9 @@ import {
   validKeepDays,
   validRevisions,
 } from "./history";
-import { browserTransact, mark, recordsBackend } from "./store/saved";
+import { mark } from "./store/saved";
 export { workspaceSave } from "./store/saved";
-import {
-  browserRestoreCopies,
-  createStorage,
-  desktopRestoreCopies,
-  isNewerFormat,
-  newRestoreCopyId,
-  RESTORE_COPIES_CHANGED,
-  type RestoreCopy,
-  type RestoreCopyInfo,
-  type StorageBackend,
-} from "./historyStorage";
+import { isNewerFormat } from "./historyStorage";
 import {
   defaultAppearance,
   sanitizeAppearance,
@@ -32,7 +21,9 @@ import {
 import { sanitizeGoals } from "./goals";
 import { sanitizeFocusSettings } from "./focusSettings";
 import { sanitizeKeybindings } from "./keybindings";
-import { noteBackup, noteSaved, noteSaveFailed } from "./storage/storageStatus";
+// Moved to src/platform/; re-exported here for one step, so importers can
+// move to src/platform/index.ts one at a time.
+export { download, downloadBackup } from "./platform/download";
 import { WELCOME_TITLE, welcomeMarkdown } from "./welcome";
 export { uid };
 export function makeDoc(
@@ -59,8 +50,8 @@ export function makeDoc(
   );
 }
 /** A workspace that has never existed before: only the welcome document. */
-export function initialWorkspace(): Workspace {
-  const doc = makeDoc(WELCOME_TITLE, "", welcomeMarkdown(!!desktop));
+export function initialWorkspace(desktopApp: boolean): Workspace {
+  const doc = makeDoc(WELCOME_TITLE, "", welcomeMarkdown(desktopApp));
   return {
     version: 1,
     id: uid(),
@@ -80,116 +71,6 @@ export function initialWorkspace(): Workspace {
     activeId: doc.id,
     chat: [],
   };
-}
-/** The storage from before records, loaded when it is needed: only if
- *  there is writing to move, or the move can't be made. */
-function before(): StorageBackend {
-  let backend: Promise<StorageBackend> | undefined;
-  // A load that failed is tried again the next time, never remembered.
-  const get = () =>
-    (backend ??= import("./storage/before").then(
-      (m) =>
-        desktop
-          ? m.desktopBackend(desktop, validateWorkspace)
-          : m.browserBackend(),
-      (e) => {
-        backend = undefined;
-        throw e;
-      },
-    ));
-  return {
-    read: () => get().then((b) => b.read()),
-    commit: (c) => get().then((b) => b.commit(c)),
-    savedElsewhere: () => get().then((b) => b.savedElsewhere?.() ?? false),
-  };
-}
-// The desktop app too: its page has an address of its own (desktop/page.js),
-// so its database is found again; what it stored before is in its files.
-const storage = createStorage(
-  recordsBackend(browserTransact, validateWorkspace, before(), !!desktop),
-  validateWorkspace,
-);
-/** The saved workspace with every document's versions, or a new one. */
-export async function loadWorkspace(): Promise<Workspace> {
-  return (await storage.load()) ?? initialWorkspace();
-}
-/** Whether another tab or window saved since this one opened the writing
- *  or last saved it. */
-export const savedElsewhere = (doc?: string) => storage.savedElsewhere(doc);
-/** `w` is a restore: once it is saved, what other tabs typed before it is
- *  refused. */
-export const restoring = (w: Workspace) => storage.restoring(w);
-/** What is saved, versions inline, for a recovery download. Not validated. */
-export function getStoredWorkspace(): Promise<unknown> {
-  return storage.recoveryCopy();
-}
-const restoreCopies = desktop
-  ? desktopRestoreCopies(desktop)
-  : browserRestoreCopies();
-export type { RestoreCopy, RestoreCopyInfo };
-export { newRestoreCopyId };
-/**
- * Keeps a copy of the workspace a restore is about to replace (every
- * version inline, like a backup). Throws if it can't be saved; the restore
- * must then not go ahead.
- */
-export function keepRestoreCopy(id: string, workspace: unknown) {
-  return restoreCopies.keep({
-    version: 1,
-    id,
-    savedAt: new Date().toISOString(),
-    workspace,
-  });
-}
-/** The copies kept from earlier restores, newest first. */
-export const listRestoreCopies = () => restoreCopies.list();
-export const readRestoreCopy = (id: string) => restoreCopies.read(id);
-/** Removes the copy of a restore that didn't go ahead. Best effort. */
-export const discardRestoreCopy = (id: string) =>
-  restoreCopies
-    .discard(id)
-    .catch(() => {})
-    .finally(copiesChanged);
-/** Its restored workspace is saved: the copy is listed and counts. Best
- *  effort: one that stays pending is still never removed for it. */
-export const markRestoreCopyKept = (id: string) =>
-  restoreCopies
-    .markKept(id)
-    .catch(() => {})
-    .finally(copiesChanged);
-/** Keeps the newest counted copies, once a restored workspace is saved.
- *  Best effort. */
-export const pruneRestoreCopies = () =>
-  restoreCopies
-    .prune()
-    .catch(() => {})
-    .finally(copiesChanged);
-function copiesChanged() {
-  window.dispatchEvent(new Event(RESTORE_COPIES_CHANGED));
-}
-export const OUT_OF_SPACE =
-  "This browser has no more room for Faden, so your latest changes aren’t saved. Download a backup now (Settings → Storage and backup), then free up space on this device.";
-const outOfSpace = (e: unknown) =>
-  !!e &&
-  typeof e === "object" &&
-  ((e as { name?: string }).name === "QuotaExceededError" ||
-    /quota/i.test(String((e as { message?: string }).message)));
-/** Saves the workspace; each document's versions only when they changed. */
-export function saveWorkspace(w: Workspace): Promise<void> {
-  return storage.save(w).then(noteSaved, (e) => {
-    const error = outOfSpace(e)
-      ? new Error(OUT_OF_SPACE)
-      : e instanceof Error
-        ? e
-        : new Error(String(e));
-    noteSaveFailed(error.message);
-    throw error;
-  });
-}
-/** Downloads a backup and remembers when, for Settings → Storage and backup. */
-export function downloadBackup(json: string) {
-  download("faden-workspace.json", json, "application/json");
-  noteBackup();
 }
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -618,16 +499,4 @@ export function readBackup(value: unknown): {
     .filter((d, i) => d.revisions !== w.docs[i].revisions)
     .map((d) => d.title);
   return { workspace, missingHistory, trimmedHistory };
-}
-export function download(
-  name: string,
-  content: string,
-  type = "text/markdown",
-) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

@@ -149,7 +149,7 @@ test("a folder named __proto__ is an ordinary level", () => {
 });
 
 test("the order is saved with the workspace and restored from a backup", () => {
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   const id = w.docs[0].id;
   w.order = { "": [id], Drafts: ["gone", 4, "gone", ""] };
   const loaded = validateWorkspace(structuredClone(w));

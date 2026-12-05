@@ -8,7 +8,7 @@ const { welcomeMarkdown } = await loadTs("welcome.ts");
 const { sourceOnlyReason } = await loadTs("markdownPolicy.ts");
 
 test("a new workspace is one welcome document in light, in the usual format", () => {
-  const workspace = initialWorkspace();
+  const workspace = initialWorkspace(false);
   assert.equal(workspace.version, 1);
   assert.deepEqual(
     workspace.docs.map((d) => [d.title, d.folder, d.markdown]),

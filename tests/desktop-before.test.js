@@ -21,26 +21,26 @@ const read = (backups) =>
   ).read();
 
 test("the newest backup that opens is the writing", async () => {
-  const older = initialWorkspace();
-  const newer = { ...initialWorkspace(), id: "newer" };
+  const older = initialWorkspace(true);
+  const newer = { ...initialWorkspace(true), id: "newer" };
   assert.equal((await read([newer, older])).workspace, newer);
 });
 
 test("a damaged backup is passed over for the one before it", async () => {
-  const older = initialWorkspace();
-  const damaged = { ...initialWorkspace(), docs: "damaged" };
+  const older = initialWorkspace(true);
+  const damaged = { ...initialWorkspace(true), docs: "damaged" };
   assert.equal((await read([damaged, older])).workspace, older);
-  const lost = { ...initialWorkspace(), version: 0 };
+  const lost = { ...initialWorkspace(true), version: 0 };
   assert.equal((await read([lost, older])).workspace, older);
 });
 
 test("a backup a newer version wrote is kept, to be refused", async () => {
-  const newer = { ...initialWorkspace(), version: 2 };
-  assert.equal((await read([newer, initialWorkspace()])).workspace, newer);
+  const newer = { ...initialWorkspace(true), version: 2 };
+  assert.equal((await read([newer, initialWorkspace(true)])).workspace, newer);
 });
 
 test("with no backup that opens, the files from before", async () => {
   assert.equal((await read([])).workspace, files.workspace);
-  const damaged = { ...initialWorkspace(), docs: "damaged" };
+  const damaged = { ...initialWorkspace(true), docs: "damaged" };
   assert.equal((await read([damaged])).workspace, files.workspace);
 });

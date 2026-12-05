@@ -88,7 +88,7 @@ export const IDS = [
 /** A workspace with what the app accepts at its edges. */
 export function hostile(seed) {
   const r = random(seed);
-  const w = initialWorkspace();
+  const w = initialWorkspace(false);
   w.id = r.pick(["p-1", "__proto__", "proj.ect"]);
   const folderNames = [
     "Book",

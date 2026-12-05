@@ -213,6 +213,8 @@ export default [
   [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
+  // Storage, downloads and what the app asks about the platform.
+  [/^src\/platform\/(download|index|storage)\.ts$/, ALL],
   [/^src\/settings\//, SETTINGS],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],

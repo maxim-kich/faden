@@ -30,7 +30,7 @@ const at = (day, time = "12:00") => new Date(`${day}T${time}:00`);
 const words = (n, word = "word") => Array(n).fill(word).join(" ");
 function workspace(docs, extra = {}) {
   return {
-    ...initialWorkspace(),
+    ...initialWorkspace(false),
     docs: docs.map((d, i) => ({
       id: `d${i}`,
       title: `Doc ${i}`,
