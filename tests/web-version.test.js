@@ -14,8 +14,8 @@ import {
   pageInfo,
   parseBase,
   releaseCheck,
-  tagLive,
   tagRelease,
+  tagState,
   webVersion,
 } from "../scripts/web-version.mjs";
 
@@ -246,34 +246,26 @@ test("main is fetched by name, even when the remote's fetch settings leave it ou
   assert.throws(() => releaseCheck(dir), /own line of commits/);
 });
 
-test("the site is tagged only when it runs this very commit, on main", (t) => {
+test("where the tag stands is known before anything is published", (t) => {
   const { dir, origin } = checkout(t);
-  commit(dir, "a.md", "a");
-  git(dir, "push", "-q", "origin", "main");
   const head = headCommit(dir);
   const version = webVersion(dir);
-  // A side commit with the same version as the live one is not tagged.
-  git(dir, "checkout", "-q", "-b", "side", "HEAD~1");
-  commit(dir, "side.md", "side");
-  assert.equal(webVersion(dir), version);
-  assert.match(tagLive(page(version, head), dir), /^Not tagged: .* of commit /);
-  git(dir, "checkout", "-q", "main");
-  assert.match(
-    tagLive(page(version, "0".repeat(40)), dir),
-    /^Not tagged: the site doesn't run this checkout's version/,
-  );
-  // Reviewer's case: what the server named is never echoed.
-  const said = tagLive(page("9.9.9-private", "server-private"), dir);
-  assert.match(said, /^Not tagged: the site doesn't run/);
-  assert.ok(!said.includes("private"), said);
-  assert.equal(
-    tagLive(page(version, head), dir),
-    `Tagged web-${version} and pushed it.`,
-  );
+  assert.equal(tagState(version, dir), "free");
+  // Only here, after a push that failed: pushed by the release.
+  git(dir, "tag", `web-${version}`);
+  assert.equal(tagState(version, dir), "local");
+  assert.equal(git(origin, "tag", "--list"), "");
+  assert.equal(tagRelease(version, dir), "tagged");
+  assert.equal(tagState(version, dir), "already");
+  // The same version and commit released again: already done, not an error.
+  assert.equal(tagRelease(version, dir, { commit: head }), "already");
   assert.equal(git(origin, "rev-parse", `refs/tags/web-${version}`), head);
-  assert.equal(
-    tagLive(page(version, head), dir),
-    `web-${version} was already tagged.`,
+  // The name on another commit stops the deploy before it starts.
+  commit(dir, "a.md", "a");
+  git(dir, "push", "-q", "origin", "main");
+  assert.throws(
+    () => tagState(version, dir, { commit: headCommit(dir) }),
+    /already on another commit/,
   );
 });
 
@@ -294,26 +286,6 @@ test("an annotated tag already on this commit counts as tagged", (t) => {
   git(dir, "push", "-q", "origin", `refs/tags/web-${version}`);
   assert.equal(tagRelease(version, dir), "already");
   assert.equal(git(origin, "cat-file", "-t", `web-${version}`), "tag");
-});
-
-test("the first run: the old site names nothing, then the first tag is made", (t) => {
-  const { dir, origin } = checkout(t);
-  assert.equal(git(origin, "tag", "--list"), "");
-  // Before the first deploy with a version, the site's page names none.
-  const old = '<head><meta name="build" content="0123456789abcdef" /><title>';
-  assert.match(
-    tagLive(old, dir),
-    /^Not tagged: the site doesn't run this checkout's version/,
-  );
-  assert.equal(git(origin, "tag", "--list"), "");
-  assert.equal(git(dir, "tag", "--list"), "");
-  // After it, the first web- tag ever.
-  const version = webVersion(dir);
-  assert.equal(
-    tagLive(page(version, headCommit(dir)), dir),
-    `Tagged web-${version} and pushed it.`,
-  );
-  assert.equal(git(origin, "tag", "--list"), `web-${version}`);
 });
 
 test("a number set, taken back and set again doesn't start at .0 again", (t) => {
@@ -340,27 +312,6 @@ test("files git is told to skip block a deploy", (t) => {
   assert.throws(() => releaseCheck(dir), /skip changes to some files/);
   git(dir, "update-index", "--no-skip-worktree", "note-1.md");
   releaseCheck(dir);
-});
-
-test("the site isn't tagged when its page matches but the checkout may not be deployed", (t) => {
-  const { dir, origin } = checkout(t);
-  const version = webVersion(dir);
-  const live = page(version, headCommit(dir));
-  writeFileSync(path.join(dir, "stray.md"), "new");
-  assert.match(tagLive(live, dir), /^Not tagged: .*untracked files/);
-  rmSync(path.join(dir, "stray.md"));
-  // A side commit merged into main, checked out on its own.
-  git(dir, "checkout", "-q", "-b", "side");
-  const side = commit(dir, "side.md", "side");
-  git(dir, "checkout", "-q", "main");
-  git(dir, "merge", "-q", "--no-ff", "-m", "Merge side", "side");
-  git(dir, "push", "-q", "origin", "main");
-  git(dir, "checkout", "-q", side);
-  assert.match(
-    tagLive(page(webVersion(dir), side), dir),
-    /^Not tagged: .*own line of commits/,
-  );
-  assert.equal(git(origin, "tag", "--list"), "");
 });
 
 test("the tag goes on the commit that was checked, or nowhere", (t) => {

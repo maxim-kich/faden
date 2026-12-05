@@ -14,13 +14,10 @@ import {
 } from "../scripts/headers.mjs";
 import { stagingHeaders } from "../scripts/staging.mjs";
 import { waitForCheck } from "../scripts/release.mjs";
-import {
-  SITE,
-  STAGING,
-  tagLine,
-  verify,
-  verifyArgs,
-} from "../scripts/verify-deploy.mjs";
+
+const SITE = "https://writer.fdn.md";
+const STAGING = "https://staging.writer.fdn.md";
+import { siteAddress, verify, verifyArgs } from "../scripts/verify-deploy.mjs";
 
 const COMMIT = "c".repeat(40);
 const OTHER = "d".repeat(40);
@@ -263,6 +260,35 @@ test("reviewer's case: at the wait's limit the requests still running are aborte
   assert.deepEqual(closed, ["/"]);
 });
 
+test("an address the deploy has just attached is waited for while it doesn't answer at all, and only then", async (t) => {
+  // A port nothing listens on: no answer, as before DNS and the
+  // certificate are ready.
+  const closed = http.createServer();
+  await new Promise((done) => closed.listen(0, "127.0.0.1", done));
+  const address = `http://127.0.0.1:${closed.address().port}/`;
+  await new Promise((done) => closed.close(done));
+  const fresh = await run(address, { ...expect, newAddress: true });
+  assert.equal(fresh.waiting, true);
+  assert.equal(fresh.failed, 1);
+  assert.match(
+    fresh.fails[0],
+    /the site answers \(no answer yet: a new address can take a few minutes to reach\)/,
+  );
+  // Not new: no answer is a failure, at once.
+  const known = await run(address, expect);
+  assert.equal(known.waiting, false);
+  assert.ok(known.failed > 1);
+  // New, but answering: the usual rules, so an error page isn't waited for.
+  const answering = await run(
+    await standIn(t, { build: OLD, commit: OTHER, pageStatus: 500 }),
+    { ...expect, newAddress: true },
+  );
+  assert.equal(answering.waiting, false);
+  // And a new address that answers rightly passes.
+  const good = await run(await standIn(t), { ...expect, newAddress: true });
+  assert.equal(good.failed, 0);
+});
+
 test("anything short of a whole, older build that isn't the expected one fails at once", async (t) => {
   for (const [what, site] of [
     [
@@ -441,8 +467,8 @@ test("a failed line names the check and the header, never the value the server s
 });
 
 test("staging is told by its address, from wrangler.jsonc", () => {
-  assert.equal(SITE, "https://writer.fdn.md");
-  assert.equal(STAGING, "https://staging.writer.fdn.md");
+  assert.equal(siteAddress("live"), SITE);
+  assert.equal(siteAddress("staging"), STAGING);
 });
 
 test("the command line takes an address, a full commit, a version and --wait, each once", () => {
@@ -450,15 +476,24 @@ test("the command line takes an address, a full commit, a version and --wait, ea
     address: SITE,
     commit: undefined,
     version: undefined,
+    build: undefined,
     wait: false,
   });
+  assert.equal(verifyArgs(["--build", BUILD]).build, BUILD);
   assert.deepEqual(
     verifyArgs([STAGING, "--commit", COMMIT, "--version", "0.1.9", "--wait"]),
-    { address: `${STAGING}/`, commit: COMMIT, version: "0.1.9", wait: true },
+    {
+      address: `${STAGING}/`,
+      commit: COMMIT,
+      version: "0.1.9",
+      build: undefined,
+      wait: true,
+    },
   );
   for (const args of [
     ["--commit", "abc"],
     ["--version", "1.2"],
+    ["--build", "junk"],
     ["--version"],
     ["--tag"],
     ["--wait", "--wait"],
@@ -467,39 +502,6 @@ test("the command line takes an address, a full commit, a version and --wait, ea
   ])
     assert.throws(() => verifyArgs(args), undefined, args.join(" "));
   assert.throws(() => verifyArgs(["not an address"]));
-});
-
-test("only a passing check of the live site tags its version", () => {
-  const tags = [];
-  const tag = (page) => {
-    tags.push(page);
-    return "Tagged web-0.1.9 and pushed it.";
-  };
-  const pass = { failed: 0, page: "<page>" };
-  assert.match(
-    tagLine(STAGING, pass, tag).line,
-    /only a check of the live site/,
-  );
-  assert.match(
-    tagLine("http://127.0.0.1:8787/", pass, tag).line,
-    /only a check of the live site/,
-  );
-  assert.match(
-    tagLine(SITE, { ...pass, failed: 1 }, tag).line,
-    /a check failed/,
-  );
-  assert.deepEqual(tags, []);
-  assert.equal(
-    tagLine(SITE, pass, tag).line,
-    "Tagged web-0.1.9 and pushed it.",
-  );
-  assert.deepEqual(tags, ["<page>"]);
-  assert.deepEqual(
-    tagLine(SITE, pass, () => {
-      throw new Error("push refused");
-    }),
-    { line: "FAIL could not tag: push refused", failed: true },
-  );
 });
 
 const script = fileURLToPath(
@@ -519,10 +521,11 @@ const run$ = (file, args, env = {}) =>
 const command = (args, env) => run$(process.execPath, [script, ...args], env);
 const TOKEN = "made-up-deploy-token-123";
 
-test("the command checks another address without tagging", async (t) => {
+test("the command checks an address and tags nothing", async (t) => {
   const good = await command([await standIn(t)]);
   assert.equal(good.code, 0, good.output);
-  assert.match(good.output, /Not tagged: only a check of the live site/);
+  assert.match(good.output, /Everything checked is as expected/);
+  assert.ok(!/Tagged|Not tagged|web-0/.test(good.output), good.output);
   const bad = await command([
     await standIn(t, { headers: { "Set-Cookie": "a=b" } }),
   ]);

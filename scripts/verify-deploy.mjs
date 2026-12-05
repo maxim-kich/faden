@@ -5,6 +5,7 @@
 // Options (after "--"):
 //   --commit <sha>      the site must run that commit
 //   --version <x.y.z>   and that version
+//   --build <stamp>     and that build (the stamp a deploy's summary names)
 //   --wait              while a deploy is still spreading, try again, for
 //                       at most WAIT.limit (scripts/release.mjs)
 // It needs no account. Each line says what was checked; a failed line names
@@ -14,23 +15,22 @@
 // arrive as written there. Staging must also send its two own headers
 // (scripts/staging.mjs), and every other address neither.
 //
-// A check of the live site (no address, or https://writer.fdn.md) that
-// passes, when the site runs this checkout's commit, on main, also tags
-// that version web-<version> and pushes the tag to origin. A check of any
-// other address tags nothing.
+// It changes nothing and tags nothing: the deploy makes the tag, before it
+// publishes to the live site (scripts/deploy-order.mjs).
 import http from "node:http";
 import https from "node:https";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { target } from "./deploy-preflight.mjs";
 import { committedHeaders, headersFor, parseRules } from "./headers.mjs";
 import { refuseNpmFlags, waitForCheck } from "./release.mjs";
 import { redact } from "./secrets.mjs";
 import { STAGING_HEADERS, stagingHeaders } from "./staging.mjs";
-import { compareVersions, pageInfo, tagLive } from "./web-version.mjs";
+import { compareVersions, pageInfo } from "./web-version.mjs";
+import { loadConfig } from "./wrangler.mjs";
 
-export const SITE = `https://${target("live").host}`;
-export const STAGING = `https://${target("staging").host}`;
+/** A site's address, from wrangler.jsonc, read when it is asked for. */
+export const siteAddress = (site, sites = loadConfig().sites) =>
+  `https://${sites[site].host}`;
 
 /** One request, no redirects. Not fetch(), which sets Sec-Fetch-Mode itself.
  *  A request that fails is an answer with status 0, so its checks fail. */
@@ -76,6 +76,8 @@ const swStamp = (body) => /const VERSION = "([^"]*)"/.exec(body)?.[1] ?? null;
  * - `commit`, `version`, `build`: what it must run (the build's stamp).
  * - `signal`: aborts the requests still running (scripts/release.mjs's
  *   limit).
+ * - `newAddress`: the deploy has just attached this address for the first
+ *   time, so no answer at all is waited for too.
  * - `staging`: whether it is staging (by default, when the address is
  *   staging's).
  * - `headers`: the _headers text the site was built with (by default the
@@ -96,10 +98,11 @@ export async function verify(
     commit: expected,
     version: expectedVersion,
     build: expectedBuild,
-    staging = new URL(address).origin === STAGING,
+    staging = new URL(address).origin === siteAddress("staging"),
     headers = committedHeaders(),
     log = (line) => console.log(redact(line)),
     signal,
+    newAddress = false,
   } = {},
 ) {
   const base = new URL(address);
@@ -173,6 +176,18 @@ export async function verify(
   }
 
   const page = await fetchFrom("/", visit);
+  // An address this deploy has just attached may not answer yet: its DNS
+  // record and certificate are new. Only then is no answer worth waiting
+  // for; nothing else is judged until it answers.
+  if (newAddress && page.status === 0) {
+    check(
+      false,
+      "the site answers",
+      "no answer yet: a new address can take a few minutes to reach",
+      { spread: true },
+    );
+    return result(page, pageInfo(""), false, true);
+  }
   const named = pageInfo(page.body);
   const stamp = pageStamp(page.body);
   const goodStamp = STAMP.test(stamp ?? "");
@@ -358,13 +373,14 @@ export async function verify(
 }
 
 /** The options of the command; npm must not have taken any of them. */
-export const VERIFY_OPTIONS = ["--commit", "--version", "--wait"];
+export const VERIFY_OPTIONS = ["--commit", "--version", "--build", "--wait"];
 
 /** The address and options from the command line; anything else is refused. */
 export function verifyArgs(args) {
-  let address = SITE;
+  let address = siteAddress("live");
   let commit;
   let version;
+  let build;
   let wait = false;
   let named = false;
   const value = (i, pattern, what) => {
@@ -377,6 +393,8 @@ export function verifyArgs(args) {
       commit = value(++i, /^[0-9a-f]{40}$/, "a full commit SHA");
     else if (args[i] === "--version" && version === undefined)
       version = value(++i, /^\d+\.\d+\.\d+$/, "a version, such as 0.1.9");
+    else if (args[i] === "--build" && build === undefined)
+      build = value(++i, /^[0-9a-f]{16}$/, "the 16-character build stamp");
     else if (args[i] === "--wait" && !wait) wait = true;
     else if (!args[i].startsWith("-") && !named) {
       address = new URL(args[i]).href;
@@ -386,24 +404,7 @@ export function verifyArgs(args) {
         `Unknown or repeated option ${JSON.stringify(redact(args[i]))}.`,
       );
   }
-  return { address, commit, version, wait };
-}
-
-/**
- * The tag line after a check: only a passing check of the live site tags
- * (with `tag`, tagLive by default); anything else says why not.
- */
-export function tagLine(address, result, tag = tagLive) {
-  if (new URL(address).origin !== SITE)
-    return {
-      line: "Not tagged: only a check of the live site tags its version.",
-    };
-  if (result.failed) return { line: "Not tagged: a check failed." };
-  try {
-    return { line: tag(result.page) };
-  } catch (e) {
-    return { line: `FAIL could not tag: ${e.message}`, failed: true };
-  }
+  return { address, commit, version, build, wait };
 }
 
 if (
@@ -412,14 +413,12 @@ if (
 ) {
   try {
     refuseNpmFlags(process.env, VERIFY_OPTIONS);
-    const { address, commit, version, wait } = verifyArgs(
+    const { address, commit, version, build, wait } = verifyArgs(
       process.argv.slice(2),
     );
-    const run = (signal) => verify(address, { commit, version, signal });
+    const run = (signal) => verify(address, { commit, version, build, signal });
     const result = wait ? await waitForCheck(run) : await run();
-    const tagged = tagLine(address, result);
-    console.log(redact(tagged.line));
-    process.exitCode = result.failed || tagged.failed ? 1 : 0;
+    process.exitCode = result.failed ? 1 : 0;
   } catch (e) {
     console.error(redact(e.message));
     process.exitCode = 1;

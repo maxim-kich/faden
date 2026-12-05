@@ -14,6 +14,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { dryRun } from "../scripts/dry-run.mjs";
 import {
   checkTarget,
   deployEvent,
@@ -40,6 +41,7 @@ function project(t) {
   ]) {
     mkdirSync(path.join(dir, name));
     writeFileSync(path.join(dir, name, "index.html"), `<p>${name}</p>`);
+    writeFileSync(path.join(dir, name, "_headers"), "/*\n  A: b\n");
     settings.assets.directory = name;
   }
   const file = path.join(dir, "wrangler.json");
@@ -158,4 +160,47 @@ test("Wrangler writes no log file and nothing to the real home folder", async (t
     spawnSync("find", [home, "-type", "f"], { encoding: "utf8" }).stdout,
     "",
   );
+});
+
+test("npm run deploy:dry-run runs the guards, the config and Wrangler's dry run for both sites, with no account", async (t) => {
+  const { dir, config } = project(t);
+  // The project's config must name the two fixed sites, as the real one does.
+  const lines = [];
+  const built = [];
+  await dryRun({
+    env: { PATH: process.env.PATH },
+    build: () => built.push("built"),
+    configFile: config,
+    log: (line) => lines.push(line),
+  });
+  assert.deepEqual(built, ["built"]);
+  assert.ok(
+    lines.some((l) =>
+      /ok {3}Live site: Wrangler would publish .*dist to writer at writer\.fdn\.md/.test(
+        l,
+      ),
+    ),
+  );
+  assert.ok(
+    lines.some((l) =>
+      /ok {3}Staging: Wrangler would publish .*dist-staging to writer-staging at staging\.writer\.fdn\.md/.test(
+        l,
+      ),
+    ),
+  );
+  // The guards run first: a variable that moves the target stops it.
+  await assert.rejects(
+    dryRun({
+      env: { PATH: process.env.PATH, CLOUDFLARE_ENV: "staging" },
+      build: () => assert.fail("built"),
+      configFile: config,
+      log: () => {},
+    }),
+    /would change what Wrangler publishes, or where: CLOUDFLARE_ENV/,
+  );
+  await assert.rejects(
+    dryRun({ args: ["--no-dry-run"], configFile: config, log: () => {} }),
+    /takes no options/,
+  );
+  assert.ok(dir);
 });

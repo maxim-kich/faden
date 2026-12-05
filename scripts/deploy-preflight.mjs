@@ -53,10 +53,10 @@ export function matchesHost(pattern, host) {
 }
 
 /** A check that couldn't be made; `why` is safe to print. */
-class Unreadable extends Error {}
+export class Unreadable extends Error {}
 
 /** Reads from Cloudflare's API. There is no way to send anything but GET. */
-function reader({ tokens, api }) {
+export function reader({ tokens, api }) {
   const base = new URL(api);
   if (
     base.protocol !== "https:" &&
@@ -487,8 +487,8 @@ export function siteOptions(
 }
 
 /** The line above a site's checks. */
-export const heading = (site) =>
-  `${site === "live" ? "Live site" : "Staging"}, ${target(site).host}:`;
+export const heading = (site, sites = loadConfig().sites) =>
+  `${site === "live" ? "Live site" : "Staging"}, ${target(site, sites).host}:`;
 
 const MARKS = { ok: "ok  ", stop: "STOP", unchecked: "?   " };
 export function print({ results }) {

@@ -78,7 +78,18 @@ const HARMLESS = new Set([
 ]);
 const FAMILY = /^(WRANGLER_|CLOUDFLARE_|CF_|WORKERS_)/;
 // HOME and the XDG_ folders aren't here: wranglerEnv() replaces them.
-const NAMED = ["OPEN_NEXT_DEPLOY", "NODE_OPTIONS"];
+const NAMED = [
+  "OPEN_NEXT_DEPLOY",
+  "NODE_OPTIONS",
+  // A proxy would sit between the preflight (or the checks) and Cloudflare.
+  "NODE_USE_ENV_PROXY",
+  "HTTPS_PROXY",
+  "HTTP_PROXY",
+  "ALL_PROXY",
+  "https_proxy",
+  "http_proxy",
+  "all_proxy",
+];
 
 /**
  * The variables that would change what Wrangler does, or what the preflight
@@ -193,8 +204,30 @@ export function loadConfig(file = CONFIG) {
     live: siteOf(config, "live"),
     staging: siteOf(config.env.staging, "staging"),
   };
+  // Each site must be exactly the one named here, whatever the config says:
+  // the checks compare Wrangler's target with these, never only with the
+  // config that gave it.
+  for (const [site, { worker, host }] of Object.entries(TARGETS))
+    if (sites[site].worker !== worker || sites[site].host !== host)
+      throw new Error(
+        `wrangler.jsonc gives ${site === "live" ? "the live site" : "staging"} the Worker "${sites[site].worker}" at ${sites[site].host}; it must be "${worker}" at ${host}.`,
+      );
+  if (path.resolve(sites.live.assets) === path.resolve(sites.staging.assets))
+    throw new Error("wrangler.jsonc gives both sites the same build folder.");
   return { config, sites };
 }
+
+/**
+ * The two sites, fixed here and not read from wrangler.jsonc: the live
+ * site's Worker and address, and staging's. They differ in both.
+ */
+export const TARGETS = Object.freeze({
+  live: Object.freeze({ worker: "writer", host: "writer.fdn.md" }),
+  staging: Object.freeze({
+    worker: "writer-staging",
+    host: "staging.writer.fdn.md",
+  }),
+});
 
 /** Writes `config` to a new folder outside the checkout: { file, remove }. */
 export function writeConfig(config) {
