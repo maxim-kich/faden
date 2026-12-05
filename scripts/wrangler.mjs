@@ -23,7 +23,11 @@
 //   WRANGLER_CACHE_DIR                 how the Worker is built
 //   WRANGLER_OUTPUT_FILE_PATH, WRANGLER_OUTPUT_FILE_DIRECTORY, WRANGLER_LOG_PATH,
 //   WRANGLER_WRITE_LOGS                files it writes
-//   HOME, XDG_CONFIG_HOME              its stored login and settings
+//   HOME, XDG_CONFIG_HOME              its stored login and settings (never
+//                                      refused: Wrangler always gets its own
+//                                      empty folder for both, so the caller's
+//                                      values can't reach it; GitHub's hosted
+//                                      runners set XDG_CONFIG_HOME)
 //   NODE_OPTIONS                       code loaded into it
 // It also loads .env files from its working folder before it reads the
 // config (.env, .env.<environment> and their .local forms), and with no
@@ -73,7 +77,8 @@ const HARMLESS = new Set([
   "WRANGLER_LOG_SANITIZE",
 ]);
 const FAMILY = /^(WRANGLER_|CLOUDFLARE_|CF_|WORKERS_)/;
-const NAMED = ["OPEN_NEXT_DEPLOY", "NODE_OPTIONS", "XDG_CONFIG_HOME"];
+// HOME and the XDG_ folders aren't here: wranglerEnv() replaces them.
+const NAMED = ["OPEN_NEXT_DEPLOY", "NODE_OPTIONS"];
 
 /**
  * The variables that would change what Wrangler does, or what the preflight

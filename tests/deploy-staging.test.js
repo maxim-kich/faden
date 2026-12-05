@@ -442,7 +442,6 @@ test("a deploy refuses to start while a variable would change Wrangler's target"
     "CF_ANYTHING",
     "OPEN_NEXT_DEPLOY",
     "NODE_OPTIONS",
-    "XDG_CONFIG_HOME",
   ]) {
     assert.deepEqual(overrides({ [name]: "x" }), [name]);
     assert.throws(
@@ -469,6 +468,180 @@ test("a deploy refuses to start while a variable would change Wrangler's target"
     assert.deepEqual(overrides({ CLOUDFLARE_API_BASE_URL: api }), [
       "CLOUDFLARE_API_BASE_URL",
     ]);
+});
+
+/**
+ * The environment of a step on a GitHub-hosted ubuntu-24.04 runner, as
+ * `npm run deploy` sees it: GitHub's default variables, what the runner
+ * image sets, and what npm adds. Names from GitHub's documentation of
+ * default environment variables and the runner image's list; values are
+ * made up.
+ */
+const HOSTED_RUNNER = Object.fromEntries(
+  [
+    "CI",
+    "GITHUB_ACTION",
+    "GITHUB_ACTION_PATH",
+    "GITHUB_ACTION_REPOSITORY",
+    "GITHUB_ACTIONS",
+    "GITHUB_ACTOR",
+    "GITHUB_ACTOR_ID",
+    "GITHUB_API_URL",
+    "GITHUB_BASE_REF",
+    "GITHUB_ENV",
+    "GITHUB_EVENT_NAME",
+    "GITHUB_EVENT_PATH",
+    "GITHUB_GRAPHQL_URL",
+    "GITHUB_HEAD_REF",
+    "GITHUB_JOB",
+    "GITHUB_OUTPUT",
+    "GITHUB_PATH",
+    "GITHUB_REF",
+    "GITHUB_REF_NAME",
+    "GITHUB_REF_PROTECTED",
+    "GITHUB_REF_TYPE",
+    "GITHUB_REPOSITORY",
+    "GITHUB_REPOSITORY_ID",
+    "GITHUB_REPOSITORY_OWNER",
+    "GITHUB_REPOSITORY_OWNER_ID",
+    "GITHUB_RETENTION_DAYS",
+    "GITHUB_RUN_ATTEMPT",
+    "GITHUB_RUN_ID",
+    "GITHUB_RUN_NUMBER",
+    "GITHUB_SERVER_URL",
+    "GITHUB_SHA",
+    "GITHUB_STEP_SUMMARY",
+    "GITHUB_TRIGGERING_ACTOR",
+    "GITHUB_WORKFLOW",
+    "GITHUB_WORKFLOW_REF",
+    "GITHUB_WORKFLOW_SHA",
+    "GITHUB_WORKSPACE",
+    "GITHUB_STATE",
+    "GITHUB_TOKEN",
+    "RUNNER_ARCH",
+    "RUNNER_DEBUG",
+    "RUNNER_ENVIRONMENT",
+    "RUNNER_NAME",
+    "RUNNER_OS",
+    "RUNNER_TEMP",
+    "RUNNER_TOOL_CACHE",
+    "RUNNER_TRACKING_ID",
+    "RUNNER_WORKSPACE",
+    "ACTIONS_RUNTIME_TOKEN",
+    "ACTIONS_RUNTIME_URL",
+    "ACTIONS_CACHE_URL",
+    "ACTIONS_RESULTS_URL",
+    "ACTIONS_ORCHESTRATION_ID",
+    "ACTIONS_ID_TOKEN_REQUEST_URL",
+    "ACTIONS_ID_TOKEN_REQUEST_TOKEN",
+    "ImageOS",
+    "ImageVersion",
+    "AGENT_TOOLSDIRECTORY",
+    "ACCEPT_EULA",
+    "ANDROID_HOME",
+    "ANDROID_NDK",
+    "ANDROID_NDK_HOME",
+    "ANDROID_NDK_LATEST_HOME",
+    "ANDROID_NDK_ROOT",
+    "ANDROID_SDK_ROOT",
+    "ANT_HOME",
+    "AZURE_EXTENSION_DIR",
+    "BOOTSTRAP_HASKELL_NONINTERACTIVE",
+    "CHROMEWEBDRIVER",
+    "CHROME_BIN",
+    "CONDA",
+    "DEBIAN_FRONTEND",
+    "DOTNET_MULTILEVEL_LOOKUP",
+    "DOTNET_NOLOGO",
+    "DOTNET_SKIP_FIRST_TIME_EXPERIENCE",
+    "EDGEWEBDRIVER",
+    "GECKOWEBDRIVER",
+    "GHCUP_INSTALL_BASE_PREFIX",
+    "GOROOT_1_22_X64",
+    "GOROOT_1_23_X64",
+    "GRADLE_HOME",
+    "HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS",
+    "HOMEBREW_NO_AUTO_UPDATE",
+    "INVOCATION_ID",
+    "JAVA_HOME",
+    "JAVA_HOME_8_X64",
+    "JAVA_HOME_11_X64",
+    "JAVA_HOME_17_X64",
+    "JAVA_HOME_21_X64",
+    "JOURNAL_STREAM",
+    "LANG",
+    "LEIN_HOME",
+    "LEIN_JAR",
+    "NVM_DIR",
+    "PIPX_BIN_DIR",
+    "PIPX_HOME",
+    "POWERSHELL_DISTRIBUTION_CHANNEL",
+    "SELENIUM_JAR_PATH",
+    "SGX_AESM_ADDR",
+    "SHELL",
+    "SWIFT_PATH",
+    "SYSTEMD_EXEC_PID",
+    "USER",
+    "VCPKG_INSTALLATION_ROOT",
+    "HOME",
+    "PATH",
+    "PWD",
+    "SHLVL",
+    "XDG_CONFIG_HOME",
+    "XDG_RUNTIME_DIR",
+    // npm run adds these.
+    "npm_command",
+    "npm_config_cache",
+    "npm_config_global_prefix",
+    "npm_config_globalconfig",
+    "npm_config_init_module",
+    "npm_config_local_prefix",
+    "npm_config_metrics_registry",
+    "npm_config_node_gyp",
+    "npm_config_noproxy",
+    "npm_config_prefix",
+    "npm_config_user_agent",
+    "npm_config_userconfig",
+    "npm_execpath",
+    "npm_lifecycle_event",
+    "npm_lifecycle_script",
+    "npm_node_execpath",
+    "npm_package_json",
+    "npm_package_name",
+    "npm_package_version",
+    "INIT_CWD",
+    "NODE",
+    "COLOR",
+    "EDITOR",
+    // The deploy step's own secrets.
+    "CLOUDFLARE_API_TOKEN",
+    "CLOUDFLARE_ACCOUNT_ID",
+  ].map((name) => [name, `value-of-${name}`]),
+);
+
+test("a GitHub-hosted runner's default environment doesn't stop the deploy", () => {
+  assert.deepEqual(overrides(HOSTED_RUNNER), []);
+  refuseOverrides(HOSTED_RUNNER);
+  // Nor does the npm guard: none of npm's own settings is an option of ours.
+  refuseNpmFlags(
+    HOSTED_RUNNER,
+    ["--worker-is-ours", "--live", "--staging"],
+    /^npm_config_.*(staging|live|worker)/,
+  );
+  // The caller's home and config folders never reach Wrangler.
+  for (const name of [
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+  ]) {
+    assert.deepEqual(overrides({ [name]: "/somewhere" }), [], name);
+    const given = wranglerEnv({ [name]: "/somewhere" }, "/tmp/empty-home");
+    assert.ok(!Object.values(given).includes("/somewhere"), name);
+  }
 });
 
 test("Wrangler's deploy event must name the Worker the preflight checked", () => {
