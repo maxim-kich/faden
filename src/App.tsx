@@ -6,27 +6,18 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import {
-  ChevronDown,
-  ChevronRight,
   FileText,
   Folder,
-  FolderPlus,
   Focus,
   MoreHorizontal,
   PanelLeft,
-  Plus,
-  Search,
-  Settings as SettingsIcon,
-  X,
 } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
-import SearchResults from "./SearchResults";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
@@ -73,9 +64,9 @@ import { desktop, type DesktopFile } from "./desktop";
 import { makeDoc, workspaceSave, readBackup } from "./workspace";
 import { sourceOnlyReason } from "./markdownPolicy";
 import { countWords } from "./wordCount";
-import { ReorderItems, useTreeReorder } from "./treeReorder";
-import { allFolders, parentOf, treeChildren, treeDocs } from "./treeOrder";
-import WritingGoals, { WritingStats } from "./WritingGoals";
+import { useTreeReorder } from "./treeReorder";
+import { allFolders, parentOf, treeDocs } from "./treeOrder";
+import WritingGoals from "./WritingGoals";
 import { useSession } from "./ui/useSession";
 import {
   restoredGoals,
@@ -139,29 +130,24 @@ import {
 import { Dialog as UiDialog } from "@/components/ui/dialog";
 import { SearchList, HistoryPanel, VersionPreview } from "./onDemand";
 import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
   Sheet,
   SheetContent,
   SheetDescription,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { FdnWordmark } from "@/components/FdnWordmark";
 import { NEWER_FORMAT_SAVED, SAVED_ELSEWHERE } from "./historyStorage";
-import { OfflineBadge, UpdateButton, UpdateNotice } from "./offline/OfflineUi";
+import { OfflineBadge, UpdateNotice } from "./offline/OfflineUi";
 import { lazyPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
-import { Tool, TreeName, WriterMenu } from "./ui/Tool";
+import { Tool, WriterMenu } from "./ui/Tool";
 import { RecoveryScreen } from "./ui/RecoveryScreen";
 import { ErrorBanner, RestoreBanner } from "./ui/Banners";
 import { FormatBar } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
+import { FileTree } from "./ui/FileTree";
+import { Sidebar } from "./ui/Sidebar";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
@@ -1820,218 +1806,6 @@ export default function App() {
       />
     );
   };
-  const tree = (parent = "", depth = 0): ReactNode => (
-    <>
-      {treeChildren(workspace, parent, folders).map((child) => {
-        if (child.kind === "folder") {
-          const folder = child.path;
-          return (
-            <Collapsible
-              key={folder}
-              className="tree-folder"
-              open={!collapsed.includes(folder)}
-              onOpenChange={(open) =>
-                setCollapsed((old) =>
-                  open
-                    ? old.filter((item) => item !== folder)
-                    : [...old, folder],
-                )
-              }
-            >
-              <div
-                {...reorder.row(
-                  child,
-                  parent,
-                  depth,
-                  !collapsed.includes(folder),
-                )}
-              >
-                <CollapsibleTrigger asChild>
-                  <TreeName
-                    variant="ghost"
-                    className="tree-name folder-name justify-start"
-                    aria-expanded={!collapsed.includes(folder)}
-                    onKeyDown={reorder.keyDown(child, parent)}
-                  >
-                    {collapsed.includes(folder) ? (
-                      <ChevronRight size={14} />
-                    ) : (
-                      <ChevronDown size={14} />
-                    )}
-                    <Folder size={15} />
-                    <span>{folder.split("/").at(-1)}</span>
-                  </TreeName>
-                </CollapsibleTrigger>
-                <WriterMenu
-                  open={menu === `folder:${folder}`}
-                  onOpenChange={(open) =>
-                    setMenu(open ? `folder:${folder}` : null)
-                  }
-                  side="right"
-                  align="start"
-                  trigger={
-                    <Tool title="More" label={`Folder actions: ${folder}`}>
-                      <MoreHorizontal size={15} />
-                    </Tool>
-                  }
-                >
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openWriterDialog({ type: "newFile", value: "", folder });
-                      setMenu(null);
-                    }}
-                  >
-                    New file
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openWriterDialog({
-                        type: "newFolder",
-                        value: "",
-                        folder,
-                      });
-                      setMenu(null);
-                    }}
-                  >
-                    New folder
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openWriterDialog({
-                        type: "renameFolder",
-                        value: folderName(folder),
-                        folder,
-                      });
-                      setMenu(null);
-                    }}
-                  >
-                    Rename
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openWriterDialog({
-                        type: "moveFolder",
-                        value: "",
-                        folder,
-                      });
-                      setMenu(null);
-                    }}
-                  >
-                    Move
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      setExportScope({ kind: "folder", folder });
-                      setMenu(null);
-                    }}
-                  >
-                    Export…
-                  </DropdownMenuItem>
-                  <ReorderItems
-                    reorder={reorder}
-                    child={child}
-                    parent={parent}
-                    close={() => setMenu(null)}
-                  />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onSelect={() => {
-                      openWriterDialog({
-                        type: "deleteFolder",
-                        value: "",
-                        folder,
-                      });
-                      setMenu(null);
-                    }}
-                  >
-                    Delete
-                  </DropdownMenuItem>
-                </WriterMenu>
-              </div>
-              <CollapsibleContent>
-                {!collapsed.includes(folder) && tree(folder, depth + 1)}
-              </CollapsibleContent>
-            </Collapsible>
-          );
-        }
-        const file = child.doc;
-        const row = reorder.row(child, parent, depth);
-        return (
-          <div
-            {...row}
-            className={cn(row.className, file.id === doc.id && "selected")}
-            key={file.id}
-          >
-            <TreeName
-              variant="ghost"
-              className="tree-name justify-start"
-              onClick={() => selectDoc(file.id)}
-              aria-current={file.id === doc.id ? "page" : undefined}
-              onKeyDown={reorder.keyDown(child, parent)}
-            >
-              <FileText size={15} />
-              <span>{file.title}</span>
-            </TreeName>
-            <WriterMenu
-              open={menu === file.id}
-              onOpenChange={(open) => setMenu(open ? file.id : null)}
-              side="right"
-              align="start"
-              trigger={
-                <Tool title="More" label={`File actions: ${file.title}`}>
-                  <MoreHorizontal size={15} />
-                </Tool>
-              }
-            >
-              <DropdownMenuItem
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "renameFile",
-                    value: file.title,
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "moveFile",
-                    value: "",
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Move
-              </DropdownMenuItem>
-              <ReorderItems
-                reorder={reorder}
-                child={child}
-                parent={parent}
-                close={() => setMenu(null)}
-              />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "deleteFile",
-                    value: "",
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Delete
-              </DropdownMenuItem>
-            </WriterMenu>
-          </div>
-        );
-      })}
-    </>
-  );
   const updateProps = {
     saved: saveState === "Saved",
     prepare: async () => {
@@ -2041,82 +1815,33 @@ export default function App() {
     },
   };
   const sidebarContent = (
-    <aside
-      className={cn("sidebar", mobile && "h-full w-full border-0")}
-      aria-label="Files"
+    <Sidebar
+      mobile={mobile}
+      setSidebar={setSidebar}
+      filter={filter}
+      setFilter={setFilter}
+      openWriterDialog={openWriterDialog}
+      reorder={reorder}
+      workspace={workspace}
+      selectDoc={selectDoc}
+      openSettings={openSettings}
+      updateGoals={updateGoals}
+      updateProps={updateProps}
     >
-      <header className="sidebar-heading">
-        <FdnWordmark height={18} className="brand" />
-        <Tool title="Hide files" onClick={() => setSidebar(false)}>
-          <PanelLeft size={17} />
-        </Tool>
-      </header>
-      <div className={cn("file-controls", filter && "searching")}>
-        <Label className="file-search">
-          <Search size={14} />
-          <Input
-            className="h-auto rounded-none border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
-            placeholder="Search"
-            aria-label="Search files"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          {filter && (
-            <Tool title="Clear search" onClick={() => setFilter("")}>
-              <X size={13} />
-            </Tool>
-          )}
-        </Label>
-        {!filter && (
-          <div className="file-actions">
-            <Tool
-              title="New folder"
-              onClick={() => openWriterDialog({ type: "newFolder", value: "" })}
-            >
-              <FolderPlus size={16} />
-            </Tool>
-            <Tool
-              title="New file"
-              onClick={() => openWriterDialog({ type: "newFile", value: "" })}
-            >
-              <Plus size={18} />
-            </Tool>
-          </div>
-        )}
-      </div>
-      <ScrollArea className="file-tree min-h-0 flex-1">
-        <nav
-          aria-label="Documents"
-          className={cn("file-tree-root", reorder.rootTarget && "drop-target")}
-          {...reorder.root}
-        >
-          <span className="sr-only" aria-live="polite">
-            {reorder.status}
-          </span>
-          {filter ? (
-            <SearchResults
-              docs={workspace.docs}
-              query={filter}
-              onSelect={selectDoc}
-            />
-          ) : (
-            tree()
-          )}
-        </nav>
-      </ScrollArea>
-      <footer className="sidebar-footer">
-        <Button
-          variant="ghost"
-          className="sidebar-settings"
-          onClick={() => openSettings()}
-        >
-          <SettingsIcon size={16} aria-hidden />
-          Settings
-        </Button>
-        <WritingStats workspace={workspace} onGoals={updateGoals} />
-        <UpdateButton {...updateProps} />
-      </footer>
-    </aside>
+      <FileTree
+        workspace={workspace}
+        folders={folders}
+        collapsed={collapsed}
+        setCollapsed={setCollapsed}
+        reorder={reorder}
+        doc={doc}
+        selectDoc={selectDoc}
+        menu={menu}
+        setMenu={setMenu}
+        openWriterDialog={openWriterDialog}
+        setExportScope={setExportScope}
+      />
+    </Sidebar>
   );
   return (
     <div

@@ -276,6 +276,14 @@ export default [
       ...CORE,
     ],
   ],
+  // The file tree is on every page that shows the files: specs click its
+  // rows by title, open the phone's file sheet, or just start the app.
+  [/^src\/ui\/FileTree\.tsx$/, ALL],
+  // The sidebar: on every page that shows the files, with Settings, the
+  // statistics and the update button in it. Searching the spec files for
+  // its names, buttons and those three found every spec but lazy-parts,
+  // which renders it too.
+  [/^src\/ui\/Sidebar\.tsx$/, ALL],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Edit Markdown source", "Visual editor", "Bold", "Numbered
   // list", "Quote", "Undo", the link button), the text style picker
