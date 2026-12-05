@@ -10,6 +10,16 @@ export function documentPath(
     .filter(Boolean)
     .join("/");
 }
+/** Whether an address opens outside the app: a web or email address. */
+export function isExternalLink(href: string): boolean {
+  return /^https?:|^mailto:/i.test(href);
+}
+/** Whether a link may use this address: no scheme, or https, http or mailto. */
+export function allowedLinkScheme(value: string): boolean {
+  return !(
+    /^[a-z][a-z0-9+.-]*:/i.test(value) && !/^(https?:|mailto:)/i.test(value)
+  );
+}
 function cleanPath(value: string): string | null {
   const parts: string[] = [];
   for (const part of value.split("/")) {

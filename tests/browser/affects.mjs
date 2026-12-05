@@ -175,6 +175,24 @@ export default [
       "writing-focus",
     ],
   ],
+  // Reading imported files, and the hash a desktop file is compared by.
+  // Every spec that imports Markdown files through the file or folder
+  // picker; the desktop app imports files and compares their hash.
+  [
+    /^src\/core\/importing\.ts$/,
+    [
+      "comments",
+      "export",
+      "phone-bars",
+      "replace",
+      "ui-components",
+      "welcome",
+      "writer",
+      "writing-focus",
+      "writing-surface",
+    ],
+    desktop,
+  ],
   [/^src\/components\/FdnWordmark\.tsx$/, ALL],
   [/^src\/components\/ui\//, ALL],
   [

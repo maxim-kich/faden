@@ -101,8 +101,10 @@ import {
 } from "./keybindings";
 import { useKeybindings } from "./useKeybindings";
 import {
+  allowedLinkScheme,
   documentPath,
   incomingLinks,
+  isExternalLink,
   relativeDocumentLink,
   resolveDocumentLink,
 } from "./documentLinks";
@@ -123,6 +125,13 @@ import {
   planMoveFolder,
   planRename,
 } from "./core/files";
+import {
+  importable,
+  importFolder,
+  importName,
+  readImport,
+  sha256Hex,
+} from "./core/importing";
 import type { Block, Revision, Workspace, WritingDoc } from "./types";
 import type { ExportScope } from "./export/manuscript";
 import { Button } from "@/components/ui/button";
@@ -804,12 +813,8 @@ export default function App() {
       return;
     }
     let current = true;
-    crypto.subtle
-      .digest("SHA-256", new TextEncoder().encode(doc.markdown))
-      .then((bytes) => {
-        const hash = Array.from(new Uint8Array(bytes))
-          .map((b) => b.toString(16).padStart(2, "0"))
-          .join("");
+    sha256Hex(doc.markdown)
+      .then((hash) => {
         if (current) setFileDirty(hash !== doc.fileHash);
       })
       .catch(() => {
@@ -1071,18 +1076,15 @@ export default function App() {
     try {
       const entries = [];
       for (const file of Array.from(files)) {
-        if (!/\.(md|markdown|txt)$/i.test(file.name)) continue;
-        if (file.size > 2_000_000)
-          throw new Error(`${file.name} exceeds the 2 MB import limit.`);
-        entries.push({
-          name: file.name.replace(/\.(md|markdown|txt)$/i, ""),
-          folder:
-            file.webkitRelativePath?.split("/").slice(0, -1).join("/") || "",
-          markdown: new TextDecoder("utf-8", {
-            fatal: true,
-            ignoreBOM: true,
-          }).decode(await file.arrayBuffer()),
+        if (!importable(file.name)) continue;
+        const read = await readImport({
+          name: file.name,
+          relativePath: file.webkitRelativePath ?? "",
+          size: file.size,
+          bytes: () => file.arrayBuffer(),
         });
+        if (!read.ok) throw new Error(read.error);
+        entries.push(read.entry);
       }
       if (!entries.length)
         throw new Error("Choose Markdown or plain-text files.");
@@ -1101,8 +1103,8 @@ export default function App() {
         : desktop!.pickFiles());
       addImported(
         files.map((file) => ({
-          name: file.name.replace(/\.(md|markdown|txt)$/i, ""),
-          folder: file.relativePath.split("/").slice(0, -1).join("/"),
+          name: importName(file.name),
+          folder: importFolder(file.relativePath),
           markdown: file.content,
           file,
         })),
@@ -1113,7 +1115,7 @@ export default function App() {
   }
   function openLink(href: string) {
     if (!doc || !workspace) return;
-    if (/^https?:|^mailto:/i.test(href)) {
+    if (isExternalLink(href)) {
       window.open(href, "_blank", "noopener,noreferrer");
       return;
     }
@@ -1161,10 +1163,7 @@ export default function App() {
   function insertLink(href: string, label = linkLabel) {
     if (!doc || !href.trim()) return;
     const value = href.trim();
-    if (
-      /^[a-z][a-z0-9+.-]*:/i.test(value) &&
-      !/^(https?:|mailto:)/i.test(value)
-    ) {
+    if (!allowedLinkScheme(value)) {
       setError("Use a document link, an https address, or an email link.");
       return;
     }

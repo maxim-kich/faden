@@ -7,6 +7,8 @@ const {
   relativeDocumentLink,
   rewriteDocumentLinks,
   incomingLinks,
+  isExternalLink,
+  allowedLinkScheme,
 } = await loadTs("documentLinks.ts");
 const doc = (id, title, folder = "", markdown = "") => ({
   id,
@@ -120,4 +122,45 @@ test("incoming links find Markdown links and wikilinks but ignore code", () => {
     incomingLinks(target, docs).map((d) => d.id),
     ["a", "b", "d"],
   );
+});
+
+test("web and email addresses open outside the app", () => {
+  for (const href of ["https://fdn.md", "HTTP://a.b", "mailto:a@b.c"])
+    assert.equal(isExternalLink(href), true, href);
+  for (const href of [
+    "Notes.md",
+    "../Book/A.md",
+    "#top",
+    "ftp://a.b",
+    "//a.b",
+    "tel:+123",
+    " https://fdn.md",
+    "",
+  ])
+    assert.equal(isExternalLink(href), false, href);
+});
+
+test("links may use no scheme, or https, http or mailto", () => {
+  for (const value of [
+    "Notes.md",
+    "../Book/A.md",
+    "#top",
+    "https://fdn.md",
+    "http://a.b",
+    "MAILTO:a@b.c",
+    "",
+    // The dialog trims the address first; untrimmed, a leading space hides
+    // the scheme.
+    " javascript:alert(1)",
+  ])
+    assert.equal(allowedLinkScheme(value), true, value);
+  for (const value of [
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "file:///notes.md",
+    "ftp://a.b",
+    "faden://app",
+    "tel:+123",
+  ])
+    assert.equal(allowedLinkScheme(value), false, value);
 });

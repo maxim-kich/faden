@@ -400,6 +400,47 @@ test("addImported opens a desktop file already here unchanged, and keeps a chang
   assert.equal(again.activeId, "same");
 });
 
+test("addImported adds a desktop file it hasn't seen before under its own name", () => {
+  const w = workspace([doc("a", "Notes")]);
+  const input = [
+    {
+      name: "Fresh",
+      folder: "Disk",
+      markdown: "Text",
+      file: { handle: "new-handle", hash: "fresh-hash" },
+    },
+  ];
+  const made = [
+    {
+      ...makeDoc("Fresh", "Disk", "Text"),
+      id: "m0",
+      fileHandle: "new-handle",
+      fileHash: "fresh-hash",
+    },
+  ];
+  const next = addImported(w, input, made, makeDoc);
+  assert.deepEqual(
+    next.docs.map((d) => [d.id, d.title, d.folder, d.fileHandle, d.fileHash]),
+    [
+      ["a", "Notes", "", undefined, undefined],
+      ["m0", "Fresh", "Disk", "new-handle", "fresh-hash"],
+    ],
+  );
+  assert.deepEqual(next.docs[1].comments, []);
+  assert.deepEqual(next.folders, ["Disk"]);
+  assert.equal(next.activeId, "m0");
+});
+
+test("addImported with nothing to add keeps the open file", () => {
+  const w = workspace([doc("a", "A"), doc("b", "B")], ["Book"], {
+    activeId: "b",
+  });
+  const next = addImported(w, [], [], makeDoc);
+  assert.deepEqual(next.docs, w.docs);
+  assert.deepEqual(next.folders, ["Book"]);
+  assert.equal(next.activeId, "b");
+});
+
 test("deleteFile removes the file and opens the first one left if it was open", () => {
   const w = workspace([doc("a", "A"), doc("b", "B"), doc("c", "C")], [], {
     activeId: "b",
