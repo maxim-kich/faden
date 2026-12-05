@@ -276,6 +276,44 @@ export default [
       ...CORE,
     ],
   ],
+  // Spec files that mention the formatting bar's class name or label, its
+  // buttons ("Edit Markdown source", "Visual editor", "Bold", "Numbered
+  // list", "Quote", "Undo", the link button), the text style picker
+  // ("Text style", "Normal text", "Heading"), or that rebind its keys.
+  [
+    /^src\/ui\/FormatBar\.tsx$/,
+    [
+      "cloudflare",
+      "comments",
+      "history",
+      "keybindings",
+      "lazy-parts",
+      "motion",
+      "offline",
+      "phone-bars",
+      "replace",
+      "storage",
+      "ui-components",
+      "writing-focus",
+      "writing-surface",
+      ...CORE,
+    ],
+  ],
+  // Spec files that mention "Link actions", put a Markdown link in the
+  // writing, or press the link keys.
+  [
+    /^src\/ui\/LinkActions\.tsx$/,
+    [
+      "export",
+      "keybindings",
+      "phone-bars",
+      "replace",
+      "settings",
+      "ui-components",
+      "writing-surface",
+      ...CORE,
+    ],
+  ],
   [
     /^src\/(types|typewriter|useKeybindings|useLeaving|visibleArea|welcome|wordCount)\.ts$/,
     ALL,

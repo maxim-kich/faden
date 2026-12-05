@@ -11,29 +11,21 @@ import {
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import {
-  Bold,
   ChevronDown,
   ChevronRight,
   FileText,
   Folder,
   FolderPlus,
   Focus,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
-  Quote,
   MoreHorizontal,
   PanelLeft,
   Plus,
-  Redo2,
   Search,
   Settings as SettingsIcon,
-  Undo2,
   X,
 } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
-import type { SourceFormat, SourceHandle } from "./SourceEditor";
+import type { SourceHandle } from "./SourceEditor";
 import SearchResults from "./SearchResults";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
@@ -147,13 +139,6 @@ import {
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog as UiDialog } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { SearchList, HistoryPanel, VersionPreview } from "./onDemand";
 import {
   Collapsible,
@@ -161,12 +146,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
-import {
-  Popover,
-  PopoverAnchor,
-  PopoverContent,
-} from "@/components/ui/popover";
 import {
   Sheet,
   SheetContent,
@@ -179,11 +158,12 @@ import { NEWER_FORMAT_SAVED, SAVED_ELSEWHERE } from "./historyStorage";
 import { OfflineBadge, UpdateButton, UpdateNotice } from "./offline/OfflineUi";
 import { lazyPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
-import { PhoneTextStyle } from "./PhoneTextStyle";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
 import { Tool, TreeName, WriterMenu } from "./ui/Tool";
 import { RecoveryScreen } from "./ui/RecoveryScreen";
 import { ErrorBanner, RestoreBanner } from "./ui/Banners";
+import { FormatBar } from "./ui/FormatBar";
+import { LinkActions } from "./ui/LinkActions";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
@@ -342,7 +322,6 @@ export default function App() {
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [selection, setSelection] = useState("");
   const [sourceBlockId, setSourceBlockId] = useState("");
-  const stylePicked = useRef(false);
   const [titleDraft, setTitleDraft] = useState("");
   const revertTitle = useRef(false);
   const documentScroll = useRef<HTMLDivElement>(null);
@@ -2456,172 +2435,36 @@ export default function App() {
           />
         )}
         {!focus && toolbar && !preview && (
-          <div
-            className="formatbar"
-            aria-label="Formatting"
-            // On phones a tap on the bar leaves the focus in the writing, so
-            // the keyboard stays up and the selection stays put.
-            onMouseDown={(event) => phone && event.preventDefault()}
-          >
-            <Tool
-              title={usingSource ? "Visual editor" : "Edit Markdown source"}
-              active={usingSource}
-              disabled={!!doc.sourceOnlyReason}
-              onPointerEnter={SourceEditor.preload}
-              onFocus={SourceEditor.preload}
-              onClick={() => {
-                // The blocks as the visual editor has them, for the source
-                // to keep: held here, not written, until the writer edits.
-                switched.current =
-                  !usingSource && editor
-                    ? {
-                        id: doc.id,
-                        anchors: anchorsForSource(editor, doc.markdown),
-                      }
-                    : null;
-                setSourceMode((v) => !v);
-                setEditor(null);
-                setSource(null);
-                setBlocks([]);
-                setEditorEpoch((v) => v + 1);
-              }}
-            >
-              Md
-            </Tool>
-            <Separator
-              orientation="vertical"
-              className="mx-1 h-4 w-px shrink-0"
-            />
-            {phone ? (
-              <PhoneTextStyle
-                level={textLevel}
-                disabled={!ready}
-                onPick={setTextLevel}
-              />
-            ) : (
-              <Select
-                disabled={!ready}
-                onOpenChange={(open) => {
-                  if (open) stylePicked.current = false;
-                }}
-                value={String(textLevel)}
-                onValueChange={(value) => {
-                  stylePicked.current = true;
-                  const level = Number(value);
-                  // Apply after the popup releases its focus trap so typing can
-                  // resume in either editor rather than in a dismissed menu.
-                  requestAnimationFrame(() => setTextLevel(level));
-                }}
-              >
-                <SelectTrigger
-                  aria-label="Text style"
-                  className="h-8 w-[112px] gap-1 border-0 bg-transparent px-2 text-xs shadow-none max-[759px]:w-[100px]"
-                >
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent
-                  side="top"
-                  onCloseAutoFocus={(event) => {
-                    if (stylePicked.current) event.preventDefault();
-                  }}
-                >
-                  <SelectItem value="0">Normal text</SelectItem>
-                  {[1, 2, 3, 4, 5, 6].map((n) => (
-                    <SelectItem key={n} value={String(n)}>
-                      Heading {n}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {[
-              {
-                name: "Bold",
-                icon: Bold,
-                format: "bold",
-                run: () => editor?.chain().focus().toggleBold().run(),
-              },
-              {
-                name: "Italic",
-                icon: Italic,
-                format: "italic",
-                run: () => editor?.chain().focus().toggleItalic().run(),
-              },
-              {
-                name: "Bullet list",
-                icon: List,
-                format: "bulletList",
-                run: () => editor?.chain().focus().toggleBulletList().run(),
-              },
-              {
-                name: "Numbered list",
-                icon: ListOrdered,
-                format: "orderedList",
-                run: () => editor?.chain().focus().toggleOrderedList().run(),
-              },
-              {
-                name: "Quote",
-                icon: Quote,
-                format: "blockquote",
-                run: () => editor?.chain().focus().toggleBlockquote().run(),
-              },
-            ].map(({ name, icon: Icon, format: kind, run }) => (
-              <Tool
-                key={name}
-                title={name}
-                disabled={!ready}
-                active={
-                  !usingSource &&
-                  !!format?.[kind as "bold" | "italic" | "bulletList"]
-                }
-                onClick={() =>
-                  usingSource ? source?.format(kind as SourceFormat) : run()
-                }
-              >
-                <Icon size={16} />
-              </Tool>
-            ))}
-            <Tool
-              title={titled("Link", "link")}
-              active={!usingSource && !!format?.link}
-              disabled={!ready}
-              onClick={openLinkDialog}
-            >
-              <Link2 size={16} />
-            </Tool>
-            <Separator
-              orientation="vertical"
-              className="mx-1 h-4 w-px shrink-0 history-control"
-            />
-            <Tool
-              title="Undo"
-              className="history-control"
-              disabled={
-                !ready || (usingSource ? !source?.canUndo() : !format?.canUndo)
-              }
-              onClick={() =>
-                usingSource
-                  ? source?.undo()
-                  : editor?.chain().focus().undo().run()
-              }
-            >
-              <Undo2 size={16} />
-            </Tool>
-            <Tool
-              title="Redo"
-              className="history-control"
-              disabled={
-                !ready || (usingSource ? !source?.canRedo() : !format?.canRedo)
-              }
-              onClick={() =>
-                usingSource
-                  ? source?.redo()
-                  : editor?.chain().focus().redo().run()
-              }
-            >
-              <Redo2 size={16} />
-            </Tool>
-          </div>
+          <FormatBar
+            phone={phone}
+            usingSource={usingSource}
+            sourceOnlyReason={doc.sourceOnlyReason}
+            preloadSource={SourceEditor.preload}
+            toggleSource={() => {
+              // The blocks as the visual editor has them, for the source
+              // to keep: held here, not written, until the writer edits.
+              switched.current =
+                !usingSource && editor
+                  ? {
+                      id: doc.id,
+                      anchors: anchorsForSource(editor, doc.markdown),
+                    }
+                  : null;
+              setSourceMode((v) => !v);
+              setEditor(null);
+              setSource(null);
+              setBlocks([]);
+              setEditorEpoch((v) => v + 1);
+            }}
+            textLevel={textLevel}
+            setTextLevel={setTextLevel}
+            ready={ready}
+            editor={editor}
+            source={source}
+            format={format}
+            linkTitle={titled("Link", "link")}
+            openLinkDialog={openLinkDialog}
+          />
         )}
         {(findVisible || findLeaving) && (
           <FindBar
@@ -2742,46 +2585,14 @@ export default function App() {
           <SectionNav editor={editor} scroller={documentScroll} />
         )}
         {editor && (
-          <Popover
+          <LinkActions
             open={showLinkActions}
-            // Visibility follows the caret and editor focus. Only Escape hides
-            // the actions while the caret stays in the same link.
-            onOpenChange={() => {}}
-          >
-            <PopoverAnchor virtualRef={caretAnchor} />
-            <PopoverContent
-              side="bottom"
-              align="start"
-              sideOffset={6}
-              className="link-actions flex w-auto max-w-[min(360px,calc(100vw-24px))] items-center gap-1 p-1"
-              role="toolbar"
-              aria-label="Link actions"
-              // Typing continues in the text; these actions never take focus.
-              onOpenAutoFocus={(event) => event.preventDefault()}
-              onCloseAutoFocus={(event) => event.preventDefault()}
-              onEscapeKeyDown={() => setLinkActionsDismissed(true)}
-              onInteractOutside={(event) => {
-                if ((event.target as Element | null)?.closest?.(".tiptap"))
-                  event.preventDefault();
-              }}
-              onMouseDown={(event) => event.preventDefault()}
-            >
-              <span className="link-actions-href" title={format?.link || ""}>
-                {format?.link}
-              </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => format?.link && openLink(format.link)}
-              >
-                Open
-                <kbd className="max-[759px]:hidden">{shortcut("Enter")}</kbd>
-              </Button>
-              <Button variant="ghost" size="sm" onClick={openLinkDialog}>
-                Edit
-              </Button>
-            </PopoverContent>
-          </Popover>
+            anchor={caretAnchor}
+            link={format?.link}
+            dismiss={() => setLinkActionsDismissed(true)}
+            openLink={openLink}
+            openLinkDialog={openLinkDialog}
+          />
         )}
       </main>
       <UiDialog
