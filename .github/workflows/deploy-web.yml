@@ -1,48 +1,164 @@
 name: Deploy web app
-# Started by hand from the Actions tab, on main: builds the web app, deploys
-# it to Cloudflare with `npm run deploy` (which runs the preflight first),
-# then checks the live site and tags its version with `npm run deploy:verify`.
-# docs/maintainers/deploying-web.md has the details.
+# Started by hand from the Actions tab, on main. Three jobs, with a person
+# between the first two (docs/maintainers/deploying-web.md, "Deploying"):
 #
-# The job uses the `production` environment, which must require a
-# maintainer's approval and holds the Cloudflare secrets. Only this manual
-# trigger can reach it: pull requests, from forks or not, never see them.
+# 1. Staging (environment `staging`): npm run deploy:staging checks that CI
+#    passed on this commit and the way is clear, builds, publishes to
+#    https://staging.writer.fdn.md and checks it. The build goes on as an
+#    artifact, with its build stamp.
+# 2. Live (environment `production`, which requires approval: the pause to
+#    try staging by hand): npm run deploy publishes exactly that build. It
+#    checks staging again, notes the live version, tags web-<version>,
+#    publishes, checks the live site, and goes back to the noted version
+#    if the check fails.
+# 3. Outcome: the run's one outcome line, also when Live never ran.
+#
+# Only this manual trigger reaches the environments and their secrets:
+# pull requests, from forks or not, never see them. Each environment's
+# deployment record says how its job ended.
 #
 # Runs only while the repository is public, like ci.yml.
 on:
   workflow_dispatch:
+    inputs:
+      format_change:
+        description: "Format change: this version changes the stored format, on purpose"
+        type: boolean
+        default: false
+      accept_live_version:
+        description: "Accept live version: go back to what is live now if this deploy fails, though it isn't shown to have been verified"
+        type: boolean
+        default: false
 concurrency:
   group: deploy-web
   cancel-in-progress: false
 permissions:
   contents: read
 jobs:
-  deploy:
+  staging:
+    name: Staging
     if: ${{ !github.event.repository.private && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    environment: production
-    # deploy:verify pushes the web-<version> tag.
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://staging.writer.fdn.md
     permissions:
-      contents: write
+      contents: read
+      # Whether CI passed on this commit.
+      actions: read
+      checks: read
+    outputs:
+      outcome: ${{ steps.deploy.outputs.outcome }}
+      build: ${{ steps.deploy.outputs.build }}
+      digest: ${{ steps.deploy.outputs.digest }}
+      version: ${{ steps.deploy.outputs.version }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # npm run deploy needs main's full history for the version.
+          # The version counts main's commits.
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
       - run: npm ci
       - run: npm test
-      - name: Deploy
-        run: npm run deploy
+      - name: Publish to staging and check it
+        id: deploy
+        run: npm run deploy:staging
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Checks the live site until it runs this commit and its version
-      # (waiting at most scripts/release.mjs's WAIT.limit), then tags it.
-      - name: Verify and tag
+          GITHUB_TOKEN: ${{ github.token }}
+      # The build staging serves, for the Live job to publish as it is. Its
+      # name is this run's and attempt's; the Live job takes it by its id.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: web-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          retention-days: 7
+          if-no-files-found: error
+
+  live:
+    name: Live
+    needs: staging
+    if: ${{ needs.staging.outputs.outcome == 'STAGING CHECKED' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://writer.fdn.md
+    permissions:
+      # The deploy pushes the web-<version> tag.
+      contents: write
+      # It reads the production deployment record: what was last verified.
+      deployments: read
+      # It downloads the Staging job's build.
+      actions: read
+    outputs:
+      outcome: ${{ steps.deploy.outputs.outcome }}
+      # Written before the first write to the live site.
+      publish: ${{ steps.deploy.outputs.publish }}
+      version: ${{ steps.deploy.outputs.version }}
+      target: ${{ steps.deploy.outputs.target }}
+      target_version: ${{ steps.deploy.outputs.target_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci
+      # Exactly the Staging job's build, by its id; the deploy checks its
+      # digest before anything else.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.staging.outputs.artifact }}
+          path: dist/
+          merge-multiple: true
+      - name: Publish to the live site, check it, go back if it fails
+        id: deploy
         run: |
-          version=$(node --input-type=module -e 'const { webVersion } = await import("./scripts/web-version.mjs"); console.log(webVersion())')
-          npm run deploy:verify -- https://writer.fdn.md --commit "$GITHUB_SHA" --version "$version" --wait
+          args=(--build="$BUILD" --digest="$DIGEST")
+          if [ "$FORMAT_CHANGE" = "true" ]; then args+=(--format-change); fi
+          if [ "$ACCEPT_LIVE" = "true" ]; then args+=(--accept-live-version); fi
+          npm run deploy -- "${args[@]}"
+        env:
+          BUILD: ${{ needs.staging.outputs.build }}
+          DIGEST: ${{ needs.staging.outputs.digest }}
+          FORMAT_CHANGE: ${{ inputs.format_change }}
+          ACCEPT_LIVE: ${{ inputs.accept_live_version }}
+          GITHUB_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  outcome:
+    name: Outcome
+    needs: [staging, live]
+    if: ${{ always() && !github.event.repository.private && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      # The run's commit, with history and tags: the outcome rests on
+      # whether web-<version> is on it on the remote, not on the Live job's
+      # outputs, which a lost runner never sends.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - run: node scripts/deploy-outcome.mjs
+        env:
+          STAGING_OUTCOME: ${{ needs.staging.outputs.outcome }}
+          LIVE_OUTCOME: ${{ needs.live.outputs.outcome }}
+          LIVE_TARGET: ${{ needs.live.outputs.target }}
+          LIVE_TARGET_VERSION: ${{ needs.live.outputs.target_version }}
+          LIVE_ADDRESS: https://writer.fdn.md

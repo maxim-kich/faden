@@ -1,5 +1,4 @@
 // Types for web-version.mjs, which vite.config.ts and the tests read.
-type Remote = { remote?: string };
 type Pinned = { remote?: string; commit?: string };
 export const BASE_FILE: string;
 export function parseBase(text: string): [number, number];
@@ -19,4 +18,8 @@ export function tagRelease(
   cwd?: string,
   options?: Pinned,
 ): "tagged" | "already";
-export function tagLive(html: string, cwd?: string, options?: Remote): string;
+export function tagState(
+  version: string,
+  cwd?: string,
+  options?: Pinned,
+): "free" | "already" | "local";

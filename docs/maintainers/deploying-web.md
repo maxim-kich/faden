@@ -38,92 +38,251 @@ there, apart from the live site's.
 
 ```sh
 npm run preview:cloudflare   # build, then serve it as Cloudflare will, at http://localhost:8787
-npm run deploy:dry-run       # build, then show what would be uploaded to the live site (no account needed; takes no options)
+npm run deploy:dry-run       # the deploy's checks and Wrangler's dry run for both sites; no account needed, uploads nothing
 npm run deploy:preflight     # look for anything in the way on Cloudflare, for both sites; changes nothing
-npm run deploy               # check the way is clear, build, and publish to the live site
-npm run deploy:staging       # the same to staging, then check it; the live site isn't touched
-npm run deploy:verify        # check the live site from outside; if it passes, tag its version and push the tag
-npm run deploy:verify -- https://staging.writer.fdn.md   # check staging; tags nothing
+npm run deploy:staging       # check, build, publish to staging and check it; the live site isn't touched
+npm run deploy               # the live step: only in the Deploy web app workflow, or for a first deploy
+npm run deploy:verify -- https://staging.writer.fdn.md   # check a site from outside; changes and tags nothing
 ```
 
-Options go after `--`, as in `npm run deploy -- --worker-is-ours`. Without
-it npm takes them as its own settings and the script never sees them; the
-deploy and the check notice that and stop.
+CI runs `npm run deploy:dry-run` on every pull request and push, on a
+hosted runner as the deploy is: the guards against variables that change
+Wrangler's target, the config checked against the two fixed sites,
+staging's build, and Wrangler's dry run for each site, which must name that
+site's Worker and build folder. "CI passed" needs it.
 
-`npm run deploy:verify` with no address checks the live site. It tags that
-commit `web-<version>` and pushes the tag only when every check passes, the
-site runs this checkout's commit and version, and the checkout is clean and
-on `main`'s own line. Given any other address, such as
-staging or `http://localhost:8787` for the preview, it runs the same checks
-and tags nothing. `--commit <sha>` and `--version <x.y.z>` add checks that
-the site runs that commit and version; `--wait` keeps trying while a deploy
-is still spreading (see [Deploying](#deploying)). Among the checks: every
+Options go after `--`, as in `npm run deploy:staging -- --worker-is-ours`.
+Without it npm takes them as its own settings and the script never sees
+them; the deploy and the check notice that and stop.
+
+`npm run deploy:verify` checks the live site, or the address given, such as
+staging or `http://localhost:8787` for the preview. It changes nothing and
+tags nothing. `--commit <sha>`, `--version <x.y.z>` and `--build <stamp>`
+add checks that the site runs that commit, version and build; `--wait` keeps trying while a deploy is
+still spreading (see [Deploying](#deploying)). Among the checks: every
 header `public/_headers` gives the page, `sw.js`, the manifest and a built
 file must arrive as written there. A failed line names the check and the
 header, never the value the server sent.
-`tests/browser/cloudflare.spec.ts` checks headers,
-caching, `/api/*`, the editors and export under the Content-Security-Policy,
-offline use and the update notice against Cloudflare's local preview.
+`tests/browser/cloudflare.spec.ts` checks headers, caching, `/api/*`, the
+editors and export under the Content-Security-Policy, offline use and the
+update notice against Cloudflare's local preview.
 
 ## Deploying
 
 Deploys run from the **Deploy web app** workflow
 (`.github/workflows/deploy-web.yml`), started by hand from the Actions tab on
-`main`. Its job uses the `production` environment, which requires a
-maintainer's approval and holds the two secrets: `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID`. Workflows for pull requests never see them. The
-workflow passes only the deploy token, so it is for later deploys: the first
-deploy runs from a maintainer's computer (see
-[Setting up an account](#setting-up-an-account)).
+`main`. It has three jobs, with a person between the first two:
 
-From a maintainer's computer, set the values in the environment for the one
-command. None of them ever goes in the repository.
+1. **Staging** runs `npm run deploy:staging`:
+   - the preflight for staging, and nothing is built or uploaded unless the
+     way is clear;
+   - a clean checkout of a commit on `main`'s own line, with full history
+     (`main` is fetched first);
+   - **CI passed** on this exact commit: the "CI passed" job of
+     `.github/workflows/ci.yml` succeeded. Missing, still running, skipped
+     or failed: it stops and says which;
+   - the tag `web-<version>` isn't already on another commit (the version
+     comes from git, so this is before the build);
+   - the build, published to staging, then staging's full check: it must
+     run this commit, version and build stamp. The Worker and address it
+     publishes to are fixed in `scripts/wrangler.mjs` (`writer-staging` at
+     `staging.writer.fdn.md`); a config that says otherwise is refused.
 
-`npm run deploy` (and `npm run deploy:staging`, which differs only in the
-site):
+   It also compares with the live site and says, without stopping, if this
+   version is older than the live one or changes the stored format: the
+   Live job decides those. The build goes on to the Live job as an
+   artifact named for this run and attempt, with a digest of all its files.
+   The job's summary says: "Staging is at https://staging.writer.fdn.md and
+   runs web-<version>. Try it, then approve the Live job.", and names the
+   commit and build.
 
-- deploys only a clean checkout of a commit on `main`'s own line, with full
-  history, and fetches `main` first;
+2. **Live** waits for a maintainer's approval: the time to
+   [try staging](#what-to-try-on-staging). Then `npm run deploy`:
+   - publishes the Staging job's artifact, taken by its id, as it is, and
+     never builds: every file must give the digest the Staging job
+     reported, and the page must name this commit and carry the build
+     stamp staging reported;
+   - checks again that staging serves exactly that build and passes its
+     check (hours may have passed), and that the page, `sw.js`, the
+     manifest and the entry script staging serves are, byte for byte, the
+     ones it is about to upload;
+   - refuses a version older than the live one, and a change of the stored
+     format unless the run was started with **format change** ticked. This
+     compares the known format numbers listed in `scripts/stored-formats.mjs`
+     between the live commit and this one, nothing more. A new stored field
+     or number, or a change to what is stored that doesn't raise one of
+     them, is caught by review, not by this check;
+   - notes the version live now (one Cloudflare version, at 100 %), to go
+     back to, and makes sure it is exactly the version a deploy verified:
+     its own tag and message on Cloudflare (set when it was published) name
+     the version, commit and build the live site serves; that commit is
+     GitHub's last successful `production` deployment; and its tag is on
+     it. Otherwise it stops, unless the run was started with **accept live
+     version** ticked, which takes that one version anyway and names its
+     Cloudflare id, version, commit and build in the run (see
+     [After a stopped deploy](#after-a-stopped-deploy));
+   - prints the version to go back to, and the command to go back by hand,
+     to its log;
+   - tags the commit `web-<version>` and pushes the tag (a tag already on
+     this commit counts as done, as when the same version is released
+     again);
+   - writes the version to go back to into its outputs and summary;
+   - publishes (a dry run first, which must name `writer`), then checks the
+     live site;
+   - if that check fails, or publishing itself fails, tries to go back to
+     exactly the version it noted (after a failed publish too, since a
+     reading taken then could be out of date). Going back counts only when
+     Cloudflare runs that version alone and the live site serves its
+     commit and build again. It tries twice; if neither succeeds, the run
+     ends as `ROLLBACK FAILED`, with the command to go back by hand.
+
+   If `main` has moved on during the wait, it still publishes its own
+   commit, the one staging served, and says so.
+
+3. **Outcome** writes the run's one line, also when the Live job never ran
+   or was stopped.
+
+Each job ends with one outcome, in its summary and, when the job fails, as
+an error on the run's page:
+
+| Outcome                           | What happened                                                                                                                                |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `STAGING CHECKED`                 | Staging runs the build and passed its check. The Live job waits for approval.                                                                |
+| `VERIFIED`                        | The live site runs the new version and passed its check.                                                                                     |
+| `STOPPED BEFORE LIVE`             | A check failed before the live site, or the approval was rejected or ran out, and the tag isn't on the commit. The live site wasn't touched. |
+| `PUBLISH FAILED`                  | Publishing failed; the live site was set back to the version noted, and runs it.                                                             |
+| `ROLLED BACK`                     | The new version failed its check on the live site, which is back on the version noted.                                                       |
+| `ROLLBACK FAILED`                 | Going back failed too. The live site may still run the new version: the line gives the command to go back by hand.                           |
+| `FAILED, NOTHING TO ROLL BACK TO` | A first deploy failed its check: there was nothing to go back to.                                                                            |
+| `UNKNOWN`                         | The tag is on the commit, but no outcome from after publishing arrived. See [After a stopped deploy](#after-a-stopped-deploy).               |
+
+GitHub's deployment record for each environment says how its job ended:
+`production`'s is a success only when the live site was verified.
+
+**The tag** `web-<version>` means: this commit passed CI and the full check
+on staging, and its release to the live site was started. Whether it stayed
+live is in that run and in the `production` deployment record. A tag is
+never removed after a rollback.
+
+**Waiting for a deploy to spread.** Just after a publish a site may still
+serve the old version. The checks then try again every 30 seconds, for 5
+minutes at most; a check still running then is stopped, its requests
+aborted, and counts as failed. They try again only when every check has run
+and the only failures are ones a deploy still spreading explains: the site
+serves a whole, older build (answering 200, with a build stamp as the build
+writes it, and no newer version), or its page and `sw.js` come from two such
+builds. On the first publish to an address, which the deploy attaches then,
+they also wait while the address doesn't answer at all: its DNS record and
+certificate are new, and can take a few minutes. Any other failure ends it
+at once.
+
+**If the Live job itself is stopped** (cancelled, killed at its time
+limit, or its runner lost), no rollback is attempted, and no job can say
+for sure what the live site runs. Nor do its outputs reach the Outcome job:
+GitHub sets a job's outputs only when the job ends on its runner. So the
+Outcome job decides from what outlives the job: whether the tag
+`web-<version>` is on the run's commit on GitHub. The Live job pushes the
+tag just before its first write to the live site, and nothing is published
+without it.
+
+- No tag: the live site wasn't touched, `STOPPED BEFORE LIVE`.
+- The tag, and an outcome from after publishing that arrived: that outcome.
+- The tag, and no such outcome: `UNKNOWN`. The Outcome job then checks the
+  live site itself (read-only) and says what it serves. It says `UNKNOWN`
+  too when the tag is there from an earlier attempt or run on the same
+  commit, since it can't tell those apart; the live site's check shows
+  which version runs.
+
+Before pushing the tag, the Live job prints to its log the Cloudflare
+version to go back to and the command (`To go back by hand: npx wrangler
+rollback <id> …`), so it is there even if the job dies later.
+
+**Secrets.** The `staging` and `production` environments each hold the two
+secrets, `CLOUDFLARE_API_TOKEN` (the deploy token) and
+`CLOUDFLARE_ACCOUNT_ID`, and both require a maintainer's approval (see
+[Setting up GitHub](#setting-up-github)). Workflows for pull requests never
+see them.
+
+**The live site is published only by the workflow.** From a checkout,
+`npm run deploy` refuses, except for the [first deploy](#setting-up-an-account)
+of a new account. `npm run deploy:staging`, the dry run, the preflight and
+`npm run deploy:verify` work from a checkout, with the values set in the
+environment for the one command. None of them ever goes in the repository.
+
+The deploy also:
+
 - refuses while `FADEN_FLAGS` is set, which would change the feature flags
   for everyone;
-- runs the preflight first, and builds and uploads nothing unless the way
-  is clear. Always deploy with it, never with `wrangler deploy` directly.
-  When its output isn't a terminal, as in the workflow and here, Wrangler
-  answers its own questions with yes: it takes over a custom domain or a
-  DNS record that is in its way without asking. The preflight is what asks
-  instead: nothing is uploaded unless the address is free or already this
-  Worker's.
-
-Then check the live site:
-`npm run deploy:verify -- https://writer.fdn.md --commit <sha> --version <x.y.z> --wait`,
-with the commit and version just deployed, from that same clean checkout of
-`main`, as the workflow does. It prints the version the site runs and tags
-that commit `web-<version>` and pushes the tag only when every check
-passes and the site runs this checkout's commit and version. Just after a
-deploy the site may still serve the old version: with `--wait` it checks
-again every 30 seconds, for 5 minutes at most; a check still running then
-is stopped, its requests aborted, and counts as failed. It tries again
-only when every check has run and the only failures are ones a deploy
-still spreading explains: the site serves a whole, older build (answering
-200, with a build stamp as the build writes it, and no newer version), or
-its page and `sw.js` come from two such builds. Any other failure ends it
-at once.
+- is the only way to publish: never use `wrangler deploy` directly. When its
+  output isn't a terminal, as in the workflow, Wrangler answers its own
+  questions with yes: it takes over a custom domain or a DNS record that is
+  in its way without asking. The preflight is what asks instead: nothing is
+  uploaded unless the address is free or already this Worker's.
 
 What Wrangler is given is decided by `scripts/wrangler.mjs`, not by the
 environment it runs in: it gets only the deploy token, the account and
 `PATH`, never reads a `.env` file, and writes no log file. The deploy reads
 `wrangler.jsonc` once, accepts only the live site at its top level and
 staging in `env.staging` (no other environment, no `account_id`, no
-`compliance_region`), and writes that reading to the one file the dry run
-and the upload both use, after checking the file against what the
-preflight approved. It refuses to start while a variable such as `CLOUDFLARE_ENV`,
-`WRANGLER_CI_OVERRIDE_NAME` or `CLOUDFLARE_API_BASE_URL` is set, since those
-change which Worker Wrangler publishes to, or which Cloudflare the
-preflight reads. Before uploading, a dry run must name the Worker the
-preflight checked.
+`compliance_region`), and writes that reading to the one file the dry run,
+the upload and a rollback use, after checking the file against what was
+read. It refuses to start while a variable such as `CLOUDFLARE_ENV`,
+`WRANGLER_CI_OVERRIDE_NAME`, `CLOUDFLARE_API_BASE_URL` or a proxy
+(`HTTPS_PROXY` and the like) is set, since those change which Worker
+Wrangler publishes to, or which Cloudflare the preflight and the checks
+reach.
 
 Wrangler is pinned to one exact version, which runs with the token. Before
 changing it, choose a release that is at least two weeks old.
+
+## What to try on staging
+
+Before approving the Live job, two minutes at https://staging.writer.fdn.md:
+
+1. Open it, and make sure it is the build the Staging job's summary names:
+   Settings → About shows the version; the page's source
+   (`view-source:https://staging.writer.fdn.md/`) names the commit and the
+   build in its `<meta name="commit">` and `<meta name="build">`. Or, from a
+   checkout, with the three values from the summary:
+   `npm run deploy:verify -- https://staging.writer.fdn.md --commit <sha> --version <x.y.z> --build <stamp>`.
+2. Write something and reload: it's still there.
+3. For a version that changes the stored format, open first the writing that
+   staging stored under the previous version. Staging keeps its own storage
+   from earlier deploys, so its writing is what this version converts first:
+   the one real test of a format change before the live site.
+
+Then approve the Live job, or reject it: the live site stays as it is, and
+staging keeps the build that was tried.
+
+## After a stopped deploy
+
+When the Outcome job says `UNKNOWN`, the tag `web-<version>` is on the run's
+commit but no outcome from after publishing arrived: the Live job may have
+published, and nobody confirmed it. The line says what the live site serves
+now. It names the version to go back to and its Cloudflare id when the Live
+job's outputs arrived; otherwise open the Live job's log and find the line
+`To go back by hand: npx wrangler rollback <id> …`, printed before the tag
+was pushed. (If the tag was there from an earlier attempt or run on this
+commit, this run may not have touched the live site at all: the live site's
+check in the line shows which version runs.)
+
+With the deploy token and account set for the commands, from a clean
+checkout of `main`:
+
+1. Check the live site: `npm run deploy:verify -- https://writer.fdn.md`.
+2. If it runs the new version, go back to the version that was live before:
+   `npx wrangler rollback <id> --message "Rolled back by hand: the Live job stopped"`.
+   Then check again until it runs that version. That version ended a deploy
+   as verified, so the next deploy can go ahead as usual.
+3. Or, if you have checked by hand that the new version is good and want to
+   keep it: the next deploy can't show it was verified, so start that one
+   with **accept live version** ticked; the run names the exact version it
+   accepts.
+
+The first deploy made this way also needs **accept live version**: the
+version live before it was published by the old workflow, whose Cloudflare
+versions don't carry their commit and build. Check the live site first
+(`npm run deploy:verify -- https://writer.fdn.md`).
 
 ## Versions
 
@@ -148,10 +307,9 @@ changes. A `workers.dev` or preview address wouldn't show that. Rules
 written for one address (redirect rules, Page Rules, cache rules) can still
 differ between the two, which is why the preflight checks each address.
 
-- **Publishing to it.** `npm run deploy:staging` runs the preflight for
-  staging, builds, publishes to it, and checks it. The live site isn't
-  touched, and nothing is tagged. The live site's own deploys don't go
-  through staging yet.
+- **Publishing to it.** Every deploy goes through it first (see
+  [Deploying](#deploying)). `npm run deploy:staging` does the same from a
+  checkout; the live site isn't touched, and nothing is tagged.
 - **Checking it.** `npm run deploy:verify -- https://staging.writer.fdn.md`.
 - **The same build.** The deploy copies `dist/` to `dist-staging/` and adds
   two headers inside the `/*` rule of its `_headers` (`scripts/staging.mjs`).
@@ -198,20 +356,47 @@ offline worker installs an update only if the two match.
 
 ## Going back a version
 
-Cloudflare keeps the last 100 versions.
+When a deploy's live check fails, the Live job tries to go back to the
+version it noted, and says if it couldn't (see [Deploying](#deploying)). By
+hand, Cloudflare keeps the last 100 versions:
 
-- `npx wrangler rollback` returns to the version before the current one.
-  `npx wrangler versions list` shows the others; `npx wrangler rollback <id>`
-  picks one.
+- `npx wrangler rollback <id> --message "<why>"` returns to that version;
+  `npx wrangler versions list` shows them. Without an id it returns to the
+  version before the current one, which may not be the one you mean.
 - Or in the Cloudflare dashboard, under the Worker's deployments.
 
 Open apps see the rollback as an update. A version older than the format of
-someone's saved writing says so, and never writes over it.
+someone's saved writing says so, and never writes over it: anyone who
+opened a format-changing version before it was rolled back sees "saved by
+a newer version" on the live site, and can't save there until a newer
+version is live. The run's summary says so when it happens.
+
+## Setting up GitHub
+
+Once, in the repository's settings, under Environments:
+
+- **`production`**: required reviewers (a maintainer), deployment branches
+  `main` only, and the two secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`.
+- **`staging`**: the same: required reviewers, deployment branches `main`
+  only, and the same two secrets.
+- On both, **Allow administrators to bypass configured protection rules**
+  off: the approvals below hold only if no one can skip them.
+
+So a deploy asks for two approvals: when the Staging job starts, and before
+the Live job. The first can't be left out without opening a way to the live
+site: Cloudflare can't limit a token to one Worker, so the token in
+`staging` can publish, replace or delete the live Worker too. Without a
+reviewer on `staging`, any run of the workflow from `main` hands that token
+to code no one approved: a change on `main` to the workflow, to the deploy
+scripts, or to a dependency that runs in the Staging job is enough, and a
+passing "CI passed" doesn't stop a change like that. With the reviewer,
+nothing gets the token before a person has looked at the run.
 
 ## Setting up an account
 
-What a new Cloudflare account and domain need before the first deploy. For
-staging, which comes second, see [Setting up staging](#setting-up-staging).
+What a new Cloudflare account and domain need before the first deploy.
+Staging is set up first, then the live site.
 
 1. **The domain** in the account, active. The free plan is enough.
 2. **Tokens**, each with an expiry date, and limited to this account or
@@ -248,14 +433,34 @@ staging, which comes second, see [Setting up staging](#setting-up-staging).
    Worker's name or address, no DNS record for the address, and no Workers
    route that matches it. It checks the live site and staging, one after
    the other.
-6. **Deploy**, then **verify**. If the Worker was uploaded but its address
-   couldn't be attached, the next try stops at the Worker name; once you are
-   sure that Worker came from this deploy, use
-   `npm run deploy -- --worker-is-ours`.
+6. **Staging**: [Setting up staging](#setting-up-staging), steps 4 to 6.
+7. **The first live deploy**, from the same checkout, with both tokens and
+   the deploy token still holding Workers Routes · Edit:
+   `npm run deploy -- --first-deploy`. It publishes the build
+   `npm run deploy:staging` made and staging serves (it never builds), after
+   checking staging again. There is no earlier version to go back to: if
+   its check fails, the run says what to do. If the Worker was uploaded but
+   its address couldn't be attached, the next try stops at the Worker name;
+   once you are sure that Worker came from this deploy, use
+   `npm run deploy -- --first-deploy --worker-is-ours`. It goes on even
+   though that first try already made a deployment of the Worker, and
+   there is still nothing to go back to. If the preflight then stops at the
+   DNS record ("there is a DNS record for writer.fdn.md"), the first try
+   left the record but not the custom domain. Attach the domain to the
+   Worker by hand (Cloudflare dashboard → Workers → `writer` → Settings →
+   Domains & Routes → Add → Custom domain, `writer.fdn.md`), which uses the
+   record, and run the preflight again: the address now belongs to the
+   Worker. Only if you are sure no one else made that record, deleting it
+   and trying again works too.
+8. **Take back what was only for set-up**: remove Workers Routes · Edit from
+   the deploy token, and revoke the setup token. Later deploys run from the
+   workflow.
 
 ### Setting up staging
 
-Once, from a maintainer's computer, after the live site is set up:
+Once, from a maintainer's computer: for a new account as part of
+[Setting up an account](#setting-up-an-account), or for a live site set up
+before staging existed:
 
 1. **A setup token**, made as in step 2 of
    [Setting up an account](#setting-up-an-account), with an expiry date.
@@ -274,10 +479,16 @@ Once, from a maintainer's computer, after the live site is set up:
    attaches the address (Cloudflare adds its DNS record and certificate),
    and checks it. If the Worker was uploaded but its address couldn't be
    attached, try again with `npm run deploy:staging -- --worker-is-ours`
-   once you are sure that Worker came from this deploy.
+   once you are sure that Worker came from this deploy. If the preflight
+   then stops at the DNS record, attach `staging.writer.fdn.md` to
+   `writer-staging` by hand in the dashboard, as for the live site
+   ([Setting up an account](#setting-up-an-account), step 7).
 6. **The certificate**: SSL/TLS → Edge Certificates lists one for
    `staging.writer.fdn.md`. If the zone has CAA records, they must allow
-   Cloudflare's certificate authorities.
+   Cloudflare's certificate authorities. If the name doesn't resolve on
+   your computer just after set-up, ask a public resolver (for example
+   `dig @1.1.1.1 staging.writer.fdn.md`) before concluding anything: your
+   computer may still remember that the name didn't exist a moment ago.
 7. **Take back what was only for set-up**: remove Workers Routes · Edit from
    the deploy token, and revoke the setup token. From then on the deploy
    token alone is enough for staging too.

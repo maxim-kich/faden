@@ -15,7 +15,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { parseOurs, target } from "../scripts/deploy-preflight.mjs";
-import { parseDeployArgs } from "../scripts/deploy-run.mjs";
+import { parseDeployArgs, refuseLocalLive } from "../scripts/deploy-run.mjs";
 import { fileURLToPath } from "node:url";
 import {
   addToCatchAll,
@@ -40,6 +40,7 @@ import {
   confirmUpload,
   loadConfig,
   overrides,
+  TARGETS,
   refuseOverrides,
   wranglerArgs,
   wranglerEnv,
@@ -163,6 +164,54 @@ test("staging's headers file gives every address all of the live site's headers,
   ]);
 });
 
+test("reviewer's case: staging given the live Worker's name or address in the config is refused", (t) => {
+  const { config } = loadConfig();
+  const dir = folder(t);
+  const write = (change) => {
+    const copy = structuredClone(config);
+    change(copy);
+    const file = path.join(dir, "wrangler.jsonc");
+    writeFileSync(file, JSON.stringify(copy));
+    return () => loadConfig(file);
+  };
+  for (const [change, says] of [
+    [
+      (c) => {
+        c.env.staging.name = "writer";
+        c.env.staging.routes = [
+          { pattern: "writer.fdn.md", custom_domain: true },
+        ];
+      },
+      /gives staging the Worker "writer" at writer\.fdn\.md; it must be "writer-staging" at staging\.writer\.fdn\.md/,
+    ],
+    [
+      (c) => (c.env.staging.name = "writer"),
+      /gives staging the Worker "writer"/,
+    ],
+    [
+      (c) =>
+        (c.env.staging.routes = [
+          { pattern: "writer.fdn.md", custom_domain: true },
+        ]),
+      /at writer\.fdn\.md; it must be/,
+    ],
+    [
+      (c) => (c.name = "writer-staging"),
+      /gives the live site the Worker "writer-staging"/,
+    ],
+    [
+      (c) => (c.env.staging.assets.directory = c.assets.directory),
+      /both sites the same build folder/,
+    ],
+  ])
+    assert.throws(write(change), says);
+  assert.deepEqual(TARGETS, {
+    live: { worker: "writer", host: "writer.fdn.md" },
+    staging: { worker: "writer-staging", host: "staging.writer.fdn.md" },
+  });
+  assert.ok(Object.isFrozen(TARGETS) && Object.isFrozen(TARGETS.staging));
+});
+
 test("headers are read as Wrangler's parser reads them", () => {
   // A second rule for the same path replaces the first: why staging's
   // headers go inside the "/*" rule.
@@ -223,20 +272,35 @@ test("the staging build is the build, byte for byte, but for its headers file", 
   assert.throws(() => prepareStaging(dist, out));
 });
 
-test("the deploy's site is always named, and its option taken only exactly as written", () => {
-  assert.deepEqual(parseDeployArgs(["live"]), {
-    site: "live",
+test("the deploy's step is always named, and its options taken only exactly as written", () => {
+  const plain = {
     workerIsOurs: false,
-  });
+    formatChange: false,
+    firstDeploy: false,
+    acceptLive: false,
+    build: undefined,
+    digest: undefined,
+  };
+  assert.deepEqual(parseDeployArgs(["staging"]), { site: "staging", ...plain });
   assert.deepEqual(parseDeployArgs(["staging", "--worker-is-ours"]), {
     site: "staging",
+    ...plain,
     workerIsOurs: true,
   });
-  // No site, or not first: refused, never taken to mean live.
+  assert.deepEqual(
+    parseDeployArgs(["live", "--build=0123456789abcdef", "--format-change"]),
+    { site: "live", ...plain, build: "0123456789abcdef", formatChange: true },
+  );
+  assert.deepEqual(parseDeployArgs(["live", "--first-deploy"]), {
+    site: "live",
+    ...plain,
+    firstDeploy: true,
+  });
+  // No step, or not first: refused, never taken to mean live.
   for (const args of [[], ["--worker-is-ours"], ["Live"], ["preview"]])
     assert.throws(
       () => parseDeployArgs(args),
-      /The first argument names the site/,
+      /The first argument names the step/,
       args.join(" "),
     );
   for (const [args, says] of [
@@ -244,13 +308,47 @@ test("the deploy's site is always named, and its option taken only exactly as wr
     [["live", "--staging-only"], /Unknown option "--staging-only"/],
     [["live", "--worker-is-ours-typo"], /Unknown option/],
     [["live", "--worker-is-ours=live"], /Unknown option/],
-    [["live", "--worker-is-ours="], /Unknown option/],
     [["live", "--worker-is-ours", "--worker-is-ours"], /given twice/],
-    [["live", " --worker-is-ours"], /Unknown option/],
     [["live", "--name", "x"], /Unknown option "--name"/],
-    [["live", "--env", "staging"], /Unknown option "--env"/],
+    // Live's options aren't staging's.
+    [["staging", "--format-change"], /Unknown option "--format-change"/],
+    [["staging", "--first-deploy"], /Unknown option/],
+    [["staging", "--build=0123456789abcdef"], /Unknown option/],
+    [["live", "--build"], /Unknown option "--build"/],
+    [["live", "--build=junk"], /--build takes the 16-character build stamp/],
+    [["live", "--digest=abc"], /--digest takes the 64-character build digest/],
+    [["staging", "--accept-live-version"], /Unknown option/],
+    [["live", "--build=0123456789ABCDEF"], /build stamp/],
+    [
+      ["live", "--build=0123456789abcdef", "--build=0123456789abcdef"],
+      /given twice/,
+    ],
   ])
     assert.throws(() => parseDeployArgs(args), says, args.join(" "));
+});
+
+test("the live site is published only in GitHub Actions, except a first deploy, which never is", () => {
+  const actions = { GITHUB_ACTIONS: "true" };
+  refuseLocalLive({ site: "live", firstDeploy: false }, actions);
+  refuseLocalLive({ site: "live", firstDeploy: true }, {});
+  refuseLocalLive({ site: "staging", firstDeploy: false }, {});
+  refuseLocalLive({ site: "staging", firstDeploy: false }, actions);
+  assert.throws(
+    () => refuseLocalLive({ site: "live", firstDeploy: false }, {}),
+    /published only by the Deploy web app workflow/,
+  );
+  assert.throws(
+    () =>
+      refuseLocalLive(
+        { site: "live", firstDeploy: false },
+        { GITHUB_ACTIONS: "1" },
+      ),
+    /only by the Deploy web app workflow/,
+  );
+  assert.throws(
+    () => refuseLocalLive({ site: "live", firstDeploy: true }, actions),
+    /first deploy runs from a maintainer's computer/,
+  );
 });
 
 test("npm taking an option for itself stops a run, before anything else", () => {
@@ -266,6 +364,20 @@ test("npm taking an option for itself stops a run, before anything else", () => 
       /as its own setting, so the script never saw it\. Put "--" before/,
       name,
     );
+  // Carried over from the review: a name in capitals is caught too.
+  assert.throws(
+    () => refuseNpmFlags({ NPM_CONFIG_WORKER_IS_OURS: "" }, options),
+    /npm took --worker-is-ours/,
+  );
+  assert.throws(
+    () =>
+      refuseNpmFlags(
+        { Npm_Config_Staging_Only: "" },
+        options,
+        /^npm_config_.*staging/,
+      ),
+    /npm took --staging-only/,
+  );
   // npm's own settings are not options of ours.
   refuseNpmFlags(
     { npm_config_cache: "/x", npm_config_user_agent: "npm/9" },
@@ -367,12 +479,14 @@ test("the preflight's options are taken only exactly as written", () => {
 
 test("Wrangler is told the site's environment, the config and an empty .env file on every call", () => {
   const commit = "e".repeat(40);
-  assert.deepEqual(publishArgs("0.1.9", commit), [
+  // The message names the commit and the build: what a later deploy reads
+  // to know exactly which build a Cloudflare version is.
+  assert.deepEqual(publishArgs("0.1.9", commit, "0123456789abcdef"), [
     "deploy",
     "--tag",
     "web-0.1.9",
     "--message",
-    `web-0.1.9 ${commit}`,
+    `web-0.1.9 ${commit} 0123456789abcdef`,
   ]);
   assert.deepEqual(wranglerArgs("live", ["deploy"], "/c/wrangler.jsonc"), [
     "deploy",
@@ -404,7 +518,7 @@ test("Wrangler gets only the deploy token, the account and PATH, and settings ch
     CLOUDFLARE_SETUP_TOKEN: SETUP,
     GITHUB_TOKEN: GITHUB,
     PATH: "/bin",
-    HOME: "/home/someone",
+    HOME: "/nonexistent/home",
     CLOUDFLARE_ENV: "staging",
     WRANGLER_CI_OVERRIDE_NAME: "writer",
     NODE_OPTIONS: "--require /tmp/x.js",
@@ -442,6 +556,12 @@ test("a deploy refuses to start while a variable would change Wrangler's target"
     "CF_ANYTHING",
     "OPEN_NEXT_DEPLOY",
     "NODE_OPTIONS",
+    // Carried over from the review: proxies between the checks and Cloudflare.
+    "NODE_USE_ENV_PROXY",
+    "HTTPS_PROXY",
+    "https_proxy",
+    "HTTP_PROXY",
+    "ALL_PROXY",
   ]) {
     assert.deepEqual(overrides({ [name]: "x" }), [name]);
     assert.throws(
@@ -625,8 +745,20 @@ test("a GitHub-hosted runner's default environment doesn't stop the deploy", () 
   // Nor does the npm guard: none of npm's own settings is an option of ours.
   refuseNpmFlags(
     HOSTED_RUNNER,
-    ["--worker-is-ours", "--live", "--staging"],
-    /^npm_config_.*(staging|live|worker)/,
+    [
+      "--worker-is-ours",
+      "--format-change",
+      "--first-deploy",
+      "--accept-live-version",
+      "--build",
+      "--digest",
+    ],
+    /^npm_config_.*(staging|live|worker|format|first|build|digest|accept)/,
+  );
+  // And the live step runs there.
+  refuseLocalLive(
+    { site: "live", firstDeploy: false },
+    { ...HOSTED_RUNNER, GITHUB_ACTIONS: "true" },
   );
   // The caller's home and config folders never reach Wrangler.
   for (const name of [

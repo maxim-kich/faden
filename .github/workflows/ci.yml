@@ -104,9 +104,30 @@ jobs:
   # The one check branch protection requires: it passes only when every job
   # above succeeded. A job that failed, was cancelled or was skipped fails it.
   # Keep its name: branch protection refers to it by name.
+  # The deploy's own code on a hosted runner, as on deploy day: the guards,
+  # the config, staging's build and Wrangler's dry run for both sites. No
+  # account and no secrets; nothing is uploaded.
+  deploy-dry-run:
+    name: Deploy dry run
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run deploy:dry-run
+
   ci-passed:
     name: CI passed
-    needs: [static, browser, desktop]
+    needs: [static, browser, desktop, deploy-dry-run]
     if: ${{ always() && !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

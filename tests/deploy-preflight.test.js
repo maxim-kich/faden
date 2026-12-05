@@ -2,7 +2,7 @@
 // API on this machine. Nothing here reaches Cloudflare.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
@@ -573,13 +573,19 @@ test("the preflight command reads both sites, writes nothing and prints no token
 test("the deploy command refuses before reading or sending anything", async (t) => {
   const untouched = await standIn(t, clear());
   for (const [args, env, says] of [
-    [[], {}, /The first argument names the site/],
-    [["--worker-is-ours"], {}, /The first argument names the site/],
-    [["live", "--name", "x"], {}, /Unknown option "--name"/],
+    [[], {}, /The first argument names the step/],
+    [["--worker-is-ours"], {}, /The first argument names the step/],
+    [["staging", "--name", "x"], {}, /Unknown option "--name"/],
     [["live", "--staging-only"], {}, /Unknown option "--staging-only"/],
+    // Live is published only by the workflow.
+    [
+      ["live", "--build=0123456789abcdef"],
+      {},
+      /only by the Deploy web app workflow/,
+    ],
     // Another API for the preflight than the one Wrangler publishes to.
     [
-      ["live"],
+      ["staging"],
       { CLOUDFLARE_API_BASE_URL: untouched.api },
       /would change what Wrangler publishes, or where: CLOUDFLARE_API_BASE_URL\./,
     ],
@@ -588,9 +594,14 @@ test("the deploy command refuses before reading or sending anything", async (t) 
       { WRANGLER_CI_OVERRIDE_NAME: "writer", CLOUDFLARE_ENV: "staging" },
       /or where: CLOUDFLARE_ENV, WRANGLER_CI_OVERRIDE_NAME\./,
     ],
+    [
+      ["staging"],
+      { HTTPS_PROXY: "http://127.0.0.1:9" },
+      /or where: HTTPS_PROXY\./,
+    ],
     [["live"], { npm_config_staging_only: "" }, /npm took --staging-only/],
-    [["live"], { CLOUDFLARE_ACCOUNT_ID: "" }, /Set CLOUDFLARE_ACCOUNT_ID/],
-    [["live"], { CLOUDFLARE_API_TOKEN: "" }, /Set CLOUDFLARE_API_TOKEN/],
+    [["staging"], { CLOUDFLARE_ACCOUNT_ID: "" }, /Set CLOUDFLARE_ACCOUNT_ID/],
+    [["staging"], { CLOUDFLARE_API_TOKEN: "" }, /Set CLOUDFLARE_API_TOKEN/],
   ]) {
     const { code, output } = await command("deploy", null, args, env);
     assert.equal(code, 1, output);
@@ -701,74 +712,196 @@ const deployed = () => {
   };
 };
 
-const PAGE = `<head><meta name="build" content="0123456789abcdef" /><meta name="version" content="0.1.9" />`;
+const COMMIT = "d".repeat(40);
+const BEFORE = "e".repeat(40);
+const STAMP = "0123456789abcdef";
+const TARGET = "11111111-2222-3333-4444-555555555555";
+const PAGE = `<head><meta name="build" content="${STAMP}" /><meta name="version" content="0.1.9" /><script type="module" src="/assets/index-abc.js"></script>`;
+const DIGEST = "c".repeat(64);
+const OLD_STAMP = "1111111111111111";
+/** The build's files, as dist/ has them and staging serves them. */
+const FILES = {
+  "/index.html": PAGE,
+  "/sw.js": `const VERSION = "${STAMP}";`,
+  "/manifest.webmanifest": "{}",
+  "/assets/index-abc.js": "console.log(1)",
+};
 
-/** deploy() with stand-ins for git, the build and the check. */
-async function runDeploy(args, { api, wrangler, ...more }) {
-  const lines = [];
-  const checked = [];
-  const prepared = [];
-  const built = [];
-  const code = await deploy(args, {
-    env: {
-      PATH: process.env.PATH,
-      HOME: "/home/someone",
-      CLOUDFLARE_API_TOKEN: DEPLOY,
-      CLOUDFLARE_SETUP_TOKEN: SETUP,
-      CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
-      GITHUB_TOKEN: "ghs_madeUp",
-    },
-    api,
-    build: () => built.push("built"),
-    checkout: {
-      headCommit: () => "a".repeat(40),
-      releaseCheck: () => {},
-      checkBuild: () => "0.1.9",
-      page: () => PAGE,
-    },
-    prepare: (from, to) => prepared.push([from, to]),
-    wrangler: { bin: wrangler.bin },
-    check: async (address, options) => {
-      checked.push([address, options]);
-      return { ok: true };
-    },
-    log: (line) => lines.push(line),
-    ...more,
-  });
-  return { code, lines, checked, prepared, built, output: lines.join("\n") };
+/** GitHub's API, answering that CI passed on COMMIT. */
+const githubPassed = {
+  api: "https://api.example",
+  fetch: async (url) => ({
+    status: 200,
+    headers: new Headers(),
+    json: async () =>
+      new URL(url).pathname.endsWith("/actions/runs")
+        ? {
+            workflow_runs: [
+              {
+                name: "CI",
+                path: ".github/workflows/ci.yml",
+                head_sha: COMMIT,
+                check_suite_id: 7,
+              },
+            ],
+          }
+        : {
+            check_runs: [
+              {
+                name: "CI passed",
+                status: "completed",
+                conclusion: "success",
+                check_suite: { id: 7 },
+              },
+            ],
+          },
+  }),
+};
+
+/** Cloudflare with both sites deployed, and one live version. */
+const withVersion = (annotations = verifiedAnnotations()) => ({
+  ...deployed(),
+  [`${A}/workers/scripts/${app.worker}/deployments`]: {
+    deployments: [
+      {
+        created_on: "2026-12-05T00:00:00Z",
+        versions: [{ version_id: TARGET, percentage: 100 }],
+      },
+    ],
+  },
+  // The live version's own tag and message, as its publish set them.
+  [`${A}/workers/scripts/${app.worker}/versions/${TARGET}`]: { annotations },
+});
+/** What the verified live version (web-0.1.8) carries. */
+function verifiedAnnotations() {
+  return {
+    "workers/tag": "web-0.1.8",
+    "workers/message": `web-0.1.8 ${BEFORE} ${OLD_STAMP}`,
+  };
 }
 
-test("the deploy publishes to the Worker the preflight checked, from one config, with only the allowed environment", async (t) => {
+/** deploy() with stand-ins for git, the build, GitHub, tags and the checks. */
+async function runDeploy(args, { api, wrangler, env = {}, ...more }) {
+  const lines = [];
+  const calls = {
+    checked: [],
+    once: [],
+    prepared: [],
+    built: [],
+    tags: [],
+    confirmed: [],
+  };
+  const dir = mkdtempSync(path.join(os.tmpdir(), "faden-actions-"));
+  const outputs = path.join(dir, "outputs");
+  const summaryFile = path.join(dir, "summary");
+  try {
+    const code = await deploy(args, {
+      env: {
+        PATH: process.env.PATH,
+        HOME: "/nonexistent/home",
+        CLOUDFLARE_API_TOKEN: DEPLOY,
+        CLOUDFLARE_SETUP_TOKEN: SETUP,
+        CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+        GITHUB_TOKEN: "ghs_madeUp",
+        GITHUB_REPOSITORY: "owner/project",
+        GITHUB_OUTPUT: outputs,
+        GITHUB_STEP_SUMMARY: summaryFile,
+        ...env,
+      },
+      api,
+      github: githubPassed,
+      build: () => calls.built.push("built"),
+      checkout: {
+        headCommit: () => COMMIT,
+        releaseCheck: () => {},
+        checkBuild: () => "0.1.9",
+        version: () => "0.1.9",
+        page: () => PAGE,
+        file: (dist, file) => Buffer.from(FILES[file]),
+        mainHead: () => COMMIT,
+      },
+      digest: () => DIGEST,
+      fetchFile: async (url) =>
+        FILES[new URL(url).pathname] === undefined
+          ? null
+          : Buffer.from(FILES[new URL(url).pathname]),
+      lastVerified: async () => BEFORE,
+      prepare: (from, to) => calls.prepared.push([from, to]),
+      wrangler: { bin: wrangler.bin },
+      check: async (address, options) => {
+        calls.checked.push([address, options]);
+        return { ok: true };
+      },
+      checkOnce: async (address, options) => {
+        calls.once.push([address, options]);
+        return { ok: true };
+      },
+      page: async () => ({
+        version: "0.1.8",
+        commit: BEFORE,
+        stamp: OLD_STAMP,
+      }),
+      formats: () => ({ workspace: 1 }),
+      tags: {
+        state: (version, cwd, { commit }) => {
+          calls.tags.push(["state", version, commit]);
+          // What is live has its tag; the new version has none yet.
+          return commit === BEFORE ? "already" : "free";
+        },
+        release: (version, cwd, { commit }) => {
+          calls.tags.push(["release", version, commit]);
+          return "tagged";
+        },
+      },
+      confirm: async (address, { commit, stamp }) => {
+        calls.confirmed.push([address, commit, stamp]);
+        return { ok: true };
+      },
+      log: (line) => lines.push(line),
+      ...more,
+    });
+    const read = (file) => (existsSync(file) ? readFileSync(file, "utf8") : "");
+    return {
+      code,
+      ...calls,
+      output: lines.join("\n"),
+      outputs: read(outputs),
+      summary: read(summaryFile),
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("the staging step publishes to staging from one config, with only the allowed environment, and reports the build", async (t) => {
   const cloudflare = await standIn(t, deployed());
-  const COMMIT = "a".repeat(40);
   const root = fileURLToPath(new URL("..", import.meta.url));
   const { config, sites } = loadConfig();
-
-  const live = stubWrangler(t);
-  const published = await runDeploy(["live"], {
+  const staging = stubWrangler(t);
+  const run = await runDeploy(["staging"], {
     api: cloudflare.api,
-    wrangler: live,
+    wrangler: staging,
   });
-  assert.equal(published.code, 0, published.output);
-  assert.deepEqual(published.built, ["built"]);
-  const [dry, real] = live.calls();
-  assert.equal(live.calls().length, 2);
-  // One file, outside the checkout, with the config as it was read, for
-  // both; and gone afterwards.
+  assert.equal(run.code, 0, run.output);
+  assert.deepEqual(run.built, ["built"]);
+  assert.deepEqual(run.prepared, [[sites.live.assets, sites.staging.assets]]);
+  assert.deepEqual(run.tags, [["state", "0.1.9", COMMIT]]);
+  const [dry, real] = staging.calls();
+  assert.equal(staging.calls().length, 2);
+  // One file, outside the checkout, with the config as it was read.
   const file = dry.args[dry.args.indexOf("--config") + 1];
   assert.equal(real.args[real.args.indexOf("--config") + 1], file);
   assert.ok(!file.startsWith(root));
   assert.ok(!existsSync(file));
   for (const call of [dry, real]) {
     assert.deepEqual(JSON.parse(call.config), config);
+    assert.ok(call.args.join(" ").includes("--env staging"));
     assert.deepEqual(call.args.slice(-4), [
       "--config",
       file,
       "--env-file",
       os.devNull,
     ]);
-    assert.ok(!call.args.includes("--env"));
-    // Only the allow-list, and the settings chosen here.
     assert.deepEqual(Object.keys(call.env).sort(), [
       "CI",
       "CLOUDFLARE_ACCOUNT_ID",
@@ -781,97 +914,293 @@ test("the deploy publishes to the Worker the preflight checked, from one config,
       "WRANGLER_WRITE_LOGS",
       "XDG_CONFIG_HOME",
     ]);
-    assert.notEqual(call.env.HOME, "/home/someone");
   }
-  assert.deepEqual(dry.args.slice(0, 2), ["deploy", "--dry-run"]);
   assert.deepEqual(real.args.slice(0, 5), [
     "deploy",
     "--tag",
     "web-0.1.9",
     "--message",
-    `web-0.1.9 ${COMMIT}`,
+    `web-0.1.9 ${COMMIT} ${STAMP}`,
   ]);
-  assert.deepEqual(published.checked, []);
-  assert.deepEqual(published.prepared, []);
-  assert.match(published.output, /Uploaded with \[hidden\] to \[hidden\]/);
-  // Reviewer's case: a token inside Wrangler's JSON, split by "\n".
-  assert.match(published.output, /"error":"bad token \[hidden\]"/);
-  assert.ok(!published.output.includes(DEPLOY.slice(5)));
-  for (const secret of [DEPLOY, SETUP, ACCOUNT])
-    assert.ok(!published.output.includes(secret));
-
-  const staging = stubWrangler(t);
-  const staged = await runDeploy(["staging"], {
-    api: cloudflare.api,
-    wrangler: staging,
-  });
-  assert.equal(staged.code, 0, staged.output);
-  assert.ok(
-    staging
-      .calls()
-      .every((call) => call.args.join(" ").includes("--env staging")),
-  );
-  assert.deepEqual(staged.prepared, [
-    [sites.live.assets, sites.staging.assets],
-  ]);
-  assert.deepEqual(staged.checked, [
+  assert.deepEqual(run.checked, [
     [
       "https://staging.writer.fdn.md",
       {
         commit: COMMIT,
         version: "0.1.9",
-        build: "0123456789abcdef",
+        build: STAMP,
         staging: true,
+        newAddress: false,
       },
     ],
   ]);
+  // For the Live job: the outcome, the version, the commit and the build.
+  assert.equal(
+    run.outputs,
+    `outcome=STAGING CHECKED\nversion=0.1.9\ncommit=${COMMIT}\nbuild=${STAMP}\ndigest=${DIGEST}\n`,
+  );
+  assert.match(
+    run.summary,
+    /Staging is at https:\/\/staging\.writer\.fdn\.md and runs web-0\.1\.9 .*Try it, then approve the Live job\./,
+  );
+  // Secrets: also inside Wrangler's JSON, split by "\n".
+  assert.match(run.output, /Uploaded with \[hidden\] to \[hidden\]/);
+  assert.match(run.output, /"error":"bad token \[hidden\]"/);
+  for (const secret of [DEPLOY, SETUP, ACCOUNT, DEPLOY.slice(5)])
+    assert.ok(
+      !run.output.includes(secret),
+      run.output
+        .split("\n")
+        .filter((l) => l.includes(secret))
+        .join("\n"),
+    );
+  // A staging check that fails fails the step, which says so.
   const failing = await runDeploy(["staging"], {
     api: cloudflare.api,
     wrangler: stubWrangler(t),
     check: async () => ({ ok: false }),
+    env: { GITHUB_ACTIONS: "true" },
   });
   assert.equal(failing.code, 1);
-  assert.match(failing.output, /Staging failed its check/);
+  assert.match(failing.outputs, /^outcome=STOPPED BEFORE LIVE$/m);
+  assert.match(failing.output, /::error title=Staging: STOPPED BEFORE LIVE::/);
 });
 
-test("the deploy stops before Wrangler when the preflight doesn't find the way clear", async (t) => {
-  for (const [answers, args, says] of [
-    [
-      { ...clear(), [`${Z}/dns_records`]: [record] },
-      ["live"],
-      /Not deployed.*dns/,
-    ],
-    [
-      {
-        ...clear(),
-        [`${Z}/dns_records`]: [{ ...record, name: target("staging").host }],
-      },
-      ["staging"],
-      /Staging, staging\.writer\.fdn\.md:[\s\S]*Not deployed.*dns/,
-    ],
-  ]) {
-    const cloudflare = await standIn(t, answers);
-    const wrangler = stubWrangler(t);
-    const result = await runDeploy(args, { api: cloudflare.api, wrangler });
-    assert.equal(result.code, 1);
-    assert.match(result.output, says);
-    assert.deepEqual(result.built, []);
-    assert.deepEqual(wrangler.calls(), []);
-  }
-  // Unreadable: refused as well.
-  const refused = await standIn(t, clear(), { allow: () => false });
+test("the first publish to an address waits while the new address doesn't answer yet", async (t) => {
+  // Staging not attached before: the preflight finds no Worker using it.
+  const cloudflare = await standIn(t, {
+    ...deployed(),
+    [`${A}/workers/scripts`]: [{ id: app.worker }],
+    [`${A}/workers/domains`]: [ours],
+  });
+  const run = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler: stubWrangler(t),
+  });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(run.checked[0][1].newAddress, true);
+});
+
+test("the staging step stops before the build and Wrangler when CI hasn't passed or the way isn't clear", async (t) => {
+  const taken = await standIn(t, {
+    ...clear(),
+    [`${Z}/dns_records`]: [{ ...record, name: target("staging").host }],
+  });
   const wrangler = stubWrangler(t);
-  assert.equal(
-    (await runDeploy(["live"], { api: refused.api, wrangler })).code,
-    1,
-  );
+  const blocked = await runDeploy(["staging"], { api: taken.api, wrangler });
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.output, /\(staging\): dns/);
+  assert.deepEqual(blocked.built, []);
+  assert.deepEqual(wrangler.calls(), []);
+  const cloudflare = await standIn(t, deployed());
+  const notPassed = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler,
+    github: {
+      api: "https://api.example",
+      fetch: async () => ({
+        status: 200,
+        headers: new Headers(),
+        json: async () => ({ workflow_runs: [], check_runs: [] }),
+      }),
+    },
+  });
+  assert.equal(notPassed.code, 1);
+  assert.match(notPassed.output, /CI hasn't run on commit/);
+  assert.deepEqual(notPassed.built, []);
   assert.deepEqual(wrangler.calls(), []);
 });
 
-test("a dry run naming another Worker uploads nothing; an upload Wrangler doesn't confirm says it may have happened", async (t) => {
+test("the staging step says, without stopping, what the live step will decide", async (t) => {
+  const cloudflare = await standIn(t, deployed());
+  const run = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler: stubWrangler(t),
+    page: async () => ({ version: "0.1.10", commit: BEFORE }),
+    formats: (commit) => ({ workspace: commit === COMMIT ? 2 : 1 }),
+  });
+  assert.equal(run.code, 0, run.output);
+  assert.match(
+    run.summary,
+    /older than the live 0\.1\.10: the live step will refuse it/,
+  );
+  assert.match(
+    run.summary,
+    /stored format changes \(workspace 1 → 2\).*"format change" ticked/,
+  );
+});
+
+const actions = { GITHUB_ACTIONS: "true" };
+
+test("the live step, in the workflow: staging again, the version to go back to, the tag, then the live site", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  const wrangler = stubWrangler(t);
+  const run = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+    {
+      api: cloudflare.api,
+      wrangler,
+      env: actions,
+    },
+  );
+  assert.equal(run.code, 0, run.output);
+  // Never built: it publishes the build staging served.
+  assert.deepEqual(run.built, []);
+  assert.deepEqual(run.once, [
+    [
+      "https://staging.writer.fdn.md",
+      { commit: COMMIT, version: "0.1.9", build: STAMP, staging: true },
+    ],
+  ]);
+  // What is live has its tag (it was verified); then this version's.
+  assert.deepEqual(run.tags, [
+    ["state", "0.1.8", BEFORE],
+    ["release", "0.1.9", COMMIT],
+  ]);
+  const [dry, real] = wrangler.calls();
+  assert.ok(dry.args.includes("--dry-run"));
+  assert.ok(!real.args.includes("--env"));
+  assert.deepEqual(run.checked, [
+    [
+      "https://writer.fdn.md",
+      {
+        commit: COMMIT,
+        version: "0.1.9",
+        build: STAMP,
+        staging: false,
+        newAddress: false,
+      },
+    ],
+  ]);
+  assert.match(run.outputs, /^outcome=VERIFIED$/m);
+  assert.match(run.summary, /^## Live site: VERIFIED/m);
+  // Written down before the first write to the live site.
+  assert.match(
+    run.outputs,
+    new RegExp(
+      `^publish=started\nversion=0\.1\.9\ntarget=${TARGET}\ntarget_version=0\.1\.8\ntarget_commit=${BEFORE}\n`,
+      "m",
+    ),
+  );
+  assert.ok(
+    run.summary.indexOf("Publishing web-0.1.9 to the live site now") <
+      run.summary.indexOf("## Live site"),
+  );
+  assert.match(
+    run.summary,
+    new RegExp(`go back by hand: npx wrangler rollback ${TARGET}`),
+  );
+  assert.match(run.summary, new RegExp(`Cloudflare version \`${TARGET}\``));
+  assert.ok(cloudflare.requests.every((r) => r.method === "GET"));
+});
+
+test("the live step goes back to the version noted when the live check fails", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  const wrangler = stubWrangler(t);
+  const run = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+    {
+      api: cloudflare.api,
+      wrangler,
+      env: actions,
+      check: async () => ({ ok: false }),
+    },
+  );
+  assert.equal(run.code, 1);
+  const rollback = wrangler.calls().find((call) => call.args[0] === "rollback");
+  assert.deepEqual(rollback.args.slice(0, 5), [
+    "rollback",
+    TARGET,
+    "--message",
+    "Rolled back: web-0.1.9 failed its live check",
+    "--yes",
+  ]);
+  assert.ok(!rollback.args.includes("--env"));
+  assert.deepEqual(run.confirmed, [
+    ["https://writer.fdn.md", BEFORE, OLD_STAMP],
+  ]);
+  assert.match(run.outputs, /^outcome=ROLLED BACK$/m);
+  assert.match(run.output, /::error title=Live site: ROLLED BACK::/);
+});
+
+test("the live step stops before the tag when the build or staging isn't the one approved", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  for (const [args, more, says] of [
+    [
+      ["live", "--build=fedcba9876543210", `--digest=${DIGEST}`],
+      {},
+      /dist\/ is 0123456789abcdef, not fedcba9876543210/,
+    ],
+    [["live"], {}, /needs --build=<stamp> and --digest=<digest>/],
+    [
+      ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+      { checkOnce: async () => ({ ok: false }) },
+      /Staging doesn't serve this commit and build/,
+    ],
+    [
+      ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+      { formats: (c) => ({ workspace: c === COMMIT ? 2 : 1 }) },
+      /stored format changes/,
+    ],
+  ]) {
+    const wrangler = stubWrangler(t);
+    const run = await runDeploy(args, {
+      api: cloudflare.api,
+      wrangler,
+      env: actions,
+      ...more,
+    });
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(run.output, says);
+    assert.deepEqual(run.tags, []);
+    assert.deepEqual(wrangler.calls(), []);
+    assert.match(run.outputs, /^outcome=STOPPED BEFORE LIVE$/m);
+  }
+  // With "format change" ticked, the same version goes live.
+  const ticked = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`, "--format-change"],
+    {
+      api: cloudflare.api,
+      wrangler: stubWrangler(t),
+      env: actions,
+      formats: (c) => ({ workspace: c === COMMIT ? 2 : 1 }),
+    },
+  );
+  assert.equal(ticked.code, 0, ticked.output);
+});
+
+test("the live step publishes the approved commit when main has moved on, and says so", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  const run = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+    {
+      api: cloudflare.api,
+      wrangler: stubWrangler(t),
+      env: actions,
+      checkout: {
+        headCommit: () => COMMIT,
+        releaseCheck: () => {},
+        checkBuild: () => "0.1.9",
+        version: () => "0.1.9",
+        page: () => PAGE,
+        file: (dist, file) => Buffer.from(FILES[file]),
+        mainHead: () => "c".repeat(40),
+      },
+    },
+  );
+  assert.equal(run.code, 0, run.output);
+  assert.match(
+    run.summary,
+    new RegExp(
+      `main has moved on to c{40} since; this run publishes its own commit, ${COMMIT}`,
+    ),
+  );
+});
+
+test("a dry run naming another Worker uploads nothing, and a config changed after it was read changes nothing", async (t) => {
   const cloudflare = await standIn(t, deployed());
   const elsewhere = stubWrangler(t, { name: "elsewhere" });
-  const stopped = await runDeploy(["live"], {
+  const stopped = await runDeploy(["staging"], {
     api: cloudflare.api,
     wrangler: elsewhere,
   });
@@ -881,15 +1210,12 @@ test("a dry run naming another Worker uploads nothing; an upload Wrangler doesn'
     /names the Worker "elsewhere".*Nothing was uploaded/,
   );
   assert.equal(elsewhere.calls().length, 1);
-  assert.ok(elsewhere.calls()[0].args.includes("--dry-run"));
-  // A config read once: changing the file after the preflight changes
-  // nothing that is published (the dry run and upload read the copy).
   const dir = mkdtempSync(path.join(os.tmpdir(), "faden-config-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "wrangler.jsonc");
   writeFileSync(file, readFileSync(CONFIG, "utf8"));
   const wrangler = stubWrangler(t);
-  const changed = await runDeploy(["live"], {
+  const changed = await runDeploy(["staging"], {
     api: cloudflare.api,
     wrangler,
     configFile: file,
@@ -897,14 +1223,18 @@ test("a dry run naming another Worker uploads nothing; an upload Wrangler doesn'
       writeFileSync(
         file,
         readFileSync(CONFIG, "utf8").replace(
-          '"name": "writer"',
+          '"name": "writer-staging"',
           '"name": "elsewhere"',
         ),
       ),
   });
   assert.equal(changed.code, 0, changed.output);
   assert.ok(
-    wrangler.calls().every((call) => JSON.parse(call.config).name === "writer"),
+    wrangler
+      .calls()
+      .every(
+        (call) => JSON.parse(call.config).env.staging.name === "writer-staging",
+      ),
   );
 });
 
@@ -920,17 +1250,16 @@ test("reviewer's case: an env.live block in the config is refused before the pre
     routes: [{ pattern: "other.fdn.md", custom_domain: true }],
   };
   writeFileSync(shadowed, JSON.stringify(withLive));
-  const before = cloudflare.requests.length;
-  const live = stubWrangler(t);
-  const refused = await runDeploy(["live"], {
+  const wrangler = stubWrangler(t);
+  const refused = await runDeploy(["staging"], {
     api: cloudflare.api,
-    wrangler: live,
+    wrangler,
     configFile: shadowed,
   });
   assert.equal(refused.code, 1);
   assert.match(refused.output, /exactly one environment, "staging"/);
-  assert.deepEqual(live.calls(), []);
-  assert.equal(cloudflare.requests.length, before);
+  assert.deepEqual(wrangler.calls(), []);
+  assert.equal(cloudflare.requests.length, 0);
 });
 
 test("reviewer's case: the dry run can't be turned into a deploy by a forwarded option", async () => {
@@ -949,4 +1278,313 @@ test("reviewer's case: the dry run can't be turned into a deploy by a forwarded 
   assert.equal(code, 1, output);
   assert.match(output, /takes no options, and was given 1/);
   assert.ok(!/vite|tsc -b/.test(output), "nothing was built");
+});
+
+test("reviewer's case: an asset changed after staging, with the page kept, stops the live step before the tag", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  // The files in dist/ aren't the ones the Staging job uploaded.
+  const changed = stubWrangler(t);
+  const byDigest = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${"d".repeat(64)}`],
+    { api: cloudflare.api, wrangler: changed, env: actions },
+  );
+  assert.equal(byDigest.code, 1);
+  assert.match(byDigest.output, /aren't the ones the Staging job uploaded/);
+  assert.deepEqual(byDigest.tags, []);
+  assert.deepEqual(changed.calls(), []);
+  // Staging serves another entry script than the one in dist/.
+  const other = stubWrangler(t);
+  const byBytes = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+    {
+      api: cloudflare.api,
+      wrangler: other,
+      env: actions,
+      fetchFile: async (url) => {
+        const file = new URL(url).pathname;
+        return Buffer.from(
+          file === "/assets/index-abc.js" ? "console.log(2)" : FILES[file],
+        );
+      },
+    },
+  );
+  assert.equal(byBytes.code, 1);
+  assert.match(
+    byBytes.output,
+    /FAIL staging serves \/assets\/index-abc\.js as it is in the build/,
+  );
+  assert.deepEqual(byBytes.tags, []);
+  assert.deepEqual(other.calls(), []);
+});
+
+test("reviewer's case: a live version not shown to be verified isn't adopted as the one to go back to", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  const live = { version: "0.1.8", commit: BEFORE, stamp: OLD_STAMP };
+  for (const [more, says] of [
+    // GitHub's last verified deploy is another commit.
+    [
+      { lastVerified: async () => "f".repeat(40) },
+      /last successful production deployment is commit f{40}/,
+    ],
+    // None at all.
+    [{ lastVerified: async () => null }, /deployment is none/],
+    // Verified, but no tag on that commit.
+    [
+      {
+        tags: {
+          state: () => "free",
+          release: () => {
+            throw new Error("must not tag");
+          },
+        },
+      },
+      /web-0\.1\.8 isn't tagged on e{40}/,
+    ],
+  ]) {
+    const wrangler = stubWrangler(t);
+    const run = await runDeploy(
+      ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+      {
+        api: cloudflare.api,
+        wrangler,
+        env: actions,
+        page: async () => live,
+        ...more,
+      },
+    );
+    assert.equal(run.code, 1);
+    assert.match(run.output, says);
+    assert.match(run.output, /"accept live version" ticked/);
+    assert.deepEqual(wrangler.calls(), []);
+  }
+  // Accepted on purpose: it goes on, and says so.
+  const accepted = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`, "--accept-live-version"],
+    {
+      api: cloudflare.api,
+      wrangler: stubWrangler(t),
+      env: actions,
+      lastVerified: async () => null,
+    },
+  );
+  assert.equal(accepted.code, 0, accepted.output);
+  assert.match(
+    accepted.summary,
+    /Accepted on purpose as the version to go back to/,
+  );
+});
+
+test("reviewer's case: the staging step can't publish to the live Worker, whatever the config says", async (t) => {
+  const cloudflare = await standIn(t, deployed());
+  const dir = mkdtempSync(path.join(os.tmpdir(), "faden-config-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "wrangler.jsonc");
+  const config = loadConfig().config;
+  config.env.staging.name = "writer";
+  config.env.staging.routes = [
+    { pattern: "writer.fdn.md", custom_domain: true },
+  ];
+  writeFileSync(file, JSON.stringify(config));
+  const wrangler = stubWrangler(t);
+  const run = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler,
+    configFile: file,
+  });
+  assert.equal(run.code, 1);
+  assert.match(
+    run.output,
+    /it must be "writer-staging" at staging\.writer\.fdn\.md/,
+  );
+  assert.deepEqual(wrangler.calls(), []);
+  assert.equal(cloudflare.requests.length, 0);
+});
+
+test("reviewer's case: going back counts only when Cloudflare runs the version noted, alone", async (t) => {
+  const answers = withVersion();
+  const path_ = `${A}/workers/scripts/${app.worker}/deployments`;
+  const wrangler = stubWrangler(t);
+  // Cloudflare keeps showing the new version: the rollback didn't take.
+  Object.defineProperty(answers, path_, {
+    enumerable: true,
+    get: () => ({
+      deployments: [
+        {
+          created_on: "2026-12-05T00:00:00Z",
+          versions: [
+            {
+              version_id: wrangler.calls().some((c) => c.args[0] === "rollback")
+                ? "99999999-2222-3333-4444-555555555555"
+                : TARGET,
+              percentage: 100,
+            },
+          ],
+        },
+      ],
+    }),
+  });
+  const cloudflare = await standIn(t, answers);
+  const run = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+    {
+      api: cloudflare.api,
+      wrangler,
+      env: actions,
+      check: async () => ({ ok: false }),
+    },
+  );
+  assert.equal(run.code, 1);
+  assert.match(
+    run.output,
+    new RegExp(`FAIL Cloudflare runs version ${TARGET} alone`),
+  );
+  assert.equal(
+    wrangler.calls().filter((c) => c.args[0] === "rollback").length,
+    2,
+  );
+  assert.deepEqual(run.confirmed, []);
+  assert.match(run.outputs, /^outcome=ROLLBACK FAILED$/m);
+});
+
+test("reviewer's case: the version to go back to is the exact Cloudflare version that was verified", async (t) => {
+  for (const [annotations, page, says] of [
+    // A failed candidate with the same commit and another build.
+    [
+      {
+        "workers/tag": "web-0.1.8",
+        "workers/message": `web-0.1.8 ${BEFORE} 2222222222222222`,
+      },
+      { version: "0.1.8", commit: BEFORE, stamp: OLD_STAMP },
+      /build 2222222222222222\), but the live site serves web-0\.1\.8 \(commit e{40}, build 1111111111111111\)/,
+    ],
+    // Cloudflare's active version is a candidate; the page still serves
+    // the old build.
+    [
+      {
+        "workers/tag": "web-0.1.9",
+        "workers/message": `web-0.1.9 ${COMMIT} ${STAMP}`,
+      },
+      { version: "0.1.8", commit: BEFORE, stamp: OLD_STAMP },
+      /is web-0\.1\.9 .* but the live site serves web-0\.1\.8/,
+    ],
+    // A version published without its commit and build (the old workflow).
+    [
+      { "workers/tag": "web-0.1.8" },
+      { version: "0.1.8", commit: BEFORE, stamp: OLD_STAMP },
+      new RegExp(
+        `Cloudflare version ${TARGET} doesn't name its version, commit and build`,
+      ),
+    ],
+  ]) {
+    const cloudflare = await standIn(t, withVersion(annotations));
+    const wrangler = stubWrangler(t);
+    const run = await runDeploy(
+      ["live", `--build=${STAMP}`, `--digest=${DIGEST}`],
+      { api: cloudflare.api, wrangler, env: actions, page: async () => page },
+    );
+    assert.equal(run.code, 1);
+    assert.match(run.output, says);
+    assert.match(run.output, /won't be the version to go back to/);
+    assert.deepEqual(
+      run.tags.filter(([kind]) => kind === "release"),
+      [],
+    );
+    assert.deepEqual(wrangler.calls(), []);
+  }
+  // Accepting on purpose names exactly what is accepted.
+  const cloudflare = await standIn(
+    t,
+    withVersion({ "workers/tag": "web-0.1.8" }),
+  );
+  const accepted = await runDeploy(
+    ["live", `--build=${STAMP}`, `--digest=${DIGEST}`, "--accept-live-version"],
+    { api: cloudflare.api, wrangler: stubWrangler(t), env: actions },
+  );
+  assert.equal(accepted.code, 0, accepted.output);
+  assert.match(
+    accepted.summary,
+    new RegExp(
+      `Cloudflare version ${TARGET}, web-0\\.1\\.8, commit ${BEFORE}, build ${OLD_STAMP}`,
+    ),
+  );
+});
+
+test("reviewer's case: a Live job killed after it published has already logged how to go back by hand", async (t) => {
+  const cloudflare = await standIn(t, withVersion());
+  const dir = mkdtempSync(path.join(os.tmpdir(), "faden-killed-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const root = fileURLToPath(new URL("..", import.meta.url));
+  // Wrangler that answers the dry run, then kills the deploy (its parent)
+  // as soon as the real upload starts: a runner lost mid-publish.
+  const bin = path.join(dir, "wrangler.mjs");
+  writeFileSync(
+    bin,
+    `import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+const args = process.argv.slice(2);
+const file = args[args.indexOf("--config") + 1];
+const config = JSON.parse(readFileSync(file, "utf8"));
+if (!args.includes("--dry-run")) process.kill(process.ppid, "SIGKILL");
+console.log("Read 4 files from the assets directory " + path.resolve(path.dirname(file), config.assets.directory));
+writeFileSync(process.env.WRANGLER_OUTPUT_FILE_PATH, JSON.stringify({ type: "deploy", worker_name: config.name, worker_name_overridden: false }) + "\\n");
+`,
+  );
+  // The Live job's deploy, with stand-ins, in its own process.
+  const driver = path.join(dir, "driver.mjs");
+  writeFileSync(
+    driver,
+    `import { deploy } from ${JSON.stringify(new URL("../scripts/deploy-run.mjs", import.meta.url).href)};
+const FILES = ${JSON.stringify(FILES)};
+await deploy(["live", "--build=${STAMP}", "--digest=${DIGEST}"], {
+  env: {
+    PATH: process.env.PATH,
+    CLOUDFLARE_API_TOKEN: ${JSON.stringify(DEPLOY)},
+    CLOUDFLARE_ACCOUNT_ID: ${JSON.stringify(ACCOUNT)},
+    GITHUB_ACTIONS: "true",
+    GITHUB_REPOSITORY: "owner/project",
+    GITHUB_OUTPUT: ${JSON.stringify(path.join(dir, "outputs"))},
+    GITHUB_STEP_SUMMARY: ${JSON.stringify(path.join(dir, "summary"))},
+  },
+  api: ${JSON.stringify(cloudflare.api)},
+  checkout: {
+    headCommit: () => "${COMMIT}",
+    releaseCheck: () => {},
+    checkBuild: () => "0.1.9",
+    page: () => FILES["/index.html"],
+    file: (dist, f) => Buffer.from(FILES[f]),
+    mainHead: () => "${COMMIT}",
+  },
+  digest: () => "${DIGEST}",
+  fetchFile: async (url) => Buffer.from(FILES[new URL(url).pathname]),
+  checkOnce: async () => ({ ok: true }),
+  check: async () => ({ ok: true }),
+  page: async () => ({ version: "0.1.8", commit: "${BEFORE}", stamp: "${OLD_STAMP}" }),
+  formats: () => ({ workspace: 1 }),
+  lastVerified: async () => "${BEFORE}",
+  tags: {
+    state: (v, c, { commit }) => (commit === "${BEFORE}" ? "already" : "free"),
+    release: () => "tagged",
+  },
+  wrangler: { bin: ${JSON.stringify(bin)} },
+  log: (line) => console.log(line),
+});
+`,
+  );
+  // Asynchronously: the stand-in for Cloudflare answers from this process.
+  const killed = await new Promise((done) =>
+    execFile(process.execPath, [driver], (error, stdout, stderr) =>
+      done({ signal: error?.signal ?? null, stdout, stderr }),
+    ),
+  );
+  assert.equal(killed.signal, "SIGKILL", killed.stderr);
+  // In the log before the tag was pushed, so it survives the job: the
+  // Outcome job points to it when the job's outputs never arrive.
+  const go = killed.stdout.indexOf(
+    `To go back by hand: npx wrangler rollback ${TARGET}`,
+  );
+  assert.ok(go >= 0, killed.stdout);
+  assert.ok(go < killed.stdout.indexOf("Tagged web-0.1.9"), killed.stdout);
+  assert.ok(
+    killed.stdout.includes("Publishing version 0.1.9 to the live site"),
+  );
 });

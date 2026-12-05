@@ -17,7 +17,9 @@ export function refuseNpmFlags(env, options, pattern = null) {
   const names = new Set(
     options.map((o) => `npm_config_${o.replace(/^--/, "").replace(/-/g, "_")}`),
   );
+  // npm on Windows, or a person, may write the name in capitals.
   const taken = Object.keys(env)
+    .map((name) => name.toLowerCase())
     .filter(
       (name) =>
         names.has(name) ||
@@ -31,16 +33,24 @@ export function refuseNpmFlags(env, options, pattern = null) {
     );
 }
 
-/** Wrangler's arguments to publish a version (scripts/wrangler.mjs adds
- *  the site's environment and the config). */
-export const publishArgs = (version, commit) => [
+/**
+ * Wrangler's arguments to publish a version (scripts/wrangler.mjs adds the
+ * site's environment and the config). The tag and the message stay with
+ * the Cloudflare version: the message names the commit and the build stamp,
+ * so a later deploy can tell exactly which build a version is
+ * (scripts/deploy-run.mjs, liveVerified).
+ */
+export const publishArgs = (version, commit, stamp) => [
   "deploy",
-  // Shown in Cloudflare's list of versions, to go back to.
   "--tag",
   `web-${version}`,
   "--message",
-  `web-${version} ${commit}`,
+  versionMessage(version, commit, stamp),
 ];
+
+/** The message each published Cloudflare version carries. */
+export const versionMessage = (version, commit, stamp) =>
+  `web-${version} ${commit} ${stamp}`;
 
 /**
  * Runs `check` until it passes, or fails for a reason other than a deploy
