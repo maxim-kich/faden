@@ -217,7 +217,7 @@ const NEWER_SAVED =
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
 export default function App() {
-  const [workspace, setWorkspace, latest] = useSession();
+  const [workspace, setWorkspace, latest, session] = useSession(saveWorkspace);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState(
     safeMode
@@ -340,11 +340,8 @@ export default function App() {
   const importInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null),
     backupInput = useRef<HTMLInputElement>(null);
-  const saveQueue = useRef<Promise<unknown>>(Promise.resolve());
-  /** The writing last saved. Any newer writing isn't saved yet. */
-  const stored = useRef<Workspace | null>(null);
-  const unsaved = () => latest.current !== stored.current;
-  const saveFailure = useRef("");
+  /** Whether the newest writing isn't saved yet. */
+  const unsaved = session.unsaved;
   const modal = useRef<HTMLDivElement>(null);
   const [mobile, setMobile] = useState(
     () => window.matchMedia("(max-width: 759px)").matches,
@@ -448,7 +445,6 @@ export default function App() {
   // workspace succeeds: until then a reload brings back the writing the
   // restore replaced, and the copies from before it still matter. Until it
   // is kept, the copy stays pending, which no tab counts or removes.
-  const saveCount = useRef(0);
   const copiesAwaitingSave = useRef<{ id: string; fromSave: number }[]>([]);
   const saved = (count: number) => {
     const ready = copiesAwaitingSave.current.filter((c) => count >= c.fromSave);
@@ -514,7 +510,7 @@ export default function App() {
     if (staged.copy)
       copiesAwaitingSave.current.push({
         id: staged.copy.id,
-        fromSave: saveCount.current + 1,
+        fromSave: session.saveCount() + 1,
       });
   }, [restoreTick]);
   function commitRestore(next: Workspace) {
@@ -590,41 +586,30 @@ export default function App() {
       });
   };
   useEffect(load, []);
-  /**
-   * Saves the newest writing once the saves before it are done, so an older
-   * save never lands last. Resolves to whether it worked. A newer change has
-   * a save of its own, which shows how it went.
-   */
+  /** Saves the newest writing after the saves before it (see the session). */
   function save(): Promise<boolean> {
-    const snapshot = latest.current;
-    if (!snapshot) return Promise.resolve(true);
-    setSaveState("Saving…");
-    const count = ++saveCount.current;
-    const done = saveQueue.current
-      .then(() => saveWorkspace(snapshot))
-      .then(
-        () => {
-          stored.current = snapshot;
-          saved(count);
+    return session.save();
+  }
+  // How each save went, told by the session as it happens. Registered before
+  // the effect below, so it hears the first save.
+  useEffect(
+    () =>
+      session.onSave((event) => {
+        if (event.kind === "saving") setSaveState("Saving…");
+        else if (event.kind === "saved") {
+          saved(event.count);
           if (!unsaved()) setSaveState("Saved");
           // What an earlier save said no longer applies.
           setError((message) =>
-            message === saveFailure.current ? "" : message,
+            message === session.saveFailure() ? "" : message,
           );
-          return true;
-        },
-        (e: Error) => {
-          if (latest.current === snapshot) {
-            saveFailure.current = e.message;
-            setSaveState("Not saved");
-            setError(e.message);
-          }
-          return false;
-        },
-      );
-    saveQueue.current = done;
-    return done;
-  }
+        } else {
+          setSaveState("Not saved");
+          setError(event.error.message);
+        }
+      }),
+    [],
+  );
   useEffect(() => {
     save();
   }, [workspace]);
@@ -650,9 +635,9 @@ export default function App() {
       flushSettings.current();
       if (fileFailures.current !== failures) return false;
       if (unsaved()) {
-        const saves = saveQueue.current;
+        const saves = session.saveQueue();
         await saves;
-        if (!unsaved() || saveQueue.current !== saves) continue;
+        if (!unsaved() || session.saveQueue() !== saves) continue;
         const tried = latest.current;
         if (!(await save()) && latest.current === tried) return false;
       } else if (!fileSaves.current.size) return true;
@@ -707,7 +692,7 @@ export default function App() {
   // writer changes anything here, which this tab could no longer save.
   useEffect(() => {
     const check = async () => {
-      if (document.visibilityState !== "visible" || !stored.current) return;
+      if (document.visibilityState !== "visible" || !session.stored()) return;
       const shown = latest.current?.activeId;
       if ((await savedElsewhere(shown).catch(() => false)) && !unsaved())
         setError(NEWER_SAVED);
