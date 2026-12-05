@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./test";
-import { keys, settle } from "./helpers";
+import { holdSaveEnds, keys, savedWorkspace, settle } from "./helpers";
 
 const writing = (page: Page) =>
   page.getByRole("textbox", { name: "Document text" });
@@ -154,6 +154,66 @@ test("an edit made while Ctrl/⌘+S is saving isn't saved until its own save fin
   await editDuringRetry(page, saves);
 });
 
+/**
+ * Logs, in order, each write of a file's text and each read of the save id
+ * outside a save: the check whether another tab saved meanwhile.
+ */
+async function logStorage(page: Page) {
+  await page.evaluate(() => {
+    const log: string[] = ((window as any).storageLog = []);
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      value: any,
+      key?: IDBValidKey,
+    ) {
+      if (/^faden\.w\.[^.]+\.body\.[^.]+$/.test(String(key)))
+        log.push(`write ${value.markdown}`);
+      return put.call(this, value, key);
+    } as typeof put;
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (
+      this: IDBObjectStore,
+      query: IDBValidKey | IDBKeyRange,
+    ) {
+      if (query === "margin.saveId.v1" && this.transaction.mode === "readonly")
+        log.push("check");
+      return get.call(this, query);
+    } as typeof get;
+  });
+  return () => page.evaluate(() => [...(window as any).storageLog]);
+}
+
+test("a save reaches storage only once the one before it is done, after a check asked for meanwhile", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(status(page)).toHaveText("Saved");
+  const saves = await holdSaveEnds(page);
+  const log = await logStorage(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  // A save of more is asked for (Ctrl/⌘+S saves at once), and then a check
+  // whether another tab saved, as on coming back to the tab. Storage takes
+  // one thing at a time, in the order asked: the check is asked of it
+  // first, as the save waits in the app until the one before it is done.
+  await page.keyboard.insertText(" Two.");
+  await expect(writing(page)).toHaveText("One. Two.");
+  await page.keyboard.press("ControlOrMeta+s");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect(await log()).toEqual(["write One."]);
+
+  await saves.letEnd("One.");
+  await saves.reached("One. Two.");
+  expect(await log()).toEqual(["write One.", "check", "write One. Two."]);
+  await expect(status(page)).toHaveText("Saving…");
+  await saves.letEnd("One. Two.");
+  await expect(status(page)).toHaveText("Saved");
+  expect((await savedWorkspace(page)).docs[0].markdown).toBe("One. Two.");
+  expect(await leavingWarns(page)).toBe(false);
+  await expect(writing(page)).toHaveText("One. Two.");
+});
+
 test("leaving warns about text typed just before, even if the page hasn't shown it yet", async ({
   page,
 }) => {
@@ -177,6 +237,59 @@ test("leaving warns about text typed just before, even if the page hasn't shown 
   await expect(status(page)).toHaveText("Saved");
 });
 
+test("leaving starts a save of text typed just before, even if the page hasn't shown it yet", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("save");
+  await expect(status(page)).toHaveText("Saved");
+  await saves.reached(null);
+  await expect
+    .poll(async () => (await savedWorkspace(page)).docs[0].markdown)
+    .toBe("One.");
+  const words = page.locator(".word-count");
+  const wordsBefore = await words.textContent();
+  const seen = await page.evaluate(async () => {
+    const shown = () => document.querySelector(".word-count")!.textContent;
+    const before = shown();
+    /** Whether the app has text it hasn't saved: it warns on leaving. */
+    const unsaved = () => {
+      const leaving = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(leaving);
+      return leaving.defaultPrevented;
+    };
+    document.execCommand("insertText", false, " Two.");
+    // Until the app has the text, within this task.
+    let tries = 0;
+    while (!unsaved()) {
+      if (++tries > 1000) return { unsaved: false, rendered: false };
+      await Promise.resolve();
+    }
+    // The page hides before the app has rendered the text (its word count
+    // is as before), so before its own save after rendering starts. More is
+    // typed in the same breath: that save is of "One. Two. Three.", and only
+    // leaving saves "One. Two.".
+    const rendered = shown() !== before;
+    window.dispatchEvent(new Event("pagehide"));
+    document.execCommand("insertText", false, " Three.");
+    return { unsaved: true, rendered };
+  });
+  expect(seen).toEqual({ unsaved: true, rendered: false });
+  await saves.reached("One. Two.");
+  await saves.finish("save");
+  await saves.reached("One. Two. Three.");
+  await expect(words).not.toHaveText(wordsBefore!);
+  await expect(status(page)).toHaveText("Saving…");
+  await saves.finish("save");
+  await expect(status(page)).toHaveText("Saved");
+  await expect
+    .poll(async () => (await savedWorkspace(page)).docs[0].markdown)
+    .toBe("One. Two. Three.");
+  await reloadStored(page, saves, "One. Two. Three.");
+});
+
 test("a message that saving failed goes once a later save works", async ({
   page,
 }) => {
@@ -191,6 +304,33 @@ test("a message that saving failed goes once a later save works", async ({
   await saves.finish("save");
   await expect(status(page)).toHaveText("Saved");
   await expect(alert(page)).toHaveCount(0);
+});
+
+test("a later save that works takes away only its own failure's message, not one shown since", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expect(status(page)).toHaveText("Not saved");
+  await expect(alert(page)).toContainText("couldn’t be saved");
+  // Another message takes its place: nothing here can be imported.
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: "picture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not text"),
+  });
+  await expect(alert(page)).toContainText(
+    "Choose Markdown or plain-text files.",
+  );
+  await add(page, " Two.");
+  await saves.reached("One. Two.");
+  await saves.finish("save");
+  await expect(status(page)).toHaveText("Saved");
+  // The save's own failure no longer applies; the message shown since does.
+  await expect(alert(page)).toHaveText(/Choose Markdown or plain-text files\./);
+  await expect(alert(page)).not.toContainText("couldn’t be saved");
 });
 
 /** Makes a retry fail after an edit made while it was saving, and leaves

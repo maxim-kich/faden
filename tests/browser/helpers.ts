@@ -162,3 +162,70 @@ export async function savedWorkspace(page: Page): Promise<any> {
 /** Whether a stored key is the record of a file's text. */
 export const isTextKey = (key: unknown) =>
   typeof key === "string" && parseKey(key)?.kind === "body";
+
+/**
+ * From now on, each save of a file's text is written, but the app hears
+ * that it is done only when let, as from a slow disk: the transaction
+ * commits, and its completion reaches the app later. Each held save is
+ * known by the text it wrote.
+ */
+export async function holdSaveEnds(page: Page) {
+  await page.evaluate(() => {
+    const held: { text: string; end(): void }[] = ((
+      window as any
+    ).heldSaveEnds = []);
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (
+      this: IDBObjectStore,
+      value: any,
+      key?: IDBValidKey,
+    ) {
+      if (/^faden\.w\.[^.]+\.body\.[^.]+$/.test(String(key)))
+        (this.transaction as any).heldText = value.markdown;
+      return put.call(this, value, key);
+    } as typeof put;
+    const done = Object.getOwnPropertyDescriptor(
+      IDBTransaction.prototype,
+      "oncomplete",
+    )!;
+    Object.defineProperty(IDBTransaction.prototype, "oncomplete", {
+      ...done,
+      set(this: IDBTransaction, then: ((e: Event) => void) | null) {
+        done.set!.call(
+          this,
+          then &&
+            function (this: IDBTransaction, event: Event) {
+              const text = (this as any).heldText;
+              if (typeof text === "string")
+                held.push({ text, end: () => then.call(this, event) });
+              else then.call(this, event);
+            },
+        );
+      },
+    });
+  });
+  const texts = () =>
+    page.evaluate(() =>
+      (window as any).heldSaveEnds.map((s: { text: string }) => s.text),
+    ) as Promise<string[]>;
+  return {
+    /** The texts of the saves written and not yet heard of, oldest first. */
+    texts,
+    /** Waits until exactly these saves are held, oldest first. */
+    reached: (...expected: string[]) => expect.poll(texts).toEqual(expected),
+    /** Lets the app hear of the oldest held save, which must be of `text`. */
+    letEnd: async (text: string) => {
+      const found = await page.evaluate((text) => {
+        const held = (window as any).heldSaveEnds;
+        if (held[0]?.text !== text)
+          return held.map((s: { text: string }) => s.text);
+        held.shift().end();
+        return null;
+      }, text);
+      if (found)
+        throw new Error(
+          `Expected a held save of ${JSON.stringify(text)} to let end, but ${found.length ? `the held saves are ${JSON.stringify(found)}` : "no save is held"}.`,
+        );
+    },
+  };
+}

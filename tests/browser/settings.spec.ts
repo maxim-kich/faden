@@ -5,7 +5,14 @@ import {
   type Download,
   startFollowingSystem,
 } from "./test";
-import { backUp, keys, savedWorkspace, settle, waitForSave } from "./helpers";
+import {
+  backUp,
+  holdSaveEnds,
+  keys,
+  savedWorkspace,
+  settle,
+  waitForSave,
+} from "./helpers";
 import { buildInfo } from "../../scripts/web-version.mjs";
 
 async function start(page: Page) {
@@ -2541,42 +2548,43 @@ async function copyTexts(page: Page) {
  */
 async function newestCopyKept(page: Page) {
   await expect
-    .poll(() =>
-      page.evaluate(
-        () =>
-          new Promise<{ newestKept: boolean; counted: number }>(
-            (resolve, reject) => {
-              const open = indexedDB.open("keyval-store");
-              open.onerror = () => reject(open.error);
-              open.onsuccess = () => {
-                const db = open.result;
-                const keys = db
-                  .transaction("keyval")
-                  .objectStore("keyval")
-                  .getAllKeys();
-                keys.onsuccess = () => {
-                  db.close();
-                  const ids = (prefix: string) =>
-                    keys.result
-                      .map(String)
-                      .filter((k) => k.startsWith(prefix))
-                      .map((k) => k.slice(prefix.length));
-                  const pending = new Set(
-                    ids("margin.beforeRestorePending.v1."),
-                  );
-                  // Ids sort by when the copy was made.
-                  const copies = ids("margin.beforeRestore.v1.").sort();
-                  resolve({
-                    newestKept: !pending.has(copies[copies.length - 1]),
-                    counted: copies.filter((id) => !pending.has(id)).length,
-                  });
-                };
-              };
-            },
-          ),
-      ),
-    )
+    .poll(() => copyMarks(page))
     .toEqual({ newestKept: true, counted: 3 });
+}
+/** Whether the newest restore's copy is marked kept, and how many copies
+ *  are: read straight from the app's storage. */
+function copyMarks(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<{ newestKept: boolean; counted: number }>(
+        (resolve, reject) => {
+          const open = indexedDB.open("keyval-store");
+          open.onerror = () => reject(open.error);
+          open.onsuccess = () => {
+            const db = open.result;
+            const keys = db
+              .transaction("keyval")
+              .objectStore("keyval")
+              .getAllKeys();
+            keys.onsuccess = () => {
+              db.close();
+              const ids = (prefix: string) =>
+                keys.result
+                  .map(String)
+                  .filter((k) => k.startsWith(prefix))
+                  .map((k) => k.slice(prefix.length));
+              const pending = new Set(ids("margin.beforeRestorePending.v1."));
+              // Ids sort by when the copy was made.
+              const copies = ids("margin.beforeRestore.v1.").sort();
+              resolve({
+                newestKept: !pending.has(copies[copies.length - 1]),
+                counted: copies.filter((id) => !pending.has(id)).length,
+              });
+            };
+          };
+        },
+      ),
+  );
 }
 
 test("a restore that fails after saving its copy doesn't push out an older copy", async ({
@@ -2753,6 +2761,78 @@ test("older copies are pruned only once the restored workspace is saved, includi
   await expect
     .poll(() => copyTexts(page))
     .toEqual(["Version 3.", "Version 2.", "Version 1."]);
+});
+
+/** Restores the backup with this text while saves are held, and waits until
+ *  the restore's copy is saved, still pending. */
+async function restoreWhileSaving(page: Page, backup: unknown, text: string) {
+  const safety = page.waitForEvent("download");
+  await page
+    .locator('input[accept=".json"]')
+    .setInputFiles(withText(backup, text));
+  await safety;
+  await expect(page.locator(".tiptap")).toHaveText(text);
+  await expect
+    .poll(() => copyMarks(page))
+    .toEqual({ newestKept: false, counted: 3 });
+}
+
+test("a save begun before a restore, ending after it, doesn't count as saving the restored workspace", async ({
+  page,
+}) => {
+  const { backup } = await threeRestores(page);
+  await newestCopyKept(page);
+  // From now on the app hears of each save only when let.
+  const saves = await holdSaveEnds(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.insertText(" Typed.");
+  await saves.reached("Version 3. Typed.");
+  // A restore while that save is under way. Its own save waits for it.
+  await restoreWhileSaving(page, backup, "Restored.");
+  await saves.reached("Version 3. Typed.");
+
+  // The earlier save ends: it didn't include the restored workspace, so the
+  // restore's copy stays pending. The restore's own save starts after it.
+  await saves.letEnd("Version 3. Typed.");
+  await saves.reached("Restored.");
+  expect(await copyMarks(page)).toEqual({ newestKept: false, counted: 3 });
+
+  // The restore's own save ends: now the copy is kept, and older ones go.
+  await expect(page.locator(".save-indicator")).toHaveText("Saving…");
+  await saves.letEnd("Restored.");
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await newestCopyKept(page);
+});
+
+test("a save asked for before a restore, still waiting for the one before it, doesn't count as saving the restored workspace", async ({
+  page,
+}) => {
+  const { backup } = await threeRestores(page);
+  await newestCopyKept(page);
+  const saves = await holdSaveEnds(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.insertText(" One.");
+  await saves.reached("Version 3. One.");
+  // A save of more is asked for (Ctrl/⌘+S saves at once): it waits for the
+  // one before it, and hasn't begun when the restore applies.
+  await page.keyboard.insertText(" Two.");
+  await expect(page.locator(".tiptap")).toHaveText("Version 3. One. Two.");
+  await page.keyboard.press("ControlOrMeta+s");
+  await restoreWhileSaving(page, backup, "Restored.");
+
+  // Both saves from before the restore end; its copy stays pending.
+  await saves.letEnd("Version 3. One.");
+  await saves.reached("Version 3. One. Two.");
+  await saves.letEnd("Version 3. One. Two.");
+  await saves.reached("Restored.");
+  expect(await copyMarks(page)).toEqual({ newestKept: false, counted: 3 });
+
+  await expect(page.locator(".save-indicator")).toHaveText("Saving…");
+  await saves.letEnd("Restored.");
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await newestCopyKept(page);
 });
 
 test("a copy that couldn't be marked kept is never removed for it, and is listed after an hour", async ({

@@ -432,6 +432,258 @@ for (const outcome of ["works", "fails"])
     }
   });
 
+/**
+ * Records, in order, what the page asks of the window as it closes: "ask"
+ * whether to close anyway, "stay" open, or "close"; the window closes only
+ * when the test lets it. Also records the text of each automatic backup.
+ */
+async function watchClosing(
+  app: Awaited<ReturnType<typeof launch>>,
+  { holdClose = true } = {},
+) {
+  await app.evaluate(({ ipcMain }, holdClose) => {
+    const handlers = (ipcMain as any)._invokeHandlers as Map<string, any>;
+    const calls: string[] = ((globalThis as any).closingCalls = []);
+    const wrap = (
+      channel: string,
+      record: (args: any[]) => string,
+      before?: () => Promise<unknown>,
+    ) => {
+      const handle = handlers.get(channel);
+      handlers.set(channel, async (...args: any[]) => {
+        calls.push(record(args));
+        await before?.();
+        return handle(...args);
+      });
+    };
+    wrap("window:askToClose", () => "ask");
+    wrap("window:stay", () => "stay");
+    wrap(
+      "window:close",
+      () => "close",
+      async () => {
+        if (holdClose)
+          await new Promise((done) => {
+            (globalThis as any).letClose = done;
+          });
+      },
+    );
+    wrap(
+      "backup:write",
+      ([, json]) => `backup ${JSON.parse(json).docs[0].markdown}`,
+    );
+  }, holdClose);
+  return {
+    calls: () =>
+      app.evaluate(() => [...(globalThis as any).closingCalls]) as Promise<
+        string[]
+      >,
+    letClose: () =>
+      app.evaluate(() => {
+        // Not before the caller has its answer: closing can end the app.
+        setTimeout(() => (globalThis as any).letClose());
+      }),
+  };
+}
+
+/**
+ * Holds the page's 10-second timers (SAVE_WAIT: how long closing waits for
+ * saves before it asks), and with `backup`, its 5-second ones too
+ * (CLOSE_WAIT: how long it waits for the closing backup), until the test
+ * fires them.
+ */
+async function holdSlowTimers(page: any, { backup = false } = {}) {
+  await page.evaluate((backup: boolean) => {
+    const held: (() => void)[] = ((window as any).slowTimers = []);
+    const timeout = window.setTimeout;
+    window.setTimeout = ((
+      run: (...a: any[]) => void,
+      ms?: number,
+      ...args: any[]
+    ) => {
+      if (ms === 5_000 && backup) return 0;
+      if (ms !== 10_000) return timeout(run, ms, ...args);
+      held.push(() => run(...args));
+      return 0;
+    }) as typeof window.setTimeout;
+  }, backup);
+  return {
+    /** How many 10-second timers have started. */
+    count: () =>
+      page.evaluate(() => (window as any).slowTimers.length) as Promise<number>,
+    /** Fires the oldest 10-second timer still held. */
+    fire: () => page.evaluate(() => (window as any).slowTimers.shift()()),
+  };
+}
+
+/**
+ * Once its window has closed, quits the app as the writer would, and waits
+ * until it has ended. On macOS it keeps running without a window; elsewhere
+ * it is already ending.
+ */
+async function quitAfterClose(app: Awaited<ReturnType<typeof launch>>) {
+  const child = app.process();
+  const ended = () => child.exitCode !== null || child.signalCode !== null;
+  const exited = new Promise((done) => child.once("exit", done));
+  if (!ended()) await app.close().catch(() => {});
+  if (!ended()) await exited;
+}
+
+/** Asks the window to close, and waits until the page has the request. */
+async function closeAndWait(
+  app: Awaited<ReturnType<typeof launch>>,
+  page: any,
+) {
+  await page.evaluate(() => {
+    (window as any).closeAsked = false;
+    window.fadenDesktop!.onBeforeClose(
+      () => ((window as any).closeAsked = true),
+    );
+  });
+  await askToClose(app);
+  await page.waitForFunction(() => (window as any).closeAsked);
+}
+
+test("when closing's own try at saving fails after more was typed, it saves that and closes", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-retry-newer-"));
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const { page, writing, reached, finish } = await startWriting(
+      app,
+      directory,
+    );
+    // Closing never gives up waiting here, however slow the machine.
+    await holdSlowTimers(page);
+    const closing = await watchClosing(app);
+    await page.keyboard.insertText(" Two.");
+    await reached("One. Two.");
+    const closed = page.waitForEvent("close");
+    closed.catch(() => {});
+    await closeAndWait(app, page);
+    // The save fails; closing tries it once more.
+    await finish("No room.");
+    await reached("One. Two.");
+    // More is typed while that try is under way, and then it fails too.
+    await page.keyboard.insertText(" Three.");
+    await expect(writing).toHaveText("One. Two. Three.");
+    await finish("No room.");
+    // Not given up: the newer writing is saved, and then the window closes.
+    await reached("One. Two. Three.");
+    await finish();
+    await expect
+      .poll(closing.calls)
+      .toEqual(["backup One. Two. Three.", "close"]);
+    await closing.letClose();
+    await closed;
+    await quitAfterClose(app);
+    app = undefined;
+    expect((await savedAfter(directory)).docs[0].markdown).toBe(
+      "One. Two. Three.",
+    );
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("closing backs up only what is saved once every save is done, then saves what came during the backup", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-close-order-"));
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const { page, writing, reached, finish } = await startWriting(
+      app,
+      directory,
+    );
+    const slow = await holdSlowTimers(page, { backup: true });
+    // The closing backup is held, to type during it.
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers as Map<string, any>;
+      const write = handlers.get("backup:write");
+      handlers.set("backup:write", async (...args: unknown[]) => {
+        await new Promise((done) => ((globalThis as any).finishBackup = done));
+        return write(...args);
+      });
+    });
+    const closing = await watchClosing(app);
+    await page.keyboard.insertText(" Two.");
+    await reached("One. Two.");
+    const closed = page.waitForEvent("close");
+    closed.catch(() => {});
+    await closeAndWait(app, page);
+    // Finishing has begun, with its timer.
+    await expect.poll(slow.count).toBe(1);
+    // More is typed while the first save is held: the backup waits for both.
+    await page.keyboard.insertText(" Three.");
+    await expect(writing).toHaveText("One. Two. Three.");
+    await finish();
+    await reached("One. Two. Three.");
+    await finish();
+    await expect.poll(closing.calls).toEqual(["backup One. Two. Three."]);
+    // Typed during the backup: saved before the window may close.
+    await page.keyboard.insertText(" Four.");
+    await reached("One. Two. Three. Four.");
+    await app.evaluate(() => (globalThis as any).finishBackup());
+    // Finishing again has begun, with a timer of its own, and waits for that
+    // save: the window isn't asked to close yet.
+    await expect.poll(slow.count).toBe(2);
+    expect(await closing.calls()).toEqual(["backup One. Two. Three."]);
+    await finish();
+    await expect
+      .poll(closing.calls)
+      .toEqual(["backup One. Two. Three.", "close"]);
+    await closing.letClose();
+    await closed;
+    await quitAfterClose(app);
+    app = undefined;
+    expect((await savedAfter(directory)).docs[0].markdown).toBe(
+      "One. Two. Three. Four.",
+    );
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("closing asks only once it has waited 10 seconds, and its finishing goes on after that", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-slow-close-"));
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const { page, reached, finish } = await startWriting(app, directory);
+    const slow = await holdSlowTimers(page);
+    const closing = await watchClosing(app, { holdClose: false });
+    const { answer, asked } = await answerClosing(app);
+    await page.keyboard.insertText(" Two.");
+    await reached("One. Two.");
+    await closeAndWait(app, page);
+    // Waiting began with a timer of exactly 10 seconds; nothing is asked
+    // until it fires.
+    await expect.poll(slow.count).toBe(1);
+    expect(await asked()).toEqual([]);
+    await slow.fire();
+    await expect.poll(asked).toHaveLength(1);
+    expect((await asked())[0]).toContain("you may lose your latest changes");
+    await answer("Keep Faden open");
+    await expect.poll(closing.calls).toEqual(["ask", "stay"]);
+
+    // The save fails. Finishing, still going after it gave up waiting,
+    // tries it once more, and that works.
+    await finish("No room.");
+    await reached("One. Two.");
+    // Not read from storage here: the held save keeps it busy.
+    await expect(page.locator(".save-indicator")).toHaveText("Saving…");
+    await finish();
+    await expect.poll(() => savedText(page)).toBe("One. Two.");
+    await expect(page.locator(".save-indicator")).toHaveText("Saved");
+    expect(await closing.calls()).toEqual(["ask", "stay"]);
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("something typed once the window may close keeps it open until that is saved", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-late-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;
