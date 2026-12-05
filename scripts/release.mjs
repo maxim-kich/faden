@@ -1,0 +1,90 @@
+// The parts of a deploy that wait for a site and name what is published.
+
+/**
+ * How long a deploy may take to spread, in one place: checks run until
+ * `limit` ms have passed since the first began, the time the checks
+ * themselves take included, `every` ms apart (5 minutes; 30 seconds).
+ */
+export const WAIT = { limit: 5 * 60_000, every: 30_000 };
+
+/**
+ * Throws when npm took one of `options` (or any setting whose name matches
+ * `pattern`) as its own, which happens without "--": npm run deploy
+ * --worker-is-ours gives the script no argument and sets
+ * npm_config_worker_is_ours instead.
+ */
+export function refuseNpmFlags(env, options, pattern = null) {
+  const names = new Set(
+    options.map((o) => `npm_config_${o.replace(/^--/, "").replace(/-/g, "_")}`),
+  );
+  const taken = Object.keys(env)
+    .filter(
+      (name) =>
+        names.has(name) ||
+        (pattern && name.startsWith("npm_config_") && pattern.test(name)),
+    )
+    .map((name) => `--${name.slice(11).replace(/_/g, "-")}`)
+    .sort();
+  if (taken.length)
+    throw new Error(
+      `npm took ${taken.join(", ")} as its own setting, so the script never saw it. Put "--" before the script's options: npm run deploy -- --worker-is-ours`,
+    );
+}
+
+/** Wrangler's arguments to publish a version (scripts/wrangler.mjs adds
+ *  the site's environment and the config). */
+export const publishArgs = (version, commit) => [
+  "deploy",
+  // Shown in Cloudflare's list of versions, to go back to.
+  "--tag",
+  `web-${version}`,
+  "--message",
+  `web-${version} ${commit}`,
+];
+
+/**
+ * Runs `check` until it passes, or fails for a reason other than a deploy
+ * still spreading (its result's `waiting`), or WAIT.limit has passed.
+ * `check` gets an AbortSignal; at the limit it is aborted and the check
+ * counts as failed. Resolves to the last result, with `ok`.
+ */
+export async function waitForCheck(
+  check,
+  {
+    limit = WAIT.limit,
+    every = WAIT.every,
+    now = () => Date.now(),
+    sleep = (ms) => new Promise((done) => setTimeout(done, ms)),
+    log = console.log,
+  } = {},
+) {
+  const end = now() + limit;
+  for (;;) {
+    // At the limit, the check's requests are aborted, not left running.
+    const stop = new AbortController();
+    let timer;
+    const late = new Promise((done) => {
+      timer = setTimeout(
+        () => {
+          stop.abort();
+          done({ failed: 1, waiting: false, late: true });
+        },
+        Math.max(0, end - now()),
+      );
+    });
+    const result = await Promise.race([check(stop.signal), late]);
+    clearTimeout(timer);
+    if (result.late) {
+      log(`\nThe check didn't finish within ${limit / 1000} seconds.`);
+      return { ...result, ok: false };
+    }
+    if (!result.failed) return { ...result, ok: true };
+    if (!result.waiting) return { ...result, ok: false };
+    if (now() + every >= end) {
+      log(`\nStill spreading after ${limit / 1000} seconds: giving up.`);
+      return { ...result, ok: false };
+    }
+    log(`\nTrying again in ${every / 1000} seconds.\n`);
+    await sleep(every);
+  }
+}

@@ -40,11 +40,9 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      # Cloudflare needs a moment to serve the new version everywhere.
+      # Checks the live site until it runs this commit and its version
+      # (waiting at most scripts/release.mjs's WAIT.limit), then tags it.
       - name: Verify and tag
         run: |
-          for attempt in 1 2 3 4 5; do
-            sleep 30
-            npm run deploy:verify && exit 0
-          done
-          exit 1
+          version=$(node --input-type=module -e 'const { webVersion } = await import("./scripts/web-version.mjs"); console.log(webVersion())')
+          npm run deploy:verify -- https://writer.fdn.md --commit "$GITHUB_SHA" --version "$version" --wait

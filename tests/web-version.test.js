@@ -260,8 +260,12 @@ test("the site is tagged only when it runs this very commit, on main", (t) => {
   git(dir, "checkout", "-q", "main");
   assert.match(
     tagLive(page(version, "0".repeat(40)), dir),
-    /^Not tagged: the site runs/,
+    /^Not tagged: the site doesn't run this checkout's version/,
   );
+  // Reviewer's case: what the server named is never echoed.
+  const said = tagLive(page("9.9.9-private", "server-private"), dir);
+  assert.match(said, /^Not tagged: the site doesn't run/);
+  assert.ok(!said.includes("private"), said);
   assert.equal(
     tagLive(page(version, head), dir),
     `Tagged web-${version} and pushed it.`,
@@ -299,7 +303,7 @@ test("the first run: the old site names nothing, then the first tag is made", (t
   const old = '<head><meta name="build" content="0123456789abcdef" /><title>';
   assert.match(
     tagLive(old, dir),
-    /^Not tagged: the site runs no named version of commit none/,
+    /^Not tagged: the site doesn't run this checkout's version/,
   );
   assert.equal(git(origin, "tag", "--list"), "");
   assert.equal(git(dir, "tag", "--list"), "");

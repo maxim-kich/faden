@@ -10,6 +10,8 @@ import os from "node:os";
 import path from "node:path";
 import { writeServiceWorker } from "../../pwa/vite-plugin";
 import { built, ensureBuilt, root } from "./built";
+import { prepareStaging } from "../../scripts/staging.mjs";
+import { verify } from "../../scripts/verify-deploy.mjs";
 
 let dir = "";
 let dist = "";
@@ -128,6 +130,43 @@ async function type(page: Page, text: string) {
   await page.keyboard.type(text);
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
 }
+
+test("the deploy check passes on the live build and on the staging build, as Cloudflare serves them", async () => {
+  test.setTimeout(120000);
+  const quiet = { log: () => {} };
+  // The live build: every header public/_headers gives, none of staging's.
+  const live = await verify(origin, { ...quiet, staging: false });
+  expect(live.failed).toBe(0);
+  // The staging build, served by its own environment in wrangler.jsonc.
+  await stopPreview();
+  const staged = path.join(dir, "dist-staging");
+  prepareStaging(dist, staged);
+  const config = JSON.parse(
+    (await readFile(path.join(root, "wrangler.jsonc"), "utf8"))
+      .replace(/^\s*\/\/.*$/gm, "")
+      .replace(/,(\s*[}\]])/g, "$1"),
+  );
+  const staging = { ...config, ...config.env.staging };
+  delete staging.env;
+  delete staging.$schema;
+  staging.main = path.join(root, config.main);
+  staging.assets = { ...staging.assets, directory: staged };
+  await writeFile(path.join(dir, "wrangler.json"), JSON.stringify(staging));
+  await startPreview();
+  const lines: string[] = [];
+  const result = await verify(origin, {
+    staging: true,
+    log: (line: string) => lines.push(line),
+  });
+  expect(result.failed, lines.join("\n")).toBe(0);
+  // Staging's headers reach every page address, sw.js, the manifest and a
+  // built file, with all of the live site's.
+  expect(
+    lines.filter((line) => line.includes("is sent as written")),
+  ).toHaveLength(6);
+  // Checked as the live site, it fails on its staging headers.
+  expect((await verify(origin, { ...quiet, staging: false })).failed).toBe(6);
+});
 
 test("Cloudflare serves the app with its headers, keeps /api/* free, and works offline", async ({
   page,

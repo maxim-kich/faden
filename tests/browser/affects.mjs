@@ -130,8 +130,14 @@ export default [
   // The check's own scripts have unit tests; one small spec runs the
   // browser part of the check with them.
   [
-    /^scripts\/(budget|deploy|deploy-preflight|first-steps|icon|verify-deploy)\.mjs$/,
+    /^scripts\/(budget|deploy|deploy-run|dry-run|first-steps|icon|wrangler)\.mjs$/,
     NONE,
+  ],
+  // The deploy check and the staging build, which cloudflare.spec.ts runs
+  // against Cloudflare's local preview (with what they import).
+  [
+    /^scripts\/(deploy-preflight|headers|release|secrets|staging|verify-deploy)\.mjs$/,
+    ["cloudflare"],
   ],
   [/^scripts\/(check-queue|check-supervisor|temp-dir)\.mjs$/, NONE],
   [/^scripts\/(affected-specs)\.mjs$/, NONE],

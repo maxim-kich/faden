@@ -12,6 +12,7 @@ export function pageInfo(html: string): {
   commit: string | null;
 };
 export function checkBuild(html: string, cwd?: string, commit?: string): string;
+export function compareVersions(a: string, b: string): number;
 export function releaseCheck(cwd?: string, options?: Pinned): void;
 export function tagRelease(
   version: string,

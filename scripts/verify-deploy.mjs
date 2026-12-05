@@ -1,35 +1,47 @@
 // Checks a deployed web app from outside, the way a browser sees it:
-//   npm run deploy:verify                      (https://writer.fdn.md)
-//   npm run deploy:verify -- http://127.0.0.1:8787   (npm run preview:cloudflare)
-// It needs no account. Each line says what was checked.
+//   npm run deploy:verify                                  (https://writer.fdn.md)
+//   npm run deploy:verify -- https://staging.writer.fdn.md
+//   npm run deploy:verify -- http://127.0.0.1:8787         (npm run preview:cloudflare)
+// Options (after "--"):
+//   --commit <sha>      the site must run that commit
+//   --version <x.y.z>   and that version
+//   --wait              while a deploy is still spreading, try again, for
+//                       at most WAIT.limit (scripts/release.mjs)
+// It needs no account. Each line says what was checked; a failed line names
+// the check and, where it helps, the header, never more of what the server
+// sent. Every address gets the same checks: among them, every header
+// public/_headers gives the page, sw.js, the manifest and a built file must
+// arrive as written there. Staging must also send its two own headers
+// (scripts/staging.mjs), and every other address neither.
 //
-// When everything checked of the real site is as expected, and it runs this
-// checkout's commit, on main, that version gets its git tag, web-<version>,
-// pushed to origin. Nothing else is changed, and a check of another address
-// tags nothing.
+// A check of the live site (no address, or https://writer.fdn.md) that
+// passes, when the site runs this checkout's commit, on main, also tags
+// that version web-<version> and pushes the tag to origin. A check of any
+// other address tags nothing.
 import http from "node:http";
 import https from "node:https";
-import { hideCredentials, pageInfo, tagLive } from "./web-version.mjs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { target } from "./deploy-preflight.mjs";
+import { committedHeaders, headersFor, parseRules } from "./headers.mjs";
+import { refuseNpmFlags, waitForCheck } from "./release.mjs";
+import { redact } from "./secrets.mjs";
+import { STAGING_HEADERS, stagingHeaders } from "./staging.mjs";
+import { compareVersions, pageInfo, tagLive } from "./web-version.mjs";
 
-const SITE = "https://writer.fdn.md";
-const base = new URL(process.argv[2] || SITE);
-let failed = 0;
-function check(ok, what, detail) {
-  if (!ok) failed++;
-  console.log(
-    `${ok ? "ok  " : "FAIL"} ${what}${!ok && detail !== undefined ? ` (${detail})` : ""}`,
-  );
-}
+export const SITE = `https://${target("live").host}`;
+export const STAGING = `https://${target("staging").host}`;
+
 /** One request, no redirects. Not fetch(), which sets Sec-Fetch-Mode itself.
  *  A request that fails is an answer with status 0, so its checks fail. */
-function get(path, headers = {}, from = base) {
+function get(path, headers, from, signal) {
   const url = new URL(path, from);
   return new Promise((resolve) => {
-    const none = (e) =>
-      resolve({ status: 0, headers: {}, body: "", error: e.message });
+    const none = () => resolve({ status: 0, headers: {}, body: "" });
+    if (signal?.aborted) return none();
     const request = (url.protocol === "https:" ? https : http).get(
       url,
-      { headers, timeout: 15000 },
+      { headers, timeout: 15000, signal },
       (response) => {
         const parts = [];
         response.on("data", (part) => parts.push(part));
@@ -50,141 +62,366 @@ function get(path, headers = {}, from = base) {
 const visit = { "Sec-Fetch-Mode": "navigate", Accept: "text/html" };
 const type = (answer) => answer.headers["content-type"] || "";
 const cache = (answer) => answer.headers["cache-control"];
+/** A status for a message: the number, or that no answer came. */
+const status = (answer) => (answer?.status ? `${answer.status}` : "no answer");
 
-if (base.protocol === "https:") {
-  const plain = new URL(base);
-  plain.protocol = "http:";
-  for (const path of ["/", "/index.html", "/some/where?safe"]) {
-    const { status, headers, error } = await get(path, visit, plain);
-    check(
-      [301, 308].includes(status) &&
-        headers.location === new URL(path, base).href,
-      `http:// sends ${path} to https://`,
-      error ?? `${status} ${headers.location ?? ""}`,
+/** The build stamp, exactly as the build writes it (pwa/vite-plugin.ts). */
+export const STAMP = /^[0-9a-f]{16}$/;
+const pageStamp = (body) =>
+  /<meta name="build" content="([^"]*)"/.exec(body)?.[1] ?? null;
+const swStamp = (body) => /const VERSION = "([^"]*)"/.exec(body)?.[1] ?? null;
+
+/**
+ * Checks the app at `address`.
+ * - `commit`, `version`, `build`: what it must run (the build's stamp).
+ * - `signal`: aborts the requests still running (scripts/release.mjs's
+ *   limit).
+ * - `staging`: whether it is staging (by default, when the address is
+ *   staging's).
+ * - `headers`: the _headers text the site was built with (by default the
+ *   committed one).
+ * Returns:
+ * - `failed`: how many checks failed;
+ * - `waiting`: every check ran, and the only failures are ones a deploy
+ *   still spreading explains: the site serves a whole, older build (status
+ *   200, a stamp as the build writes it, a version no newer than
+ *   expected), or the page and sw.js are two such builds, one of them the
+ *   expected one. A later check may pass;
+ * - `sameBuild`: the page and sw.js are from one build;
+ * - `version` and `commit`: what the page names; `page`: its text.
+ */
+export async function verify(
+  address,
+  {
+    commit: expected,
+    version: expectedVersion,
+    build: expectedBuild,
+    staging = new URL(address).origin === STAGING,
+    headers = committedHeaders(),
+    log = (line) => console.log(redact(line)),
+    signal,
+  } = {},
+) {
+  const base = new URL(address);
+  const fetchFrom = (path, asked = {}, from = base) =>
+    get(path, asked, from, signal);
+  const rules = parseRules(staging ? stagingHeaders(headers) : headers);
+  let failed = 0;
+  let spreading = 0;
+  function check(ok, what, detail, { spread = false } = {}) {
+    if (!ok) {
+      failed++;
+      if (spread) spreading++;
+    }
+    log(
+      `${ok ? "ok  " : "FAIL"} ${what}${!ok && detail !== undefined ? ` (${detail})` : ""}`,
     );
   }
+  /** Every header _headers gives `file` is in `answer`, as written. */
+  function asWritten(answer, file, indent = "  ") {
+    const wrong = Object.entries(headersFor(rules, file))
+      .filter(([name, value]) => answer.headers[name] !== value)
+      .map(([name]) => name);
+    check(
+      !wrong.length,
+      `${indent}every header public/_headers gives ${file} is sent as written`,
+      `missing or different: ${wrong.join(", ")}`,
+    );
+  }
+  /** The result. `waiting` only when every failure is a spreading one,
+   *  decided after every check has run. */
+  const result = (page, named, sameBuild, spreadingSeen) => {
+    log(
+      `\nThe site runs version ${/^\d+\.\d+\.\d+$/.test(named.version ?? "") ? named.version : "(not named)"}.`,
+    );
+    log(
+      failed
+        ? `\n${failed} check(s) failed.`
+        : "\nEverything checked is as expected.",
+    );
+    return {
+      failed,
+      waiting: spreadingSeen && failed > 0 && failed === spreading,
+      sameBuild,
+      ...named,
+      page: page.body,
+    };
+  };
+
+  /**
+   * A file's own checks: it answers 200 (nothing else about it counts
+   * otherwise), sends every header _headers gives it as written, and, on
+   * any site but staging, neither of staging's headers. Returns whether it
+   * answered 200.
+   */
+  function served(answer, file, label, headersFrom = file) {
+    const ok = answer?.status === 200;
+    check(ok, `${label} answers 200`, status(answer));
+    if (!ok) return false;
+    asWritten(answer, headersFrom);
+    if (!staging) {
+      const leaked = Object.keys(STAGING_HEADERS).filter(
+        (name) => answer.headers[name.toLowerCase()] !== undefined,
+      );
+      check(
+        !leaked.length,
+        `  no staging header on ${file}`,
+        leaked.join(", "),
+      );
+    }
+    return true;
+  }
+
+  const page = await fetchFrom("/", visit);
+  const named = pageInfo(page.body);
+  const stamp = pageStamp(page.body);
+  const goodStamp = STAMP.test(stamp ?? "");
+  // The page is a whole build, as the build writes one.
+  const whole =
+    page.status === 200 &&
+    goodStamp &&
+    /^\d+\.\d+\.\d+$/.test(named.version ?? "") &&
+    /^[0-9a-f]{40}$/.test(named.commit ?? "");
+  // A whole build, older than the one expected: what a deploy still
+  // spreading serves. Whether to wait for it is decided at the end, when
+  // every check has run.
+  const older =
+    !!expected &&
+    whole &&
+    named.commit !== expected &&
+    (!expectedBuild || stamp !== expectedBuild) &&
+    (!expectedVersion || compareVersions(named.version, expectedVersion) <= 0);
+  check(
+    goodStamp,
+    "the page names its build as the build writes it (16 hexadecimal digits)",
+  );
+  if (expected)
+    check(
+      named.commit === expected,
+      `the site runs commit ${expected}`,
+      older
+        ? `it serves the older commit ${named.commit}`
+        : `it names ${/^[0-9a-f]{40}$/.test(named.commit ?? "") ? named.commit : "no commit"}`,
+      { spread: older },
+    );
+  if (expectedVersion)
+    check(
+      named.version === expectedVersion,
+      `the site runs version ${expectedVersion}`,
+      undefined,
+      { spread: older },
+    );
+  if (expectedBuild)
+    check(
+      stamp === expectedBuild,
+      `the page is build ${expectedBuild}`,
+      undefined,
+      {
+        spread: older,
+      },
+    );
+
+  if (base.protocol === "https:") {
+    const plain = new URL(base);
+    plain.protocol = "http:";
+    for (const path of ["/", "/index.html", "/some/where?safe"]) {
+      const answer = await fetchFrom(path, visit, plain);
+      check(
+        [301, 308].includes(answer.status) &&
+          answer.headers.location === new URL(path, base).href,
+        `http:// sends ${path} to https://${base.host}${path}`,
+        status(answer),
+      );
+    }
+  }
+
+  for (const path of ["/", "/index.html", "/some/where"]) {
+    const answer = path === "/" ? page : await fetchFrom(path, visit);
+    // Every page address serves /index.html (cloudflare/worker.js), with
+    // the headers _headers gives that file.
+    if (!served(answer, path, `the app at ${path}`, "/index.html")) continue;
+    const h = answer.headers;
+    check(
+      answer.body === page.body && page.body !== "",
+      "  it is the app's page",
+    );
+    check(
+      cache(answer) === "no-cache, no-transform",
+      "  checked on each load, and Cloudflare may not change it (no-transform)",
+    );
+    check(
+      /default-src 'self'/.test(h["content-security-policy"] || ""),
+      "  Content-Security-Policy is set",
+    );
+    check(
+      /max-age=[1-9]/.test(h["strict-transport-security"] || ""),
+      "  Strict-Transport-Security is set",
+    );
+    check(
+      h["x-content-type-options"] === "nosniff",
+      "  X-Content-Type-Options: nosniff",
+    );
+    check(
+      h["referrer-policy"] === "no-referrer",
+      "  Referrer-Policy: no-referrer",
+    );
+    check(!h["set-cookie"], "  no cookie is set");
+  }
+  // Anything Cloudflare might add to the page (analytics, challenges) would
+  // name another address or its own /cdn-cgi/ path.
+  const added = [
+    ...page.body.matchAll(
+      /(?:src|href)=["']?(?:(?:https?:)?\/\/|\/cdn-cgi\/)[^"'\s>]+/g,
+    ),
+  ].length;
+  check(
+    !added,
+    "nothing is added to the page",
+    `${added} reference(s) to other addresses or /cdn-cgi/`,
+  );
+
+  const sw = await fetchFrom("/sw.js");
+  const swStampServed = swStamp(sw.body);
+  let sameBuild = false;
+  let twoBuilds = false;
+  if (served(sw, "/sw.js", "sw.js")) {
+    check(/javascript/.test(type(sw)), "  sw.js is served as JavaScript");
+    check(cache(sw) === "no-cache", "  sw.js is never cached for long");
+    const swGood = STAMP.test(swStampServed ?? "");
+    check(
+      swGood,
+      "  sw.js names its build as the build writes it (16 hexadecimal digits)",
+    );
+    sameBuild = goodStamp && swStampServed === stamp;
+    // Two whole builds, one of them (if known) the expected one.
+    twoBuilds =
+      whole &&
+      swGood &&
+      swStampServed !== stamp &&
+      (!expectedBuild || [stamp, swStampServed].includes(expectedBuild));
+    check(
+      sameBuild,
+      "  the page and sw.js are from the same build",
+      twoBuilds ? "two builds" : undefined,
+      { spread: twoBuilds },
+    );
+  }
+
+  const manifest = await fetchFrom("/manifest.webmanifest");
+  if (served(manifest, "/manifest.webmanifest", "the manifest")) {
+    check(
+      /application\/manifest\+json/.test(type(manifest)),
+      "  the manifest has its own type",
+    );
+    check(
+      cache(manifest) === "no-cache",
+      "  the manifest is checked on each load",
+    );
+    let identity = null;
+    try {
+      identity = JSON.parse(manifest.body);
+    } catch {}
+    check(
+      identity?.id === "/" &&
+        identity?.start_url === "/" &&
+        identity?.scope === "/",
+      '  the installed app\'s id, start_url and scope are "/"',
+    );
+  }
+
+  const chunk = page.body.match(/\/assets\/[\w.-]+\.js/)?.[0];
+  check(!!chunk, "the page loads a built script");
+  if (chunk) {
+    const asset = await fetchFrom(chunk);
+    if (served(asset, chunk, "a built script"))
+      check(
+        /javascript/.test(type(asset)) &&
+          cache(asset) === "public, max-age=31536000, immutable",
+        "  built files are cached for a year",
+      );
+  }
+  const missing = await fetchFrom("/assets/missing-00000000.js");
+  check(
+    missing.status === 404,
+    "a missing file is a 404, not the page",
+    status(missing),
+  );
+  for (const path of ["/api", "/api/status"]) {
+    const api = await fetchFrom(path, visit);
+    check(
+      api.status === 404 && /json/.test(type(api)) && cache(api) === "no-store",
+      `${path} answers "not available", uncached, not the app`,
+      status(api),
+    );
+  }
+  return result(page, named, sameBuild, older || twoBuilds);
 }
 
-const page = await get("/", visit);
-for (const path of ["/", "/index.html", "/some/where"]) {
-  const answer = path === "/" ? page : await get(path, visit);
-  const h = answer.headers;
-  check(
-    answer.status === 200 && answer.body === page.body && page.body !== "",
-    `the app opens at ${path}`,
-    answer.error ?? answer.status,
-  );
-  check(
-    cache(answer) === "no-cache, no-transform",
-    "  checked on each load, and Cloudflare may not change it (no-transform)",
-    cache(answer),
-  );
-  check(
-    /default-src 'self'/.test(h["content-security-policy"] || ""),
-    "  Content-Security-Policy is set",
-  );
-  check(
-    /max-age=[1-9]/.test(h["strict-transport-security"] || ""),
-    "  Strict-Transport-Security is set",
-  );
-  check(
-    h["x-content-type-options"] === "nosniff",
-    "  X-Content-Type-Options: nosniff",
-  );
-  check(
-    h["referrer-policy"] === "no-referrer",
-    "  Referrer-Policy: no-referrer",
-  );
-  check(!h["set-cookie"], "  no cookie is set");
-}
-// Anything Cloudflare might add to the page (analytics, challenges) would
-// name another address or its own /cdn-cgi/ path.
-const added = [
-  ...page.body.matchAll(
-    /(?:src|href)=["']?(?:(?:https?:)?\/\/|\/cdn-cgi\/)[^"'\s>]+/g,
-  ),
-].map((m) => m[0]);
-check(!added.length, "nothing is added to the page", added.join(", "));
+/** The options of the command; npm must not have taken any of them. */
+export const VERIFY_OPTIONS = ["--commit", "--version", "--wait"];
 
-const sw = await get("/sw.js");
-check(
-  sw.status === 200 && /javascript/.test(type(sw)),
-  "sw.js is served as JavaScript",
-  sw.error ?? `${sw.status} ${type(sw)}`,
-);
-check(cache(sw) === "no-cache", "sw.js is never cached for long", cache(sw));
-const version = sw.body.match(/const VERSION = "([^"]+)"/)?.[1];
-check(
-  !!version && page.body.includes(`name="build" content="${version}"`),
-  "the page and sw.js are from the same build (just after a deploy, wait a minute and try again)",
-);
-
-const manifest = await get("/manifest.webmanifest");
-check(
-  /application\/manifest\+json/.test(type(manifest)),
-  "the manifest has its own type",
-  manifest.error ?? type(manifest),
-);
-check(
-  cache(manifest) === "no-cache",
-  "the manifest is checked on each load",
-  cache(manifest),
-);
-let identity = null;
-try {
-  identity = JSON.parse(manifest.body);
-} catch {}
-check(
-  identity?.id === "/" &&
-    identity?.start_url === "/" &&
-    identity?.scope === "/",
-  'the installed app\'s id, start_url and scope are "/"',
-  identity ? undefined : "not JSON",
-);
-
-const chunk = page.body.match(/\/assets\/[^"]+\.js/)?.[0];
-const asset = chunk && (await get(chunk));
-check(
-  asset?.status === 200 &&
-    /javascript/.test(type(asset)) &&
-    cache(asset) === "public, max-age=31536000, immutable",
-  "built files are cached for a year",
-  chunk ?? "no script in the page",
-);
-const missing = await get("/assets/missing-00000000.js");
-check(
-  missing.status === 404,
-  "a missing file is a 404, not the page",
-  missing.error ?? missing.status,
-);
-for (const path of ["/api", "/api/status"]) {
-  const api = await get(path, visit);
-  check(
-    api.status === 404 && /json/.test(type(api)) && cache(api) === "no-store",
-    `${path} answers "not available", uncached, not the app`,
-    api.error ?? `${api.status} ${type(api)} ${cache(api)}`,
-  );
+/** The address and options from the command line; anything else is refused. */
+export function verifyArgs(args) {
+  let address = SITE;
+  let commit;
+  let version;
+  let wait = false;
+  let named = false;
+  const value = (i, pattern, what) => {
+    if (!pattern.test(args[i] ?? ""))
+      throw new Error(`${args[i - 1]} takes ${what}.`);
+    return args[i];
+  };
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--commit" && commit === undefined)
+      commit = value(++i, /^[0-9a-f]{40}$/, "a full commit SHA");
+    else if (args[i] === "--version" && version === undefined)
+      version = value(++i, /^\d+\.\d+\.\d+$/, "a version, such as 0.1.9");
+    else if (args[i] === "--wait" && !wait) wait = true;
+    else if (!args[i].startsWith("-") && !named) {
+      address = new URL(args[i]).href;
+      named = true;
+    } else
+      throw new Error(
+        `Unknown or repeated option ${JSON.stringify(redact(args[i]))}.`,
+      );
+  }
+  return { address, commit, version, wait };
 }
 
-const live = pageInfo(page.body).version;
-console.log(`\nThe site runs version ${live ?? "(not named)"}.`);
-console.log(
-  failed
-    ? `\n${failed} check(s) failed.`
-    : "\nEverything checked is as expected.",
-);
-process.exitCode = failed ? 1 : 0;
-
-/** Tags the version that is live, when this checkout is its commit. */
-function tag() {
-  if (base.origin !== SITE)
-    return "Not tagged: only a check of the real site tags its version.";
-  if (failed) return "Not tagged: a check failed.";
+/**
+ * The tag line after a check: only a passing check of the live site tags
+ * (with `tag`, tagLive by default); anything else says why not.
+ */
+export function tagLine(address, result, tag = tagLive) {
+  if (new URL(address).origin !== SITE)
+    return {
+      line: "Not tagged: only a check of the live site tags its version.",
+    };
+  if (result.failed) return { line: "Not tagged: a check failed." };
   try {
-    return tagLive(page.body);
+    return { line: tag(result.page) };
   } catch (e) {
-    process.exitCode = 1;
-    return `FAIL could not tag: ${hideCredentials(e.message)}`;
+    return { line: `FAIL could not tag: ${e.message}`, failed: true };
   }
 }
-console.log(tag());
+
+if (
+  process.argv[1] &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  try {
+    refuseNpmFlags(process.env, VERIFY_OPTIONS);
+    const { address, commit, version, wait } = verifyArgs(
+      process.argv.slice(2),
+    );
+    const run = (signal) => verify(address, { commit, version, signal });
+    const result = wait ? await waitForCheck(run) : await run();
+    const tagged = tagLine(address, result);
+    console.log(redact(tagged.line));
+    process.exitCode = result.failed || tagged.failed ? 1 : 0;
+  } catch (e) {
+    console.error(redact(e.message));
+    process.exitCode = 1;
+  }
+}

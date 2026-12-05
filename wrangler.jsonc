@@ -1,6 +1,7 @@
 // The web app on Cloudflare: Workers static assets serving the production
-// build at https://writer.fdn.md. See docs/maintainers/deploying-web.md for what each
-// setting is for, how to deploy and how to roll back.
+// build at https://writer.fdn.md (and at https://staging.writer.fdn.md).
+// See docs/maintainers/deploying-web.md for what each setting is for, how to
+// deploy and how to roll back.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "writer",
@@ -21,10 +22,30 @@
     "html_handling": "none",
   },
   "routes": [{ "pattern": "writer.fdn.md", "custom_domain": true }],
-  // Only writer.fdn.md: no second address, which would keep a second, separate
-  // copy of people's writing in their browser.
+  // Only writer.fdn.md: no second address for the live Worker, which would
+  // keep a second, separate copy of people's writing in their browser.
   "workers_dev": false,
   "preview_urls": false,
   // No request logs are kept for the /api/* answers.
   "observability": { "enabled": false },
+  // Staging: the same build, served the same way from the same zone, for
+  // checking (npm run deploy:staging). Its own Worker and address,
+  // so its browser storage is its own too. dist-staging is dist with two more
+  // headers (scripts/staging.mjs): noindex, and a staging marker.
+  "env": {
+    "staging": {
+      "name": "writer-staging",
+      "assets": {
+        "directory": "dist-staging",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api", "/api/*"],
+        "not_found_handling": "none",
+        "html_handling": "none",
+      },
+      "routes": [{ "pattern": "staging.writer.fdn.md", "custom_domain": true }],
+      "workers_dev": false,
+      "preview_urls": false,
+      "observability": { "enabled": false },
+    },
+  },
 }

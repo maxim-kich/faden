@@ -8,3 +8,4 @@ brand/
 .wrangler/
 eslint-suppressions.json
 THIRD_PARTY_NOTICES.md
+dist-staging/

@@ -292,7 +292,7 @@ export function tagLive(html, cwd = ROOT, { remote = "origin" } = {}) {
     return `Not tagged: ${e.message}`;
   }
   if (live.version !== version || live.commit !== commit)
-    return `Not tagged: the site runs ${live.version ?? "no named version"} of commit ${live.commit ?? "none"}, and this checkout is ${version} of ${commit}. Just after a deploy, wait a minute and try again.`;
+    return `Not tagged: the site doesn't run this checkout's version ${version} of commit ${commit}. Just after a deploy, wait a minute and try again.`;
   const options = { remote, commit };
   try {
     releaseCheck(cwd, options);
@@ -304,4 +304,13 @@ export function tagLive(html, cwd = ROOT, { remote = "origin" } = {}) {
   return tagRelease(version, cwd, options) === "tagged"
     ? `Tagged web-${version} and pushed it.`
     : `web-${version} was already tagged.`;
+}
+
+/** -1, 0 or 1: how version `a` compares with `b` (major.minor.patch). */
+export function compareVersions(a, b) {
+  const parts = (v) => String(v).split(".").map(Number);
+  const [x, y] = [parts(a), parts(b)];
+  for (let i = 0; i < 3; i++)
+    if (x[i] !== y[i]) return Math.sign((x[i] || 0) - (y[i] || 0));
+  return 0;
 }

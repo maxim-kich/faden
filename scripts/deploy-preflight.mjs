@@ -1,5 +1,7 @@
 // Looks at Cloudflare before a deploy and changes nothing:
 //   npm run deploy:preflight
+// It checks both addresses, the live site's and staging's, one after the
+// other.
 // Each line is one item of the checklist in docs/maintainers/deploying-web.md:
 //   ok    as it should be
 //   STOP  something is in the way or set wrong; don't deploy, look first
@@ -10,21 +12,27 @@
 // CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID come from the environment.
 // CLOUDFLARE_SETUP_TOKEN is optional: a second token, tried when the first
 // may not read something. Tokens, IDs and Cloudflare's own error texts (which
-// can hold IDs) are never printed.
-import { readFileSync } from "node:fs";
+// can hold IDs) are never printed. CLOUDFLARE_API_BASE_URL points this
+// command (only this one, which reads and never publishes) at another API,
+// such as the tests' stand-in; npm run deploy refuses to run while it is set.
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { redact } from "./secrets.mjs";
+import { loadConfig } from "./wrangler.mjs";
 
-/** The Worker's name and the app's address, from wrangler.jsonc. */
-export function target() {
-  const file = new URL("../wrangler.jsonc", import.meta.url);
-  const config = JSON.parse(
-    readFileSync(file, "utf8")
-      .replace(/^\s*\/\/.*$/gm, "")
-      .replace(/,(\s*[}\]])/g, "$1"),
-  );
-  const host = config.routes[0].pattern;
-  return { worker: config.name, host, zone: host.replace(/^[^.]+\./, "") };
+/** The sites in wrangler.jsonc: the live one, and staging's environment. */
+export const SITES = ["live", "staging"];
+
+/**
+ * A site's Worker name, address and zone, from wrangler.jsonc: "live" (the
+ * top level) or "staging" (its environment). The zone is the last two parts
+ * of the address, so staging.writer.fdn.md is in fdn.md.
+ */
+export function target(site = "live", sites = loadConfig().sites) {
+  if (!SITES.includes(site) || !sites[site])
+    throw new Error(`There is no site "${site}".`);
+  const { worker, host, zone } = sites[site];
+  return { site, worker, host, zone };
 }
 
 /** The redirect rule the deploy guide (docs/maintainers/deploying-web.md) documents. */
@@ -133,7 +141,8 @@ const NEEDS = {
  * "unchecked") and a `text`. `deployed` is true when the address already
  * belongs to this Worker, so a deploy is an update; null when unknown.
  * `workerIsOurs`: a first deploy uploaded the Worker but couldn't attach
- * the address, so the existing Worker is this app.
+ * the address, so the existing Worker is this app. `redirectHosts`: every
+ * address with a redirect rule in the deploy guide (one per site).
  */
 export async function preflight({
   tokens,
@@ -143,6 +152,7 @@ export async function preflight({
   zone,
   api = "https://api.cloudflare.com/client/v4",
   workerIsOurs = false,
+  redirectHosts = [host],
 }) {
   const { get, list } = reader({ tokens: tokens.filter(Boolean), api });
   const results = [];
@@ -298,28 +308,36 @@ export async function preflight({
     const redirects = await attempt(() =>
       rules(at, "http_request_dynamic_redirect", NEEDS.redirects),
     );
-    const wanted = redirectRule(host);
     const squeeze = (text) => String(text).replace(/\s+/g, " ").trim();
-    // First, as the first redirect rule that matches wins.
-    const rule = redirects?.[0];
-    const value = rule?.action_parameters?.from_value;
-    if (
-      rule?.action === "redirect" &&
-      squeeze(rule.expression) === wanted.expression &&
-      squeeze(value?.target_url?.expression) === wanted.target &&
-      value.status_code === 301 &&
-      value.preserve_query_string === true
-    )
-      return add(
-        "https",
-        "ok",
-        `the first redirect rule sends ${host} to https`,
+    /** Whether `rule` is the deploy guide's rule for `name`. */
+    const documented = (rule, name) => {
+      const wanted = redirectRule(name);
+      const value = rule?.action_parameters?.from_value;
+      return (
+        rule?.action === "redirect" &&
+        squeeze(rule.expression) === wanted.expression &&
+        squeeze(value?.target_url?.expression) === wanted.target &&
+        value.status_code === 301 &&
+        value.preserve_query_string === true
       );
+    };
+    // The first redirect rule that matches wins, so the guide's rule must
+    // come before any other. The guide's rules for the other sites match
+    // only their own address, so they may come before it.
+    for (const rule of redirects ?? []) {
+      if (documented(rule, host))
+        return add(
+          "https",
+          "ok",
+          `the deploy guide's redirect rule sends ${host} to https, before any other rule`,
+        );
+      if (!redirectHosts.some((name) => documented(rule, name))) break;
+    }
     if (unread.length) throw new Unreadable(unread.join("; "));
     add(
       "https",
       "stop",
-      `nothing sends http://${host} to https: Always Use HTTPS is off, and the deploy guide's rule isn't the first redirect rule`,
+      `nothing sends http://${host} to https: Always Use HTTPS is off, and the deploy guide's rule doesn't come before every other redirect rule`,
     );
   });
 
@@ -434,13 +452,48 @@ export function credentials(env = process.env) {
   return {
     tokens: [env.CLOUDFLARE_API_TOKEN, env.CLOUDFLARE_SETUP_TOKEN],
     account: account.toLowerCase(),
-    ...(env.CLOUDFLARE_API_BASE_URL && { api: env.CLOUDFLARE_API_BASE_URL }),
   };
 }
 
+/**
+ * The sites named by the preflight's options, each exactly
+ * --worker-is-ours=<site>: a first deploy uploaded that site's Worker but
+ * couldn't attach its address. Anything else is refused, naming it.
+ */
+export function parseOurs(args) {
+  const sites = [];
+  for (const arg of args) {
+    const site = SITES.find((name) => arg === `--worker-is-ours=${name}`);
+    if (!site)
+      throw new Error(
+        `Unknown option ${JSON.stringify(redact(arg))}. The only options are ${SITES.map((name) => `--worker-is-ours=${name}`).join(" and ")}.`,
+      );
+    if (sites.includes(site)) throw new Error(`${arg} is given twice.`);
+    sites.push(site);
+  }
+  return sites;
+}
+
+/** What preflight() needs for a site, besides the credentials. */
+export function siteOptions(
+  site,
+  { workerIsOurs = false, sites = loadConfig().sites } = {},
+) {
+  return {
+    ...target(site, sites),
+    workerIsOurs,
+    redirectHosts: SITES.map((name) => target(name, sites).host),
+  };
+}
+
+/** The line above a site's checks. */
+export const heading = (site) =>
+  `${site === "live" ? "Live site" : "Staging"}, ${target(site).host}:`;
+
 const MARKS = { ok: "ok  ", stop: "STOP", unchecked: "?   " };
 export function print({ results }) {
-  for (const { state, text } of results) console.log(`${MARKS[state]} ${text}`);
+  for (const { state, text } of results)
+    console.log(redact(`${MARKS[state]} ${text}`));
 }
 
 if (
@@ -448,14 +501,21 @@ if (
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   try {
-    const report = await preflight({
-      ...credentials(),
-      ...target(),
-      workerIsOurs: process.argv.includes("--worker-is-ours"),
-    });
-    print(report);
-    const count = (state) =>
-      report.results.filter((r) => r.state === state).length;
+    const ours = parseOurs(process.argv.slice(2));
+    const results = [];
+    for (const site of SITES) {
+      const report = await preflight({
+        ...credentials(),
+        ...(process.env.CLOUDFLARE_API_BASE_URL && {
+          api: process.env.CLOUDFLARE_API_BASE_URL,
+        }),
+        ...siteOptions(site, { workerIsOurs: ours.includes(site) }),
+      });
+      console.log(`${results.length ? "\n" : ""}${heading(site)}`);
+      print(report);
+      results.push(...report.results);
+    }
+    const count = (state) => results.filter((r) => r.state === state).length;
     console.log(
       count("stop")
         ? `\n${count("stop")} STOP: don't deploy or change anything before looking.`

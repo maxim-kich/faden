@@ -1,0 +1,639 @@
+// Staging's build and settings, the deploy's options, what Wrangler is
+// given, the secrets filter, and waiting for a site after a deploy. Nothing
+// here runs Wrangler or reaches Cloudflare (tests/wrangler-target.test.js
+// runs Wrangler's dry run).
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parseOurs, target } from "../scripts/deploy-preflight.mjs";
+import { parseDeployArgs } from "../scripts/deploy-run.mjs";
+import { fileURLToPath } from "node:url";
+import {
+  addToCatchAll,
+  committedHeaders,
+  headersFor,
+  parseRules,
+} from "../scripts/headers.mjs";
+import {
+  publishArgs,
+  refuseNpmFlags,
+  WAIT,
+  waitForCheck,
+} from "../scripts/release.mjs";
+import { redact, secretValues } from "../scripts/secrets.mjs";
+import {
+  prepareStaging,
+  STAGING_HEADERS,
+  stagingHeaders,
+} from "../scripts/staging.mjs";
+import {
+  checkEvent,
+  confirmUpload,
+  loadConfig,
+  overrides,
+  refuseOverrides,
+  wranglerArgs,
+  wranglerEnv,
+  writeConfig,
+} from "../scripts/wrangler.mjs";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+
+const config = JSON.parse(
+  readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8")
+    .replace(/^\s*\/\/.*$/gm, "")
+    .replace(/,(\s*[}\]])/g, "$1"),
+);
+
+function folder(t) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "faden-staging-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+/** Every file under `dir`, with its bytes. */
+const files = (dir) =>
+  Object.fromEntries(
+    readdirSync(dir, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => {
+        const file = path.join(entry.parentPath, entry.name);
+        return [path.relative(dir, file), readFileSync(file).toString("hex")];
+      }),
+  );
+
+test("the sites are read from wrangler.jsonc", () => {
+  assert.deepEqual(target(), {
+    site: "live",
+    worker: "writer",
+    host: "writer.fdn.md",
+    zone: "fdn.md",
+  });
+  assert.deepEqual(target("staging"), {
+    site: "staging",
+    worker: "writer-staging",
+    host: "staging.writer.fdn.md",
+    zone: "fdn.md",
+  });
+  assert.throws(() => target("preview"), /no site/);
+});
+
+test("staging is served as the live site is, from its own copy of the build", () => {
+  const staging = config.env.staging;
+  assert.deepEqual(Object.keys(config.env), ["staging"]);
+  assert.deepEqual({ ...staging.assets, directory: "dist" }, config.assets);
+  assert.equal(staging.assets.directory, "dist-staging");
+  assert.deepEqual(staging.routes, [
+    { pattern: "staging.writer.fdn.md", custom_domain: true },
+  ]);
+  for (const key of ["workers_dev", "preview_urls", "observability"])
+    assert.deepEqual(staging[key], config[key], key);
+  // Main, compatibility date and everything else come from the top level.
+  assert.deepEqual(Object.keys(staging).sort(), [
+    "assets",
+    "name",
+    "observability",
+    "preview_urls",
+    "routes",
+    "workers_dev",
+  ]);
+});
+
+const PATHS = [
+  "/",
+  "/index.html",
+  "/some/where",
+  "/sw.js",
+  "/assets/index-abc123.js",
+];
+
+test("staging's headers file gives every address all of the live site's headers, and two more", () => {
+  const committed = committedHeaders();
+  const live = parseRules(committed);
+  const staging = parseRules(stagingHeaders(committed));
+  // Still one rule per path: a second "/*" would replace the first.
+  assert.deepEqual(
+    staging.map((r) => r.path),
+    live.map((r) => r.path),
+  );
+  const extra = Object.fromEntries(
+    Object.entries(STAGING_HEADERS).map(([n, v]) => [n.toLowerCase(), v]),
+  );
+  for (const path of PATHS) {
+    const want = headersFor(live, path);
+    assert.ok(want["content-security-policy"], path);
+    assert.ok(want["strict-transport-security"], path);
+    assert.ok(want["cache-control"], path);
+    assert.deepEqual(headersFor(staging, path), { ...want, ...extra }, path);
+  }
+  assert.equal(
+    headersFor(live, "/assets/index-abc123.js")["cache-control"],
+    "public, max-age=31536000, immutable",
+  );
+  assert.equal(headersFor(live, "/sw.js")["cache-control"], "no-cache");
+  // The page's own rule, which replaces the Cache-Control of "/*", is kept
+  // as it is on staging.
+  assert.equal(
+    headersFor(live, "/index.html")["cache-control"],
+    "no-cache, no-transform",
+  );
+  assert.equal(
+    headersFor(staging, "/index.html")["cache-control"],
+    "no-cache, no-transform",
+  );
+  assert.equal(
+    headersFor(staging, "/index.html")["x-robots-tag"],
+    "noindex, nofollow",
+  );
+  // The rest of the file is as it was.
+  const added = stagingHeaders(committed)
+    .split("\n")
+    .filter((line) => !committed.split("\n").includes(line));
+  assert.deepEqual(added, [
+    "  X-Robots-Tag: noindex, nofollow",
+    "  X-Faden-Site: staging",
+  ]);
+});
+
+test("headers are read as Wrangler's parser reads them", () => {
+  // A second rule for the same path replaces the first: why staging's
+  // headers go inside the "/*" rule.
+  const twice = parseRules("/*\n  A: 1\n  B: 2\n/*\n  C: 3\n");
+  assert.deepEqual(headersFor(twice, "/x"), { c: "3" });
+  // A header named twice in a rule is joined; matching rules add up; "!"
+  // removes what an earlier rule set.
+  const rules = parseRules(
+    "# note\n/*\n  A: 1\n  a: 2\n  B: x\n/assets/*\n  ! B\n  B: y\n/exact\n  C: z\n",
+  );
+  assert.deepEqual(headersFor(rules, "/"), { a: "1, 2", b: "x" });
+  assert.deepEqual(headersFor(rules, "/assets/f.js"), { a: "1, 2", b: "y" });
+  assert.deepEqual(headersFor(rules, "/exact"), { a: "1, 2", b: "x", c: "z" });
+  assert.throws(() => parseRules("/a/*/b\n  A: 1\n"), /doesn't know/);
+  assert.throws(() => parseRules("A: 1\n"), /before any path/);
+  // Only one "/*" rule can take staging's headers.
+  assert.throws(() => addToCatchAll("/x\n  A: 1\n", {}), /exactly one/);
+  assert.throws(
+    () => addToCatchAll("/*\n  A: 1\n/*\n  B: 2\n", {}),
+    /exactly one "\/\*" rule, and has 2/,
+  );
+  assert.equal(
+    addToCatchAll("/*\n  A: 1\n\n# later\n/b/*\n  B: 2\n", { X: "y" }),
+    "/*\n  A: 1\n  X: y\n\n# later\n/b/*\n  B: 2\n",
+  );
+});
+
+test("the staging build is the build, byte for byte, but for its headers file", (t) => {
+  const dir = folder(t);
+  const dist = path.join(dir, "dist");
+  const out = path.join(dir, "dist-staging");
+  mkdirSync(path.join(dist, "assets"), { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), "<p>page</p>");
+  writeFileSync(path.join(dist, "assets", "a-1.js"), Buffer.from([0, 255, 7]));
+  writeFileSync(path.join(dist, "_headers"), "/*\n  A: b\n");
+  // Whatever was left from before goes.
+  mkdirSync(out);
+  writeFileSync(path.join(out, "old.js"), "old");
+  prepareStaging(dist, out);
+  const before = files(dist);
+  const after = files(out);
+  assert.deepEqual(Object.keys(after).sort(), Object.keys(before).sort());
+  for (const file of Object.keys(before))
+    if (file !== "_headers") assert.equal(after[file], before[file], file);
+  assert.equal(
+    readFileSync(path.join(out, "_headers"), "utf8"),
+    "/*\n  A: b\n  X-Robots-Tag: noindex, nofollow\n  X-Faden-Site: staging\n",
+  );
+  // The build itself is unchanged.
+  assert.equal(
+    readFileSync(path.join(dist, "_headers"), "utf8"),
+    "/*\n  A: b\n",
+  );
+  // Without _headers, or without one "/*" rule, there is no staging build.
+  writeFileSync(path.join(dist, "_headers"), "/x\n  A: b\n");
+  assert.throws(() => prepareStaging(dist, out), /exactly one/);
+  rmSync(path.join(dist, "_headers"));
+  assert.throws(() => prepareStaging(dist, out));
+});
+
+test("the deploy's site is always named, and its option taken only exactly as written", () => {
+  assert.deepEqual(parseDeployArgs(["live"]), {
+    site: "live",
+    workerIsOurs: false,
+  });
+  assert.deepEqual(parseDeployArgs(["staging", "--worker-is-ours"]), {
+    site: "staging",
+    workerIsOurs: true,
+  });
+  // No site, or not first: refused, never taken to mean live.
+  for (const args of [[], ["--worker-is-ours"], ["Live"], ["preview"]])
+    assert.throws(
+      () => parseDeployArgs(args),
+      /The first argument names the site/,
+      args.join(" "),
+    );
+  for (const [args, says] of [
+    [["live", "staging"], /Unknown option "staging"/],
+    [["live", "--staging-only"], /Unknown option "--staging-only"/],
+    [["live", "--worker-is-ours-typo"], /Unknown option/],
+    [["live", "--worker-is-ours=live"], /Unknown option/],
+    [["live", "--worker-is-ours="], /Unknown option/],
+    [["live", "--worker-is-ours", "--worker-is-ours"], /given twice/],
+    [["live", " --worker-is-ours"], /Unknown option/],
+    [["live", "--name", "x"], /Unknown option "--name"/],
+    [["live", "--env", "staging"], /Unknown option "--env"/],
+  ])
+    assert.throws(() => parseDeployArgs(args), says, args.join(" "));
+});
+
+test("npm taking an option for itself stops a run, before anything else", () => {
+  const options = ["--worker-is-ours", "--live", "--staging"];
+  // npm run deploy --worker-is-ours: the script sees no argument at all.
+  for (const name of [
+    "npm_config_worker_is_ours",
+    "npm_config_staging",
+    "npm_config_live",
+  ])
+    assert.throws(
+      () => refuseNpmFlags({ [name]: "" }, options),
+      /as its own setting, so the script never saw it\. Put "--" before/,
+      name,
+    );
+  // npm's own settings are not options of ours.
+  refuseNpmFlags(
+    { npm_config_cache: "/x", npm_config_user_agent: "npm/9" },
+    options,
+  );
+});
+
+test("the config is read once, with its paths made absolute; an account, a compliance region or any environment but staging (reviewer's case: env.live) is refused", (t) => {
+  const { config, sites } = loadConfig();
+  assert.ok(path.isAbsolute(config.main));
+  assert.equal(config.$schema, undefined);
+  assert.equal(sites.live.assets, path.join(root, "dist"));
+  assert.equal(sites.staging.assets, path.join(root, "dist-staging"));
+  assert.deepEqual(
+    { ...sites.staging, assets: undefined },
+    { ...target("staging"), assets: undefined },
+  );
+  // The file Wrangler gets is that content, outside the checkout.
+  const written = writeConfig(config);
+  t.after(written.remove);
+  assert.ok(!written.file.startsWith(root));
+  assert.deepEqual(JSON.parse(readFileSync(written.file, "utf8")), config);
+  const dir = folder(t);
+  const bad = (change) => {
+    const copy = structuredClone(config);
+    change(copy);
+    const file = path.join(dir, "wrangler.jsonc");
+    writeFileSync(file, JSON.stringify(copy));
+    return () => loadConfig(file);
+  };
+  assert.throws(
+    bad((c) => (c.account_id = "x")),
+    /names account_id/,
+  );
+  assert.throws(
+    bad((c) => (c.env.staging.account_id = "x")),
+    /names account_id/,
+  );
+  assert.throws(
+    bad((c) => c.env.staging.routes.push({ pattern: "x.fdn.md" })),
+    /one custom-domain route/,
+  );
+  assert.throws(
+    bad((c) => (c.routes = [{ pattern: "writer.fdn.md" }])),
+    /one custom-domain route/,
+  );
+  // Reviewer's case: an env.live block, which the preflight would have
+  // taken for the live site while Wrangler read the top level.
+  assert.throws(
+    bad(
+      (c) =>
+        (c.env.live = {
+          ...structuredClone(c.env.staging),
+          name: "writer-other",
+          routes: [{ pattern: "other.fdn.md", custom_domain: true }],
+        }),
+    ),
+    /exactly one environment, "staging", and has: staging, live/,
+  );
+  assert.throws(
+    bad((c) => delete c.env.staging),
+    /and has: none/,
+  );
+  assert.throws(
+    bad((c) => (c.env.preview = c.env.staging)),
+    /exactly one environment/,
+  );
+  // A compliance region sends Wrangler to another API.
+  assert.throws(
+    bad((c) => (c.compliance_region = "fedramp_high")),
+    /names compliance_region/,
+  );
+  assert.throws(
+    bad((c) => (c.env.staging.compliance_region = "fedramp_high")),
+    /names compliance_region/,
+  );
+});
+
+test("the preflight's options are taken only exactly as written", () => {
+  assert.deepEqual(parseOurs([]), []);
+  assert.deepEqual(parseOurs(["--worker-is-ours=staging"]), ["staging"]);
+  assert.deepEqual(
+    parseOurs(["--worker-is-ours=live", "--worker-is-ours=staging"]),
+    ["live", "staging"],
+  );
+  for (const args of [
+    ["--worker-is-ours"],
+    ["--worker-is-ours=other"],
+    ["--worker-is-ours-typo=live"],
+    ["--worker-is-ours=live=extra"],
+    ["--staging-only"],
+  ])
+    assert.throws(() => parseOurs(args), /Unknown option/, args.join(" "));
+  assert.throws(
+    () => parseOurs(["--worker-is-ours=live", "--worker-is-ours=live"]),
+    /twice/,
+  );
+});
+
+test("Wrangler is told the site's environment, the config and an empty .env file on every call", () => {
+  const commit = "e".repeat(40);
+  assert.deepEqual(publishArgs("0.1.9", commit), [
+    "deploy",
+    "--tag",
+    "web-0.1.9",
+    "--message",
+    `web-0.1.9 ${commit}`,
+  ]);
+  assert.deepEqual(wranglerArgs("live", ["deploy"], "/c/wrangler.jsonc"), [
+    "deploy",
+    "--config",
+    "/c/wrangler.jsonc",
+    "--env-file",
+    os.devNull,
+  ]);
+  assert.deepEqual(wranglerArgs("staging", ["deploy"], "/c/wrangler.jsonc"), [
+    "deploy",
+    "--env",
+    "staging",
+    "--config",
+    "/c/wrangler.jsonc",
+    "--env-file",
+    os.devNull,
+  ]);
+});
+
+const TOKEN = "made-up-deploy-token-123";
+const SETUP = "made-up-setup-token-456";
+const ACCOUNT = "AbCdEf0123456789abcdef0123456789";
+const GITHUB = "ghs_madeUpGitHubToken";
+
+test("Wrangler gets only the deploy token, the account and PATH, and settings chosen here", () => {
+  const hostile = {
+    CLOUDFLARE_API_TOKEN: TOKEN,
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+    CLOUDFLARE_SETUP_TOKEN: SETUP,
+    GITHUB_TOKEN: GITHUB,
+    PATH: "/bin",
+    HOME: "/home/someone",
+    CLOUDFLARE_ENV: "staging",
+    WRANGLER_CI_OVERRIDE_NAME: "writer",
+    NODE_OPTIONS: "--require /tmp/x.js",
+    WRANGLER_OUTPUT_FILE_PATH: "/tmp/out",
+  };
+  assert.deepEqual(wranglerEnv(hostile, "/tmp/empty-home"), {
+    CLOUDFLARE_API_TOKEN: TOKEN,
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+    PATH: "/bin",
+    HOME: "/tmp/empty-home",
+    XDG_CONFIG_HOME: "/tmp/empty-home",
+    CI: "true",
+    WRANGLER_WRITE_LOGS: "false",
+    WRANGLER_SEND_METRICS: "false",
+    WRANGLER_SEND_ERROR_REPORTS: "false",
+  });
+});
+
+test("a deploy refuses to start while a variable would change Wrangler's target", () => {
+  for (const name of [
+    "CLOUDFLARE_ENV",
+    "WRANGLER_CI_OVERRIDE_NAME",
+    "WRANGLER_CI_MATCH_TAG",
+    "WRANGLER_CI_GENERATE_PREVIEW_ALIAS",
+    "WORKERS_CI_BRANCH",
+    "CLOUDFLARE_API_KEY",
+    "CLOUDFLARE_EMAIL",
+    "CLOUDFLARE_AUTH_PROFILE",
+    "CLOUDFLARE_COMPLIANCE_REGION",
+    "WRANGLER_API_ENVIRONMENT",
+    "CLOUDFLARE_API_HEADERS",
+    "WRANGLER_OUTPUT_FILE_PATH",
+    "WRANGLER_LOG_PATH",
+    "WRANGLER_SOMETHING_NEW",
+    "CF_ANYTHING",
+    "OPEN_NEXT_DEPLOY",
+    "NODE_OPTIONS",
+    "XDG_CONFIG_HOME",
+  ]) {
+    assert.deepEqual(overrides({ [name]: "x" }), [name]);
+    assert.throws(
+      () => refuseOverrides({ CLOUDFLARE_API_TOKEN: TOKEN, [name]: "x" }),
+      new RegExp(`would change what Wrangler publishes, or where: ${name}\\.`),
+    );
+  }
+  // These change nothing; an empty variable counts as unset.
+  assert.deepEqual(
+    overrides({
+      CLOUDFLARE_API_TOKEN: TOKEN,
+      CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+      CLOUDFLARE_SETUP_TOKEN: SETUP,
+      WRANGLER_SEND_METRICS: "false",
+      CLOUDFLARE_ENV: "",
+      GITHUB_TOKEN: GITHUB,
+      PATH: "/bin",
+    }),
+    [],
+  );
+  // Another API for the preflight than Wrangler's is refused, whatever it
+  // is: the tests give the deploy its API as a parameter instead.
+  for (const api of ["http://127.0.0.1:9999", "https://api.example.com"])
+    assert.deepEqual(overrides({ CLOUDFLARE_API_BASE_URL: api }), [
+      "CLOUDFLARE_API_BASE_URL",
+    ]);
+});
+
+test("Wrangler's deploy event must name the Worker the preflight checked", () => {
+  const event = (worker_name, wrangler_environment, overridden = false) => ({
+    type: "deploy",
+    worker_name,
+    wrangler_environment,
+    worker_name_overridden: overridden,
+  });
+  checkEvent(event("writer", undefined), "live", "writer");
+  checkEvent(event("writer-staging", "staging"), "staging", "writer-staging");
+  for (const [given, site, worker] of [
+    [event("writer", undefined), "staging", "writer-staging"],
+    [event("writer-staging", "staging"), "live", "writer"],
+    [event("writer", "staging"), "staging", "writer-staging"],
+    [event("writer", undefined, true), "live", "writer"],
+    [null, "live", "writer"],
+  ]) {
+    assert.throws(
+      () => checkEvent(given, site, worker),
+      /Nothing was uploaded/,
+      JSON.stringify(given),
+    );
+    // After a real upload, it can't say that.
+    assert.throws(
+      () => confirmUpload(given, site, worker),
+      (e) =>
+        /couldn't be confirmed: a publish may have happened/.test(e.message) &&
+        !/Nothing was uploaded/.test(e.message),
+    );
+  }
+  confirmUpload(event("writer", undefined), "live", "writer");
+  // A Worker name that isn't one is never printed.
+  assert.throws(
+    () => checkEvent(event("x\nToken: abc", undefined), "live", "writer"),
+    /names the Worker \(not said\)/,
+  );
+});
+
+test("no token, account ID or other 32-character ID is printed, however it is split", () => {
+  const env = {
+    CLOUDFLARE_API_TOKEN: TOKEN,
+    CLOUDFLARE_SETUP_TOKEN: SETUP,
+    CLOUDFLARE_ACCOUNT_ID: ACCOUNT,
+    GITHUB_TOKEN: GITHUB,
+  };
+  const secrets = secretValues(env);
+  assert.deepEqual(secrets.sort(), [ACCOUNT, GITHUB, SETUP, TOKEN].sort());
+  const text = `account ${ACCOUNT.toLowerCase()} token ${TOKEN} setup ${SETUP} gh ${GITHUB} zone ${"f".repeat(32)} https://user:pw@example.com/x`;
+  const out = redact(text, secrets);
+  for (const secret of [
+    ACCOUNT,
+    ACCOUNT.toLowerCase(),
+    TOKEN,
+    SETUP,
+    GITHUB,
+    "f".repeat(32),
+    "user:pw",
+  ])
+    assert.ok(!out.includes(secret), out);
+  // Split across lines, wrapped with indentation, or coloured.
+  for (const split of [
+    `${TOKEN.slice(0, 9)}\n${TOKEN.slice(9)}`,
+    `${TOKEN.slice(0, 5)}\r\n    ${TOKEN.slice(5)}`,
+    `${TOKEN.slice(0, 3)}\x1b[33m${TOKEN.slice(3)}\x1b[0m`,
+    `${ACCOUNT.slice(0, 16)}\n${ACCOUNT.slice(16)}`,
+  ]) {
+    const hidden = redact(`before ${split} after`, secrets);
+    assert.match(hidden, /^before \[hidden\]/, JSON.stringify(split));
+    assert.ok(!hidden.includes(TOKEN.slice(5)));
+  }
+  // An error, with its message and stack.
+  const error = new Error(`Failed for account ${ACCOUNT} with ${TOKEN}`);
+  const shown = redact(error, secrets);
+  assert.match(shown, /^Error: Failed for account \[hidden\] with \[hidden\]/);
+  assert.ok(!shown.includes(TOKEN) && !shown.includes(ACCOUNT));
+  // Commits and Worker version IDs stay readable.
+  const commit = "a".repeat(40);
+  const id = "0123abcd-4567-89ab-cdef-0123456789ab";
+  assert.equal(redact(`${commit} ${id}`, secrets), `${commit} ${id}`);
+  assert.deepEqual(secretValues({ CLOUDFLARE_API_TOKEN: "" }), []);
+});
+
+test("reviewer's case: a secret split by an escaped line break, as in a JSON string, is taken out too", () => {
+  const secrets = [TOKEN, ACCOUNT];
+  // Real white space, which JSON.stringify writes as \n, \r, \t.
+  for (const gap of ["\n", "\r\n", "\t", "\n  "]) {
+    const json = JSON.stringify({
+      message: `auth ${TOKEN.slice(0, 6)}${gap}${TOKEN.slice(6)} for ${ACCOUNT.slice(0, 10)}${gap}${ACCOUNT.slice(10)}`,
+    });
+    assert.ok(!/\s/.test(json.slice(1, -1).replace(/ /g, "")), "escaped");
+    assert.equal(
+      redact(json, secrets),
+      JSON.stringify({ message: "auth [hidden] for [hidden]" }),
+      JSON.stringify(gap),
+    );
+  }
+  // Escaped by hand as \u000a.
+  assert.equal(
+    redact(`"${TOKEN.slice(0, 4)}\\u000a${TOKEN.slice(4)}"`, secrets),
+    '"[hidden]"',
+  );
+  // A JSON.stringify'd split token (a real line break becomes \n).
+  const quoted = JSON.stringify(`${TOKEN.slice(0, 9)}\n${TOKEN.slice(9)}`);
+  assert.equal(redact(quoted, secrets), '"[hidden]"');
+});
+
+test("a site is checked again only while a deploy still spreads, for at most WAIT.limit, the checks' own time included", async () => {
+  assert.deepEqual(WAIT, { limit: 300000, every: 30000 });
+  let clock = 0;
+  const slept = [];
+  const options = {
+    now: () => clock,
+    sleep: async (ms) => {
+      slept.push(ms);
+      clock += ms;
+    },
+    log: () => {},
+  };
+  /** Answers in turn; each check takes `takes` ms of the clock. */
+  const answers = (list, takes = 0) => {
+    const left = [...list];
+    return async () => {
+      clock += takes;
+      return left.shift();
+    };
+  };
+  const spreading = { failed: 1, waiting: true };
+  const broken = { failed: 1, waiting: false };
+  const fine = { failed: 0, waiting: false };
+  assert.equal((await waitForCheck(answers([fine]), options)).ok, true);
+  assert.deepEqual(slept, []);
+  const later = await waitForCheck(
+    answers([spreading, spreading, fine]),
+    options,
+  );
+  assert.equal(later.ok, true);
+  assert.deepEqual(slept, [30000, 30000]);
+  // A real failure ends it at once.
+  slept.length = 0;
+  assert.equal(
+    (await waitForCheck(answers([spreading, broken, fine]), options)).ok,
+    false,
+  );
+  assert.deepEqual(slept, [30000]);
+  // Never done spreading: the limit counts the waits...
+  clock = 0;
+  slept.length = 0;
+  const never = await waitForCheck(async () => spreading, options);
+  assert.equal(never.ok, false);
+  assert.equal(slept.length, 9);
+  assert.ok(clock <= WAIT.limit);
+  // ...and the checks' own time: 40 s checks leave room for fewer tries.
+  clock = 0;
+  slept.length = 0;
+  const slow = await waitForCheck(
+    answers(Array(20).fill(spreading), 40000),
+    options,
+  );
+  assert.equal(slow.ok, false);
+  assert.equal(slept.length, 4);
+  // A check still running at the limit fails; it isn't waited for.
+  const hung = await waitForCheck(() => new Promise(() => {}), {
+    limit: 50,
+    log: () => {},
+  });
+  assert.deepEqual([hung.ok, hung.late], [false, true]);
+});

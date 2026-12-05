@@ -2,7 +2,9 @@
 
 The web app is served by Cloudflare at https://writer.fdn.md, as static
 files with a small Worker. Cloudflare serves the built files and nothing
-else: no accounts and no data on a server.
+else: no accounts and no data on a server. A second site,
+https://staging.writer.fdn.md, can serve the same build for checking (see
+[Staging](#staging)).
 
 ## What runs where
 
@@ -18,6 +20,7 @@ else: no accounts and no data on a server.
 | Setting                                     | Why                                                                                                                  |
 | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | `routes`: `writer.fdn.md`, `custom_domain`  | The app's one address.                                                                                               |
+| `env.staging`                               | Staging: Worker `writer-staging` at `staging.writer.fdn.md`, otherwise the same settings. See [Staging](#staging).   |
 | `workers_dev: false`, `preview_urls: false` | No second address. Browser storage belongs to an address, so a second one would hold a separate copy of the writing. |
 | `html_handling: "none"`                     | Files keep their names. The offline worker stores `/index.html`, which must not redirect to `/`.                     |
 | `not_found_handling: "none"`                | Addresses with no file go to `cloudflare/worker.js`.                                                                 |
@@ -27,20 +30,38 @@ else: no accounts and no data on a server.
 **The address never changes.** Browser storage belongs to an address, so
 moving the app, or adding a second address, would leave people's writing
 behind. For the same reason the installed app's `id`, `start_url` and
-`scope` in `public/manifest.webmanifest` stay as they are.
+`scope` in `public/manifest.webmanifest` stay as they are. Staging is a
+second address on purpose, for checking only: what is written there stays
+there, apart from the live site's.
 
 ## Commands
 
 ```sh
 npm run preview:cloudflare   # build, then serve it as Cloudflare will, at http://localhost:8787
-npm run deploy:dry-run       # build, then show what would be uploaded (no account needed)
-npm run deploy:preflight     # look for anything in the way on Cloudflare; changes nothing
-npm run deploy               # build, check the way is clear, and publish
-npm run deploy:verify        # check the live site from outside, then tag its version
+npm run deploy:dry-run       # build, then show what would be uploaded to the live site (no account needed; takes no options)
+npm run deploy:preflight     # look for anything in the way on Cloudflare, for both sites; changes nothing
+npm run deploy               # check the way is clear, build, and publish to the live site
+npm run deploy:staging       # the same to staging, then check it; the live site isn't touched
+npm run deploy:verify        # check the live site from outside; if it passes, tag its version and push the tag
+npm run deploy:verify -- https://staging.writer.fdn.md   # check staging; tags nothing
 ```
 
-`npm run deploy:verify -- http://localhost:8787` runs the same checks
-against the preview. `tests/browser/cloudflare.spec.ts` checks headers,
+Options go after `--`, as in `npm run deploy -- --worker-is-ours`. Without
+it npm takes them as its own settings and the script never sees them; the
+deploy and the check notice that and stop.
+
+`npm run deploy:verify` with no address checks the live site. It tags that
+commit `web-<version>` and pushes the tag only when every check passes, the
+site runs this checkout's commit and version, and the checkout is clean and
+on `main`'s own line. Given any other address, such as
+staging or `http://localhost:8787` for the preview, it runs the same checks
+and tags nothing. `--commit <sha>` and `--version <x.y.z>` add checks that
+the site runs that commit and version; `--wait` keeps trying while a deploy
+is still spreading (see [Deploying](#deploying)). Among the checks: every
+header `public/_headers` gives the page, `sw.js`, the manifest and a built
+file must arrive as written there. A failed line names the check and the
+header, never the value the server sent.
+`tests/browser/cloudflare.spec.ts` checks headers,
 caching, `/api/*`, the editors and export under the Content-Security-Policy,
 offline use and the update notice against Cloudflare's local preview.
 
@@ -58,20 +79,48 @@ deploy runs from a maintainer's computer (see
 From a maintainer's computer, set the values in the environment for the one
 command. None of them ever goes in the repository.
 
-`npm run deploy`:
+`npm run deploy` (and `npm run deploy:staging`, which differs only in the
+site):
 
 - deploys only a clean checkout of a commit on `main`'s own line, with full
   history, and fetches `main` first;
 - refuses while `FADEN_FLAGS` is set, which would change the feature flags
   for everyone;
-- runs the preflight first, and uploads nothing unless the way is clear.
-  Always deploy with it, never with `wrangler deploy` directly: Wrangler
-  replaces a Worker, domain or DNS record in its way without asking.
+- runs the preflight first, and builds and uploads nothing unless the way
+  is clear. Always deploy with it, never with `wrangler deploy` directly.
+  When its output isn't a terminal, as in the workflow and here, Wrangler
+  answers its own questions with yes: it takes over a custom domain or a
+  DNS record that is in its way without asking. The preflight is what asks
+  instead: nothing is uploaded unless the address is free or already this
+  Worker's.
 
-Then run `npm run deploy:verify`. It prints the version the site runs and,
-when every check passes and the site runs this checkout's commit, tags that
-commit `web-<version>` and pushes the tag. Just after a deploy the site may
-still answer with the old version: wait a minute and run it again.
+Then check the live site:
+`npm run deploy:verify -- https://writer.fdn.md --commit <sha> --version <x.y.z> --wait`,
+with the commit and version just deployed, from that same clean checkout of
+`main`, as the workflow does. It prints the version the site runs and tags
+that commit `web-<version>` and pushes the tag only when every check
+passes and the site runs this checkout's commit and version. Just after a
+deploy the site may still serve the old version: with `--wait` it checks
+again every 30 seconds, for 5 minutes at most; a check still running then
+is stopped, its requests aborted, and counts as failed. It tries again
+only when every check has run and the only failures are ones a deploy
+still spreading explains: the site serves a whole, older build (answering
+200, with a build stamp as the build writes it, and no newer version), or
+its page and `sw.js` come from two such builds. Any other failure ends it
+at once.
+
+What Wrangler is given is decided by `scripts/wrangler.mjs`, not by the
+environment it runs in: it gets only the deploy token, the account and
+`PATH`, never reads a `.env` file, and writes no log file. The deploy reads
+`wrangler.jsonc` once, accepts only the live site at its top level and
+staging in `env.staging` (no other environment, no `account_id`, no
+`compliance_region`), and writes that reading to the one file the dry run
+and the upload both use, after checking the file against what the
+preflight approved. It refuses to start while a variable such as `CLOUDFLARE_ENV`,
+`WRANGLER_CI_OVERRIDE_NAME` or `CLOUDFLARE_API_BASE_URL` is set, since those
+change which Worker Wrangler publishes to, or which Cloudflare the
+preflight reads. Before uploading, a dry run must name the Worker the
+preflight checked.
 
 Wrangler is pinned to one exact version, which runs with the token. Before
 changing it, choose a release that is at least two weeks old.
@@ -87,6 +136,42 @@ page names it, and the commit it was built from.
   branch's commits don't count) since `web-version.txt` last changed. For the
   starting `0.1`, it counts them from the beginning of the history. The same
   commit always has the same version.
+
+## Staging
+
+https://staging.writer.fdn.md is the `staging` environment in
+`wrangler.jsonc`: its own Worker, `writer-staging`, attached as a custom
+domain in the same zone as the live site and served the same way. So the
+zone's settings, and anything Cloudflare adds at the edge for the zone,
+apply to staging as well, and its check can find them before the live site
+changes. A `workers.dev` or preview address wouldn't show that. Rules
+written for one address (redirect rules, Page Rules, cache rules) can still
+differ between the two, which is why the preflight checks each address.
+
+- **Publishing to it.** `npm run deploy:staging` runs the preflight for
+  staging, builds, publishes to it, and checks it. The live site isn't
+  touched, and nothing is tagged. The live site's own deploys don't go
+  through staging yet.
+- **Checking it.** `npm run deploy:verify -- https://staging.writer.fdn.md`.
+- **The same build.** The deploy copies `dist/` to `dist-staging/` and adds
+  two headers inside the `/*` rule of its `_headers` (`scripts/staging.mjs`).
+  Every other file is the same, byte for byte. (A second `/*` rule would
+  replace the first, and staging would lose the Content-Security-Policy and
+  the rest.)
+- **Two more headers**, and nothing else different: `X-Robots-Tag` with
+  `noindex, nofollow`, so search engines leave it out, and `X-Faden-Site`
+  with `staging`, so anyone looking at the headers can tell. The check
+  makes sure that staging sends both, with every header `_headers` gives
+  the page, `sw.js`, the manifest and a built file, and that no other
+  address sends either.
+- **Its own storage.** It is another address, so its browser storage, offline
+  worker and installed app are its own. It holds whatever build was
+  published there last.
+- **Its own certificate.** Cloudflare's free Universal SSL covers `fdn.md`
+  and one level below it. Attaching a Worker custom domain makes an Advanced
+  Certificate for that name, also two levels down, with no Advanced
+  Certificate Manager subscription
+  ([Cloudflare's documentation](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)).
 
 ## How updates reach people
 
@@ -125,7 +210,8 @@ someone's saved writing says so, and never writes over it.
 
 ## Setting up an account
 
-What a new Cloudflare account and domain need before the first deploy:
+What a new Cloudflare account and domain need before the first deploy. For
+staging, which comes second, see [Setting up staging](#setting-up-staging).
 
 1. **The domain** in the account, active. The free plan is enough.
 2. **Tokens**, each with an expiry date, and limited to this account or
@@ -134,16 +220,23 @@ What a new Cloudflare account and domain need before the first deploy:
      enough for later deploys. The first deploy also attaches the custom
      domain, which needs **Zone · Workers Routes · Edit** for the zone as
      well: add it for the first deploy, and remove it afterwards.
-   - A **setup token** for the zone, used only by the preflight, never by
-     Wrangler (`CLOUDFLARE_SETUP_TOKEN`; `npm run deploy` removes it from
-     Wrangler's environment). It reads the zone's settings, DNS records,
-     routes and rules, and can change the settings below. Revoke it after
-     the first deploy has been verified.
+   - A **setup token**, used only by the preflight, never by Wrangler
+     (`CLOUDFLARE_SETUP_TOKEN`; `npm run deploy` keeps it from Wrangler).
+     For the zone: **Zone · Read**, **DNS · Read**, **Workers Routes ·
+     Read**, **Zone Settings · Edit**, **Bot Management · Edit**, **Single
+     Redirect · Edit**, **Cache Rules · Read** and **Page Rules · Read**
+     (the Edit ones for the settings below). For the account: **Cloudflare
+     Pages · Read** and **Account Settings · Read** (for Web Analytics).
+     Revoke it after the first deploy has been verified.
 
-   `npm run deploy:preflight` names any permission it misses.
+   With these two tokens the preflight can check everything, and shows no
+   `?`. `npm run deploy:preflight` names any permission it misses.
 
-3. **http to https before the first deploy**, with Always Use HTTPS or a
-   redirect rule: the browser keeps writing from the two apart.
+3. **http to https before the first deploy**, with Always Use HTTPS, or the
+   redirect rules for both addresses, the live site's and staging's (see
+   [Making the changes through the API](#making-the-changes-through-the-api)):
+   the browser keeps writing from the two apart, and the preflight in step
+   5 checks both addresses.
 4. **Settings that would add cookies or scripts, or delay updates, off**:
    Bot Fight Mode, Rocket Loader, Email Address Obfuscation and Web
    Analytics; Browser Cache TTL set to respect existing headers; no cache
@@ -153,11 +246,41 @@ What a new Cloudflare account and domain need before the first deploy:
    couldn't check). Go on only with no `STOP`, and with every `?` checked by
    hand. Nothing in the way means: no Worker or Pages project with the
    Worker's name or address, no DNS record for the address, and no Workers
-   route that matches it.
+   route that matches it. It checks the live site and staging, one after
+   the other.
 6. **Deploy**, then **verify**. If the Worker was uploaded but its address
    couldn't be attached, the next try stops at the Worker name; once you are
    sure that Worker came from this deploy, use
    `npm run deploy -- --worker-is-ours`.
+
+### Setting up staging
+
+Once, from a maintainer's computer, after the live site is set up:
+
+1. **A setup token**, made as in step 2 of
+   [Setting up an account](#setting-up-an-account), with an expiry date.
+   The one from the live site's set-up was revoked after it.
+2. **http to https.** Nothing to do while Always Use HTTPS is on, or if
+   staging's redirect rule was added in step 3 of
+   [Setting up an account](#setting-up-an-account). Otherwise add it now
+   (see [Making the changes through the API](#making-the-changes-through-the-api)).
+3. **Nothing in the way.** `npm run deploy:preflight`, with the deploy token
+   and the setup token, shows no `STOP` and no `?` for
+   `staging.writer.fdn.md`: no Worker named `writer-staging`; no DNS record,
+   Workers route or Pages project for the address; and http sent to https.
+4. **The deploy token** gets **Zone · Workers Routes · Edit** for `fdn.md`
+   for now: attaching a custom domain needs it, as on the first deploy.
+5. `npm run deploy:staging`, with both tokens. It creates `writer-staging`,
+   attaches the address (Cloudflare adds its DNS record and certificate),
+   and checks it. If the Worker was uploaded but its address couldn't be
+   attached, try again with `npm run deploy:staging -- --worker-is-ours`
+   once you are sure that Worker came from this deploy.
+6. **The certificate**: SSL/TLS → Edge Certificates lists one for
+   `staging.writer.fdn.md`. If the zone has CAA records, they must allow
+   Cloudflare's certificate authorities.
+7. **Take back what was only for set-up**: remove Workers Routes · Edit from
+   the deploy token, and revoke the setup token. From then on the deploy
+   token alone is enough for staging too.
 
 ### Making the changes through the API
 
@@ -178,8 +301,8 @@ PUT   /zones/{zone_id}/bot_management               {"fight_mode": false, "enabl
 `0` means "Respect Existing Headers". Compare `GET /zones/{zone_id}/bot_management`
 before and after the last one.
 
-Without Always Use HTTPS, this redirect rule sends http to https. The
-preflight looks for exactly this rule:
+Without Always Use HTTPS, this redirect rule sends http to https for the
+live site. The preflight looks for exactly this rule:
 
 ```json
 {
@@ -199,7 +322,30 @@ preflight looks for exactly this rule:
 }
 ```
 
-First ask whether the zone has redirect rules:
+Staging's rule, the same with its own address:
+
+```json
+{
+  "ref": "writer_staging_https",
+  "description": "staging.writer.fdn.md: http to https",
+  "expression": "(http.request.full_uri wildcard r\"http://staging.writer.fdn.md/*\")",
+  "action": "redirect",
+  "action_parameters": {
+    "from_value": {
+      "target_url": {
+        "expression": "wildcard_replace(http.request.full_uri, r\"http://staging.writer.fdn.md/*\", r\"https://staging.writer.fdn.md/${1}\")"
+      },
+      "status_code": 301,
+      "preserve_query_string": true
+    }
+  }
+}
+```
+
+The first redirect rule that matches wins, so the two rules must come before
+any other. Between themselves the order doesn't matter, as each matches only
+its own address, so adding either one in first place is always right. First
+ask whether the zone has redirect rules:
 `GET /zones/{zone_id}/rulesets/phases/http_request_dynamic_redirect/entrypoint`.
 
 - **It has a list (200):** add the rule in first place, with the `id` from
