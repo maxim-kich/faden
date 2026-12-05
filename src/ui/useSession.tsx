@@ -1,19 +1,20 @@
 import { useState } from "react";
-import { createSession } from "../core/session";
+import { createSession, type SessionPorts } from "../core/session";
 import { trackWriting } from "../goals";
 import type { Workspace } from "../types";
 
 /**
  * The workspace state, with every change passed through `trackWriting` so
  * words written are counted whichever way an edit arrives. The session holds
- * the newest workspace; React state mirrors it for rendering.
+ * the newest workspace and saves it with `save`; React state mirrors it for
+ * rendering.
  */
-export function useSession() {
+export function useSession(save: SessionPorts["save"]) {
   const [workspace, show] = useState<Workspace | null>(null);
   // Made once, and told to show every change from its first one on. React
   // may call this twice in development; the extra session is never used.
   const [session] = useState(() => {
-    const made = createSession({ track: trackWriting });
+    const made = createSession({ track: trackWriting, save });
     made.subscribe(() => show(made.get()));
     return made;
   });
@@ -22,5 +23,5 @@ export function useSession() {
       return session.get();
     },
   }));
-  return [workspace, session.set, latest] as const;
+  return [workspace, session.set, latest, session] as const;
 }

@@ -331,10 +331,21 @@ export default [
   [/^src\/WritingGoals\.tsx$/, [...GOALS, ...CORE]],
   // The newest workspace and the hook App.tsx holds it with: every change
   // to the writing passes through it and is counted for goals; opening and
-  // switching files, export and replace read it. Saving moves here later.
+  // switching files, export and replace read it. It saves the writing too:
+  // the save queue, restore copies, two tabs, and closing the desktop app.
   [
     /^src\/core\/session\.ts$|^src\/ui\/useSession\.tsx$/,
-    [...GOALS, ...CORE, "export", "offline", "replace", "settings", "storage"],
+    [
+      ...GOALS,
+      ...CORE,
+      "export",
+      "offline",
+      "replace",
+      "settings",
+      "storage",
+      "two-tabs",
+    ],
+    desktop,
   ],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
 
