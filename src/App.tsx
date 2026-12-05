@@ -75,10 +75,8 @@ import { sourceOnlyReason } from "./markdownPolicy";
 import { countWords } from "./wordCount";
 import { ReorderItems, useTreeReorder } from "./treeReorder";
 import { allFolders, parentOf, treeChildren, treeDocs } from "./treeOrder";
-import WritingGoals, {
-  useTrackedWorkspace,
-  WritingStats,
-} from "./WritingGoals";
+import WritingGoals, { WritingStats } from "./WritingGoals";
+import { useSession } from "./ui/useSession";
 import {
   restoredGoals,
   skipCounting,
@@ -219,7 +217,7 @@ const NEWER_SAVED =
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
 export default function App() {
-  const [workspace, setWorkspace, latest] = useTrackedWorkspace();
+  const [workspace, setWorkspace, latest] = useSession();
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState(
     safeMode

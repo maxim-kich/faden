@@ -321,6 +321,13 @@ export default [
   [/^src\/useWritingFocus\.tsx$/, [...FOCUS, ...CORE]],
   [/^src\/workspace\.ts$/, ALL],
   [/^src\/WritingGoals\.tsx$/, [...GOALS, ...CORE]],
+  // The newest workspace and the hook App.tsx holds it with: every change
+  // to the writing passes through it and is counted for goals; opening and
+  // switching files, export and replace read it. Saving moves here later.
+  [
+    /^src\/core\/session\.ts$|^src\/ui\/useSession\.tsx$/,
+    [...GOALS, ...CORE, "export", "offline", "replace", "settings", "storage"],
+  ],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
 
   [/^tests\/[^/]+\.(test\.)?js$/, NONE],

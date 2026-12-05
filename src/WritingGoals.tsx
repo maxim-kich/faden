@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type SetStateAction,
-} from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ChartNoAxesColumn, Target } from "lucide-react";
 import {
   dayKey,
@@ -20,7 +13,6 @@ import {
   streak,
   targetProgress,
   todayWords,
-  trackWriting,
   type GoalTarget,
   type WritingGoals as Goals,
 } from "./goals";
@@ -39,28 +31,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import "./goals.css";
-
-/**
- * The workspace state, with every change passed through `trackWriting` so
- * words written are counted whichever way an edit arrives.
- */
-export function useTrackedWorkspace() {
-  const [workspace, show] = useState<Workspace | null>(null);
-  // Every change is made here, at once and only once, then shown: what saves
-  // or checks the writing sees a change before the page has rendered it.
-  const latest = useRef(workspace);
-  const setWorkspace = useCallback(
-    (action: SetStateAction<Workspace | null>) => {
-      latest.current = trackWriting(
-        latest.current,
-        typeof action === "function" ? action(latest.current) : action,
-      );
-      show(latest.current);
-    },
-    [],
-  );
-  return [workspace, setWorkspace, latest] as const;
-}
 
 /** Re-renders at local midnight, so today rolls over on an open app. */
 function useToday() {
