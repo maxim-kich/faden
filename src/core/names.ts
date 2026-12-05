@@ -42,3 +42,22 @@ export function collision(docs: WritingDoc[], candidate: WritingDoc) {
       documentPath(d).toLowerCase() === documentPath(candidate).toLowerCase(),
   );
 }
+/** Makes a new document, as `makeDoc` in workspace.ts does. */
+export type MakeDoc = (
+  title?: string,
+  folder?: string,
+  markdown?: string,
+) => WritingDoc;
+/** `title`, or "title 2", "title 3"… if a file in `folder` has it. */
+export function uniqueTitle(
+  docs: WritingDoc[],
+  title: string,
+  folder: string,
+  makeDoc: MakeDoc,
+) {
+  let next = title,
+    count = 2;
+  while (collision(docs, { ...makeDoc(next, folder), id: "candidate" }))
+    next = `${title} ${count++}`;
+  return next;
+}

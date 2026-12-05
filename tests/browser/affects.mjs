@@ -159,11 +159,12 @@ export default [
     /^src\/(commentAnchors|commentMark|commentTracking|conversations)\.ts$/,
     ALL,
   ],
-  // Names and paths: the file tree on every render; new, renamed, moved,
-  // forked and imported files and folders. The extra specs make, fork or
-  // import files.
+  // Names, paths and file edits: the file tree on every render; new,
+  // renamed, moved, deleted, forked and imported files and folders, and the
+  // links and versions a rename or move rewrites. The extra specs make, fork
+  // or import files.
   [
-    /^src\/core\/names\.ts$/,
+    /^src\/core\/(files|names)\.ts$/,
     [
       ...TREE,
       ...CORE,

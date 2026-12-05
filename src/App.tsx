@@ -40,7 +40,6 @@ import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
-import { carriedComments } from "./commentAnchors";
 import { useLeaving } from "./useLeaving";
 import {
   findVersion,
@@ -84,13 +83,7 @@ import {
 import { sourceOnlyReason } from "./markdownPolicy";
 import { countWords } from "./wordCount";
 import { ReorderItems, useTreeReorder } from "./treeReorder";
-import {
-  allFolders,
-  moveFolderOrder,
-  parentOf,
-  treeChildren,
-  treeDocs,
-} from "./treeOrder";
+import { allFolders, parentOf, treeChildren, treeDocs } from "./treeOrder";
 import WritingGoals, {
   useTrackedWorkspace,
   WritingStats,
@@ -113,16 +106,24 @@ import {
   incomingLinks,
   relativeDocumentLink,
   resolveDocumentLink,
-  rewriteDocumentLinks,
 } from "./documentLinks";
 import {
-  collision,
   folderName,
-  folderPathsOf,
   inFolder,
+  uniqueTitle,
   validFolder,
   validTitle,
 } from "./core/names";
+import {
+  addFile,
+  addFolder,
+  addImported as addImportedTo,
+  deleteFile,
+  deleteFolder,
+  patchDoc,
+  planMoveFolder,
+  planRename,
+} from "./core/files";
 import type { Block, Revision, Workspace, WritingDoc } from "./types";
 import type { ExportScope } from "./export/manuscript";
 import { Button } from "@/components/ui/button";
@@ -985,18 +986,7 @@ export default function App() {
     setLinkActionsDismissed(false);
   }, [format?.link]);
   const patch = (id: string, update: (d: WritingDoc) => WritingDoc) =>
-    setWorkspace((w) => {
-      if (!w) return w;
-      let history = false;
-      const docs = w.docs.map((d) => {
-        if (d.id !== id) return d;
-        const next = update(d);
-        history = next.revisions !== d.revisions;
-        return next;
-      });
-      // Keep each document's history within its safety cap.
-      return history ? limitHistory({ ...w, docs }) : { ...w, docs };
-    });
+    setWorkspace((w) => (w ? patchDoc(w, id, update) : w));
   /** The versions a document would keep if given `revisions` now. */
   const settleRevisions = (id: string, revisions: Revision[]) =>
     latest.current
@@ -1075,13 +1065,6 @@ export default function App() {
       revisions: autosaveRevisions(old, markdown),
     }));
   }
-  function uniqueTitle(docs: WritingDoc[], title: string, folder: string) {
-    let next = title,
-      count = 2;
-    while (collision(docs, { ...makeDoc(next, folder), id: "candidate" }))
-      next = `${title} ${count++}`;
-    return next;
-  }
   function newFile(
     folder = "",
     title = "Untitled",
@@ -1091,22 +1074,12 @@ export default function App() {
     if (!workspace) return;
     // A file made here has no "original" from outside Faden.
     const { originalMarkdown: _, ...made } = makeDoc(
-      uniqueTitle(workspace.docs, title, folder),
+      uniqueTitle(workspace.docs, title, folder, makeDoc),
       folder,
       markdown,
     );
     const d = revisions?.length ? { ...made, revisions } : made;
-    setWorkspace((w) => {
-      if (!w) return w;
-      const next = {
-        ...w,
-        docs: [...w.docs, d],
-        folders: [...new Set([...w.folders, ...folderPathsOf(folder)])],
-        activeId: d.id,
-      };
-      // A fork's copied history has the same safety cap.
-      return revisions?.length ? limitHistory(next) : next;
-    });
+    setWorkspace((w) => (w ? addFile(w, d, folder, revisions) : w));
     setTitleDraft(d.title);
     setEditor(null);
     setSource(null);
@@ -1118,36 +1091,15 @@ export default function App() {
   }
   function renameDocument(id: string, title: string, folder?: string) {
     if (!workspace) return false;
-    const before = workspace.docs.find((d) => d.id === id);
-    if (!before) return false;
-    const after = {
-      ...before,
-      title: title.trim().replace(/\.md$/i, ""),
-      folder: folder ?? before.folder,
-    };
-    if (!validTitle(after.title) || !validFolder(after.folder)) {
-      setError("Use a file name without slashes, and a relative folder path.");
+    const plan = planRename(workspace, id, title, folder);
+    if (!plan) return false;
+    if (!plan.ok) {
+      setError(plan.error);
       return false;
     }
-    if (collision(workspace.docs, after)) {
-      setError("A file with that name already exists in this folder.");
-      return false;
-    }
-    if (before.title === after.title && before.folder === after.folder)
-      return true;
-    const docs = rewriteDocumentLinks(workspace.docs, before, after);
-    // Rewritten links record versions of the files they change.
-    setWorkspace((w) =>
-      w
-        ? limitHistory({
-            ...w,
-            docs,
-            folders: [
-              ...new Set([...w.folders, ...folderPathsOf(after.folder)]),
-            ],
-          })
-        : w,
-    );
+    if (plan.unchanged) return true;
+    const { after, update } = plan;
+    setWorkspace((w) => (w ? update(w) : w));
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
@@ -1157,61 +1109,14 @@ export default function App() {
   /** Renames or moves a folder with everything inside it; links follow. */
   function moveFolder(before: string, value: string) {
     if (!workspace) return false;
-    if (!value || !validFolder(value) || value.startsWith(`${before}/`)) {
-      setError("Enter a valid folder path outside this folder.");
+    const plan = planMoveFolder(workspace, before, value);
+    if (!plan.ok) {
+      setError(plan.error);
       return false;
     }
-    if (value === before) return true;
-    const remap = (path: string) =>
-      path === before
-        ? value
-        : path.startsWith(`${before}/`)
-          ? value + path.slice(before.length)
-          : path;
-    // Also the folders only a file's path makes: the tree shows them too.
-    if (
-      allFolders(workspace).some(
-        (f) =>
-          f !== before &&
-          !f.startsWith(`${before}/`) &&
-          remap(f).toLowerCase() === value.toLowerCase(),
-      )
-    ) {
-      setError("That folder already exists.");
-      return false;
-    }
-    const affected = workspace.docs.filter(
-      (d) => d.folder === before || d.folder.startsWith(`${before}/`),
-    );
-    const moved = workspace.docs.map((d) => ({
-      ...d,
-      folder: remap(d.folder),
-    }));
-    if (moved.some((d) => collision(moved, d))) {
-      setError("A file with that name already exists in the destination.");
-      return false;
-    }
-    let docs = workspace.docs;
-    for (const item of affected) {
-      const current = docs.find((d) => d.id === item.id)!;
-      docs = rewriteDocumentLinks(docs, current, {
-        ...current,
-        folder: remap(item.folder),
-      });
-    }
-    setWorkspace(
-      limitHistory({
-        ...workspace,
-        docs,
-        folders: [
-          ...new Set([
-            ...workspace.folders.map(remap),
-            ...folderPathsOf(value),
-          ]),
-        ],
-        order: moveFolderOrder(workspace.order, before, value),
-      }),
-    );
+    if (plan.unchanged) return true;
+    const { remap } = plan;
+    setWorkspace(plan.workspace);
     setCollapsed((old) => old.map(remap));
     setEditorEpoch((v) => v + 1);
     setEditor(null);
@@ -1275,39 +1180,7 @@ export default function App() {
     }));
     // Built from whatever workspace is newest when it applies: a backup
     // restored while the files were read, or an edit not yet rendered.
-    const build = (w: Workspace): Workspace => {
-      const docs = [...w.docs],
-        folders = new Set(w.folders);
-      let first = "";
-      input.forEach((item, index) => {
-        const existing =
-          item.file && docs.find((d) => d.fileHandle === item.file!.handle);
-        if (existing && existing.fileHash === item.file!.hash) {
-          first ||= existing.id;
-          return;
-        }
-        const d = {
-          ...made[index],
-          // The same file read again keeps the notes made on it.
-          ...(item.file && { comments: carriedComments(docs, item.file) }),
-          title: uniqueTitle(
-            docs,
-            item.name + (existing ? " (from disk)" : ""),
-            item.folder,
-          ),
-        };
-        docs.push(d);
-        folderPathsOf(item.folder).forEach((f) => folders.add(f));
-        first ||= d.id;
-      });
-      return {
-        ...w,
-        docs,
-        folders: [...folders],
-        activeId: first || w.activeId,
-      };
-    };
-    setWorkspace((w) => (w ? build(w) : w));
+    setWorkspace((w) => (w ? addImportedTo(w, input, made, makeDoc) : w));
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
@@ -1842,20 +1715,9 @@ export default function App() {
       return;
     }
     if (dialog.type === "newFolder") {
-      // "Essays/Notes" still makes both.
-      const path = inFolder(dialog.folder || "", value);
-      if (!value || !validFolder(value))
-        return setError("Enter a valid folder name.");
-      if (
-        allFolders(workspace).some(
-          (f) => f.toLowerCase() === path.toLowerCase(),
-        )
-      )
-        return setError("That folder already exists.");
-      setWorkspace({
-        ...workspace,
-        folders: [...new Set([...workspace.folders, ...folderPathsOf(path)])],
-      });
+      const added = addFolder(workspace, dialog.folder || "", value);
+      if (!added.ok) return setError(added.error);
+      setWorkspace(added.workspace);
     }
     if (dialog.type === "renameFile" && !renameDocument(dialog.id!, value))
       return;
@@ -1869,14 +1731,7 @@ export default function App() {
       dialogReturnRow.current = renamed;
     }
     if (dialog.type === "deleteFile") {
-      const docs = workspace.docs.filter((d) => d.id !== dialog.id);
-      if (!docs.length) docs.push(makeDoc("Untitled"));
-      setWorkspace({
-        ...workspace,
-        docs,
-        activeId:
-          workspace.activeId === dialog.id ? docs[0].id : workspace.activeId,
-      });
+      setWorkspace(deleteFile(workspace, dialog.id, makeDoc));
       if (workspace.activeId === dialog.id) {
         setEditor(null);
         setSource(null);
@@ -1884,19 +1739,9 @@ export default function App() {
       }
     }
     if (dialog.type === "deleteFolder") {
-      const folder = dialog.folder!;
-      if (
-        workspace.docs.some(
-          (d) => d.folder === folder || d.folder.startsWith(`${folder}/`),
-        )
-      )
-        return setError("Move or delete the files inside this folder first.");
-      setWorkspace({
-        ...workspace,
-        folders: workspace.folders.filter(
-          (f) => f !== folder && !f.startsWith(`${folder}/`),
-        ),
-      });
+      const deleted = deleteFolder(workspace, dialog.folder!);
+      if (!deleted.ok) return setError(deleted.error);
+      setWorkspace(deleted.workspace);
     }
     setDialog(null);
     setMenu(null);

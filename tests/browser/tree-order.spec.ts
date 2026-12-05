@@ -507,3 +507,82 @@ test("a folder that only a file's path makes is never merged into by a move, ren
   ).toBeVisible();
   await expect(names(page)).toHaveText(before);
 });
+
+test("a folder edit that would lose or merge files is refused, and the tree stays", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const doc = (id: string, title: string, folder: string) => ({
+    id,
+    title,
+    folder,
+    markdown: `${title} text.`,
+    updated: new Date().toISOString(),
+    comments: [],
+    proposals: [],
+    translations: {},
+    chat: [],
+  });
+  // A title with a slash, from an older backup, makes the path
+  // "Final/Scene.md" without a folder "Final". A folder name a disk can't
+  // hold can come from one too.
+  await page.locator('input[accept=".json"]').setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({
+        version: 1,
+        docs: [
+          doc("scene", "Scene", "Draft"),
+          doc("final", "Final/Scene", ""),
+          doc("notes", "Notes", "Book"),
+        ],
+        folders: ["Book", "Draft", "Old: notes"],
+        sources: [],
+        settings: {
+          context: "",
+          style: "",
+          instructions: "",
+          language: "",
+          openToLibrary: false,
+          fontSize: 20,
+        },
+        activeId: "scene",
+        chat: [],
+      }),
+    ),
+  });
+  await expect(page.locator(".tiptap")).toHaveText("Scene text.");
+  const tree = await names(page).allTextContents();
+  expect(tree).toContain("Old: notes");
+  const dialog = page.getByRole("dialog");
+  const menu = async (label: string, item: string) => {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+  };
+  const refused = async (message: string) => {
+    await expect(dialog.getByRole("alert")).toHaveText(message);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(names(page)).toHaveText(tree);
+  };
+
+  // A folder with a file in it isn't deleted.
+  await menu("Folder actions: Book", "Delete");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await refused("Move or delete the files inside this folder first.");
+
+  // Renamed, its file would have the other file's path.
+  await menu("Folder actions: Draft", "Rename");
+  await dialog.getByRole("textbox", { name: "Folder name" }).fill("Final");
+  await page.keyboard.press("Enter");
+  await refused("A file with that name already exists in the destination.");
+
+  // The Move list never offers the folder itself or a folder inside it, so
+  // the same message shows here for a destination with a name a disk can't
+  // hold. (Moving a folder into itself is in tests/files-edits.test.js.)
+  await menu("Folder actions: Draft", "Move");
+  await dialog.getByRole("option", { name: "Old: notes Top level" }).click();
+  await refused("Enter a valid folder path outside this folder.");
+});
