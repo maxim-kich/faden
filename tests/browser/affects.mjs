@@ -226,6 +226,32 @@ export default [
   [/^src\/(style|theme)\.css$/, ALL],
   [/^src\/treeOrder\.ts$/, ALL],
   [/^src\/treeReorder\.tsx$/, [...TREE, ...CORE]],
+  // Icon buttons, file tree names and menus: on every page.
+  [/^src\/ui\/Tool\.tsx$/, ALL],
+  // Spec files that mention "recovery".
+  [
+    /^src\/ui\/RecoveryScreen\.tsx$/,
+    ["history", "offline", "settings", "storage", ...CORE],
+  ],
+  // Spec files that mention the banners' class names, buttons or an alert
+  // on the page, or that restore a backup over open writing.
+  [
+    /^src\/ui\/Banners\.tsx$/,
+    [
+      "comments",
+      "history",
+      "history-cleanup",
+      "offline",
+      "replace",
+      "settings",
+      "storage",
+      "tree-order",
+      "two-tabs",
+      "welcome",
+      "writing-surface",
+      ...CORE,
+    ],
+  ],
   [
     /^src\/(types|typewriter|useKeybindings|useLeaving|visibleArea|welcome|wordCount)\.ts$/,
     ALL,

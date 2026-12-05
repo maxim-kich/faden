@@ -1,5 +1,4 @@
 import {
-  forwardRef,
   lazy,
   Suspense,
   useEffect,
@@ -134,21 +133,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  DropdownMenu,
   DropdownMenuCheckboxItem,
-  DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog as UiDialog } from "@/components/ui/dialog";
 import {
@@ -166,7 +157,6 @@ import {
 } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   Popover,
   PopoverAnchor,
@@ -186,6 +176,9 @@ import { lazyPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
 import { PhoneTextStyle } from "./PhoneTextStyle";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
+import { Tool, TreeName, WriterMenu } from "./ui/Tool";
+import { RecoveryScreen } from "./ui/RecoveryScreen";
+import { ErrorBanner, RestoreBanner } from "./ui/Banners";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
@@ -207,122 +200,6 @@ type Dialog = {
   id?: string;
   folder?: string;
 };
-const Tool = forwardRef<
-  HTMLButtonElement,
-  {
-    title: string;
-    /** Accessible name when it needs more than the tooltip, e.g. which row. */
-    label?: string;
-    /** Set only for toggles; exposed to assistive technology as pressed. */
-    active?: boolean;
-  } & React.ComponentProps<typeof Button>
->(function Tool({ title, label, active, children, className, ...props }, ref) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          ref={ref}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className={cn(
-            "icon-button",
-            active && "bg-accent text-accent-foreground",
-            className,
-          )}
-          aria-label={label ?? title}
-          aria-pressed={active}
-          {...props}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent>{title}</TooltipContent>
-    </Tooltip>
-  );
-});
-/** A file tree row's name. A name cut short with an ellipsis shows in full
-    in a tooltip on hover and keyboard focus; a name that fits shows none. */
-const TreeName = forwardRef<
-  HTMLButtonElement,
-  React.ComponentProps<typeof Button>
->(function TreeName(props, ref) {
-  const button = useRef<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  return (
-    <Tooltip
-      open={open}
-      // It lies over the next row up: leaving the name closes it at once.
-      disableHoverableContent
-      onOpenChange={(next) => {
-        const span = button.current?.querySelector("span");
-        const cut = !!span && span.scrollWidth > span.clientWidth;
-        if (next && cut) setName(span.textContent ?? "");
-        setOpen(next && cut);
-      }}
-    >
-      <TooltipTrigger asChild>
-        <Button
-          {...props}
-          ref={(el) => {
-            button.current = el;
-            if (typeof ref === "function") ref(el);
-            else if (ref) ref.current = el;
-          }}
-        />
-      </TooltipTrigger>
-      <TooltipContent>{name}</TooltipContent>
-    </Tooltip>
-  );
-});
-function WriterMenu({
-  open,
-  onOpenChange,
-  trigger,
-  children,
-  side = "bottom",
-  align = "end",
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  trigger: ReactNode;
-  children: ReactNode;
-  side?: "bottom" | "right";
-  align?: "start" | "end";
-}) {
-  const outside = useRef(false);
-  return (
-    <DropdownMenu
-      modal={false}
-      open={open}
-      onOpenChange={(next) => {
-        if (next) outside.current = false;
-        onOpenChange(next);
-      }}
-    >
-      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-      <DropdownMenuContent
-        side={side}
-        align={align}
-        className="max-w-[calc(100vw-1rem)]"
-        onPointerDownOutside={() => {
-          outside.current = true;
-        }}
-        onCloseAutoFocus={(event) => {
-          // Not back to the button when what was chosen has taken the focus,
-          // as Find does. On a busy page the menu can be gone before that,
-          // too early for it to notice by itself.
-          const focused = document.activeElement;
-          if (outside.current || (focused && focused !== document.body))
-            event.preventDefault();
-        }}
-      >
-        {children}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
 function DeleteFileSummary({
   target,
   docs,
@@ -1843,45 +1720,26 @@ export default function App() {
   }
   if (loadError)
     return (
-      <main className="recovery">
-        <h1>Your writing couldn’t be opened</h1>
-        <p role="alert">{loadError}</p>
-        <Button variant="ghost" onClick={load}>
-          Try again
-        </Button>
-        <input
-          ref={backupInput}
-          type="file"
-          hidden
-          accept=".json"
-          onChange={restoreBackup}
-        />
-        <Button variant="ghost" onClick={() => backupInput.current?.click()}>
-          Restore backup…
-        </Button>
-        <Button
-          variant="ghost"
-          onClick={async () => {
-            try {
-              download(
-                "faden-recovery.json",
-                JSON.stringify(await getStoredWorkspace(), null, 2),
-                "application/json",
-              );
-            } catch (e) {
-              // The writing may have opened meanwhile; don't cover it.
-              if (!filled.current) setLoadError((e as Error).message);
-            }
-          }}
-        >
-          Download saved workspace
-        </Button>
-        {/* A waiting version may be the one that can open it. */}
-        <UpdateNotice
-          saved={saveState === "Saved"}
-          prepare={async () => !unsaved() && !stagedRestore.current}
-        />
-      </main>
+      <RecoveryScreen
+        loadError={loadError}
+        load={load}
+        backupInput={backupInput}
+        restoreBackup={restoreBackup}
+        downloadSaved={async () => {
+          try {
+            download(
+              "faden-recovery.json",
+              JSON.stringify(await getStoredWorkspace(), null, 2),
+              "application/json",
+            );
+          } catch (e) {
+            // The writing may have opened meanwhile; don't cover it.
+            if (!filled.current) setLoadError((e as Error).message);
+          }
+        }}
+        saved={saveState === "Saved"}
+        prepare={async () => !unsaved() && !stagedRestore.current}
+      />
     );
   if (!workspace || !doc)
     return (
@@ -2582,51 +2440,25 @@ export default function App() {
           </Button>
         )}
         {error && !dialog && (
-          <Alert
-            variant="destructive"
-            className="error-banner flex items-center gap-3"
-          >
-            <AlertDescription className="flex-1">{error}</AlertDescription>
-            {(error === OUT_OF_SPACE ||
+          <ErrorBanner
+            error={error}
+            offerStorage={
+              error === OUT_OF_SPACE ||
               error === NEWER_FORMAT_SAVED ||
-              error === SAVED_ELSEWHERE) && (
-              <Button variant="ghost" onClick={() => openSettings("storage")}>
-                Storage and backup
-              </Button>
-            )}
-            {error === NEWER_SAVED && (
-              <Button variant="ghost" onClick={() => location.reload()}>
-                Reload
-              </Button>
-            )}
-            {saveState === "Not saved" && (
-              <Button variant="ghost" onClick={retrySave}>
-                Retry save
-              </Button>
-            )}
-            <Tool title="Dismiss message" onClick={() => setError("")}>
-              <X size={15} />
-            </Tool>
-          </Alert>
+              error === SAVED_ELSEWHERE
+            }
+            offerReload={error === NEWER_SAVED}
+            offerRetry={saveState === "Not saved"}
+            openStorage={() => openSettings("storage")}
+            retrySave={retrySave}
+            dismiss={() => setError("")}
+          />
         )}
         {undoCopy && !dialog && (
-          <Alert
-            role="status"
-            className="restore-banner flex items-center gap-3"
-          >
-            <AlertDescription className="flex-1">
-              Backup restored. Your previous writing was kept.
-            </AlertDescription>
-            <Button variant="ghost" onClick={() => restoreFromCopy(undoCopy)}>
-              Undo restore
-            </Button>
-            <Tool
-              title="Dismiss restore message"
-              onClick={() => setUndoCopy(null)}
-            >
-              <X size={15} />
-            </Tool>
-          </Alert>
+          <RestoreBanner
+            undo={() => restoreFromCopy(undoCopy)}
+            dismiss={() => setUndoCopy(null)}
+          />
         )}
         {!focus && toolbar && !preview && (
           <div
