@@ -5,6 +5,12 @@
 import { useSyncExternalStore } from "react";
 import { desktop } from "../desktop";
 import { startStorageStatus } from "../storage/storageStatus";
+import {
+  WHICH_VERSION,
+  movedOn,
+  newestWaiting,
+  takeOver,
+} from "../platform/newestUpdate";
 
 type InstallPrompt = Event & { prompt(): Promise<void> };
 export type OfflineState = {
@@ -14,6 +20,9 @@ export type OfflineState = {
   updating: boolean;
   /** The last update attempt stopped: the writing wasn't saved. */
   blocked: boolean;
+  /** The last update attempt stopped: the new version didn't take over in
+   *  time, so the page stayed. Update can be pressed again. */
+  stalled: boolean;
   /** This version's files are cached; Faden opens with no connection. */
   ready: boolean;
   /** False where service workers are unavailable (or in the desktop app). */
@@ -28,6 +37,7 @@ let state: OfflineState = {
   update: false,
   updating: false,
   blocked: false,
+  stalled: false,
   ready: false,
   supported: false,
   // The desktop app needs no connection, so it never shows as offline.
@@ -56,7 +66,14 @@ export function useOffline() {
 export const production = import.meta.env.PROD;
 
 let registration: ServiceWorkerRegistration | null = null;
+/**
+ * The worker that first controlled this page, whose version it runs: at
+ * start-up, or the first to take it over later (also before `load`).
+ */
+let original: ServiceWorker | null = null;
 const CHECK_EVERY = 30 * 60 * 1000;
+/** How long the update controls stay busy after asking for a reload. */
+const RELOAD_WAIT = 15 * 1000;
 const MIN_CHECK_GAP = 10 * 60 * 1000;
 
 export function startOfflineSupport() {
@@ -75,6 +92,16 @@ export function startOfflineSupport() {
     return;
   }
   set({ supported: true });
+  const sw = navigator.serviceWorker;
+  original = sw.controller;
+  // Answers with the version this page was built as, which the build
+  // writes into it (pwa/vite-plugin.ts). Started at once, so the question
+  // isn't missed while the page loads.
+  sw.addEventListener("message", (event) => {
+    if (event.data !== WHICH_VERSION) return;
+    event.ports[0]?.postMessage(ownBuild());
+  });
+  sw.startMessages();
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     set({ install: event as InstallPrompt });
@@ -90,6 +117,7 @@ export function startOfflineSupport() {
 async function register() {
   const sw = navigator.serviceWorker;
   let controlled = !!sw.controller;
+  original ??= sw.controller;
   try {
     registration = await sw.register("/sw.js", { updateViaCache: "none" });
   } catch {
@@ -109,6 +137,7 @@ async function register() {
     // This tab or another chose to update. This one keeps running its
     // version (its files stay cached) until it reloads.
     if (controlled) set({ update: true });
+    else original ??= sw.controller;
     controlled = true;
   });
   sw.ready.then(() => set({ ready: true }));
@@ -129,30 +158,62 @@ async function register() {
   setInterval(check, CHECK_EVERY);
 }
 
+/** The version this page was built as, which the build writes into it
+ *  (pwa/vite-plugin.ts). */
+const ownBuild = () =>
+  document.querySelector('meta[name="build"]')?.getAttribute("content") ?? null;
+
+/** How an update attempt ended, when the page didn't reload. */
+export type UpdateResult =
+  { ok: true } | { ok: false; error: "unsaved" | "stalled" | "current" };
+
 /**
- * Moves to the waiting version. `prepare` saves the writing and says whether
- * it is safe to reload; if not, the page stays and this resolves to false.
+ * Moves to the newest version (see platform/newestUpdate.ts). `prepare`
+ * saves the writing and says whether it is safe to reload; if not, the page
+ * stays and this resolves to "unsaved". The page reloads only once the
+ * version picked controls it, or, with none to pick, if the site has moved
+ * on from this page's version already. If the version picked doesn't take
+ * over in time, the page stays: "stalled". With nothing to pick and nothing
+ * moved on, there is nothing to update to: "current".
  */
-export async function applyUpdate(prepare: () => Promise<boolean>) {
-  if (!(await prepare())) return false;
-  // Without one, another tab has updated already: a reload picks it up.
-  const waiting = registration?.waiting;
-  if (waiting) {
-    await new Promise((done) => {
-      navigator.serviceWorker.addEventListener("controllerchange", done, {
-        once: true,
+export async function applyUpdate(
+  prepare: () => Promise<boolean>,
+): Promise<UpdateResult> {
+  if (!(await prepare())) return { ok: false, error: "unsaved" };
+  const reg = registration;
+  if (reg) {
+    const worker = await newestWaiting(reg, navigator.onLine);
+    let moved: boolean;
+    if (worker)
+      moved = await takeOver({
+        container: navigator.serviceWorker,
+        registration: reg,
+        worker,
+        send: (waiting) => {
+          // Named before the rename to Faden and kept on purpose: installed
+          // copies' workers listen for it (pwa/service-worker.js).
+          waiting.postMessage("margin:activate");
+        },
       });
-      // In case it never takes over.
-      setTimeout(done, 4000);
-      // Named before the rename to Faden and kept on purpose: installed copies'
-      // workers listen for it (pwa/service-worker.js).
-      waiting.postMessage("margin:activate");
-    });
+    else {
+      // Nothing waits: if the site has moved on already (another tab
+      // updated), a reload loads that version; otherwise there is nothing
+      // to update to.
+      const site = await movedOn({
+        registration: reg,
+        container: navigator.serviceWorker,
+        original,
+        ownBuild: ownBuild(),
+      });
+      if (site === "current") return { ok: false, error: "current" };
+      moved = true;
+    }
+    if (!moved) return { ok: false, error: "stalled" };
     // The writer may have gone on writing meanwhile.
-    if (!(await prepare())) return false;
+    if (!(await prepare())) return { ok: false, error: "unsaved" };
   }
   location.reload();
-  return true;
+  return { ok: true };
 }
 
 /**
@@ -161,13 +222,28 @@ export async function applyUpdate(prepare: () => Promise<boolean>) {
  */
 export async function startUpdate(prepare: () => Promise<boolean>) {
   if (state.updating) return;
-  set({ updating: true });
-  let ok = false;
+  set({ updating: true, stalled: false });
+  let result: UpdateResult = { ok: false, error: "stalled" };
   try {
-    ok = await applyUpdate(prepare);
+    result = await applyUpdate(prepare);
+  } catch {
+    // Something unexpected: the page stays, and Update can be tried again.
+    // Not a problem with saving, which `prepare` reports itself.
   } finally {
-    // Also when reloading, which the writer may still cancel.
-    set({ updating: false, blocked: !ok });
+    if (result.ok) {
+      // Reloading: busy until the page goes, as the new one can take a
+      // moment to arrive. If the reload is cancelled and the page stays,
+      // Update can be used again after a while.
+      set({ blocked: false, stalled: false });
+      setTimeout(() => set({ updating: false }), RELOAD_WAIT);
+    } else
+      set({
+        updating: false,
+        blocked: result.error === "unsaved",
+        stalled: result.error === "stalled",
+        // Nothing to update to: the control goes.
+        ...(result.error === "current" ? { update: false } : {}),
+      });
   }
 }
 

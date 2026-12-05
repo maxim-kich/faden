@@ -14,8 +14,11 @@ import { parseArgs } from "node:util";
 // new feature that must be there from the start, not one that could load
 // when it is first used. Set in November 2026 at 390.4 kB of JavaScript and
 // 18.0 kB of CSS, with about 2.5% to spare. JavaScript raised in December
-// 2026 to 405 kB, for saving each file on its own.
-export const BUDGET = { js: 405, css: 18.5 };
+// 2026 to 405 kB, for saving each file on its own, and to 405.6 kB for
+// Update moving to the newest version: that code runs in a tab left open on
+// an old version, whose chunks may no longer be on the server, so it can't
+// be loaded on demand.
+export const BUDGET = { js: 405.6, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

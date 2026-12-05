@@ -247,6 +247,8 @@ export default [
     [...CORE, "offline", "two-tabs"],
     desktop,
   ],
+  // Which version a press of Update moves to.
+  [/^src\/platform\/newestUpdate\.ts$/, BUILT],
   [/^src\/settings\//, SETTINGS],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],

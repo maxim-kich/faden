@@ -40,6 +40,19 @@
     gap: 4px;
     color: var(--muted-foreground);
   }
+  /* While an update runs: the icon turns, and the control stays as readable
+     as before, as it shows progress, not an unavailable action. */
+  .update-icon-busy {
+    animation: update-icon-turn 1s linear infinite;
+  }
+  @keyframes update-icon-turn {
+    to {
+      rotate: 1turn;
+    }
+  }
+  [data-slot="button"][aria-disabled="true"] {
+    cursor: progress;
+  }
   @keyframes update-notice-in {
     from {
       opacity: 0;
@@ -47,7 +60,8 @@
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    .update-notice {
+    .update-notice,
+    .update-icon-busy {
       animation: none;
     }
   }
