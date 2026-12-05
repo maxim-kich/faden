@@ -7,6 +7,9 @@ export type SessionPorts = {
   track(before: Workspace | null, after: Workspace | null): Workspace | null;
   /** Writes the workspace to storage. Today: `saveWorkspace`. */
   save(w: Workspace): Promise<void>;
+  /** Resolves "slow" once finishing has waited long enough. Today: a timer
+   *  of `SAVE_WAIT` in App.tsx, started when finishing is asked for. */
+  slow(): Promise<"slow">;
 };
 
 /** What a save tells, in this order: "saving" in the call, once it is
@@ -35,6 +38,21 @@ export interface Session {
   /** The message of the last failure told. */
   saveFailure(): string;
   onSave(listener: (event: SaveEvent) => void): () => void;
+
+  /** Keeps track of a save to a file on disk until it ends. `saving`
+   *  resolves to false if it failed. */
+  trackFileSave(saving: Promise<boolean>, handle?: string): void;
+  /** Saves to files on disk under way, each with the file's handle if it
+   *  has one yet. */
+  fileSaves(): ReadonlyMap<Promise<void>, string | undefined>;
+  /** How many saves to files on disk have failed. */
+  fileFailures(): number;
+  /** Runs `flush` at the start of every pass of finishing. If it throws,
+   *  that finishing is false. */
+  beforeFinish(flush: () => void): () => void;
+  /** Before the window closes or reloads: true once nothing is left to
+   *  save; false if a save failed; "slow" once `ports.slow` answers first. */
+  finishSaves(failures?: number): Promise<boolean | "slow">;
 }
 
 export function createSession(ports: SessionPorts): Session {
@@ -60,7 +78,55 @@ export function createSession(ports: SessionPorts): Session {
         });
       }
   };
-  return {
+  /** Saves to files on disk that are under way, each with the file's handle
+   *  if it has one yet. Only to wait for them before closing: each runs, and
+   *  shows its own problem, by itself. `saving` resolves to false if it
+   *  failed. */
+  const fileSaves = new Map<Promise<void>, string | undefined>();
+  let fileFailures = 0;
+  const finishers = new Set<() => void>();
+  let flushing = false;
+  /** Runs the functions registered with `beforeFinish`. False if one threw:
+   *  what it was to store may not be stored, so that finishing fails. As in
+   *  `tell`, the others still run and the error is thrown again on its own,
+   *  outside the save queue. A function that finishes saves itself doesn't
+   *  run them again: the run under way covers that pass. */
+  const flush = () => {
+    if (flushing) return true;
+    flushing = true;
+    let ok = true;
+    try {
+      for (const finisher of [...finishers])
+        try {
+          finisher();
+        } catch (error) {
+          ok = false;
+          queueMicrotask(() => {
+            throw error;
+          });
+        }
+    } finally {
+      flushing = false;
+    }
+    return ok;
+  };
+  /** Finishes every save, also of what is written meanwhile: first in the
+   *  app, then of files on disk. False if one failed, which is shown. */
+  async function saveAll(failures = fileFailures) {
+    for (;;) {
+      if (!flush()) return false;
+      if (fileFailures !== failures) return false;
+      if (unsaved()) {
+        const saves = saveQueue;
+        await saves;
+        if (!unsaved() || saveQueue !== saves) continue;
+        const tried = latest;
+        if (!(await session.save()) && latest === tried) return false;
+      } else if (!fileSaves.size) return true;
+      else await Promise.all(fileSaves.keys());
+    }
+  }
+  const session: Session = {
     get: () => latest,
     // Every change is made here, at once and only once, then told: what saves
     // or checks the writing sees a change before the page has rendered it.
@@ -118,5 +184,30 @@ export function createSession(ports: SessionPorts): Session {
         saveListeners.delete(listener);
       };
     },
+    trackFileSave(saving, handle) {
+      const done = saving
+        .catch(() => false)
+        .then((worked) => {
+          if (!worked) fileFailures++;
+          fileSaves.delete(done);
+        });
+      fileSaves.set(done, handle);
+    },
+    fileSaves: () => fileSaves,
+    fileFailures: () => fileFailures,
+    beforeFinish(finisher) {
+      finishers.add(finisher);
+      return () => {
+        finishers.delete(finisher);
+      };
+    },
+    /**
+     * Before the window closes or reloads: true once nothing is left to save,
+     * checked as it resolves; false if a save failed. A save may never finish
+     * (a network drive that stopped answering), so this gives up waiting with
+     * "slow". The saves themselves go on.
+     */
+    finishSaves: (failures) => Promise.race([saveAll(failures), ports.slow()]),
   };
+  return session;
 }

@@ -692,3 +692,439 @@ test("the failure message is read when the screen asks, so a later failure befor
   assert.equal(updater("old"), "old");
   assert.equal(updater("later"), "");
 });
+
+// Finishing saves. Storage is held as above; the 10-second limit is a promise
+// the test resolves; saves to files on disk are promises the test settles.
+const finishing = () => {
+  const ports = holding();
+  let slow;
+  let slowAsked = 0;
+  ports.slow = () => {
+    slowAsked++;
+    return new Promise((resolve) => (slow = () => resolve("slow")));
+  };
+  return {
+    ports,
+    session: createSession(ports),
+    /** Ends the wait, as the 10-second timer does. */
+    giveUp: () => slow(),
+    slowAsked: () => slowAsked,
+  };
+};
+/** A save to a file on disk that the test ends. */
+const fileSave = () => {
+  let end;
+  const saving = new Promise((resolve, reject) => {
+    end = {
+      worked: () => resolve(true),
+      failed: () => resolve(false),
+      threw: () => reject(new Error("disk")),
+    };
+  });
+  return { saving, ...end };
+};
+/** Whether a promise has settled yet, and how. */
+const state = async (promise) => {
+  let result = "pending";
+  promise.then(
+    (v) => (result = v),
+    () => (result = "rejected"),
+  );
+  await settle();
+  return result;
+};
+
+test("finishing with nothing to save is true, after one pass", async () => {
+  const { ports, session, slowAsked } = finishing();
+  let passes = 0;
+  session.beforeFinish(() => passes++);
+  assert.equal(await session.finishSaves(), true);
+  assert.equal(passes, 1);
+  assert.equal(slowAsked(), 1);
+  assert.equal(ports.calls.length, 0);
+});
+
+test("finishing runs its first pass in the call, before the limit is asked for", () => {
+  const { session, slowAsked } = finishing();
+  const order = [];
+  session.beforeFinish(() => order.push(`flush, limit asked ${slowAsked()}`));
+  session.finishSaves();
+  order.push(`returned, limit asked ${slowAsked()}`);
+  assert.deepEqual(order, ["flush, limit asked 0", "returned, limit asked 1"]);
+});
+
+test("finishing waits for the save under way, and once it worked, rechecks and is true", async () => {
+  const { ports, session } = finishing();
+  let passes = 0;
+  session.beforeFinish(() => passes++);
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  assert.equal(await state(done), "pending");
+  assert.equal(ports.calls.length, 1);
+  ports.calls[0].ok();
+  await settle();
+  // The wait, then a pass that finds nothing left; no save of its own.
+  assert.equal(ports.calls.length, 1);
+  assert.equal(await done, true);
+  assert.equal(passes, 2);
+});
+
+test("after its wait, finishing waits for a save asked for meanwhile instead of saving itself", async () => {
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  session.set({ n: 2 });
+  session.save();
+  ports.calls[0].ok();
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(ports.calls[1].w.n, 2);
+  assert.equal(await state(done), "pending");
+  ports.calls[1].ok();
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(await done, true);
+});
+
+test("after its wait, finishing saves the newest writing itself when nothing else will", async () => {
+  // As when the save under way fails: nothing newer is queued.
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  ports.calls[0].fail(new Error("full"));
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(ports.calls[1].w.n, 1);
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+  assert.equal(session.unsaved(), false);
+});
+
+test("after its wait, finishing saves writing set without a save, as a render not yet run leaves it", async () => {
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  session.set({ n: 2 });
+  ports.calls[0].ok();
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(ports.calls[1].w.n, 2);
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+});
+
+test("finishing is false when its own save of the newest writing fails", async () => {
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  const done = session.finishSaves();
+  await settle();
+  // Nothing was queued: its first wait is on the settled queue, then it saves.
+  assert.equal(ports.calls.length, 1);
+  ports.calls[0].fail(new Error("full"));
+  assert.equal(await done, false);
+  assert.equal(ports.calls.length, 1);
+});
+
+test("finishing goes on when its own save fails after newer writing came, and saves that", async () => {
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  const done = session.finishSaves();
+  await settle();
+  session.set({ n: 2 });
+  ports.calls[0].fail(new Error("full"));
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(ports.calls[1].w.n, 2);
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+});
+
+test("finishing waits for saves to files on disk, also one begun while it waits", async () => {
+  const { session } = finishing();
+  const first = fileSave();
+  session.trackFileSave(first.saving, "essay");
+  assert.deepEqual([...session.fileSaves().values()], ["essay"]);
+  const done = session.finishSaves();
+  await settle();
+  const second = fileSave();
+  session.trackFileSave(second.saving);
+  first.worked();
+  await settle();
+  assert.equal(await state(done), "pending");
+  assert.deepEqual([...session.fileSaves().values()], [undefined]);
+  second.worked();
+  assert.equal(await done, true);
+  assert.equal(session.fileSaves().size, 0);
+  assert.equal(session.fileFailures(), 0);
+});
+
+test("finishing waits for the app's saves before saves to files on disk, rechecking between", async () => {
+  const { ports, session } = finishing();
+  const passes = [];
+  session.beforeFinish(() => passes.push(session.unsaved()));
+  const file = fileSave();
+  session.trackFileSave(file.saving);
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  file.worked();
+  await settle();
+  // The file save is done, but the app's save is what is waited for.
+  assert.equal(await state(done), "pending");
+  ports.calls[0].ok();
+  assert.equal(await done, true);
+  assert.deepEqual(passes, [true, false]);
+});
+
+for (const how of ["resolves false", "rejects"])
+  test(`a save to a file on disk that ${how} while finishing waits makes it false`, async () => {
+    const { session } = finishing();
+    const file = fileSave();
+    session.trackFileSave(file.saving);
+    const done = session.finishSaves();
+    await settle();
+    if (how === "rejects") file.threw();
+    else file.failed();
+    assert.equal(await done, false);
+    assert.equal(session.fileFailures(), 1);
+    assert.equal(session.fileSaves().size, 0);
+  });
+
+test("a save to a file on disk that failed before finishing began counts only against an earlier baseline", async () => {
+  const { session } = finishing();
+  const file = fileSave();
+  session.trackFileSave(file.saving);
+  file.failed();
+  await settle();
+  assert.equal(session.fileFailures(), 1);
+  // The baseline is the failures counted when finishing is asked for.
+  assert.equal(await session.finishSaves(), true);
+  // Given an earlier baseline, as closing again does, it is false at once.
+  assert.equal(await session.finishSaves(0), false);
+  assert.equal(await session.finishSaves(1), true);
+});
+
+test("a save to a file on disk that fails while the app's save is waited for makes the next pass false", async () => {
+  const { ports, session } = finishing();
+  session.set({ n: 1 });
+  session.save();
+  const file = fileSave();
+  session.trackFileSave(file.saving);
+  const done = session.finishSaves();
+  await settle();
+  file.failed();
+  await settle();
+  ports.calls[0].ok();
+  assert.equal(await done, false);
+});
+
+test("the limit answers slow, and finishing goes on after it and can still finish", async () => {
+  const { ports, session, giveUp } = finishing();
+  let passes = 0;
+  session.beforeFinish(() => passes++);
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  giveUp();
+  assert.equal(await done, "slow");
+  // Not cancelled: the loop is still waiting. It tries the failed save
+  // again in the same pass, then runs the pass that finds nothing left.
+  ports.calls[0].fail(new Error("full"));
+  await settle();
+  assert.equal(ports.calls.length, 2);
+  assert.equal(passes, 1);
+  ports.calls[1].ok();
+  await settle();
+  assert.equal(passes, 2);
+  assert.equal(ports.calls.length, 2);
+  assert.equal(session.unsaved(), false);
+  assert.equal(session.stored().n, 1);
+});
+
+test("the limit only wins while the loop is still going", async () => {
+  const { session, giveUp } = finishing();
+  const done = session.finishSaves();
+  assert.equal(await done, true);
+  giveUp();
+  assert.equal(await done, true);
+});
+
+test("each finishing asks for its own limit", async () => {
+  const { session, slowAsked } = finishing();
+  await session.finishSaves();
+  await session.finishSaves();
+  assert.equal(slowAsked(), 2);
+});
+
+test("the functions registered to run before finishing run on every pass, first in each", async () => {
+  const { ports, session } = finishing();
+  const order = [];
+  session.beforeFinish(() => order.push("first"));
+  session.beforeFinish(() => order.push("second"));
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  order.push("returned");
+  await settle();
+  ports.calls[0].ok();
+  await done;
+  assert.deepEqual(order, ["first", "second", "returned", "first", "second"]);
+});
+
+test("writing a registered function sets on a later pass is saved before finishing ends", async () => {
+  // As Settings' held-back edit, flushed on each pass.
+  const { ports, session } = finishing();
+  let held = null;
+  session.beforeFinish(() => {
+    if (!held) return;
+    session.set(held);
+    held = null;
+  });
+  session.set({ n: 1 });
+  session.save();
+  const done = session.finishSaves();
+  await settle();
+  held = { n: 2 };
+  ports.calls[0].ok();
+  await settle();
+  // The second pass set it; finishing saves it itself, as no render will.
+  assert.equal(ports.calls.length, 2);
+  assert.equal(ports.calls[1].w.n, 2);
+  assert.equal(await state(done), "pending");
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+});
+
+test("with nothing registered, finishing works as with a function that does nothing", async () => {
+  const { session } = finishing();
+  const stop = session.beforeFinish(() => {
+    throw new Error("not called");
+  });
+  stop();
+  assert.equal(await session.finishSaves(), true);
+});
+
+test("a registered function that throws makes that finishing false, after the others ran, and is thrown on its own", async () => {
+  const { ports, session } = finishing();
+  const after = [];
+  let fail = true;
+  let results;
+  const thrown = await collectingThrown(async () => {
+    session.beforeFinish(() => {
+      if (fail) throw new Error("flush");
+    });
+    session.beforeFinish(() => after.push(session.unsaved()));
+    session.set({ n: 1 });
+    const saving = session.save();
+    // False at once, without waiting for the save under way.
+    const first = await state(session.finishSaves());
+    // The save chain is untouched: the save under way still lands.
+    await settle();
+    ports.calls[0].ok();
+    const saved = await saving;
+    // With the function working again, the next finishing is true.
+    fail = false;
+    const second = await session.finishSaves();
+    results = [first, saved, second];
+  });
+  assert.deepEqual(results, [false, true, true]);
+  assert.deepEqual(after, [true, false]);
+  assert.equal(ports.calls.length, 1);
+  assert.equal(session.unsaved(), false);
+  assert.equal(thrown.length, 1);
+  assert.equal(thrown[0].message, "flush");
+  assert.equal(session.saveFailure(), "");
+});
+
+test("a registered function that throws on a later pass makes finishing false then", async () => {
+  const { ports, session } = finishing();
+  let passes = 0;
+  let result;
+  const thrown = await collectingThrown(async () => {
+    session.beforeFinish(() => {
+      if (++passes === 2) throw new Error("flush");
+    });
+    session.set({ n: 1 });
+    session.save();
+    const done = session.finishSaves();
+    await settle();
+    ports.calls[0].ok();
+    result = await done;
+  });
+  assert.equal(result, false);
+  assert.equal(passes, 2);
+  assert.equal(thrown.length, 1);
+});
+
+test("a registered function that finishes saves itself doesn't run the registered functions again", async () => {
+  const { session } = finishing();
+  let calls = 0;
+  let inner;
+  session.beforeFinish(() => {
+    calls++;
+    if (calls === 1) inner = session.finishSaves();
+  });
+  assert.equal(await session.finishSaves(), true);
+  assert.equal(await inner, true);
+  // Once for the outer pass; the nested one is covered by it.
+  assert.equal(calls, 1);
+});
+
+test("a registered function's promise is not waited for", async () => {
+  const { session } = finishing();
+  session.beforeFinish(() => new Promise(() => {}));
+  assert.equal(await session.finishSaves(), true);
+});
+
+test("a save listener that throws during finishing doesn't stop it", async () => {
+  const { ports, session } = finishing();
+  let result;
+  const thrown = await collectingThrown(async () => {
+    session.onSave(() => {
+      throw new Error("listener");
+    });
+    session.set({ n: 1 });
+    const done = session.finishSaves();
+    await settle();
+    ports.calls[0].ok();
+    result = await done;
+  });
+  assert.equal(result, true);
+  assert.ok(thrown.length >= 1);
+});
+
+test("a file save is tracked under its own finishing promise, with its handle, until it ends", async () => {
+  const { session } = finishing();
+  const file = fileSave();
+  session.trackFileSave(file.saving, "h");
+  const [tracked] = session.fileSaves().keys();
+  assert.notEqual(tracked, file.saving);
+  assert.equal(session.fileSaves().get(tracked), "h");
+  file.worked();
+  assert.equal(await tracked, undefined);
+  assert.equal(session.fileSaves().size, 0);
+  assert.equal(session.fileFailures(), 0);
+});
+
+test("finishing and file tracking work when taken off the session", async () => {
+  const { session } = finishing();
+  const { finishSaves, trackFileSave, beforeFinish } = session;
+  let passes = 0;
+  beforeFinish(() => passes++);
+  const file = fileSave();
+  trackFileSave(file.saving);
+  const done = finishSaves();
+  file.worked();
+  assert.equal(await done, true);
+  assert.equal(passes, 2);
+});

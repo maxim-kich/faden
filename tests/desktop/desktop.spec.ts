@@ -659,8 +659,12 @@ test("closing asks only once it has waited 10 seconds, and its finishing goes on
     await reached("One. Two.");
     await closeAndWait(app, page);
     // Waiting began with a timer of exactly 10 seconds; nothing is asked
-    // until it fires.
+    // until it fires. A request the page sends after it reaches the main
+    // process after any it sent before, so a question asked too early is
+    // in the record by then.
     await expect.poll(slow.count).toBe(1);
+    await page.evaluate(() => window.fadenDesktop!.isFullScreen());
+    expect(await closing.calls()).toEqual([]);
     expect(await asked()).toEqual([]);
     await slow.fire();
     await expect.poll(asked).toHaveLength(1);
@@ -669,15 +673,98 @@ test("closing asks only once it has waited 10 seconds, and its finishing goes on
     await expect.poll(closing.calls).toEqual(["ask", "stay"]);
 
     // The save fails. Finishing, still going after it gave up waiting,
-    // tries it once more, and that works.
+    // tries it once more.
     await finish("No room.");
     await reached("One. Two.");
+    // More is typed, and that try fails too: finishing goes on to a later
+    // pass, which waits for the save of what was typed.
+    await page.keyboard.insertText(" Three.");
+    await expect(
+      page.getByRole("textbox", { name: "Document text" }),
+    ).toHaveText("One. Two. Three.");
+    await finish("No room.");
+    await reached("One. Two. Three.");
+    // That save fails as well. Only finishing tries it again: nothing else
+    // saves unchanged writing by itself.
+    await finish("No room.");
+    await reached("One. Two. Three.");
     // Not read from storage here: the held save keeps it busy.
     await expect(page.locator(".save-indicator")).toHaveText("Saving…");
     await finish();
-    await expect.poll(() => savedText(page)).toBe("One. Two.");
+    await expect.poll(() => savedText(page)).toBe("One. Two. Three.");
     await expect(page.locator(".save-indicator")).toHaveText("Saved");
     expect(await closing.calls()).toEqual(["ask", "stay"]);
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a Settings edit held back while closing waits is saved by a later pass of finishing, before the backup", async () => {
+  const directory = await mkdtemp(
+    path.join(os.tmpdir(), "faden-close-settings-"),
+  );
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const { page, reached, finish } = await startWriting(app, directory);
+    const slow = await holdSlowTimers(page);
+    // Settings holds back typed CSS for 400 ms (COMMIT_DELAY). Those timers
+    // never fire here, so only a flush saves an edit.
+    await page.evaluate(() => {
+      const timeout = window.setTimeout;
+      window.setTimeout = ((
+        run: (...a: any[]) => void,
+        ms?: number,
+        ...args: any[]
+      ) =>
+        ms === 400
+          ? 2 ** 30
+          : timeout(run, ms, ...args)) as typeof window.setTimeout;
+    });
+    const closing = await watchClosing(app);
+    await app.evaluate(({ ipcMain }) => {
+      const handlers = (ipcMain as any)._invokeHandlers as Map<string, any>;
+      const write = handlers.get("backup:write");
+      const css: string[] = ((globalThis as any).backupCss = []);
+      handlers.set("backup:write", (...args: any[]) => {
+        css.push(JSON.parse(args[1]).settings.appearance.css);
+        return write(...args);
+      });
+    });
+    const backupCss = () =>
+      app!.evaluate(() => [...(globalThis as any).backupCss]) as Promise<
+        string[]
+      >;
+    const waiting = page.locator("html[data-settings-waiting]");
+    await page.keyboard.insertText(" Two.");
+    await reached("One. Two.");
+    await page.keyboard.press("ControlOrMeta+,");
+    const css = page
+      .getByRole("dialog", { name: "Settings" })
+      .locator("#custom-css");
+    await css.fill("/* first */");
+    await expect(waiting).toHaveCount(1);
+    const closed = page.waitForEvent("close");
+    closed.catch(() => {});
+    await closeAndWait(app, page);
+    // The first pass has run, with its flush, and waits for the held save.
+    await expect.poll(slow.count).toBe(1);
+    await expect(waiting).toHaveCount(0);
+    // Held back after that pass: only a later pass can flush it.
+    await css.fill("/* second */");
+    await expect(waiting).toHaveCount(1);
+    await finish();
+    await expect.poll(backupCss).toEqual(["/* second */"]);
+    await expect(waiting).toHaveCount(0);
+    await expect.poll(closing.calls).toEqual(["backup One. Two.", "close"]);
+    await closing.letClose();
+    await closed;
+    await quitAfterClose(app);
+    app = undefined;
+    const saved = await savedAfter(directory);
+    expect(saved.settings.appearance.css).toBe("/* second */");
+    expect(saved.docs[0].markdown).toBe("One. Two.");
   } finally {
     await closeApp(app);
     await rm(directory, { recursive: true, force: true });

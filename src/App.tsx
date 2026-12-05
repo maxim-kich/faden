@@ -202,8 +202,16 @@ const NEWER_SAVED =
   "Newer writing was saved in another tab or window. Reload this page to see it before you change anything here.";
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
+/** How long finishing saves waits: "slow" after SAVE_WAIT. */
+const waitForSaves = () =>
+  new Promise<"slow">((resolve) =>
+    setTimeout(resolve, SAVE_WAIT, "slow" as const),
+  );
 export default function App() {
-  const [workspace, setWorkspace, latest, session] = useSession(saveWorkspace);
+  const [workspace, setWorkspace, latest, session] = useSession(
+    saveWorkspace,
+    waitForSaves,
+  );
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState(
     safeMode
@@ -599,50 +607,17 @@ export default function App() {
   useEffect(() => {
     save();
   }, [workspace]);
-  /** Saves to files on disk that are under way, each with the file's handle
-   *  if it has one yet. Only to wait for them before closing: each runs, and
-   *  shows its own problem, by itself. `saving` resolves to false if it
-   *  failed. */
-  const fileSaves = useRef(new Map<Promise<void>, string | undefined>());
-  const fileFailures = useRef(0);
+  /** Keeps track of a save to a file on disk, to wait for it before closing
+   *  (see the session). */
   function trackFileSave(saving: Promise<boolean>, handle?: string) {
-    const done = saving
-      .catch(() => false)
-      .then((worked) => {
-        if (!worked) fileFailures.current++;
-        fileSaves.current.delete(done);
-      });
-    fileSaves.current.set(done, handle);
+    session.trackFileSave(saving, handle);
   }
-  /** Finishes every save, also of what is written meanwhile: first in the
-   *  app, then of files on disk. False if one failed, which is shown. */
-  async function saveAll(failures = fileFailures.current) {
-    for (;;) {
-      flushSettings.current();
-      if (fileFailures.current !== failures) return false;
-      if (unsaved()) {
-        const saves = session.saveQueue();
-        await saves;
-        if (!unsaved() || session.saveQueue() !== saves) continue;
-        const tried = latest.current;
-        if (!(await save()) && latest.current === tried) return false;
-      } else if (!fileSaves.current.size) return true;
-      else await Promise.all(fileSaves.current.keys());
-    }
-  }
-  /**
-   * Before the window closes or reloads: true once nothing is left to save,
-   * checked as it resolves; false if a save failed. A save may never finish
-   * (a network drive that stopped answering), so this gives up waiting with
-   * "slow". The saves themselves go on.
-   */
-  const finishSaves = (failures?: number) =>
-    Promise.race([
-      saveAll(failures),
-      new Promise<"slow">((resolve) =>
-        setTimeout(resolve, SAVE_WAIT, "slow" as const),
-      ),
-    ]);
+  // A Settings edit still held back is saved at the start of every pass of
+  // finishing saves.
+  useEffect(() => session.beforeFinish(() => flushSettings.current()), []);
+  /** Before the window closes or reloads: true once nothing is left to
+   *  save, false if a save failed, "slow" after SAVE_WAIT (see the session). */
+  const finishSaves = (failures?: number) => session.finishSaves(failures);
   /** What the writer agreed to leave unfinished by closing anyway. */
   const leaving = useRef<{
     workspace: Workspace | null;
@@ -656,9 +631,9 @@ export default function App() {
       const left = leaving.current;
       if (
         (closedAt.current !== null &&
-          fileFailures.current !== closedAt.current) ||
+          session.fileFailures() !== closedAt.current) ||
         (unsaved() && latest.current !== left?.workspace) ||
-        [...fileSaves.current.keys()].some((f) => !left?.files.has(f))
+        [...session.fileSaves().keys()].some((f) => !left?.files.has(f))
       ) {
         event.preventDefault();
         event.returnValue = "";
@@ -708,10 +683,10 @@ export default function App() {
     const askToClose = async () => {
       const left = {
         workspace: latest.current,
-        files: new Set(fileSaves.current.keys()),
+        files: new Set(session.fileSaves().keys()),
       };
       const anyway = await desktop!.askToClose(unsaved(), [
-        ...fileSaves.current.values(),
+        ...session.fileSaves().values(),
       ]);
       if (anyway) leaving.current = left;
       return anyway;
@@ -726,16 +701,16 @@ export default function App() {
         // the last word: what was begun meanwhile is saved first (unless the
         // writer chose to leave saves unfinished), and a save that failed
         // since keeps the window open.
-        const failures = fileFailures.current;
+        const failures = session.fileFailures();
         await (await backups.current)?.now();
         if (!anyway) {
           done = await finishSaves(failures);
           anyway = done === "slow" && (await askToClose());
         }
-        close = anyway ? fileFailures.current === failures : done === true;
+        close = anyway ? session.fileFailures() === failures : done === true;
       }
       if (close) {
-        closedAt.current = fileFailures.current;
+        closedAt.current = session.fileFailures();
         desktop!.confirmClose();
       } else desktop!.stayOpen();
     } finally {
