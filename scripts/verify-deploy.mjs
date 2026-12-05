@@ -74,7 +74,11 @@ for (const path of ["/", "/index.html", "/some/where"]) {
     `the app opens at ${path}`,
     answer.error ?? answer.status,
   );
-  check(cache(answer) === "no-cache", "  checked on each load", cache(answer));
+  check(
+    cache(answer) === "no-cache, no-transform",
+    "  checked on each load, and Cloudflare may not change it (no-transform)",
+    cache(answer),
+  );
   check(
     /default-src 'self'/.test(h["content-security-policy"] || ""),
     "  Content-Security-Policy is set",

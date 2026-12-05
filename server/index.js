@@ -50,20 +50,25 @@ export async function createApp({ dist = builtApp } = {}) {
   // Built files have content hashes in their names and never change. Every
   // other file (the page, sw.js, the manifest, icons) is checked with the
   // server on each load, so a new deploy reaches the service worker at once.
+  // The page also says "no-transform", as on Cloudflare (public/_headers).
+  const PAGE_CACHE = "no-cache, no-transform";
   app.use(
     express.static(dist, {
       setHeaders(res, file) {
+        const name = path.relative(dist, file);
         res.setHeader(
           "Cache-Control",
-          path.relative(dist, file).startsWith("assets" + path.sep)
+          name.startsWith("assets" + path.sep)
             ? "public, max-age=31536000, immutable"
-            : "no-cache",
+            : name === "index.html"
+              ? PAGE_CACHE
+              : "no-cache",
         );
       },
     }),
   );
   app.get("/{*path}", (_req, res) => {
-    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Cache-Control", PAGE_CACHE);
     res.sendFile(path.join(dist, "index.html"));
   });
   app.use((err, _req, res, _next) =>

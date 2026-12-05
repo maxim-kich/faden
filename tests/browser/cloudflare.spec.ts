@@ -149,8 +149,8 @@ test("Cloudflare serves the app with its headers, keeps /api/* free, and works o
   expect(policy).toContain("default-src 'self'");
   expect(policy).toContain("frame-ancestors 'none'");
   for (const [file, type, cache] of [
-    ["/", "text/html", "no-cache"],
-    ["/index.html", "text/html", "no-cache"],
+    ["/", "text/html", "no-cache, no-transform"],
+    ["/index.html", "text/html", "no-cache, no-transform"],
     ["/sw.js", "javascript", "no-cache"],
     ["/manifest.webmanifest", "application/manifest+json", "no-cache"],
     [chunk, "javascript", "public, max-age=31536000, immutable"],
@@ -168,6 +168,7 @@ test("Cloudflare serves the app with its headers, keeps /api/* free, and works o
   expect(page404.status).toBe(200);
   expect(page404["content-type"]).toContain("text/html");
   expect(page404["content-security-policy"]).toBe(policy);
+  expect(page404["cache-control"]).toBe("no-cache, no-transform");
   for (const file of ["/assets/gone-0000.js", "/_headers"])
     expect((await head(file)).status, file).toBe(404);
   // /api/* is kept for later and answers plainly, even to a page.

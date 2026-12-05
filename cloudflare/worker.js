@@ -8,6 +8,10 @@
 //   shows the app (it has one page), as the Node server and the offline worker
 //   do. A missing script or picture gets a plain 404, so an old chunk is never
 //   answered with the page and cached as if it were the chunk.
+// The page always carries the Cache-Control that public/_headers gives
+// /index.html: "no-transform" keeps Cloudflare from adding its own script
+// (Web Analytics) to it.
+const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -26,10 +30,14 @@ export default {
         request.headers.get("Sec-Fetch-Mode") === "navigate" ||
         (!request.headers.has("Sec-Fetch-Mode") &&
           (request.headers.get("Accept") || "").includes("text/html")));
-    if (page)
-      return env.ASSETS.fetch(
+    if (page) {
+      const file = await env.ASSETS.fetch(
         new Request(new URL("/index.html", url), request),
       );
+      const answer = new Response(file.body, file);
+      answer.headers.set("Cache-Control", PAGE_CACHE);
+      return answer;
+    }
     return new Response("Not found", { status: 404, headers: plain });
   },
 };

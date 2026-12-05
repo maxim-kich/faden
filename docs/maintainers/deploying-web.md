@@ -90,11 +90,15 @@ page names it, and the commit it was built from.
 
 ## How updates reach people
 
-| Files                                     | Cache-Control                         |
-| ----------------------------------------- | ------------------------------------- |
-| `/assets/*` (names carry a content hash)  | `public, max-age=31536000, immutable` |
-| Everything else: the page, `sw.js`, icons | `no-cache`                            |
-| `/api/*` and 404s                         | `no-store`                            |
+| Files                                                 | Cache-Control                         |
+| ----------------------------------------------------- | ------------------------------------- |
+| `/assets/*` (names carry a content hash)              | `public, max-age=31536000, immutable` |
+| The page: `/`, `/index.html` and other page addresses | `no-cache, no-transform`              |
+| Everything else: `sw.js`, the manifest, icons         | `no-cache`                            |
+| `/api/*` and 404s                                     | `no-store`                            |
+
+`no-transform` on the page is there for privacy, not caching: see
+[Privacy](#privacy).
 
 1. A deploy publishes a new build. Every change to the app changes `sw.js`.
 2. An open app checks for a new `sw.js` when it opens, every 30 minutes, and
@@ -214,3 +218,18 @@ are ones the writer causes: pictures in a document that point to the web,
 **Include web images** in Export, and links the writer opens.
 `npm run deploy:verify` checks that the site sets no cookies and that
 nothing was added to the page.
+
+The page is sent with `Cache-Control: no-cache, no-transform`.
+`no-transform` tells Cloudflare not to change the page on its way to the
+browser. Without it, Cloudflare added its Web Analytics script to the page
+for some visitors outside the European Union, although Web Analytics reads as
+switched off for the site. The Content-Security-Policy kept that script from
+running, but the page was no longer only the app's own. Cloudflare documents
+that it doesn't add the script to a page with this header. The header is
+set in `public/_headers` for `/index.html` and in `cloudflare/worker.js` for
+`/` and the other page addresses. The app's other files don't need it:
+Cloudflare adds the script only to HTML pages.
+
+The header also stops Cloudflare from compressing the page itself, so the
+page may arrive uncompressed. It is under 1 KB, so that adds at most about
+550 bytes to a load.
