@@ -759,12 +759,28 @@ function AboutSettings({
             </div>
           }
         />
+        <SettingsRow
+          title="Source code"
+          description="Faden’s code is on GitHub, where you can read it, report a problem or suggest a change."
+          control={
+            // A new tab on the web; the desktop app hands the address to the
+            // system browser (setWindowOpenHandler in desktop/main.js).
+            <Button variant="outline" size="sm" asChild>
+              <a href={SOURCE_CODE} target="_blank" rel="noopener noreferrer">
+                Open on GitHub
+              </a>
+            </Button>
+          }
+        />
         <LicensesRow />
       </SettingsSection>
       {!desktop && <AppSection />}
     </div>
   );
 }
+
+/** Faden's source code. */
+const SOURCE_CODE = "https://github.com/maxim-kich/faden";
 
 /** Where the licenses are online, for when they can't be loaded here. */
 const LICENSES_ONLINE =

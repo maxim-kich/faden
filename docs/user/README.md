@@ -32,8 +32,8 @@ Open Settings with Ctrl+, or the gear button.
 - **Storage and backup**: where your writing is saved, your backups, version
   history and the space it uses.
 - **Keybindings**: every shortcut. Click one and press the keys you want.
-- **About**: the version, the licenses, and on the web, whether Faden works
-  offline.
+- **About**: the version, a link to the source code, the licenses, and on
+  the web, whether Faden works offline.
 
 If your own CSS hides the way back, press Ctrl+Shift+, to turn it off, or
 open Faden with `?safe` at the end of the address.

@@ -450,6 +450,38 @@ test("About shows the web app's version, the one the page names, and the license
   await expect(text).toHaveCount(0);
 });
 
+test("About links to the source code, opened in a new tab", async ({
+  page,
+}) => {
+  // Answered here, so the test doesn't reach GitHub.
+  await page.context().route("https://github.com/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<!doctype html><title>Source</title>",
+    }),
+  );
+  await start(page);
+  const dialog = await openSettings(page, "About");
+  await expect(dialog.getByText("Source code", { exact: true })).toBeVisible();
+  const link = dialog.getByRole("link", { name: "Open on GitHub" });
+  await expect(link).toHaveAttribute(
+    "href",
+    "https://github.com/maxim-kich/faden",
+  );
+  await expect(link).toHaveAttribute("target", "_blank");
+  await expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  // Reached and followed from the keyboard; the app stays where it was.
+  await link.focus();
+  await expect(link).toBeFocused();
+  const [tab] = await Promise.all([
+    page.waitForEvent("popup"),
+    page.keyboard.press("Enter"),
+  ]);
+  await expect(tab).toHaveURL("https://github.com/maxim-kich/faden");
+  await tab.close();
+  await expect(dialog).toBeVisible();
+});
+
 test("a change saves even when the page reloads right away", async ({
   page,
 }) => {
