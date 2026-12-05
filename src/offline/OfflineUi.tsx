@@ -21,12 +21,58 @@ export type UpdateProps = {
 export function useUpdate({ saved, prepare }: UpdateProps) {
   // Kept with the offline state, not here, so a control that appears while
   // an attempt runs (the panel hidden, Settings closed) shows it too.
-  const { update, updating, blocked } = useOffline();
+  const { update, updating, blocked, stalled } = useOffline();
   useEffect(() => {
     if (saved) clearUpdateBlocked();
   }, [saved]);
   const run = () => startUpdate(prepare);
-  return { update, blocked, busy: updating, run };
+  return { update, blocked, stalled, busy: updating, run };
+}
+
+/** What the update controls say while an attempt runs, and announce. */
+const UPDATING = "Updating…";
+/** Why the last attempt stopped, when the writing isn't the reason. */
+const STALLED = "The update didn't finish. Try again in a moment.";
+
+/**
+ * Announces that an update is under way, whichever control started it and
+ * wherever focus is; the controls themselves say it too. Rendered beside the
+ * app (main.tsx), and in Settings → About, as an open dialog hides the rest of
+ * the page from assistive technology: one of the two is heard at a time.
+ * There while a new version waits, so it is in place before an update
+ * starts, and not otherwise.
+ */
+export function UpdateStatus() {
+  const { update, updating } = useOffline();
+  if (!update) return null;
+  return (
+    <p className="sr-only" role="status">
+      {updating ? UPDATING : ""}
+    </p>
+  );
+}
+
+/**
+ * While an update runs, the controls stay readable, as this is progress the
+ * writer is meant to see, and can't start a second attempt. They stay
+ * focusable, so keyboard focus isn't lost.
+ */
+function busyProps(busy: boolean, run: () => void) {
+  return {
+    "aria-disabled": busy || undefined,
+    onClick: busy ? undefined : run,
+  };
+}
+
+/** The update icon, turning while an update runs; still with reduced motion. */
+function UpdateIcon({ busy, size }: { busy: boolean; size?: number }) {
+  return (
+    <RefreshCw
+      size={size}
+      aria-hidden
+      className={busy ? "update-icon-busy" : undefined}
+    />
+  );
 }
 
 /**
@@ -41,27 +87,31 @@ export function UpdateNotice({
   /** Whether the formatting bar is shown, which the notice keeps clear of. */
   bar?: boolean;
 }) {
-  const { update, blocked, busy, run } = useUpdate(props);
+  const { update, blocked, stalled, busy, run } = useUpdate(props);
   const [dismissed, setDismissed] = useState(false);
   const bottom = useRoomAboveBar(bar && update && !dismissed);
   if (!update || dismissed) return null;
   return (
     <div
       className="update-notice"
-      role="status"
       style={bottom === null ? undefined : { bottom }}
     >
-      <span className="update-notice-text">
-        {blocked ? "Your latest changes aren't saved yet." : "Update available"}
+      {/* Only the text is announced; progress is UpdateStatus's. */}
+      <span className="update-notice-text" role="status">
+        {blocked
+          ? "Your latest changes aren't saved yet."
+          : stalled
+            ? "The update didn't finish."
+            : "Update available"}
       </span>
       <Button
         size="xs"
         variant="ghost"
         className="update-notice-action"
-        disabled={busy}
-        onClick={run}
+        {...busyProps(busy, run)}
       >
-        {blocked ? "Try again" : "Reload"}
+        {busy && <UpdateIcon busy />}
+        {busy ? UPDATING : blocked || stalled ? "Try again" : "Reload"}
       </Button>
       <Button
         size="icon-xs"
@@ -118,14 +168,18 @@ function useRoomAboveBar(active: boolean) {
  * tries again.
  */
 export function UpdateButton(props: UpdateProps) {
-  const { update, blocked, busy, run } = useUpdate(props);
+  const { update, blocked, stalled, busy, run } = useUpdate(props);
   if (!update) return null;
-  const label = blocked ? "Try the update again" : "Update to the new version";
+  const label = busy
+    ? UPDATING
+    : blocked || stalled
+      ? "Try the update again"
+      : "Update to the new version";
   return (
     <>
-      {blocked && (
+      {(blocked || stalled) && (
         <p className="sidebar-update-note" role="status">
-          Your latest changes aren't saved yet.
+          {blocked ? "Your latest changes aren't saved yet." : STALLED}
         </p>
       )}
       <Tooltip>
@@ -135,10 +189,9 @@ export function UpdateButton(props: UpdateProps) {
             size="icon-sm"
             className="sidebar-update"
             aria-label={label}
-            disabled={busy}
-            onClick={run}
+            {...busyProps(busy, run)}
           >
-            <RefreshCw size={14} aria-hidden />
+            <UpdateIcon busy={busy} size={14} />
           </Button>
         </TooltipTrigger>
         <TooltipContent>{label}</TooltipContent>
@@ -153,17 +206,22 @@ export function UpdateButton(props: UpdateProps) {
  * can't be saved, a line under it says so and it tries again.
  */
 export function SettingsUpdateButton(props: UpdateProps) {
-  const { update, blocked, busy, run } = useUpdate(props);
+  const { update, blocked, stalled, busy, run } = useUpdate(props);
   if (!update) return null;
   return (
     <div className="flex flex-col items-start gap-1 md:items-end">
-      <Button variant="outline" size="sm" disabled={busy} onClick={run}>
-        <RefreshCw aria-hidden />
-        {blocked ? "Try the update again" : "Update to the new version"}
+      <UpdateStatus />
+      <Button variant="outline" size="sm" {...busyProps(busy, run)}>
+        <UpdateIcon busy={busy} />
+        {busy
+          ? UPDATING
+          : blocked || stalled
+            ? "Try the update again"
+            : "Update to the new version"}
       </Button>
-      {blocked && (
+      {(blocked || stalled) && (
         <p className="text-xs text-muted-foreground" role="status">
-          Your latest changes aren't saved yet.
+          {blocked ? "Your latest changes aren't saved yet." : STALLED}
         </p>
       )}
     </div>

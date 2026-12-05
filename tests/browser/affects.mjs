@@ -239,6 +239,8 @@ export default [
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
   [/^src\/platform\/(download|index|storage)\.ts$/, ALL],
+  // Which version a press of Update moves to.
+  [/^src\/platform\/newestUpdate\.ts$/, BUILT],
   [/^src\/settings\//, SETTINGS],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],

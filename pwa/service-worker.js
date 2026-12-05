@@ -5,8 +5,8 @@
 // Updates never interrupt writing. A new version installs next to the running
 // one and waits; the page shows "Update available" and only asks this worker
 // to take over when the writer chooses to reload (or once every Faden tab has
-// closed). The cache of the version before stays, so a tab still running it
-// can load its remaining chunks.
+// closed). Other versions' caches stay while a page runs them or a new
+// version is on its way (see tidy below).
 const VERSION = self.__FADEN_VERSION__;
 const FILES = self.__FADEN_FILES__;
 const SHELL = "/index.html";
@@ -17,7 +17,12 @@ const STAMP = `name="build" content="${VERSION}"`;
 // rename it; tests/kept-names.test.js pins it.
 const PREFIX = "margin-";
 const CACHE = PREFIX + VERSION;
-const KEEP = 2;
+// What workers and pages ask each other to learn which version the other
+// runs (src/platform/newestUpdate.ts). Pages and workers of different
+// versions use it with each other: never rename it.
+const WHICH_VERSION = "faden:which-version";
+// How long a page has to answer.
+const ANSWER_WAIT = 2000;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -36,6 +41,11 @@ self.addEventListener("install", (event) => {
           throw new Error("The page is from another version.");
         await cache.addAll(FILES.filter((file) => file !== SHELL).map(fresh));
         await cache.put(SHELL, shell);
+        // A clean-up that started before this install can have removed the
+        // cache meanwhile (see tidy): then fail, and install at the next
+        // check, rather than wait with nothing to serve.
+        if (!(await caches.has(CACHE)))
+          throw new Error("The cache was removed during the install.");
       } catch (error) {
         if (!known) await caches.delete(CACHE);
         throw error;
@@ -50,27 +60,55 @@ self.addEventListener("message", (event) => {
   // Named before the rename to Faden and kept on purpose: open tabs of an
   // older version send it to this worker when the writer chooses to reload.
   // Never rename it; tests/kept-names.test.js pins it.
-  if (event.data === "margin:activate") self.skipWaiting();
+  // Kept alive until it has taken effect, so the worker isn't stopped first.
+  if (event.data === "margin:activate") event.waitUntil(self.skipWaiting());
+  // A page asks which version this worker runs, to know where a reload goes.
+  if (event.data === WHICH_VERSION) event.ports[0]?.postMessage(VERSION);
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(
-    (async () => {
-      // Cache names come back oldest first: keep this version and the one
-      // before it.
-      const ours = (await caches.keys()).filter(
-        (name) => name.startsWith(PREFIX) && name !== CACHE,
-      );
-      const keep = new Set([CACHE, ...ours.slice(1 - KEEP)]);
-      for (const name of await caches.keys())
-        if (name.startsWith(PREFIX) && !keep.has(name))
-          await caches.delete(name);
-      // Take over pages opened before the first install, so their chunks
-      // loaded later come from the cache too.
-      await self.clients.claim();
-    })(),
-  );
+  // Take over pages opened before the first install, so their chunks loaded
+  // later come from the cache too. Old caches are tidied on the next page
+  // load, once the page that chose to update has reloaded (see tidy).
+  event.waitUntil(self.clients.claim());
 });
+
+// Which caches to keep, run by the active worker on each page load: while a
+// worker is installing or waiting, or once another has taken over, none is
+// deleted; otherwise a cache is kept
+// if it is the active worker's or belongs to a version an open page reports
+// running, and every other one is deleted. A page that doesn't answer in
+// time (busy, or from a version before the question existed) keeps them
+// all, until a later page load.
+async function tidy(loading) {
+  // Also when another worker has taken over since this one started.
+  const active = self.registration.active;
+  const busy = () =>
+    !!(self.registration.installing || self.registration.waiting) ||
+    self.registration.active !== active;
+  if (busy()) return;
+  const pages = (await self.clients.matchAll({ type: "window" }))
+    // The page loading now runs this version.
+    .filter((page) => page.id !== loading);
+  const versions = await Promise.all(pages.map(askVersion));
+  if (versions.some((version) => typeof version !== "string")) return;
+  const keep = new Set([CACHE, ...versions.map((version) => PREFIX + version)]);
+  for (const name of await caches.keys())
+    if (name.startsWith(PREFIX) && !keep.has(name) && !busy())
+      await caches.delete(name);
+}
+
+function askVersion(page) {
+  return new Promise((done) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => done(null), ANSWER_WAIT);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timer);
+      done(event.data);
+    };
+    page.postMessage(WHICH_VERSION, [channel.port2]);
+  });
+}
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
@@ -93,6 +131,7 @@ self.addEventListener("fetch", (event) => {
         .then((cache) => cache.match(SHELL))
         .then((cached) => cached || fetch(request)),
     );
+    event.waitUntil(tidy(event.resultingClientId).catch(() => {}));
     return;
   }
   event.respondWith(
