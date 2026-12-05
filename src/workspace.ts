@@ -21,9 +21,6 @@ import {
 import { sanitizeGoals } from "./goals";
 import { sanitizeFocusSettings } from "./focusSettings";
 import { sanitizeKeybindings } from "./keybindings";
-// Moved to src/platform/; re-exported here for one step, so importers can
-// move to src/platform/index.ts one at a time.
-export { download, downloadBackup } from "./platform/download";
 import { WELCOME_TITLE, welcomeMarkdown } from "./welcome";
 export { uid };
 export function makeDoc(

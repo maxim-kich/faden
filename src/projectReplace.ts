@@ -13,7 +13,7 @@ import { limitHistory } from "./history";
 import { sourceOnlyReason } from "./markdownPolicy";
 import { replaceInMarkdown, type FindOptions, type TextMatch } from "./replace";
 import { findInMarkdown, type MarkdownMatch } from "./readingText";
-import type { DesktopBridge } from "./desktop";
+import type { FileSaver } from "./platform/index";
 import type { Workspace, WritingDoc } from "./types";
 
 export const BEFORE_REPLACE = "Before replace";
@@ -178,7 +178,7 @@ export async function replaceAcrossProject(
     update(change: (w: Workspace) => Workspace): void;
     /** Called when the open document changed and its editor must reload. */
     reload(): void;
-    desktop?: DesktopBridge;
+    desktop?: FileSaver;
   },
 ): Promise<ReplaceReport> {
   const current = app.read();

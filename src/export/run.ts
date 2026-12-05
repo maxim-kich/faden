@@ -1,7 +1,7 @@
 // Runs an export and hands the result over: a download in the browser, a
 // save dialog in the desktop app. Each format's code is loaded only here,
 // when the writer actually exports.
-import type { DesktopBridge } from "../desktop";
+import type { FileSaver } from "../platform/index";
 import type { WritingDoc } from "../types";
 import {
   buildManuscript,
@@ -73,7 +73,7 @@ const language = () =>
 
 export async function runExport(
   request: ExportRequest,
-  desktop: DesktopBridge | undefined,
+  desktop: FileSaver | undefined,
 ): Promise<ExportResult> {
   const { format, docs } = request;
   const manuscript = buildManuscript(

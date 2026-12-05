@@ -2,7 +2,7 @@
 // Few choices, good defaults; the format code loads only on Export.
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { X } from "lucide-react";
-import type { DesktopBridge } from "./desktop";
+import type { FileSaver } from "./platform/index";
 import type { WritingDoc } from "./types";
 import {
   buildManuscript,
@@ -101,7 +101,7 @@ export default function ExportDialog({
   docs: WritingDoc[];
   /** The workspace's folders and the writer's order of the tree. */
   layout: TreeLayout;
-  desktop?: DesktopBridge;
+  desktop?: FileSaver;
 }) {
   const ids = useId();
   const start = useMemo(remembered, []);

@@ -56,6 +56,8 @@ import {
   saveWorkspace,
   savedElsewhere,
   restoring,
+  download,
+  downloadBackup,
 } from "./platform/index";
 import {
   findVersion,
@@ -76,13 +78,7 @@ import { holdRestoredCss } from "./appearance";
 import { useWritingFocus } from "./useWritingFocus";
 import { AlignVerticalSpaceAround } from "lucide-react";
 import { desktop, type DesktopFile } from "./desktop";
-import {
-  download,
-  downloadBackup,
-  makeDoc,
-  workspaceSave,
-  readBackup,
-} from "./workspace";
+import { makeDoc, workspaceSave, readBackup } from "./workspace";
 import { sourceOnlyReason } from "./markdownPolicy";
 import { countWords } from "./wordCount";
 import { ReorderItems, useTreeReorder } from "./treeReorder";

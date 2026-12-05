@@ -35,7 +35,7 @@ import {
   type ThemeVariant,
 } from "../appearance";
 import { normalizeHex } from "../color";
-import { download } from "../workspace";
+import { download } from "../platform/download";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";

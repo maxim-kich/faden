@@ -1,6 +1,6 @@
 // Finding and naming versions: used by the app as well as the history
 // panel, which loads on demand.
-import { download } from "./workspace";
+import { download } from "./platform/download";
 import { fileStamp, ORIGINAL_ID, versionDate } from "./history";
 import type { WritingDoc } from "./types";
 

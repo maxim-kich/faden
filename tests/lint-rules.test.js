@@ -87,7 +87,7 @@ test("R3: screen code may import storage's types, and everything else", async ()
   const code = [
     'import type { RestoreCopyInfo } from "../historyStorage";',
     'import { type Commit } from "../historyStorage";',
-    'import { download } from "../workspace";',
+    'import { download } from "../platform/download";',
     'import { useState } from "react";',
     "export type Both = RestoreCopyInfo | Commit;",
   ].join("\n");
