@@ -1417,7 +1417,11 @@ test("copied text carries no comment ids, with comments on or off; a cut passage
   await comment(page, "the boats", "Three or four?");
   const marked = page.locator(".tiptap [data-comment-id]");
   for (const flags of ["comments", "-comments"]) {
-    if (flags !== "comments") await waitForSave(page);
+    // Reloading before the comment is saved leaves without it (the page
+    // warns, and Playwright accepts that warning), so wait as a writer would.
+    if (flags === "comments")
+      await expect(page.locator(".save-indicator")).toHaveText("Saved");
+    else await waitForSave(page);
     await page.goto(`/?flags=${flags}`);
     await expect(marked).toHaveText("the boats");
     await expect(highlight(page)).toHaveCount(flags === "comments" ? 1 : 0);
