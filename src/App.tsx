@@ -594,10 +594,13 @@ export default function App() {
   useEffect(
     () =>
       session.onSave((event) => {
-        if (event.kind === "saving") setSaveState("Saving…");
+        // After a failure, "Not saved" stays while further saves are tried:
+        // only one that works changes it.
+        if (event.kind === "saving")
+          setSaveState((state) => (state === "Not saved" ? state : "Saving…"));
         else if (event.kind === "saved") {
           saved(event.count);
-          if (!unsaved()) setSaveState("Saved");
+          setSaveState(unsaved() ? "Saving…" : "Saved");
           setSaveFailed("");
           // What an earlier save said no longer applies.
           setError((message) =>

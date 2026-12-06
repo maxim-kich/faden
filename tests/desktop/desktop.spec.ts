@@ -709,8 +709,9 @@ test("closing asks only once it has waited 10 seconds, and its finishing goes on
     // saves unchanged writing by itself.
     await finish("No room.");
     await reached("One. Two. Three.");
-    // Not read from storage here: the held save keeps it busy.
-    await expect(page.locator(".save-indicator")).toHaveText("Saving…");
+    // Not read from storage here: the held save keeps it busy. No save has
+    // worked since the failure, so the writing still reads as not saved.
+    await expect(page.locator(".save-indicator")).toHaveText("Not saved");
     await finish();
     await expect.poll(() => savedText(page)).toBe("One. Two. Three.");
     await expect(page.locator(".save-indicator")).toHaveText("Saved");

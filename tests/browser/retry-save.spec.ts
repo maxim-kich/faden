@@ -385,6 +385,29 @@ async function expectSaveFailureShown(page: Page) {
   ).toBeVisible();
 }
 
+test("after a failed save, Not saved and Retry save stay while further saves are tried, until one works", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  // Typing on tries another save. While it runs, nothing changes.
+  await add(page, " Two.");
+  await saves.reached("One. Two.");
+  await expectSaveFailureShown(page);
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  await add(page, " Three.");
+  await saves.reached("One. Two. Three.");
+  await expectSaveFailureShown(page);
+  // One that works takes the failure away at once.
+  await saves.finish("save");
+  await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).toHaveCount(0);
+});
+
 for (const [how, retry] of [
   [
     "Retry save",
@@ -506,7 +529,8 @@ test("a retry that fails after a newer edit shows no error, and the edit is save
 }) => {
   const saves = await openHoldingSaves(page);
   await failRetryAfterEdit(page, saves);
-  await expect.soft(status(page)).toHaveText("Saving…");
+  // No save has worked yet, so the writing still reads as not saved.
+  await expect.soft(status(page)).toHaveText("Not saved");
   await expect(alert(page)).toHaveCount(0);
 
   await saves.finish("save");
@@ -668,7 +692,8 @@ for (const { problem, message, cause } of [
     await lock.release();
     await lock.started(2);
     await settle(page);
-    await expect.soft(status(page)).toHaveText("Saving…");
+    // No save has worked yet, so the writing still reads as not saved.
+    await expect.soft(status(page)).toHaveText("Not saved");
     await expect.soft(alert(page)).toHaveCount(0);
 
     // The edit's own save fails the same way, and says so.
