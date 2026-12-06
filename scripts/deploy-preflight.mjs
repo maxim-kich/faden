@@ -55,8 +55,15 @@ export function matchesHost(pattern, host) {
 /** A check that couldn't be made; `why` is safe to print. */
 export class Unreadable extends Error {}
 
-/** Reads from Cloudflare's API. There is no way to send anything but GET. */
-export function reader({ tokens, api }) {
+/** Where Cloudflare's API is, unless a test says otherwise. */
+export const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+
+/**
+ * Reads from Cloudflare's API. There is no way to send anything but GET.
+ * Tokens that aren't set are left out.
+ */
+export function reader({ tokens: given, api = CLOUDFLARE_API }) {
+  const tokens = given.filter(Boolean);
   const base = new URL(api);
   if (
     base.protocol !== "https:" &&
@@ -150,7 +157,7 @@ export async function preflight({
   worker,
   host,
   zone,
-  api = "https://api.cloudflare.com/client/v4",
+  api = CLOUDFLARE_API,
   workerIsOurs = false,
   redirectHosts = [host],
 }) {

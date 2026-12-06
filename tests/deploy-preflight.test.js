@@ -21,6 +21,7 @@ import {
   matchesHost,
   preflight,
   print,
+  reader,
   redirectRule,
   siteOptions,
   target,
@@ -479,6 +480,24 @@ test("reviewer's case: the preflight's report is printed without a secret, howev
     else process.env.CLOUDFLARE_API_TOKEN = env;
   }
   assert.deepEqual(printed, ["STOP a [hidden] b", "ok   c [hidden] d"]);
+});
+
+test("the reader asks Cloudflare itself unless told otherwise, and only with the tokens that are set", async (t) => {
+  // The live step reads with just the deploy token and no address given:
+  // that must not fail before asking.
+  const asked = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    asked.push({ url, token: options.headers.Authorization });
+    return new Response(JSON.stringify({ success: false }), { status: 403 });
+  });
+  const { get } = reader({ tokens: [DEPLOY, undefined] });
+  await assert.rejects(get("/zones", "Zone · Read"), /needs Zone · Read/);
+  assert.deepEqual(asked, [
+    {
+      url: "https://api.cloudflare.com/client/v4/zones",
+      token: `Bearer ${DEPLOY}`,
+    },
+  ]);
 });
 
 test("route patterns match as Cloudflare's do", () => {
