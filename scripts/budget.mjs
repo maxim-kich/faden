@@ -19,8 +19,11 @@ import { parseArgs } from "node:util";
 // an old version, whose chunks may no longer be on the server, so it can't
 // be loaded on demand. Raised in December 2026 to 406 kB for keeping a
 // save's failure in the banner beside other messages: it reports a failed
-// save, so it has to be there from the start.
-export const BUDGET = { js: 406, css: 18.5 };
+// save, so it has to be there from the start. Raised in December 2026 to
+// 406.2 kB for keeping the text still as the banners above the writing wrap
+// anew: it moves the writing as a banner shows, so it has to be there when
+// one does.
+export const BUDGET = { js: 406.2, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

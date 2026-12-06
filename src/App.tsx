@@ -1,6 +1,7 @@
 import {
   lazy,
   Suspense,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -695,31 +696,47 @@ export default function App() {
   const opened = !!doc;
   // A dialog shows its own messages; behind it, only a save's failure.
   const shownError = dialog ? "" : error;
-  // The error banner takes its room above the writing. As it comes, goes or
-  // changes height, the writing scrolls by as much before it is drawn, so the
-  // text stays where it is on screen. Not when the writing has only just
-  // appeared.
+  // The banners above the writing take their room from it. As they come, go
+  // or change height, the writing scrolls by as much before it is drawn, so
+  // the text stays where it is on screen. Checked after every render, and as
+  // the writing's area changes size, which is when a banner can wrap anew
+  // without one (the window resized, a phone turned). Not when the writing
+  // has only just appeared.
   const errorBanner = useRef<HTMLDivElement>(null);
-  const banner = useRef({ height: 0, top: 0, scroller: null as unknown });
-  useLayoutEffect(() => {
+  const restoreBanner = useRef<HTMLDivElement>(null);
+  const banners = useRef({ height: 0, top: 0, scroller: null as unknown });
+  const keepTextStill = useCallback(() => {
     const scroller = documentScroll.current;
-    const last = banner.current;
-    const height = errorBanner.current?.offsetHeight ?? 0;
+    const last = banners.current;
+    const height =
+      (errorBanner.current?.offsetHeight ?? 0) +
+      (restoreBanner.current?.offsetHeight ?? 0);
     let by = height - last.height;
     const same = scroller === last.scroller;
     last.height = height;
     last.scroller = scroller;
     if (!scroller || !same || !by) return;
     // As the writing grows, the browser may already have cut its scroll
-    // short: it goes on from where the writer had it.
-    const top = by < 0 ? last.top : scroller.scrollTop;
+    // short at the end: it goes on from where the writer had it. Elsewhere
+    // it goes on from where the browser has it now, which may have kept the
+    // text still itself as the writing above re-wrapped.
+    const end = scroller.scrollHeight - scroller.clientHeight - 1;
+    const top =
+      by < 0 && scroller.scrollTop >= end ? last.top : scroller.scrollTop;
     // The line being typed, if it is on screen, would go under a growing
     // banner: the writing scrolls only as far as keeps it just below.
     const at = scroller.contains(document.activeElement) && caret.current();
     const edge = scroller.getBoundingClientRect().top + 8;
     if (at && by > 0 && at.bottom > edge) by = Math.min(by, at.top - edge);
     scroller.scrollTo({ top: top + by, behavior: "instant" });
-  }, [opened, shownError, saveFailed, saveState]);
+  }, []);
+  useLayoutEffect(keepTextStill);
+  useEffect(() => {
+    if (!documentScroll.current) return;
+    const sizes = new ResizeObserver(keepTextStill);
+    sizes.observe(documentScroll.current);
+    return () => sizes.disconnect();
+  }, [opened, keepTextStill]);
   useEffect(() => {
     if (!phone || !app.current || !documentScroll.current) return;
     return followPhoneBars(app.current, documentScroll.current, () =>
@@ -2082,6 +2099,7 @@ export default function App() {
         )}
         {undoCopy && !dialog && (
           <RestoreBanner
+            ref={restoreBanner}
             undo={() => restoreFromCopy(undoCopy)}
             dismiss={() => setUndoCopy(null)}
           />
@@ -2137,7 +2155,7 @@ export default function App() {
         <div
           className="document-scroll"
           ref={documentScroll}
-          onScroll={(e) => (banner.current.top = e.currentTarget.scrollTop)}
+          onScroll={(e) => (banners.current.top = e.currentTarget.scrollTop)}
         >
           {preview && (
             <VersionPreview

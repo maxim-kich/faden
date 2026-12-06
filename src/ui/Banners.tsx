@@ -71,14 +71,20 @@ export function ErrorBanner({
 
 /** The message after a backup was restored, with the way back. */
 export function RestoreBanner({
+  ref,
   undo,
   dismiss,
 }: {
+  ref: React.Ref<HTMLDivElement>;
   undo: () => void;
   dismiss: () => void;
 }) {
   return (
-    <Alert role="status" className="restore-banner flex items-center gap-3">
+    <Alert
+      ref={ref}
+      role="status"
+      className="restore-banner flex items-center gap-3"
+    >
       <AlertDescription className="flex-1">
         Backup restored. Your previous writing was kept.
       </AlertDescription>
