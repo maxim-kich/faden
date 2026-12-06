@@ -37,11 +37,12 @@ import {
   loadWorkspace,
   OUT_OF_SPACE,
   saveWorkspace,
-  savedElsewhere,
   restoring,
   download,
   downloadBackup,
 } from "./platform/index";
+import { watchLeaving } from "./platform/leaving";
+import { watchClose } from "./platform/closing";
 import {
   findVersion,
   versionFileTitle,
@@ -618,112 +619,21 @@ export default function App() {
   /** Before the window closes or reloads: true once nothing is left to
    *  save, false if a save failed, "slow" after SAVE_WAIT (see the session). */
   const finishSaves = (failures?: number) => session.finishSaves(failures);
-  /** What the writer agreed to leave unfinished by closing anyway. */
-  const leaving = useRef<{
-    workspace: Workspace | null;
-    files: Set<Promise<void>>;
-  } | null>(null);
-  /** The failed saves to files on disk when the page agreed to close: one
-   *  more before the window unloads keeps it open. */
-  const closedAt = useRef<number | null>(null);
-  useEffect(() => {
-    const beforeUnload = (event: BeforeUnloadEvent) => {
-      const left = leaving.current;
-      if (
-        (closedAt.current !== null &&
-          session.fileFailures() !== closedAt.current) ||
-        (unsaved() && latest.current !== left?.workspace) ||
-        [...session.fileSaves().keys()].some((f) => !left?.files.has(f))
-      ) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    const flush = () => {
-      if (unsaved()) save();
-    };
-    window.addEventListener("beforeunload", beforeUnload);
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.removeEventListener("beforeunload", beforeUnload);
-      window.removeEventListener("pagehide", flush);
-    };
-  }, []);
-  // Back in a tab another one saved over meanwhile: say so before the
-  // writer changes anything here, which this tab could no longer save.
-  useEffect(() => {
-    const check = async () => {
-      if (document.visibilityState !== "visible" || !session.stored()) return;
-      const shown = latest.current?.activeId;
-      if ((await savedElsewhere(shown).catch(() => false)) && !unsaved())
-        setError(NEWER_SAVED);
-    };
-    document.addEventListener("visibilitychange", check);
-    window.addEventListener("focus", check);
-    return () => {
-      document.removeEventListener("visibilitychange", check);
-      window.removeEventListener("focus", check);
-    };
-  }, []);
+  // Leaving the page, and coming back to it once another tab saved.
+  useEffect(() => watchLeaving(session, () => setError(NEWER_SAVED)), []);
   async function retrySave() {
     if (await save()) setError("");
   }
   // The desktop app's automatic backups, started as it opens (below). The
   // app lives as long as its page, so they are never stopped.
   const backups = useRef<Promise<void | { now(): Promise<void> }>>(null);
-  const closing = useRef(false);
-  async function closeWindow() {
-    if (closing.current) return;
-    closing.current = true;
-    // Closing again once the window didn't unload: a save that failed since
-    // the page agreed keeps it open.
-    const since = closedAt.current ?? undefined;
-    closedAt.current = null;
-    /** Whether the writer chooses to close with saves unfinished. */
-    const askToClose = async () => {
-      const left = {
-        workspace: latest.current,
-        files: new Set(session.fileSaves().keys()),
-      };
-      const anyway = await desktop!.askToClose(unsaved(), [
-        ...session.fileSaves().values(),
-      ]);
-      if (anyway) leaving.current = left;
-      return anyway;
-    };
-    try {
-      let done = await finishSaves(since);
-      /** The writer chose to close with saves unfinished. */
-      let anyway = done === "slow" && (await askToClose());
-      let close = false;
-      if (done === true || anyway) {
-        // Never in the way of closing: it waits a few seconds at most. Then
-        // the last word: what was begun meanwhile is saved first (unless the
-        // writer chose to leave saves unfinished), and a save that failed
-        // since keeps the window open.
-        const failures = session.fileFailures();
-        await (await backups.current)?.now();
-        if (!anyway) {
-          done = await finishSaves(failures);
-          anyway = done === "slow" && (await askToClose());
-        }
-        close = anyway ? session.fileFailures() === failures : done === true;
-      }
-      if (close) {
-        closedAt.current = session.fileFailures();
-        desktop!.confirmClose();
-      } else desktop!.stayOpen();
-    } finally {
-      closing.current = false;
-    }
-  }
   useEffect(() => {
     if (desktop)
       backups.current ??= import("./storage/automaticBackups").then(
         (m) => m.automaticBackups(() => latest.current),
         () => {},
       );
-    return desktop?.onBeforeClose(closeWindow);
+    return watchClose(session, backups.current);
   }, []);
   const doc = workspace?.docs.find((d) => d.id === workspace.activeId);
   useEffect(() => {

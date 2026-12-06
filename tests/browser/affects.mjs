@@ -239,6 +239,14 @@ export default [
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
   [/^src\/platform\/(download|index|storage)\.ts$/, ALL],
+  // Leaving the page (the warning, the last save, the check for writing
+  // another tab saved) and closing the desktop app's window, whose
+  // agreement to leave saves unfinished the warning honours.
+  [
+    /^src\/platform\/(closing|leaving)\.ts$/,
+    [...CORE, "offline", "two-tabs"],
+    desktop,
+  ],
   [/^src\/settings\//, SETTINGS],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],

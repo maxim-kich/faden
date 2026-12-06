@@ -619,15 +619,24 @@ test("closing backs up only what is saved once every save is done, then saves wh
     await expect(writing).toHaveText("One. Two. Three.");
     await finish();
     await reached("One. Two. Three.");
+    // Still held: no backup yet. A request the page sends after it reaches
+    // the main process after any it sent before, so a backup begun too early
+    // is in the record by then.
+    await page.evaluate(() => window.fadenDesktop!.isFullScreen());
+    expect(await closing.calls()).toEqual([]);
     await finish();
     await expect.poll(closing.calls).toEqual(["backup One. Two. Three."]);
     // Typed during the backup: saved before the window may close.
     await page.keyboard.insertText(" Four.");
     await reached("One. Two. Three. Four.");
+    // Finishing again waits for the backup to end.
+    expect(await slow.count()).toBe(1);
     await app.evaluate(() => (globalThis as any).finishBackup());
     // Finishing again has begun, with a timer of its own, and waits for that
-    // save: the window isn't asked to close yet.
+    // save: the window isn't asked to close yet, and a request to close sent
+    // before the timer is in the record after this round trip.
     await expect.poll(slow.count).toBe(2);
+    await page.evaluate(() => window.fadenDesktop!.isFullScreen());
     expect(await closing.calls()).toEqual(["backup One. Two. Three."]);
     await finish();
     await expect
