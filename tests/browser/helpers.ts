@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type FileChooser, type Page } from "@playwright/test";
 import { toV1 } from "../../src/store/convert";
 import { FORMAT_KEY, parseKey, readMap } from "../../src/store/records";
 
@@ -140,6 +140,29 @@ export async function backUp(page: Page) {
 export async function openImportMenu(page: Page, name = "Import") {
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await page.getByRole("menuitem", { name, exact: true }).press("ArrowRight");
+}
+
+/** Catches every file picker the page opens from now on; each call of the
+ *  returned function gives the next one. Once called, take every later
+ *  picker in the test from it, or the next call gets an older picker. Use
+ *  it instead of `page.waitForEvent("filechooser")` for a second picker in
+ *  one test. That wait has Playwright catch pickers only while it waits,
+ *  and stop as soon as one arrives. In Firefox the stop can reach the
+ *  browser before the picker it caught has been set up, so a real picker
+ *  opens and never closes in the test browser, and the input opens no
+ *  other picker. */
+export function catchFileChoosers(page: Page) {
+  const caught: FileChooser[] = [];
+  const waiting: ((chooser: FileChooser) => void)[] = [];
+  page.on("filechooser", (chooser) => {
+    const next = waiting.shift();
+    if (next) next(chooser);
+    else caught.push(chooser);
+  });
+  return () =>
+    caught.length
+      ? Promise.resolve(caught.shift()!)
+      : new Promise<FileChooser>((resolve) => waiting.push(resolve));
 }
 
 const mac = process.platform === "darwin";

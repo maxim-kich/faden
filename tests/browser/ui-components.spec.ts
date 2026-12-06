@@ -1,6 +1,7 @@
 import { test, expect, type Page, startFollowingSystem } from "./test";
 import {
   animationsDone,
+  catchFileChoosers,
   dialogClosed,
   followDialogs,
   keys,
@@ -443,6 +444,7 @@ test("the File menu holds formatting and import, without shortcuts", async ({
   await expect(menu).toHaveCount(0);
 
   // Importing works from its submenu, which fits on a small phone.
+  const nextChooser = catchFileChoosers(page);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 640 });
     await openImportMenu(page);
@@ -456,7 +458,7 @@ test("the File menu holds formatting and import, without shortcuts", async ({
       .boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
-    const chooser = page.waitForEvent("filechooser");
+    const chooser = nextChooser();
     await files.press("Enter");
     await (
       await chooser
