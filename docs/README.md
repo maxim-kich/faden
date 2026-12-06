@@ -6,5 +6,7 @@
   to test it, and how the desktop app works.
 - **[Maintainers](maintainers/README.md)**: releasing the desktop app and
   deploying the web app.
+- **[Roadmap](roadmap.md)**: what is planned, in which order, and the
+  decisions already made.
 
 New to the code? Start with [CONTRIBUTING.md](../CONTRIBUTING.md).

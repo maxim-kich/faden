@@ -4,7 +4,8 @@ Faden is a local-first Markdown editor: a React app (`src/`) that runs in the
 browser and inside an Electron shell (`desktop/`). There is no server that
 holds writing. Read [CONTRIBUTING.md](CONTRIBUTING.md) for the rules that
 apply to every contributor; this file adds what an agent needs to work
-safely.
+safely. [docs/roadmap.md](docs/roadmap.md) says what is planned and what
+has been decided against; check it before designing a new feature.
 
 ## Code map
 
