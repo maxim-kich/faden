@@ -693,6 +693,8 @@ export default function App() {
       : null;
   };
   const opened = !!doc;
+  // A dialog shows its own messages; behind it, only a save's failure.
+  const shownError = dialog ? "" : error;
   // The error banner takes its room above the writing. As it comes, goes or
   // changes height, the writing scrolls by as much before it is drawn, so the
   // text stays where it is on screen. Not when the writing has only just
@@ -717,7 +719,7 @@ export default function App() {
     const edge = scroller.getBoundingClientRect().top + 8;
     if (at && by > 0 && at.bottom > edge) by = Math.min(by, at.top - edge);
     scroller.scrollTo({ top: top + by, behavior: "instant" });
-  }, [opened, error, saveFailed, dialog, saveState]);
+  }, [opened, shownError, saveFailed, saveState]);
   useEffect(() => {
     if (!phone || !app.current || !documentScroll.current) return;
     return followPhoneBars(app.current, documentScroll.current, () =>
@@ -2055,18 +2057,20 @@ export default function App() {
             Exit focus <kbd>Esc</kbd>
           </Button>
         )}
-        {(error || saveFailed) && !dialog && (
+        {(shownError || saveFailed) && (
           <ErrorBanner
             ref={errorBanner}
-            error={error || saveFailed}
-            saveFailure={error && error !== saveFailed ? saveFailed : ""}
-            offerStorage={[error, saveFailed].some(
+            error={shownError || saveFailed}
+            saveFailure={
+              shownError && shownError !== saveFailed ? saveFailed : ""
+            }
+            offerStorage={[shownError, saveFailed].some(
               (message) =>
                 message === OUT_OF_SPACE ||
                 message === NEWER_FORMAT_SAVED ||
                 message === SAVED_ELSEWHERE,
             )}
-            offerReload={error === NEWER_SAVED}
+            offerReload={shownError === NEWER_SAVED}
             offerRetry={saveState === "Not saved"}
             openStorage={() => openSettings("storage")}
             retrySave={save}

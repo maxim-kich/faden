@@ -539,6 +539,85 @@ test("a save's failure is still shown after a dialog is opened and closed with n
   await expectSaveFailureShown(page);
 });
 
+const banner = (page: Page) => page.locator(".error-banner");
+
+test("a save's failure stays behind a dialog, where it can't be reached", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  const retry = banner(page).getByRole("button", { name: "Retry save" });
+  const at = (await retry.boundingBox())!;
+  await page.keyboard.press("ControlOrMeta+o");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  // Seen behind the dialog, but not by a screen reader.
+  await expect(banner(page)).toBeVisible();
+  await expect(banner(page)).toContainText("couldn’t be saved");
+  await expect(alert(page)).toHaveCount(0);
+  // The keyboard stays in the dialog.
+  for (let i = 0; i < 10; i++) {
+    await page.keyboard.press("Tab");
+    await expect(page.locator(".error-banner :focus")).toHaveCount(0);
+  }
+  await expect(dialog).toBeVisible();
+  // A click where Retry save is only closes the dialog: no save starts.
+  // Nothing marks that none did, so this checks once the click is handled
+  // and the page has drawn twice more; a retry asks for its save at once.
+  await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await expect(dialog).toHaveCount(0);
+  await settle(page);
+  await saves.reached(null);
+  await expectSaveFailureShown(page);
+});
+
+test("a dialog's own message stays in the dialog, and a save's failure behind it", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill("a/b");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "Enter a file name without slashes.",
+  );
+  await expect(banner(page)).toContainText("couldn’t be saved");
+  await expect(banner(page)).not.toContainText("slashes");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expectSaveFailureShown(page);
+});
+
+test("a save's failure that comes while a dialog is open shows in it and behind it", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await page.keyboard.press("ControlOrMeta+o");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await expect(banner(page)).toHaveCount(0);
+  await saves.finish("fail");
+  await expect(dialog.getByRole("alert")).toContainText("couldn’t be saved");
+  await expect(banner(page)).toContainText("couldn’t be saved");
+  // Told once, in the dialog: the banner behind it isn't announced.
+  await expect(alert(page)).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expectSaveFailureShown(page);
+});
+
 test("a save's failure is still shown after following a link within the same file", async ({
   page,
 }) => {
@@ -928,6 +1007,69 @@ test("as the error banner grows, shrinks again and is dismissed, the line being 
   await settle(page);
   expect(await caret.tops()).toEqual([top]);
 });
+
+for (const failed of [false, true])
+  test(`as a dialog opens and closes, the line being typed stays where it is${failed ? ", with a save's failure shown" : ""}`, async ({
+    page,
+  }) => {
+    await openLongFile(page);
+    // The line the caret is on, at every frame from here on: the caret
+    // itself goes into the dialog.
+    await page.evaluate(() => {
+      const node = getSelection()!.getRangeAt(0).startContainer;
+      const line = (
+        node instanceof Element ? node : node.parentElement
+      )!.closest("p")!;
+      const seen: number[] = ((window as any).lineTops = []);
+      const look = () => {
+        const top = Math.round(line.getBoundingClientRect().top);
+        if (seen[seen.length - 1] !== top) seen.push(top);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    const tops = () => page.evaluate(() => [...(window as any).lineTops]);
+    const [top] = await tops();
+    if (failed) {
+      await breakSaving(page);
+      await typeKey(page, " A");
+      await expect(alert(page)).toContainText("no more room");
+    }
+    // A message that opening a dialog clears.
+    await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+      name: "picture.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("not text"),
+    });
+    await expect(alert(page)).toContainText("Choose Markdown");
+    await settle(page);
+    // The dialog opens: the banner shrinks to the failure, or goes.
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(
+      page.locator(".error-banner", { hasText: "Choose Markdown" }),
+    ).toHaveCount(0);
+    await expect(banner(page)).toHaveCount(failed ? 1 : 0);
+    // It refuses a name; closed, its message comes into the banner.
+    await dialog
+      .getByRole("textbox", { name: "File name", exact: true })
+      .fill("a/b");
+    await page.keyboard.press("Enter");
+    await expect(dialog.getByRole("alert")).toHaveText(
+      "Enter a file name without slashes.",
+    );
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(alert(page)).toContainText("without slashes");
+    await settle(page);
+    await page
+      .getByRole("button", { name: "Dismiss message", exact: true })
+      .click();
+    await expect(banner(page)).toHaveCount(0);
+    await settle(page);
+    expect(await tops()).toEqual([top]);
+  });
 
 test("when the error banner appears over the line being typed, that line stays in view just below it", async ({
   page,
