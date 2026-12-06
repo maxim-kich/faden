@@ -6,7 +6,8 @@ import type { Workspace } from "../types";
 
 /** What the page knows about closing, kept for leaving.ts as well. */
 type Closing = {
-  /** What the writer agreed to leave unfinished by closing anyway. */
+  /** What the writer agreed to leave unfinished by closing anyway: kept
+   *  only once the page agrees to close, until it is asked to close again. */
   leaving: {
     workspace: Workspace | null;
     files: Set<Promise<void>>;
@@ -51,18 +52,18 @@ export function watchClose(
     // Closing again once the window didn't unload: a save that failed since
     // the page agreed keeps it open.
     const since = state.closedAt ?? undefined;
-    state.closedAt = null;
+    state.closedAt = state.leaving = null;
+    /** What the writer was last asked to leave unsaved. */
+    let left: Closing["leaving"] = null;
     /** Whether the writer chooses to close with saves unfinished. */
-    const askToClose = async () => {
-      const left = {
+    const askToClose = () => {
+      left = {
         workspace: session.get(),
         files: new Set(session.fileSaves().keys()),
       };
-      const anyway = await desktop!.askToClose(session.unsaved(), [
+      return desktop!.askToClose(session.unsaved(), [
         ...session.fileSaves().values(),
       ]);
-      if (anyway) state.leaving = left;
-      return anyway;
     };
     try {
       let done = await session.finishSaves(since);
@@ -83,6 +84,8 @@ export function watchClose(
         close = anyway ? session.fileFailures() === failures : done === true;
       }
       if (close) {
+        // Asked only when the writer then chose to close anyway.
+        state.leaving = left;
         state.closedAt = session.fileFailures();
         desktop!.confirmClose();
       } else desktop!.stayOpen();

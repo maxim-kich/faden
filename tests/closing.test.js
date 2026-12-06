@@ -250,6 +250,41 @@ test("after agreeing to close, a save to a file on disk that fails during the ba
   assert.deepEqual(t.calls, ["ask true 0", "backup One. Two.", "stay"]);
 });
 
+test("what the writer agreed to leave unsaved is dropped when the window stays open", async () => {
+  const t = await setUp();
+  t.type("One. Two.");
+  t.close();
+  await settle();
+  t.timers[0].resolve("slow");
+  await settle();
+  t.questions.shift().resolve(true);
+  await settle();
+  const file = held();
+  t.session.trackFileSave(file.promise, "essay.md");
+  file.resolve(false);
+  await settle();
+  t.backups.shift().resolve();
+  await settle();
+  assert.deepEqual(t.calls, ["ask true 0", "backup One. Two.", "stay"]);
+  // The agreement was for that close only: the same unsaved writing warns.
+  assert.equal(leavingLoses(t.session), true);
+  // Closing again with the same save still slow, and keeping Faden open.
+  t.close();
+  await settle();
+  t.timers[1].resolve("slow");
+  await settle();
+  t.questions.shift().resolve(false);
+  await settle();
+  assert.deepEqual(t.calls, [
+    "ask true 0",
+    "backup One. Two.",
+    "stay",
+    "ask true 0",
+    "stay",
+  ]);
+  assert.equal(leavingLoses(t.session), true);
+});
+
 test("a save still slow after the backup asks again, and agreeing closes", async () => {
   const t = await setUp();
   t.close();
