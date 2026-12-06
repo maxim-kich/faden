@@ -357,6 +357,48 @@ async function expectSaveFailureShown(page: Page) {
   ).toBeVisible();
 }
 
+for (const [how, retry] of [
+  [
+    "Retry save",
+    (page: Page) =>
+      alert(page).getByRole("button", { name: "Retry save" }).click(),
+  ],
+  ["Ctrl/⌘+S", (page: Page) => page.keyboard.press("ControlOrMeta+s")],
+] as const)
+  test(`${how} that works takes away only the save's failure, not a message shown since`, async ({
+    page,
+  }) => {
+    const saves = await openHoldingSaves(page);
+    await add(page, "One.");
+    await saves.reached("One.");
+    await saves.finish("fail");
+    await expectSaveFailureShown(page);
+    // A retry that fails leaves the failure shown.
+    await retry(page);
+    await saves.reached("One.");
+    await saves.finish("fail");
+    await expectSaveFailureShown(page);
+    // Another message comes; the failure stays beside it.
+    await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+      name: "picture.png",
+      mimeType: "image/png",
+      buffer: Buffer.from("not text"),
+    });
+    await expect(alert(page)).toContainText(
+      "Choose Markdown or plain-text files.",
+    );
+    await expectSaveFailureShown(page);
+    // One that works takes away the failure; the other message stays.
+    await retry(page);
+    await saves.reached("One.");
+    await saves.finish("save");
+    await expect(status(page)).toHaveText("Saved");
+    await expect(alert(page)).toHaveText(
+      /Choose Markdown or plain-text files\./,
+    );
+    await expect(alert(page)).not.toContainText("couldn’t be saved");
+  });
+
 test("a save's failure is still shown after a dialog is opened and closed with nothing done", async ({
   page,
 }) => {

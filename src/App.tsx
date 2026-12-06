@@ -627,9 +627,6 @@ export default function App() {
   const finishSaves = (failures?: number) => session.finishSaves(failures);
   // Leaving the page, and coming back to it once another tab saved.
   useEffect(() => watchLeaving(session, () => setError(NEWER_SAVED)), []);
-  async function retrySave() {
-    if (await save()) setError("");
-  }
   // The desktop app's automatic backups, started as it opens (below). The
   // app lives as long as its page, so they are never stopped.
   const backups = useRef<Promise<void | { now(): Promise<void> }>>(null);
@@ -1283,7 +1280,7 @@ export default function App() {
     // Browsers autosave to this device. Ctrl/⌘+S confirms that instead of
     // filling Downloads; File menu → Export… downloads a copy.
     if (desktop) saveFile();
-    else retrySave();
+    else save();
   }
   const actions = useRef({
     saveShortcut,
@@ -2025,7 +2022,7 @@ export default function App() {
             offerReload={error === NEWER_SAVED}
             offerRetry={saveState === "Not saved"}
             openStorage={() => openSettings("storage")}
-            retrySave={retrySave}
+            retrySave={save}
             dismiss={() => {
               setError("");
               setSaveFailed("");
