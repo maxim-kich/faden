@@ -220,6 +220,10 @@ export default function App() {
       : "",
   );
   const [saveState, setSaveState] = useState("Saved");
+  // The last save's failure, until a later save works or the writer
+  // dismisses it. It keeps the banner up whatever happens to `error`: a
+  // message shown since takes its place, and the failure stays beside it.
+  const [saveFailed, setSaveFailed] = useState("");
   // Phones open to the document; the file sheet is one tap away.
   const [sidebar, setSidebar] = useState(
     () => !window.matchMedia("(max-width: 759px)").matches,
@@ -594,12 +598,14 @@ export default function App() {
         else if (event.kind === "saved") {
           saved(event.count);
           if (!unsaved()) setSaveState("Saved");
+          setSaveFailed("");
           // What an earlier save said no longer applies.
           setError((message) =>
             message === session.saveFailure() ? "" : message,
           );
         } else {
           setSaveState("Not saved");
+          setSaveFailed(event.error.message);
           setError(event.error.message);
         }
       }),
@@ -2006,19 +2012,24 @@ export default function App() {
             Exit focus <kbd>Esc</kbd>
           </Button>
         )}
-        {error && !dialog && (
+        {(error || saveFailed) && !dialog && (
           <ErrorBanner
-            error={error}
-            offerStorage={
-              error === OUT_OF_SPACE ||
-              error === NEWER_FORMAT_SAVED ||
-              error === SAVED_ELSEWHERE
-            }
+            error={error || saveFailed}
+            saveFailure={error && error !== saveFailed ? saveFailed : ""}
+            offerStorage={[error, saveFailed].some(
+              (message) =>
+                message === OUT_OF_SPACE ||
+                message === NEWER_FORMAT_SAVED ||
+                message === SAVED_ELSEWHERE,
+            )}
             offerReload={error === NEWER_SAVED}
             offerRetry={saveState === "Not saved"}
             openStorage={() => openSettings("storage")}
             retrySave={retrySave}
-            dismiss={() => setError("")}
+            dismiss={() => {
+              setError("");
+              setSaveFailed("");
+            }}
           />
         )}
         {undoCopy && !dialog && (

@@ -306,7 +306,7 @@ test("a message that saving failed goes once a later save works", async ({
   await expect(alert(page)).toHaveCount(0);
 });
 
-test("a later save that works takes away only its own failure's message, not one shown since", async ({
+test("a save's failure stays beside a message shown since, until a later save works and takes away only the failure", async ({
   page,
 }) => {
   const saves = await openHoldingSaves(page);
@@ -315,7 +315,8 @@ test("a later save that works takes away only its own failure's message, not one
   await saves.finish("fail");
   await expect(status(page)).toHaveText("Not saved");
   await expect(alert(page)).toContainText("couldn’t be saved");
-  // Another message takes its place: nothing here can be imported.
+  // Another message comes: nothing here can be imported. The writing is
+  // still unsaved, so the save's failure stays, and so does Retry save.
   await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
     name: "picture.png",
     mimeType: "image/png",
@@ -324,6 +325,10 @@ test("a later save that works takes away only its own failure's message, not one
   await expect(alert(page)).toContainText(
     "Choose Markdown or plain-text files.",
   );
+  await expect(alert(page)).toContainText("couldn’t be saved");
+  await expect(
+    alert(page).getByRole("button", { name: "Retry save" }),
+  ).toBeVisible();
   await add(page, " Two.");
   await saves.reached("One. Two.");
   await saves.finish("save");
@@ -331,6 +336,75 @@ test("a later save that works takes away only its own failure's message, not one
   // The save's own failure no longer applies; the message shown since does.
   await expect(alert(page)).toHaveText(/Choose Markdown or plain-text files\./);
   await expect(alert(page)).not.toContainText("couldn’t be saved");
+});
+
+/** Lets the one save held, whatever its text, write or fail. */
+async function finishHeld(page: Page, outcome: "save" | "fail") {
+  await expect
+    .poll(() => page.evaluate(() => (window as any).heldSaves.length))
+    .toBe(1);
+  await page.evaluate((outcome) => {
+    (window as any).heldSaves.shift().outcome = outcome;
+  }, outcome);
+}
+
+/** Shows that a save failed and the writing is still unsaved. */
+async function expectSaveFailureShown(page: Page) {
+  await expect(status(page)).toHaveText("Not saved");
+  await expect(alert(page)).toContainText("couldn’t be saved");
+  await expect(
+    alert(page).getByRole("button", { name: "Retry save" }),
+  ).toBeVisible();
+}
+
+test("a save's failure is still shown after a dialog is opened and closed with nothing done", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  // Go to file, closed without choosing one: nothing changes, nothing saves.
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expectSaveFailureShown(page);
+});
+
+test("a save's failure is still shown after following a link within the same file", async ({
+  page,
+}) => {
+  await openHoldingSaves(page);
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: "Links.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("See [the end](#end)."),
+  });
+  await expect(page.locator(".tiptap a")).toHaveAttribute("href", "#end");
+  await finishHeld(page, "save");
+  await expect(status(page)).toHaveText("Saved");
+  await add(page, " One.");
+  await finishHeld(page, "fail");
+  await expectSaveFailureShown(page);
+  // Another message, which following a link that works takes away.
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: "picture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not text"),
+  });
+  await expect(alert(page)).toContainText(
+    "Choose Markdown or plain-text files.",
+  );
+  // The link leads to the open file: nothing changes, nothing saves. The
+  // other message going shows the link was followed.
+  await page.locator(".tiptap a").click({ modifiers: ["ControlOrMeta"] });
+  await expect(alert(page)).not.toContainText("Choose Markdown");
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Links");
+  await expectSaveFailureShown(page);
 });
 
 /** Makes a retry fail after an edit made while it was saving, and leaves

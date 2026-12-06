@@ -7,6 +7,7 @@ import { Tool } from "./Tool";
     offer which way out is decided by the caller, which knows the errors. */
 export function ErrorBanner({
   error,
+  saveFailure,
   offerStorage,
   offerReload,
   offerRetry,
@@ -15,6 +16,9 @@ export function ErrorBanner({
   dismiss,
 }: {
   error: string;
+  /** A save's failure that `error` took the place of, shown beside it while
+   *  the writing is still unsaved. */
+  saveFailure: string;
   /** Shows a button to the storage settings. */
   offerStorage: boolean;
   /** Shows a button that reloads the page. */
@@ -30,7 +34,16 @@ export function ErrorBanner({
       variant="destructive"
       className="error-banner flex items-center gap-3"
     >
-      <AlertDescription className="flex-1">{error}</AlertDescription>
+      <AlertDescription className="flex-1">
+        {saveFailure ? (
+          <>
+            <p>{error}</p>
+            <p>{saveFailure}</p>
+          </>
+        ) : (
+          error
+        )}
+      </AlertDescription>
       {offerStorage && (
         <Button variant="ghost" onClick={openStorage}>
           Storage and backup

@@ -17,8 +17,10 @@ import { parseArgs } from "node:util";
 // 2026 to 405 kB, for saving each file on its own, and to 405.6 kB for
 // Update moving to the newest version: that code runs in a tab left open on
 // an old version, whose chunks may no longer be on the server, so it can't
-// be loaded on demand.
-export const BUDGET = { js: 405.6, css: 18.5 };
+// be loaded on demand. Raised in December 2026 to 406 kB for keeping a
+// save's failure in the banner beside other messages: it reports a failed
+// save, so it has to be there from the start.
+export const BUDGET = { js: 406, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;
