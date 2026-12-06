@@ -1,6 +1,8 @@
 import { test, expect, type Page, startFollowingSystem } from "./test";
 import {
   animationsDone,
+  dialogClosed,
+  followDialogs,
   keys,
   openImportMenu,
   pressTab,
@@ -79,11 +81,13 @@ test("folder menus also close outside and dialog keyboard focus stays within the
   page,
 }) => {
   await openWriter(page);
+  await followDialogs(page);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Folder name", exact: true })
     .fill("Drafts");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
   await page
     .getByRole("button", { name: "Folder actions: Drafts", exact: true })
     .click();
@@ -255,11 +259,13 @@ test("a long name in a nested folder keeps the row and its menu inside the sideb
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
+  await followDialogs(page);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Folder name", exact: true })
     .fill("The Lighthouse Keeper/Chapters");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
   const title = "The night the lamp went out and nobody noticed";
   await page
     .getByRole("button", {
@@ -327,12 +333,14 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
+  await followDialogs(page);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   const folder = "The long winter of the lighthouse keeper's daughter";
   await page
     .getByRole("textbox", { name: "Folder name", exact: true })
     .fill(folder);
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
   await page
     .getByRole("button", { name: `Folder actions: ${folder}`, exact: true })
     .click();
@@ -1073,11 +1081,12 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
 }) => {
   test.slow();
   await openWriter(page);
+  await followDialogs(page);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page.getByRole("textbox", { name: "Folder name" }).fill("Drafts");
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveCount(0);
+  await dialogClosed(page);
   const fromMenu = (menu: string, item: string) => async () => {
     await page.getByRole("button", { name: menu, exact: true }).click();
     await page.getByRole("menuitem", { name: item, exact: true }).click();
@@ -1138,7 +1147,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     await page.setViewportSize({ width: 1280, height: 800 });
     await visibleHeight(page, 800);
     await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    await dialogClosed(page);
   }
   expect([...frames]).toHaveLength(1);
   // Settings keeps its own layout, in the same rounded frame.

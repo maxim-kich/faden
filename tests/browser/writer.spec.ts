@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Download } from "./test";
-import { backUp, keys } from "./helpers";
+import { backUp, dialogClosed, followDialogs, keys } from "./helpers";
 async function start(page: Page) {
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
@@ -95,6 +95,7 @@ test("files and nested folders can be created, renamed and moved without losing 
   page,
 }) => {
   await start(page);
+  await followDialogs(page);
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Folder name", exact: true })
@@ -110,6 +111,7 @@ test("files and nested folders can be created, renamed and moved without losing 
     .getByRole("dialog", { name: "Move file" })
     .getByRole("option", { name: "Essays Drafts" })
     .click();
+  await dialogClosed(page);
   await expect(
     page.getByRole("textbox", { name: "Document title", exact: true }),
   ).toHaveAttribute("title", "Drafts/Essays/A short essay.md");
@@ -121,6 +123,7 @@ test("files and nested folders can be created, renamed and moved without losing 
     .getByRole("textbox", { name: "Folder name", exact: true })
     .fill("Writing");
   await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await dialogClosed(page);
   await expect(
     page.getByRole("textbox", { name: "Document title", exact: true }),
   ).toHaveAttribute("title", "Writing/Essays/A short essay.md");

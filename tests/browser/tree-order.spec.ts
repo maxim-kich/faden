@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "./test";
+import { dialogClosed, followDialogs } from "./helpers";
 async function createFile(page: Page, title: string) {
   await page.getByRole("button", { name: "New file", exact: true }).click();
   await page
@@ -147,12 +148,14 @@ test("a folder dragged between files keeps its contents and lands in place", asy
 }) => {
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
   await createFile(page, "Afterword");
   await page.getByRole("button", { name: "New folder", exact: true }).click();
   await page
     .getByRole("textbox", { name: "Folder name", exact: true })
     .fill("Part One");
   await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
   await page
     .getByRole("button", { name: "Folder actions: Part One", exact: true })
     .click();
@@ -275,6 +278,7 @@ test("folders are named and renamed by name alone, and moved with Move", async (
   test.slow();
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
   const dialog = page.getByRole("dialog");
   const field = dialog.getByRole("textbox", { name: "Folder name" });
   const title = page.getByRole("textbox", { name: "Document title" });
@@ -285,7 +289,7 @@ test("folders are named and renamed by name alone, and moved with Move", async (
   };
   const button = (name: string) =>
     dialog.getByRole("button", { name, exact: true });
-  const closed = () => expect(dialog).toHaveCount(0);
+  const closed = () => dialogClosed(page);
   for (const name of ["Novel", "Archive"]) {
     await menu("New folder");
     await field.fill(name);
@@ -417,6 +421,7 @@ test("a folder that only a file's path makes is never merged into by a move, ren
 }) => {
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
   const doc = (id: string, title: string, folder: string) => ({
     id,
     title,
@@ -468,7 +473,7 @@ test("a folder that only a file's path makes is never merged into by a move, ren
       "That folder already exists.",
     );
     await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    await dialogClosed(page);
     await expect(names(page)).toHaveText(tree);
   };
   // The list offers the same folders the tree shows, this one too.
@@ -488,7 +493,7 @@ test("a folder that only a file's path makes is never merged into by a move, ren
   // A file only joins the files there, and not one of the same name.
   await menu("File actions: One", "Move");
   await dialog.getByRole("option", { name: "Draft Archive" }).click();
-  await expect(dialog).toHaveCount(0);
+  await dialogClosed(page);
   await expect(names(page)).toHaveText([
     "Archive",
     "Draft",
@@ -513,6 +518,7 @@ test("a folder edit that would lose or merge files is refused, and the tree stay
 }) => {
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
   const doc = (id: string, title: string, folder: string) => ({
     id,
     title,
@@ -564,7 +570,7 @@ test("a folder edit that would lose or merge files is refused, and the tree stay
   const refused = async (message: string) => {
     await expect(dialog.getByRole("alert")).toHaveText(message);
     await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0);
+    await dialogClosed(page);
     await expect(names(page)).toHaveText(tree);
   };
 

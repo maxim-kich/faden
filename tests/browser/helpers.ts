@@ -64,6 +64,59 @@ export async function animationsDone(page: Page) {
   );
 }
 
+type Followed = Window & { openDialogs?: Set<Element> };
+/** Radix's event for a dialog or menu giving the focus back, which it sends
+ *  to the element a moment after that element has left the page. */
+const FOCUS_BACK = "focusScope.autoFocusOnUnmount";
+
+/** Notes every dialog and menu as it opens, for `dialogClosed`. Call it
+ *  once the page has loaded (again after a reload), before the first one
+ *  opens. */
+export async function followDialogs(page: Page) {
+  await page.evaluate((event) => {
+    const open = new Set<Element>();
+    (window as Followed).openDialogs = open;
+    const follow = (el: Element) => {
+      if (open.has(el)) return;
+      open.add(el);
+      el.addEventListener(event, () => open.delete(el), { once: true });
+    };
+    // Radix's own: Version History and the comment panels are plain
+    // sections with role="dialog" and send no such event.
+    const selector = '[role="dialog"][data-state], [role="menu"][data-state]';
+    const scan = (node: Node) => {
+      if (!(node instanceof Element)) return;
+      if (node.matches(selector)) follow(node);
+      node.querySelectorAll(selector).forEach(follow);
+    };
+    scan(document.body);
+    new MutationObserver((changes) => {
+      for (const change of changes) change.addedNodes.forEach(scan);
+    }).observe(document.body, { childList: true, subtree: true });
+  }, FOCUS_BACK);
+}
+
+/** Waits until every dialog and menu that opened has closed and given the
+ *  focus back: to what opened it, the row it moved, the writing or the
+ *  page. Radix does that a moment after it has left the page, and a menu
+ *  opened before then loses the focus to it and closes. Only Radix's own
+ *  event says it has happened; where the focus lands doesn't. If Radix
+ *  renamed the event, this would time out, never pass early. It also
+ *  waits for no element with role="dialog" at all, so not for use while
+ *  Version History or a comment panel is open. */
+export async function dialogClosed(page: Page) {
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const open = (window as Followed).openDialogs;
+        if (!open) throw new Error("Call followDialogs first.");
+        return open.size;
+      }),
+    )
+    .toBe(0);
+}
+
 /** Backs up the writing in Settings → Storage and backup, closes Settings
  *  again, and returns the backup's text. */
 export async function backUp(page: Page) {
