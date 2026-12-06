@@ -400,6 +400,81 @@ test("the last failure's message stays after a later save works", async () => {
   assert.equal(session.unsaved(), false);
 });
 
+test("a second save of writing already stored that fails tells nothing", async () => {
+  const ports = holding();
+  ports.slow = () => new Promise(() => {});
+  const session = createSession(ports);
+  const heard = listen(session);
+  const a = { n: 1 };
+  session.set(a);
+  const first = session.save();
+  const second = session.save();
+  await settle();
+  ports.calls[0].ok();
+  assert.equal(await first, true);
+  await settle();
+  ports.calls[1].fail(new Error("full"));
+  // Storage failed, so the save resolves false, but the writing is stored.
+  assert.equal(await second, false);
+  assert.equal(session.stored(), a);
+  assert.equal(session.unsaved(), false);
+  assert.equal(session.saveFailure(), "");
+  assert.deepEqual(
+    heard.map((e) => e.kind),
+    ["saving", "saving", "saved"],
+  );
+  assert.equal(await session.finishSaves(), true);
+});
+
+test("two saves of the same writing: a failure, then a save that works, is told and then cleared", async () => {
+  const ports = holding();
+  const session = createSession(ports);
+  const heard = listen(session);
+  const a = { n: 1 };
+  session.set(a);
+  const first = session.save();
+  const second = session.save();
+  await settle();
+  ports.calls[0].fail(new Error("full"));
+  assert.equal(await first, false);
+  assert.equal(session.saveFailure(), "full");
+  assert.equal(session.unsaved(), true);
+  await settle();
+  ports.calls[1].ok();
+  assert.equal(await second, true);
+  assert.equal(session.unsaved(), false);
+  assert.deepEqual(
+    heard.map((e) => e.kind),
+    ["saving", "saving", "failed", "saved"],
+  );
+});
+
+test("two saves of the same writing that both fail: the failure is told, and finishing is false", async () => {
+  const ports = holding();
+  ports.slow = () => new Promise(() => {});
+  const session = createSession(ports);
+  const heard = listen(session);
+  session.set({ n: 1 });
+  const first = session.save();
+  const second = session.save();
+  await settle();
+  ports.calls[0].fail(new Error("full"));
+  await settle();
+  ports.calls[1].fail(new Error("still full"));
+  assert.equal(await first, false);
+  assert.equal(await second, false);
+  assert.equal(session.unsaved(), true);
+  assert.equal(session.saveFailure(), "still full");
+  assert.deepEqual(
+    heard.map((e) => e.kind),
+    ["saving", "saving", "failed", "failed"],
+  );
+  const finishing = session.finishSaves();
+  await settle();
+  ports.calls[2].fail(new Error("full"));
+  assert.equal(await finishing, false);
+});
+
 for (const outcome of ["works", "fails"]) {
   test(`a second save reaches storage only once the first has settled, when it ${outcome}`, async () => {
     const ports = holding();
@@ -608,6 +683,8 @@ for (const kind of ["saving", "saved", "failed"]) {
         [true, true, true],
       );
       if (kind === "failed") {
+        // Newer writing: a failed save of writing already stored is not told.
+        session.set({ n: 4 });
         const fourth = session.save();
         await answerAll(ports, (call) => call.reject(new Error("full")));
         assert.equal(await fourth, false);
@@ -620,7 +697,7 @@ for (const kind of ["saving", "saved", "failed"]) {
     });
     assert.deepEqual(
       ports.writes,
-      kind === "failed" ? [1, 2, 3, 3, 3, 3] : [1, 2, 3],
+      kind === "failed" ? [1, 2, 3, 4, 4, 4] : [1, 2, 3],
     );
     assert.equal(session.stored(), session.get());
     // The other listener heard every event.
@@ -685,6 +762,8 @@ test("the failure message is read when the screen asks, so a later failure befor
   session.set({ n: 1 });
   assert.equal(await session.save(), false);
   const second = session.save();
+  // Newer writing: a failed save of writing already stored is not told.
+  session.set({ n: 2 });
   const third = session.save();
   assert.equal(await second, true);
   assert.equal(await third, false);
