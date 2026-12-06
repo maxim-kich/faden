@@ -46,8 +46,10 @@ npx playwright install --with-deps chromium firefox webkit
 
 ## Checks
 
-Run the smallest check that covers your change while you work, and the
-quick check before you open a pull request.
+Run the smallest check that covers your change while you work. Before you
+open a pull request, run formatting, lint, types, the unit tests, and the
+browser specs that test what you changed, in Chromium. GitHub CI runs
+everything else on the pull request.
 
 | Command                             | What it runs                                                                                                                                                   |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |

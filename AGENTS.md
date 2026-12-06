@@ -44,8 +44,8 @@ npx tsc -b                            # types
 npm run build                         # production build into dist/
 npm run desktop                       # build and start the desktop app
 npm run test:desktop                  # desktop tests (after npm run build)
-npm run check:quick -- --affected     # the check before review
-npm run check                         # the full check
+npm run check:quick -- --affected     # static checks, build, unit tests, mapped specs in 3 browsers
+npm run check                         # all tests, all three browsers, desktop tests
 npm run licenses                      # rewrite THIRD_PARTY_NOTICES.md
 ```
 
@@ -78,13 +78,21 @@ folder, add it to the right list in `eslint.config.js`.
 1. **While you code:** the unit tests your change affects
    (`node --test tests/goals.test.js`) and single browser tests in Chromium
    (`npx playwright test --config playwright.web.config.ts --project=chromium goals -g "title"`).
-2. **Before review:** `npm run check:quick -- --affected`. It runs
-   formatting, lint, types and build, unit tests, and then the size budget
-   on that build; and it picks browser spec files from your changes since the merge base with `origin/main`, by
-   the map in `tests/browser/affects.mjs`, and runs them in all three
-   browsers. If your change touches `desktop/` or code the desktop app
-   calls, also run `npm run build && npm run test:desktop`.
-3. **Before merge:** `npm run check` once, on the final code.
+2. **Before review:** formatting (`npx prettier --check .`), `npm run lint`,
+   `npx tsc -b`, the unit tests your change affects (or all of them with
+   `npm test`; they are fast), and, in Chromium, the browser spec files you
+   changed or that directly test what you changed. If your change touches
+   `desktop/` or code the desktop app calls, also run
+   `npm run build && npm run test:desktop`. GitHub CI runs the rest.
+   `npm run check:quick -- --affected` picks spec files from your changes
+   since the merge base with `origin/main`, by the map in
+   `tests/browser/affects.mjs`, and runs them in all three browsers; a
+   change to a widely used file such as `src/App.tsx` picks every spec and
+   takes many minutes, work CI does on the pull request anyway.
+3. **Review and CI together:** push, then ask for review straight away;
+   GitHub CI runs the full suite on every push to a pull request, side by
+   side with the review. Fix CI failures together with review findings.
+4. **Before merge:** the "CI passed" check is green on the final commit.
 
 Rules:
 

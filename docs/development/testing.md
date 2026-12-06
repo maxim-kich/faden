@@ -25,21 +25,20 @@ Install the browsers once with
    npx playwright test --config playwright.web.config.ts --project=chromium goals -g "part of its title"
    ```
 
-2. **Before you ask for review:** the quick check, with the browser spec
-   files your change affects:
+2. **Before you ask for review:** formatting, lint, types, the unit tests
+   your change affects (or all of them), and, in Chromium, the browser spec
+   files you changed or that directly test what you changed:
 
    ```sh
-   npm run check:quick -- --affected
+   npx prettier --check . && npm run lint && npx tsc -b && npm test
+   npx playwright test --config playwright.web.config.ts --project=chromium goals
    ```
 
    If your change touches `desktop/`, or code the desktop app calls, also run
    `npm run build && npm run test:desktop`.
 
-3. **Before merging:** the full check, once, on the final code:
-
-   ```sh
-   npm run check
-   ```
+3. **Before merging:** GitHub CI runs the full suite on every push to a
+   pull request. The "CI passed" check must be green on the final commit.
 
 ## What the checks run
 
