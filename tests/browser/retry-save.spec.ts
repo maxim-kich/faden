@@ -107,9 +107,26 @@ async function reloadStored(page: Page, saves: Saves, text: string) {
   await saves.reached(null);
 }
 
-/** With a retry of "One." held: an edit made now counts as saved only once
- *  its own save finishes, not when the retry does. */
-async function editDuringRetry(page: Page, saves: Saves) {
+/** Shows that a save failed and the writing is still unsaved. */
+async function expectSaveFailureShown(page: Page, { soft = false } = {}) {
+  const check = soft ? expect.soft : expect;
+  await check(status(page)).toHaveText("Not saved");
+  await check(alert(page)).toContainText("couldn’t be saved");
+  await check(
+    alert(page).getByRole("button", { name: "Retry save" }),
+  ).toBeVisible();
+}
+
+/** With a save of "One." held, a retry after a failure or not: an edit made
+ *  now counts as saved only once its own save finishes, not when the one of
+ *  "One." does. Until then a failure stays shown, or "Saving…" does. */
+async function editDuringRetry(page: Page, saves: Saves, failed: boolean) {
+  const stillSaving = async (soft = false) => {
+    if (failed) return expectSaveFailureShown(page, { soft });
+    const check = soft ? expect.soft : expect;
+    await check(status(page)).toHaveText("Saving…");
+    await check(alert(page)).toHaveCount(0);
+  };
   await add(page, " Two.");
   await expect(writing(page)).toHaveText("One. Two.");
   await settle(page);
@@ -119,14 +136,14 @@ async function editDuringRetry(page: Page, saves: Saves) {
   await saves.reached("One. Two.");
   await settle(page);
   // Soft, so a failure here still shows whether leaving warns.
-  await expect.soft(status(page)).toHaveText("Saving…");
+  await stillSaving(true);
   expect(await leavingWarns(page)).toBe(true);
   await expect(writing(page)).toHaveText("One. Two.");
-  // An alert about an earlier failure is gone, as the retry worked.
-  await expect(alert(page)).toHaveCount(0);
+  await stillSaving();
 
   await saves.finish("save");
   await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).toHaveCount(0);
   await reloadStored(page, saves, "One. Two.");
 }
 
@@ -140,7 +157,7 @@ test("an edit made while Retry save is under way isn't saved until its own save 
   await expect(status(page)).toHaveText("Not saved");
   await page.getByRole("button", { name: "Retry save", exact: true }).click();
   await saves.reached("One.");
-  await editDuringRetry(page, saves);
+  await editDuringRetry(page, saves, true);
 });
 
 test("an edit made while Ctrl/⌘+S is saving isn't saved until its own save finishes", async ({
@@ -151,7 +168,7 @@ test("an edit made while Ctrl/⌘+S is saving isn't saved until its own save fin
   await add(page, "One.");
   await page.keyboard.press("ControlOrMeta+s");
   await saves.reached("One.");
-  await editDuringRetry(page, saves);
+  await editDuringRetry(page, saves, false);
 });
 
 /**
@@ -415,15 +432,6 @@ async function finishHeld(page: Page, outcome: "save" | "fail") {
   }, outcome);
 }
 
-/** Shows that a save failed and the writing is still unsaved. */
-async function expectSaveFailureShown(page: Page) {
-  await expect(status(page)).toHaveText("Not saved");
-  await expect(alert(page)).toContainText("couldn’t be saved");
-  await expect(
-    alert(page).getByRole("button", { name: "Retry save" }),
-  ).toBeVisible();
-}
-
 test("after a failed save, Not saved and Retry save stay while further saves are tried, until one works", async ({
   page,
 }) => {
@@ -445,6 +453,32 @@ test("after a failed save, Not saved and Retry save stay while further saves are
   await saves.finish("save");
   await expect(status(page)).toHaveText("Saved");
   await expect(alert(page)).toHaveCount(0);
+});
+
+test("after a failed save, the failure stays until the newest edit is saved, not just the one before it", async ({
+  page,
+}) => {
+  const saves = await openHoldingSaves(page);
+  await add(page, "One.");
+  await saves.reached("One.");
+  await saves.finish("fail");
+  await expectSaveFailureShown(page);
+  // An edit, and more typed while its save is under way.
+  await add(page, " Two.");
+  await saves.reached("One. Two.");
+  await page.keyboard.insertText(" Three.");
+  await expect(writing(page)).toHaveText("One. Two. Three.");
+  await settle(page);
+  // The edit's save works, but the newest text is still being saved.
+  await saves.finish("save");
+  await saves.reached("One. Two. Three.");
+  await settle(page);
+  await expectSaveFailureShown(page);
+  // Only once that is saved does the failure go.
+  await saves.finish("save");
+  await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).toHaveCount(0);
+  await reloadStored(page, saves, "One. Two. Three.");
 });
 
 for (const [how, retry] of [

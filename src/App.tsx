@@ -615,7 +615,10 @@ export default function App() {
           setSaveState((state) => (state === "Not saved" ? state : "Saving…"));
         else if (event.kind === "saved") {
           saved(event.count);
-          setSaveState(unsaved() ? "Saving…" : "Saved");
+          // A newer edit's save is still under way: "Saving…", or after a
+          // failure "Not saved" and the failure, stay until it is done.
+          if (unsaved()) return;
+          setSaveState("Saved");
           setSaveFailed("");
           // What an earlier save said no longer applies.
           setError((message) =>
