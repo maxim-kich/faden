@@ -68,11 +68,17 @@ jobs:
           npx playwright test --config playwright.web.config.ts
           --project=${{ matrix.browser }} --shard=${{ matrix.shard }}/2
           --retries=1 --forbid-only
+      # Also when a test passed only on its retry and the job succeeded: the
+      # failed first try's trace (playwright.web.config.ts). test-results/
+      # holds only failed tries, so a run where every test passed first time
+      # uploads nothing.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: ${{ !cancelled() }}
         with:
           name: browser-results-${{ matrix.browser }}-${{ matrix.shard }}
-          path: test-results/
+          path: |
+            test-results/
+            !test-results/.last-run.json
           retention-days: 7
           if-no-files-found: ignore
 

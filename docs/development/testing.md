@@ -88,6 +88,10 @@ specs, `ALL`, or `NONE`; every line a file matches adds its specs.
   browser and pass or skip itself. A browser that runs no test at all fails.
 - **Retries are reported.** Browser tests retry once. A test that passed on
   its retry counts as passed, and the summary names it: fix that test.
+  In GitHub CI, the failed first try keeps a trace (steps, console, network)
+  and its `error-context.md` even when the retry passes: they are in the
+  run's `browser-results-<browser>-<shard>` artifact for 7 days. Open the
+  trace with `npx playwright show-trace <trace.zip>`.
 - **Broken runs stop early.** After five browser tests have failed for good,
   the check stops and names them.
 - **Changed code fails.** The check notes the code when it starts and when it
