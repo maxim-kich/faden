@@ -337,6 +337,65 @@ test("running out of space says so in plain words, in the app and in Storage and
   await expect(row(page, "Saved")).toContainText("In this browser · just now");
 });
 
+test("a failed save of writing already stored leaves Saved in Storage and backup; a failed save of an edit still shows Not saved", async ({
+  page,
+}) => {
+  await stubStorage(page, { persisted: true });
+  await start(page);
+  await page.locator(".tiptap").fill("Saved first.");
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await expect
+    .poll(async () => (await savedWorkspace(page)).docs[0].markdown)
+    .toBe("Saved first.");
+  // The next transaction that can write fails, as storage that fails at
+  // times does, and Ctrl/⌘+S saves the writing already stored again.
+  await page.evaluate(() => {
+    (window as any).aborted = false;
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (
+      this: IDBDatabase,
+      ...args: Parameters<typeof transaction>
+    ) {
+      const tx = transaction.apply(this, args);
+      if (args[1] === "readwrite") {
+        IDBDatabase.prototype.transaction = transaction;
+        // Told a task after the abort, once the save has heard of it.
+        tx.addEventListener("abort", () =>
+          setTimeout(() => ((window as any).aborted = true)),
+        );
+        // Once the save's requests are made, in the same task.
+        queueMicrotask(() => tx.abort());
+      }
+      return tx;
+    } as typeof transaction;
+  });
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect
+    .poll(() => page.evaluate(() => (window as any).aborted))
+    .toBe(true);
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await openStorage(page);
+  const saved = row(page, "Saved");
+  await expect(saved).toContainText("In this browser · just now");
+  await expect(saved).not.toContainText("Not saved");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toHaveCount(0);
+  // A failure that leaves an edit unsaved is still told there.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: any, key?: IDBValidKey) {
+      if (String(key).includes(".body."))
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      return put.call(this, value, key);
+    } as typeof put;
+  });
+  await page.locator(".tiptap").fill("Not saved yet.");
+  await expect(page.locator(".save-indicator")).toHaveText("Not saved");
+  await openStorage(page);
+  await expect(saved).toContainText("Not saved");
+  await expect(saved).toContainText("no more room for Faden");
+});
+
 test.describe("in Safari", () => {
   test.use({ userAgent: SAFARI });
   const warning =

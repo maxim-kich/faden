@@ -111,13 +111,16 @@ const outOfSpace = (e: unknown) =>
     /quota/i.test(String((e as { message?: string }).message)));
 /** Saves the workspace; each document's versions only when they changed. */
 export function saveWorkspace(w: Workspace): Promise<void> {
-  return storage.save(w).then(noteSaved, (e) => {
-    const error = outOfSpace(e)
-      ? new Error(OUT_OF_SPACE)
-      : e instanceof Error
-        ? e
-        : new Error(String(e));
-    noteSaveFailed(error.message);
-    throw error;
-  });
+  return storage.save(w).then(
+    () => noteSaved(w),
+    (e) => {
+      const error = outOfSpace(e)
+        ? new Error(OUT_OF_SPACE)
+        : e instanceof Error
+          ? e
+          : new Error(String(e));
+      noteSaveFailed(error.message, w);
+      throw error;
+    },
+  );
 }

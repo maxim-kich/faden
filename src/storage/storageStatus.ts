@@ -30,7 +30,8 @@ export type StorageStatus = {
   keeping: Keeping;
   /** When the last save finished, in this session. */
   savedAt: number | null;
-  /** Why the last save failed, until one succeeds again. */
+  /** Why the last save failed, until one succeeds again. A failed save of
+   *  writing already stored isn't recorded: nothing is unsaved. */
   saveError: string | null;
   /** When a backup was last downloaded in this browser. */
   backedUpAt: number | null;
@@ -74,15 +75,23 @@ function subscribe(notify: () => void) {
   listeners.add(notify);
   return () => listeners.delete(notify);
 }
+export const readStorageStatus = () => status;
 export function useStorageStatus() {
-  return useSyncExternalStore(subscribe, () => status);
+  return useSyncExternalStore(subscribe, readStorageStatus);
 }
 
-export function noteSaved() {
+// The writing this page's last save stored, known by identity as the session
+// knows it (src/core/session.ts). Another tab, or the writer clearing site
+// data, may change storage since.
+let stored: unknown = null;
+export function noteSaved(written: unknown) {
+  stored = written;
   set({ savedAt: Date.now(), saveError: null });
 }
-export function noteSaveFailed(message: string) {
-  set({ saveError: message });
+/** A save of the writing already stored that fails leaves nothing unsaved,
+ *  as the session tells it, so "Saved" stays true. */
+export function noteSaveFailed(message: string, written: unknown) {
+  if (written !== stored) set({ saveError: message });
 }
 export function noteBackup() {
   const now = Date.now();

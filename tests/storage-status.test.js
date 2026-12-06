@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 // desktop.ts reads the desktop bridge from `window` when it loads.
 globalThis.window ??= {};
-const { spaceShown } = await loadTs("storage/storageStatus.ts");
+const { spaceShown, noteSaved, noteSaveFailed, readStorageStatus } =
+  await loadTs("storage/storageStatus.ts");
 
 const space = (usage, quota) => ({
   writing: 3_000,
@@ -44,4 +45,30 @@ test("from half the limit on, the share; above 80%, nearly full", () => {
   // Faden's own total counts when the browser's usage is lower.
   assert.equal(spaceShown(space(0, 15_000)).share, 10_000 / 15_000);
   assert.equal(spaceShown(space(2_000_000, 1_000_000)).share, 1);
+});
+
+// The Saved row: "Not saved" only while the writing a failed save carried
+// isn't stored.
+test("a failed save of writing not yet stored is recorded until a save works", () => {
+  const first = { docs: [] };
+  const edited = { docs: [] };
+  noteSaved(first);
+  noteSaveFailed("Storage failed.", edited);
+  assert.equal(readStorageStatus().saveError, "Storage failed.");
+  noteSaveFailed("Storage failed again.", edited);
+  assert.equal(readStorageStatus().saveError, "Storage failed again.");
+  noteSaved(edited);
+  assert.equal(readStorageStatus().saveError, null);
+});
+
+test("a failed save of the writing already stored isn't recorded", () => {
+  const stored = { docs: [] };
+  noteSaved(stored);
+  const savedAt = readStorageStatus().savedAt;
+  noteSaveFailed("Storage failed.", stored);
+  assert.equal(readStorageStatus().saveError, null);
+  assert.equal(readStorageStatus().savedAt, savedAt);
+  // The next edit's failure is.
+  noteSaveFailed("Storage failed.", { docs: [] });
+  assert.equal(readStorageStatus().saveError, "Storage failed.");
 });
