@@ -13,8 +13,9 @@ export type SessionPorts = {
 };
 
 /** What a save tells, in this order: "saving" in the call, once it is
- *  queued; then "saved" (once stored) or "failed" (only while its writing is
- *  still the newest). */
+ *  queued (not for writing already stored); then "saved" (once stored) or
+ *  "failed" (only while its writing is still the newest and not stored by an
+ *  earlier save). */
 export type SaveEvent =
   | { kind: "saving" }
   | { kind: "saved"; count: number }
@@ -161,7 +162,8 @@ export function createSession(ports: SessionPorts): Session {
             return true;
           },
           (e: Error) => {
-            if (latest === snapshot) {
+            // An earlier save of this same writing may have stored it.
+            if (latest === snapshot && unsaved()) {
               saveFailure = e.message;
               tell({ kind: "failed", error: e });
             }
@@ -170,7 +172,8 @@ export function createSession(ports: SessionPorts): Session {
         );
       saveQueue = done;
       // Told once queued, so a save asked for by a listener queues after it.
-      tell({ kind: "saving" });
+      // Writing already stored isn't told: if this save fails, nothing is.
+      if (snapshot !== stored) tell({ kind: "saving" });
       return done;
     },
     stored: () => stored,

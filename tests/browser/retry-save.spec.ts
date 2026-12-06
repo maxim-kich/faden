@@ -318,6 +318,45 @@ test("leaving with nothing unsaved starts no save", async ({ page }) => {
   await expect(status(page)).toHaveText("Saved");
 });
 
+test("Ctrl/⌘+S of writing already saved that fails leaves Saved, with no message", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await add(page, "One.");
+  await expect(status(page)).toHaveText("Saved");
+  await expect
+    .poll(async () => (await savedWorkspace(page)).docs[0].markdown)
+    .toBe("One.");
+  // The next transaction that can write fails, as storage that fails at
+  // times does.
+  await page.evaluate(() => {
+    (window as any).aborted = false;
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (
+      this: IDBDatabase,
+      ...args: Parameters<typeof transaction>
+    ) {
+      const tx = transaction.apply(this, args);
+      if (args[1] === "readwrite") {
+        IDBDatabase.prototype.transaction = transaction;
+        // Once the save's requests are made, in the same task.
+        queueMicrotask(() => {
+          tx.abort();
+          (window as any).aborted = true;
+        });
+      }
+      return tx;
+    } as typeof transaction;
+  });
+  await page.keyboard.press("ControlOrMeta+s");
+  await expect
+    .poll(() => page.evaluate(() => (window as any).aborted))
+    .toBe(true);
+  await settle(page);
+  await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).toHaveCount(0);
+});
+
 test("a message that saving failed goes once a later save works", async ({
   page,
 }) => {
