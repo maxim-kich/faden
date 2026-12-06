@@ -6,6 +6,7 @@ import { Tool } from "./Tool";
 /** The message above the writing when something went wrong. Which errors
     offer which way out is decided by the caller, which knows the errors. */
 export function ErrorBanner({
+  ref,
   error,
   saveFailure,
   offerStorage,
@@ -15,6 +16,7 @@ export function ErrorBanner({
   retrySave,
   dismiss,
 }: {
+  ref: React.Ref<HTMLDivElement>;
   error: string;
   /** A save's failure that `error` took the place of, shown beside it while
    *  the writing is still unsaved. */
@@ -31,6 +33,7 @@ export function ErrorBanner({
 }) {
   return (
     <Alert
+      ref={ref}
       variant="destructive"
       className="error-banner flex items-center gap-3"
     >

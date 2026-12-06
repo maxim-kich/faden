@@ -690,6 +690,31 @@ export default function App() {
       : null;
   };
   const opened = !!doc;
+  // The error banner takes its room above the writing. As it comes, goes or
+  // changes height, the writing scrolls by as much before it is drawn, so the
+  // text stays where it is on screen. Not when the writing has only just
+  // appeared.
+  const errorBanner = useRef<HTMLDivElement>(null);
+  const banner = useRef({ height: 0, top: 0, scroller: null as unknown });
+  useLayoutEffect(() => {
+    const scroller = documentScroll.current;
+    const last = banner.current;
+    const height = errorBanner.current?.offsetHeight ?? 0;
+    let by = height - last.height;
+    const same = scroller === last.scroller;
+    last.height = height;
+    last.scroller = scroller;
+    if (!scroller || !same || !by) return;
+    // As the writing grows, the browser may already have cut its scroll
+    // short: it goes on from where the writer had it.
+    const top = by < 0 ? last.top : scroller.scrollTop;
+    // The line being typed, if it is on screen, would go under a growing
+    // banner: the writing scrolls only as far as keeps it just below.
+    const at = scroller.contains(document.activeElement) && caret.current();
+    const edge = scroller.getBoundingClientRect().top + 8;
+    if (at && by > 0 && at.bottom > edge) by = Math.min(by, at.top - edge);
+    scroller.scrollTo({ top: top + by, behavior: "instant" });
+  }, [opened, error, saveFailed, dialog, saveState]);
   useEffect(() => {
     if (!phone || !app.current || !documentScroll.current) return;
     return followPhoneBars(app.current, documentScroll.current, () =>
@@ -2029,6 +2054,7 @@ export default function App() {
         )}
         {(error || saveFailed) && !dialog && (
           <ErrorBanner
+            ref={errorBanner}
             error={error || saveFailed}
             saveFailure={error && error !== saveFailed ? saveFailed : ""}
             offerStorage={[error, saveFailed].some(
@@ -2101,7 +2127,11 @@ export default function App() {
             }}
           />
         )}
-        <div className="document-scroll" ref={documentScroll}>
+        <div
+          className="document-scroll"
+          ref={documentScroll}
+          onScroll={(e) => (banner.current.top = e.currentTarget.scrollTop)}
+        >
           {preview && (
             <VersionPreview
               key={preview.id}

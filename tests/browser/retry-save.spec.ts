@@ -621,23 +621,28 @@ async function lockDatabase(page: Page) {
   };
 }
 
+/** In the page: the browser has no more room, for every save of typing.
+ *  `window.put` keeps the real `put`, to give the room back. */
+function fillUp() {
+  const put = IDBObjectStore.prototype.put;
+  (window as any).put = put;
+  IDBObjectStore.prototype.put = function (
+    this: IDBObjectStore,
+    value: any,
+    key?: IDBValidKey,
+  ) {
+    // Every save of typing writes the file's text record.
+    if (String(key).includes(".body."))
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    return put.call(this, value, key);
+  };
+}
+
 for (const { problem, message, cause } of [
   {
     problem: "the browser has no more room",
     message: "This browser has no more room for Faden",
-    cause: () => {
-      const put = IDBObjectStore.prototype.put;
-      IDBObjectStore.prototype.put = function (
-        this: IDBObjectStore,
-        value: any,
-        key?: IDBValidKey,
-      ) {
-        // Every save of typing writes the file's text record.
-        if (String(key).includes(".body."))
-          throw new DOMException("Quota exceeded", "QuotaExceededError");
-        return put.call(this, value, key);
-      };
-    },
+    cause: fillUp,
   },
   {
     problem: "a newer version of Faden has saved",
@@ -703,3 +708,277 @@ for (const { problem, message, cause } of [
     expect(await leavingWarns(page)).toBe(true);
     await expect(writing(page)).toHaveText("One. Two. Three.");
   });
+
+/**
+ * Opens a long file, in the visual editor or as Markdown source, with the
+ * caret at the end of a short line near the bottom of the window or in its
+ * middle. From then on, logs the caret's top on screen at every frame.
+ */
+async function openLongFile(
+  page: Page,
+  { source = false, middle = false } = {},
+) {
+  await page.goto("/");
+  await expect(status(page)).toHaveText("Saved");
+  if (source)
+    await page
+      .getByRole("button", { name: "Edit Markdown source", exact: true })
+      .click();
+  const text = source
+    ? page.getByRole("textbox", { name: "Markdown source editor" })
+    : writing(page);
+  await text.click();
+  await page.keyboard.press(keys.documentEnd);
+  for (let line = 1; line <= 30; line++) {
+    await page.keyboard.press("Enter");
+    if (source) await page.keyboard.press("Enter");
+    await page.keyboard.insertText(`Line ${line}.`);
+  }
+  await expect(text).toContainText("Line 30.");
+  if (middle) {
+    // The line nearest the middle of the writing.
+    const line = await page.evaluate(() => {
+      const box = document
+        .querySelector(".document-scroll")!
+        .getBoundingClientRect();
+      const middle = (box.top + box.bottom) / 2;
+      const lines = [
+        ...document.querySelectorAll(".tiptap p, .cm-line"),
+      ].filter((line) => /^Line \d+\.$/.test(line.textContent!));
+      const away = (line: Element) => {
+        const { top, bottom } = line.getBoundingClientRect();
+        return Math.abs((top + bottom) / 2 - middle);
+      };
+      return lines.reduce((a, b) => (away(b) < away(a) ? b : a)).textContent;
+    });
+    await text.getByText(line!, { exact: true }).click();
+    await page.keyboard.press("End");
+  }
+  await expect(status(page)).toHaveText("Saved");
+  await settle(page);
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".document-scroll")!;
+    // The correction is never animated, even with smooth scrolling.
+    scroller.style.scrollBehavior = "smooth";
+    const seen: number[] = ((window as any).caretTops = []);
+    // The line the caret is on: every line here is one line high. (A caret
+    // at the edge of an element has no rectangle of its own in Firefox and
+    // WebKit.)
+    const look = () => {
+      const node = getSelection()!.getRangeAt(0).startContainer;
+      const line = (
+        node instanceof Element ? node : node.parentElement
+      )!.closest("p, .cm-line")!;
+      const top = Math.round(line.getBoundingClientRect().top);
+      if (seen[seen.length - 1] !== top) seen.push(top);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+  return {
+    /** Every caret top seen since, in order. */
+    tops: () => page.evaluate(() => [...(window as any).caretTops]),
+    scroll: () =>
+      page.evaluate(
+        () => document.querySelector(".document-scroll")!.scrollTop,
+      ),
+  };
+}
+
+/** Makes every save of the text fail, as a full disk would. */
+const breakSaving = (page: Page) => page.evaluate(fillUp);
+
+/** Types a key and waits for the page to show it. */
+async function typeKey(page: Page, key: string) {
+  const words = await page.locator(".word-count").textContent();
+  await page.keyboard.insertText(key);
+  await expect(page.locator(".word-count")).not.toHaveText(words!);
+  await settle(page);
+}
+
+for (const { place, setup } of [
+  { place: "near the bottom of the window", setup: {} },
+  { place: "in the middle of the window", setup: { middle: true } },
+  { place: "in the Markdown source", setup: { source: true } },
+])
+  test(`when the error banner appears, the line being typed ${place} stays where it is`, async ({
+    page,
+  }) => {
+    const caret = await openLongFile(page, setup);
+    const [top] = await caret.tops();
+    await breakSaving(page);
+    await typeKey(page, " A");
+    await expect(alert(page)).toBeVisible();
+    await settle(page);
+    const scroll = await caret.scroll();
+    // Nothing scrolls on the next key either.
+    await typeKey(page, " B");
+    expect(await caret.scroll()).toBe(scroll);
+    expect(await caret.tops()).toEqual([top]);
+  });
+
+test("as the error banner grows, shrinks again and is dismissed, the line being typed stays where it is", async ({
+  page,
+}) => {
+  const caret = await openLongFile(page);
+  const [top] = await caret.tops();
+  await breakSaving(page);
+  await typeKey(page, " A");
+  await expect(alert(page)).toBeVisible();
+  const first = (await alert(page).boundingBox())!.height;
+  // Another message comes, with the save's failure beside it: the banner
+  // grows.
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: "picture.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("not text"),
+  });
+  await expect(alert(page)).toContainText("Choose Markdown");
+  await expect(alert(page)).toContainText("no more room");
+  const grown = (await alert(page).boundingBox())!.height;
+  expect(grown).toBeGreaterThan(first);
+  await settle(page);
+  // Saving works again: the failure and Retry save go, and the banner
+  // shrinks.
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = (window as any).put;
+  });
+  await typeKey(page, " B");
+  await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).not.toContainText("no more room");
+  expect((await alert(page).boundingBox())!.height).toBeLessThan(grown);
+  await settle(page);
+  await page
+    .getByRole("button", { name: "Dismiss message", exact: true })
+    .click();
+  await expect(alert(page)).toHaveCount(0);
+  await settle(page);
+  expect(await caret.tops()).toEqual([top]);
+});
+
+test("when the error banner appears over the line being typed, that line stays in view just below it", async ({
+  page,
+}) => {
+  const caret = await openLongFile(page);
+  // The line being typed at the very top of the writing.
+  await writing(page).getByText("Line 3.", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".document-scroll")!;
+    const node = getSelection()!.getRangeAt(0).startContainer;
+    const line = (node instanceof Element ? node : node.parentElement)!
+      .closest("p")!
+      .getBoundingClientRect();
+    scroller.style.scrollBehavior = "auto";
+    scroller.scrollTop += line.top - scroller.getBoundingClientRect().top - 4;
+  });
+  await settle(page);
+  const [top] = (await caret.tops()).slice(-1);
+  await breakSaving(page);
+  await typeKey(page, " A");
+  await expect(alert(page)).toBeVisible();
+  await settle(page);
+  const below = (await alert(page).boundingBox())!;
+  const [now] = (await caret.tops()).slice(-1);
+  expect(now).toBeGreaterThanOrEqual(below.y + below.height);
+  expect(now).toBeGreaterThan(top);
+});
+
+/** Lets every save held so far, and any that follow, write, until all is
+ *  saved; then holds them again. */
+async function letSavesThrough(page: Page) {
+  await page.evaluate(() => {
+    const held = (window as any).heldSaves;
+    (window as any).letThrough = setInterval(() => {
+      while (held.length) held.shift().outcome = "save";
+    }, 10);
+  });
+  await expect(status(page)).toHaveText("Saved");
+  await page.evaluate(() => clearInterval((window as any).letThrough));
+}
+
+for (const side of ["above", "below"] as const)
+  test(`with the line being typed scrolled out of view ${side}, the writing scrolls by just the banner's height as it comes and goes`, async ({
+    page,
+  }) => {
+    await openHoldingSaves(page);
+    await writing(page).click();
+    for (let line = 1; line <= 30; line++) {
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText(`Line ${line}.`);
+    }
+    await expect(writing(page)).toContainText("Line 30.");
+    await letSavesThrough(page);
+    if (side === "above") {
+      await writing(page).getByText("Line 3.", { exact: true }).click();
+      await page.keyboard.press("End");
+    }
+    // Its save is held while the writer scrolls away to read on; the focus
+    // stays in the writing.
+    await page.keyboard.insertText(" A");
+    const scroll = () =>
+      page.evaluate(
+        () => document.querySelector(".document-scroll")!.scrollTop,
+      );
+    await page
+      .locator(".document-scroll")
+      .evaluate(
+        (scroller, top) => scroller.scrollTo(0, top),
+        side === "above" ? 1e6 : 0,
+      );
+    await settle(page);
+    // The line being typed is wholly out of view, on that side.
+    const away = await page.evaluate(() => {
+      const box = document
+        .querySelector(".document-scroll")!
+        .getBoundingClientRect();
+      const node = getSelection()!.getRangeAt(0).startContainer;
+      const line = (node instanceof Element ? node : node.parentElement)!
+        .closest("p")!
+        .getBoundingClientRect();
+      return line.bottom <= box.top
+        ? "above"
+        : line.top >= box.bottom
+          ? "below"
+          : "on screen";
+    });
+    expect(away).toBe(side);
+    const before = await scroll();
+    expect(
+      await writing(page).evaluate((el) => el === document.activeElement),
+    ).toBe(true);
+
+    await finishHeld(page, "fail");
+    await expect(alert(page)).toBeVisible();
+    await settle(page);
+    const height = await alert(page).evaluate(
+      (el) => (el as HTMLElement).offsetHeight,
+    );
+    expect(await scroll()).toBeCloseTo(before + height, 0);
+
+    // Ctrl/⌘+S saves it: the banner goes, the focus still in the writing.
+    await page.keyboard.press("ControlOrMeta+s");
+    await finishHeld(page, "save");
+    await expect(alert(page)).toHaveCount(0);
+    await settle(page);
+    expect(await scroll()).toBeCloseTo(before, 0);
+  });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true });
+
+  test("when the error banner appears, the line being typed stays where it is", async ({
+    page,
+  }) => {
+    const caret = await openLongFile(page);
+    const [top] = await caret.tops();
+    await breakSaving(page);
+    await typeKey(page, " A");
+    await expect(alert(page)).toBeVisible();
+    await settle(page);
+    const scroll = await caret.scroll();
+    await typeKey(page, " B");
+    expect(await caret.scroll()).toBe(scroll);
+    expect(await caret.tops()).toEqual([top]);
+  });
+});
