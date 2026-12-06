@@ -290,6 +290,34 @@ test("leaving starts a save of text typed just before, even if the page hasn't s
   await reloadStored(page, saves, "One. Two. Three.");
 });
 
+test("leaving with nothing unsaved starts no save", async ({ page }) => {
+  await page.goto("/");
+  await add(page, "One.");
+  await expect(status(page)).toHaveText("Saved");
+  await expect
+    .poll(async () => (await savedWorkspace(page)).docs[0].markdown)
+    .toBe("One.");
+  const writes = await page.evaluate(() => {
+    // Every transaction that can write, from now on.
+    const writes: string[] = ((window as any).writes = []);
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (
+      this: IDBDatabase,
+      ...args: Parameters<typeof transaction>
+    ) {
+      if (args[1] === "readwrite") writes.push(String(args[0]));
+      return transaction.apply(this, args);
+    } as typeof transaction;
+    window.dispatchEvent(new Event("pagehide"));
+    return writes.length;
+  });
+  expect(writes).toBe(0);
+  // On purpose: a save is asked of storage after a few tasks; none comes.
+  await page.waitForTimeout(500);
+  expect(await page.evaluate(() => (window as any).writes)).toEqual([]);
+  await expect(status(page)).toHaveText("Saved");
+});
+
 test("a message that saving failed goes once a later save works", async ({
   page,
 }) => {

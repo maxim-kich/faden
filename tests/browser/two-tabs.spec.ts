@@ -111,7 +111,7 @@ test("an older tab never saves over writing another tab saved, and keeps its own
   await expect(writing(reopened)).toHaveText("Written in the other tab.");
 });
 
-test("a second tab that only opens the writing doesn't stop the first from saving, and is told when it falls behind", async ({
+test("a second tab that only opens the writing doesn't stop the first from saving, and is told when it falls behind, on focus or on being shown", async ({
   page,
   context,
 }) => {
@@ -133,6 +133,19 @@ test("a second tab that only opens the writing doesn't stop the first from savin
   await alert(other).getByRole("button", { name: "Reload" }).click();
   await expect(writing(other)).toHaveText("Written in the first tab.");
   await expect(alert(other)).toHaveCount(0);
+
+  // Written in the first tab again. The other tab is shown again, as when
+  // the writer switches back to it, without a focus event of its own.
+  await add(page, " More.");
+  await waitForSave(page);
+  expect(await savedText(page)).toBe("Written in the first tab. More.");
+  await other.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(alert(other)).toContainText(
+    "Newer writing was saved in another tab or window.",
+  );
+  await expect(writing(other)).toHaveText("Written in the first tab.");
 });
 
 test("a second tab that opens writing with a daily goal doesn't stop the first from saving", async ({

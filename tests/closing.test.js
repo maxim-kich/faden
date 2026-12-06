@@ -224,8 +224,27 @@ test("a save to a file on disk that fails during the backup keeps the window ope
   await settle();
   const file = held();
   t.session.trackFileSave(file.promise, "essay.md");
+  // It fails while the backup is still held: the failure counts only if
+  // closing counted the failures before the backup, not after.
+  file.resolve(false);
+  await settle();
+  assert.equal(t.session.fileFailures(), 1);
+  assert.deepEqual(t.calls, ["backup One."]);
   t.backups.shift().resolve();
   await settle();
+  assert.deepEqual(t.calls, ["backup One.", "stay"]);
+});
+
+test("a save to a file on disk that fails once the backup is done keeps the window open", async () => {
+  const t = await setUp();
+  t.close();
+  await settle();
+  const file = held();
+  t.session.trackFileSave(file.promise, "essay.md");
+  t.backups.shift().resolve();
+  await settle();
+  // Finishing again waits for it.
+  assert.equal(t.timers.length, 2);
   assert.deepEqual(t.calls, ["backup One."]);
   file.resolve(false);
   await settle();
@@ -285,13 +304,15 @@ test("what the writer agreed to leave unsaved is dropped when the window stays o
   assert.equal(leavingLoses(t.session), true);
 });
 
-test("a save still slow after the backup asks again, and agreeing closes", async () => {
+test("a save that is slow only once the backup is done asks then, and agreeing closes", async () => {
   const t = await setUp();
   t.close();
   await settle();
   t.type("One. Two.");
   t.backups.shift().resolve();
   await settle();
+  // The first pass of finishing didn't ask: only finishing again does.
+  assert.deepEqual(t.calls, ["backup One."]);
   t.timers[1].resolve("slow");
   await settle();
   assert.deepEqual(t.calls, ["backup One.", "ask true 0"]);
