@@ -170,6 +170,21 @@ type Dialog = {
   id?: string;
   folder?: string;
 };
+
+/** A dialog gives the focus back a moment after it has left the page, and
+ *  the focus left with it. If the writer has put it somewhere since, say in
+ *  a menu or popover they opened or a field they clicked, giving it back
+ *  would take it away from there, and close the menu. A dialog or sheet
+ *  still open beneath, like the file sheet on a phone, may meanwhile have
+ *  caught the focus on itself; that the writer didn't do. */
+function focusMovedOn() {
+  const active = document.activeElement;
+  return (
+    !!active &&
+    active !== document.body &&
+    !active.matches('[data-slot="dialog-content"], [data-slot="sheet-content"]')
+  );
+}
 function DeleteFileSummary({
   target,
   docs,
@@ -2244,8 +2259,10 @@ export default function App() {
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              if (resumeWritingAfterDialog.current) {
-                resumeWritingAfterDialog.current = false;
+              const resume = resumeWritingAfterDialog.current;
+              resumeWritingAfterDialog.current = false;
+              if (focusMovedOn()) return;
+              if (resume) {
                 focusWriting();
                 return;
               }
@@ -2461,6 +2478,7 @@ export default function App() {
               event.preventDefault();
               const previous = settingsReturnFocus.current;
               settingsReturnFocus.current = null;
+              if (focusMovedOn()) return;
               if (previous?.isConnected && previous !== document.body)
                 previous.focus();
               else focusWriting();

@@ -41,6 +41,45 @@ export async function holdFrames(page: Page) {
     );
 }
 
+/** Holds back the page's zero-delay timers, as a busy page does by running
+ *  them late, until the returned function runs them, in order, before it
+ *  returns. Radix gives the focus back after a dialog has closed in such a
+ *  timer, so holding them opens that gap for as long as a test needs. */
+export async function holdTimers(page: Page) {
+  await page.evaluate(() => {
+    const held = new Map<number, () => void>();
+    const set = window.setTimeout;
+    const clear = window.clearTimeout;
+    let next = -1;
+    window.setTimeout = ((
+      handler: TimerHandler,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (delay || typeof handler !== "function")
+        return set.call(window, handler, delay, ...args);
+      held.set(next, () => handler(...args));
+      return next--;
+    }) as typeof window.setTimeout;
+    window.clearTimeout = (id) => {
+      if (id === undefined || !held.delete(id)) clear.call(window, id);
+    };
+    (window as unknown as { releaseTimers(): void }).releaseTimers = () => {
+      window.setTimeout = set;
+      // One may clear another still held.
+      for (const [id, run] of held) {
+        held.delete(id);
+        run();
+      }
+      window.clearTimeout = clear;
+    };
+  });
+  return () =>
+    page.evaluate(() =>
+      (window as unknown as { releaseTimers(): void }).releaseTimers(),
+    );
+}
+
 /** Settings save after a short pause; waits for that save, e.g. before a
  *  reload. (Waiting on the pending-save marker instead was tried; WebKit
  *  reloads then failed now and then, so the pause stays until that is

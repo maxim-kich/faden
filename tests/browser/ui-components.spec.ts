@@ -4,6 +4,7 @@ import {
   catchFileChoosers,
   dialogClosed,
   followDialogs,
+  holdTimers,
   keys,
   openImportMenu,
   pressTab,
@@ -117,6 +118,149 @@ test("folder menus also close outside and dialog keyboard focus stays within the
   else await close.focus();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("a file tree menu opened just after a dialog closes stays open", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await followDialogs(page);
+  const newFolder = page.getByRole("button", {
+    name: "New folder",
+    exact: true,
+  });
+  await newFolder.click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Drafts");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
+  const dialog = page.getByRole("dialog", { name: "New folder", exact: true });
+  // The dialog gives the focus back a moment after it has gone. Held back,
+  // that moment lasts until the timers run; with nothing opened meanwhile,
+  // the focus goes back to what opened it, as always.
+  await newFolder.click();
+  await expect(dialog).toBeVisible();
+  let release = await holdTimers(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await release();
+  await expect(newFolder).toBeFocused();
+  // A row's menu opened in that moment keeps the focus, and stays open.
+  await newFolder.click();
+  await expect(dialog).toBeVisible();
+  release = await holdTimers(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  const actions = page.getByRole("button", {
+    name: "Folder actions: Drafts",
+    exact: true,
+  });
+  await actions.click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await release();
+  await settle(page);
+  // Closing, it would stay on the page a moment longer, to fade out.
+  await expect(menu).toHaveAttribute("data-state", "open");
+  expect(
+    await menu.evaluate((node) => node.contains(document.activeElement)),
+  ).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(actions).toBeFocused();
+  // So does a popover, which takes the focus on its own panel.
+  await newFolder.click();
+  await expect(dialog).toBeVisible();
+  release = await holdTimers(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: /Document words and target/ }).click();
+  const goals = page.getByRole("dialog", { name: "This document" });
+  await expect(goals).toBeVisible();
+  await release();
+  await settle(page);
+  await expect(goals).toHaveAttribute("data-state", "open");
+  expect(
+    await goals.evaluate((node) => node.contains(document.activeElement)),
+  ).toBe(true);
+});
+
+test("on a phone, a folder renamed, moved or deleted from the file sheet gives the focus back to its row", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await followDialogs(page);
+  for (const name of ["Drafts", "Old"]) {
+    await page.getByRole("button", { name: "New folder", exact: true }).click();
+    await page
+      .getByRole("textbox", { name: "Folder name", exact: true })
+      .fill(name);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await dialogClosed(page);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Show files", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Files", exact: true });
+  await expect(sheet).toBeVisible();
+  const dialog = page.locator(
+    '[role="dialog"]:not([data-slot="sheet-content"])',
+  );
+  const fromMenu = async (button: string, item: string) => {
+    await sheet.getByRole("button", { name: button, exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page
+      .getByRole("menuitem", { name: item, exact: true })
+      .press("Enter");
+    await expect(dialog).toBeVisible();
+  };
+  const row = (path: string) =>
+    sheet.locator(`[data-tree-path="${path}"] .tree-name`);
+  // Renamed: a new row.
+  await fromMenu("Folder actions: Drafts", "Rename");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Notes");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(row("Notes")).toBeFocused();
+  // Moved: the row in its new place.
+  await fromMenu("Folder actions: Old", "Move");
+  await page.keyboard.type("Notes");
+  await page.keyboard.press("ArrowDown");
+  await expect(dialog.getByRole("option", { selected: true })).toContainText(
+    "Notes",
+  );
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(row("Notes/Old")).toBeFocused();
+  // Deleted: the open file's row.
+  await fromMenu("Folder actions: Notes/Old", "Delete");
+  await dialog
+    .getByRole("button", { name: "Delete", exact: true })
+    .press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await expect(sheet.locator('.tree-name[aria-current="page"]')).toBeFocused();
+  // A row's menu opened before the focus comes back stays open, here too.
+  await fromMenu("Folder actions: Notes", "Rename");
+  const release = await holdTimers(page);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Book");
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const actions = sheet.getByRole("button", {
+    name: "Folder actions: Book",
+    exact: true,
+  });
+  await actions.click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await release();
+  await settle(page);
+  await expect(menu).toHaveAttribute("data-state", "open");
+  expect(
+    await menu.evaluate((node) => node.contains(document.activeElement)),
+  ).toBe(true);
 });
 
 test("source formatting returns typing focus to the editor after choosing a style", async ({
