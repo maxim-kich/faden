@@ -724,9 +724,14 @@ async function pasteRussian(page: Page) {
     `1984. Год, когда карова ушла.`,
     `\tС табуляцией сабака лает, а при­ехать нельзя.`,
   ];
-  const html = Array.from({ length: 4 }, () =>
+  // Each paragraph once, as in real writing: a copy number makes each its
+  // own (the "1984." one keeps its number at the start).
+  const html = Array.from({ length: 4 }, (_, n) =>
     paras
-      .map((p) => `<p><span style="font-size:12pt">${p}</span>&nbsp;</p>`)
+      .map(
+        (p) =>
+          `<p><span style="font-size:12pt">${p} Часть ${n + 1}.</span>&nbsp;</p>`,
+      )
       .join(""),
   ).join("");
   await editor(page).click();
