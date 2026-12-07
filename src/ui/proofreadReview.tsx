@@ -519,10 +519,12 @@ function Change({ s: suggestion }: { s: Suggestion }) {
   if (spacesOnly(suggestion))
     return (
       <>
-        <del className="space">{withSigns(suggestion.original)}</del>
-        <span aria-hidden> → </span>
-        <span className="sr-only"> to </span>
-        <ins className="space">{withSigns(suggestion.replacement)}</ins>
+        <span aria-hidden>
+          <del className="space">{withSigns(suggestion.original)}</del>
+          {" → "}
+          <ins className="space">{withSigns(suggestion.replacement)}</ins>
+        </span>
+        <span className="sr-only">{spacesInWords(suggestion)}</span>
       </>
     );
   const s = asRead(suggestion);
@@ -819,6 +821,13 @@ function marksOf(
   return { marks, behind };
 }
 
+let madeCache: {
+  key: string;
+  doc: unknown;
+  markdown: string;
+  made: boolean[];
+} | null = null;
+
 /**
  * For the visual editor: the suggestions that aren't drawn, or that Accept
  * can't make here (asked of the code that makes them), and whether their
@@ -834,12 +843,27 @@ function placingOf(
   if (view.kind !== "visual" || view.editor.isDestroyed) return out;
   const list = proofreads.suggestions(docId);
   if (!list.length) return out;
-  const made =
-    placeableInEditor(
-      view.editor,
+  // Whether Accept can make each: the same until the suggestions or the
+  // editor's text change, so not asked again when only marks move.
+  const key = list.map((s) => `${s.id}:${s.from}`).join();
+  const doc = view.editor.state.doc;
+  if (
+    madeCache?.key !== key ||
+    madeCache.doc !== doc ||
+    madeCache.markdown !== markdown
+  )
+    madeCache = {
+      key,
+      doc,
       markdown,
-      list.map((s) => ({ from: s.from, to: s.to, insert: s.replacement })),
-    ) ?? list.map(() => true);
+      made:
+        placeableInEditor(
+          view.editor,
+          markdown,
+          list.map((s) => ({ from: s.from, to: s.to, insert: s.replacement })),
+        ) ?? list.map(() => true),
+    };
+  const { made } = madeCache;
   let map: ReturnType<typeof editorMap> | null = null;
   list.forEach((s, i) => {
     const drawn = marks.some((m) => m.id === s.id);
@@ -887,8 +911,56 @@ function placingText(p: Placing) {
 /** A suggestion in words, for a button's name: “this → This”. */
 const said = (s: Suggestion) =>
   spacesOnly(s)
-    ? `${withSigns(s.original)} → ${withSigns(s.replacement)}`
+    ? spacesInWords(s)
     : `${asRead(s).original} → ${asRead(s).replacement}`;
+
+const NUMBERS = [
+  "no",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+];
+const KINDS: [RegExp, string, string][] = [
+  [/ /g, "space", "spaces"],
+  [/\u00a0/g, "non-breaking space", "non-breaking spaces"],
+  [/\t/g, "tab", "tabs"],
+  [/\r?\n/g, "line break", "line breaks"],
+];
+
+/** The invisible characters of `text` in words: “three spaces and a tab”,
+ *  or “nothing”. */
+function invisibleInWords(text: string) {
+  const parts: string[] = [];
+  let rest = text;
+  for (const [pattern, one, many] of KINDS) {
+    const n = rest.match(pattern)?.length ?? 0;
+    rest = rest.replace(pattern, "");
+    if (n) parts.push(n === 1 ? `one ${one}` : `${NUMBERS[n] ?? n} ${many}`);
+  }
+  const other = rest.match(INVISIBLE)?.length ?? 0;
+  if (other)
+    parts.push(
+      other === 1
+        ? "one invisible character"
+        : `${NUMBERS[other] ?? other} invisible characters`,
+    );
+  return parts.length ? parts.join(" and ") : "nothing";
+}
+
+/** A change of spaces only in words, for a screen reader and a button's
+ *  name: “three spaces to one space”. Only what changes is named. */
+function spacesInWords(s: Suggestion) {
+  const { start, end } = sharedEnds(s.original, s.replacement);
+  const cut = (t: string) => t.slice(start, t.length - end);
+  return `${invisibleInWords(cut(s.original))} to ${invisibleInWords(cut(s.replacement))}`;
+}
 
 /**
  * The open document's suggestions in the text: the diff, and a popover at

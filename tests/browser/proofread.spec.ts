@@ -73,6 +73,19 @@ async function fakeModel(page: Page): Promise<Model> {
             },
           ]
         : []),
+      // A tab for a space.
+      ...(text.includes("as\tfine")
+        ? [
+            {
+              block: i + 1,
+              original: "as\tfine",
+              replacement: "as fine",
+              context: "as\tfine",
+              kind: "punctuation",
+              reason: "A space, not a tab.",
+            },
+          ]
+        : []),
       // A non-breaking space for an ordinary one.
       ...(text.includes("so\u00a0fine")
         ? [
@@ -1571,22 +1584,36 @@ test("each kind of space has its own sign in the card, and each space that goes 
 }) => {
   await fakeModel(page);
   await start(page);
-  await writeMarkdown(page, "All is   fine here.\n\nIt is so\u00a0fine.\n");
+  await writeMarkdown(
+    page,
+    "All is   fine here.\n\nIt is so\u00a0fine.\n\nJust as\tfine.\n",
+  );
   await pageButton(page).click();
-  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
   const items = card(page).locator("li");
   await expect(items.nth(0).locator("del")).toHaveText("is···");
   await expect(items.nth(0).locator("ins")).toHaveText("is·");
   await expect(items.nth(1).locator("del")).toHaveText("so°");
   await expect(items.nth(1).locator("ins")).toHaveText("so·");
+  await expect(items.nth(2).locator("del")).toHaveText("as⇥");
+  await expect(items.nth(2).locator("ins")).toHaveText("as·");
+  // In words for a screen reader, and in the buttons' names.
+  await expect(items.nth(0).locator(".sr-only")).toHaveText(
+    "two spaces to nothing",
+  );
+  await expect(
+    items.nth(1).getByRole("button", {
+      name: "Accept: one non-breaking space to one space",
+    }),
+  ).toHaveCount(1);
+  await expect(
+    items.nth(2).getByRole("button", { name: "Reject: one tab to one space" }),
+  ).toHaveCount(1);
   // Two spaces go: two dots.
   const id = await items.nth(0).getAttribute("data-id");
   await expect(
     page.locator(`.tiptap .proofread-del.space[data-suggestion="${id}"]`),
   ).toHaveCount(2);
-  await expect(
-    items.nth(0).getByRole("button", { name: "Accept: is··· → is·" }),
-  ).toHaveCount(1);
 });
 
 test("going up a long list keeps the current item in view, also when pointing at the text", async ({

@@ -27,13 +27,13 @@ export const INVISIBLE = /[\s\u200b-\u200d\u2060\ufeff]/g;
 
 /** Text with a sign for each character you can't see, a different one for
  *  each kind, so a change in them can be seen: · a space, ° a non-breaking
- *  space, → a tab, ↵ a line break, ◦ any other. */
+ *  space, ⇥ a tab, ↵ a line break, ◦ any other. */
 export const withSigns = (text: string) =>
   text
     .replace(/\r?\n/g, "↵")
     .replace(/ /g, "·")
     .replace(/\u00a0/g, "°")
-    .replace(/\t/g, "→")
+    .replace(/\t/g, "⇥")
     .replace(INVISIBLE, "◦");
 
 /** The stretches a suggestion's original is marked in: one, or for a
