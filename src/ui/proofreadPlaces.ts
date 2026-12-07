@@ -80,22 +80,81 @@ export function editorMap(editor: Editor, markdown: string) {
   align.forEach((r, e) => {
     if (r >= 0) byReading.set(r, e);
   });
+  /**
+   * Where reading block `r`'s character `k` is in the editor, for a block
+   * the editor shows a little differently (a paragraph the Markdown reads
+   * as a list item, a kind of space): found by the text around it, which
+   * must occur exactly once in the editor blocks that could be it. Null
+   * when it isn't found exactly once.
+   */
+  function locate(r: number, k: number): { e: number; offset: number } | null {
+    const e = byReading.get(r);
+    const text = places.texts[r];
+    if (text === undefined) return null;
+    // The editor blocks that could show it: its own, or those between the
+    // blocks that line up before and after it.
+    let candidates: number[];
+    if (e !== undefined) candidates = [e];
+    else {
+      let low = -1;
+      let high = blocks.length;
+      align.forEach((a, i) => {
+        if (a >= 0 && a < r) low = Math.max(low, i);
+        if (a > r) high = Math.min(high, i);
+      });
+      candidates = [];
+      for (let i = low + 1; i < high; i++) if (align[i] < 0) candidates.push(i);
+    }
+    const shown = candidates.map((i) => loose(blocks[i].text));
+    const read = loose(text);
+    for (const reach of [12, 24, 48, text.length]) {
+      const before = read.slice(Math.max(0, k - reach), k);
+      const after = read.slice(k, k + reach);
+      if (!before.trim() && !after.trim()) continue;
+      const found: { e: number; offset: number }[] = [];
+      shown.forEach((t, i) => {
+        for (let at = t.indexOf(before + after); at >= 0;) {
+          found.push({ e: candidates[i], offset: at + before.length });
+          at = t.indexOf(before + after, at + 1);
+        }
+      });
+      if (found.length === 1) return found[0];
+      if (!found.length) return null;
+    }
+    return null;
+  }
   return {
     places,
     blocks,
     align,
     byReading,
-    /** The editor position of a Markdown offset, or null where the editor
-     *  shows that text differently. */
+    locate,
+    /** The editor position of a Markdown offset, or null where it can't be
+     *  found exactly. */
     pos(offset: number, side: -1 | 1): number | null {
       const place = places.toReading(offset, side);
-      const e = place && byReading.get(place.block);
-      if (!place || e === undefined || e === null) return null;
-      const b = blocks[e];
-      return b.at[Math.min(place.offset, b.text.length)];
+      if (!place) return null;
+      const e = byReading.get(place.block);
+      if (
+        e !== undefined &&
+        comparable(blocks[e].text) === comparable(places.texts[place.block])
+      ) {
+        const b = blocks[e];
+        return b.at[Math.min(place.offset, b.text.length)];
+      }
+      const found = locate(place.block, place.offset);
+      return found ? blocks[found.e].at[found.offset] : null;
     },
   };
 }
+
+/** Text with every kind of space as a plain one, character for character:
+ *  what reads the same whatever space the editor or the Markdown has. */
+const loose = (text: string) => text.replace(/[\s\u00a0\u202f￼]/gu, " ");
+
+// Characters that would be Markdown syntax: a change that puts one in is
+// more than plain text.
+const SYNTAX = /[*_`\\[\]#>|~<&\r\n￼]/;
 
 /** The writer's selection in the visual editor as a Markdown range. */
 export function editorSelection(
@@ -131,6 +190,56 @@ export function editorSelection(
   return start !== null && end !== null && end > start
     ? { from: start, to: end }
     : null;
+}
+
+/**
+ * A change of plain words, placed by the words themselves where its block
+ * doesn't line up exactly: the stretch it replaces is whole characters of
+ * one reading block, and the editor holds exactly those characters, with
+ * the text around them found exactly once. Null when any of that fails.
+ */
+function findPlain(
+  map: ReturnType<typeof editorMap>,
+  doc: PMNode,
+  change: TextChange,
+): Op | null {
+  if (SYNTAX.test(change.insert)) return null;
+  const { places } = map;
+  const start = places.toReading(change.from, 1);
+  if (!start) return null;
+  const r = start.block;
+  let i = start.offset;
+  let j = i;
+  if (change.to > change.from) {
+    const end = places.toReading(change.to, -1);
+    if (!end || end.block !== r || end.offset <= i) return null;
+    j = end.offset;
+  }
+  // The stretch starts where a character starts and ends where one ends:
+  // no syntax at its edges is taken in, such as the spaces of a line
+  // break, which the editor doesn't show as text.
+  const md = (offset: number, side: -1 | 1) =>
+    places.toMarkdown({ block: r, offset }, side);
+  if (md(i, 1) !== change.from) return null;
+  if (j > i && md(j, -1) !== change.to) return null;
+  const at = map.locate(r, i);
+  if (!at) return null;
+  const b = map.blocks[at.e];
+  const words = places.texts[r].slice(i, j);
+  // Never across a line break.
+  if (/[\r\n]/.test(words)) return null;
+  // The very words, not just ones that read alike.
+  if (b.text.slice(at.offset, at.offset + words.length) !== words) return null;
+  const from = b.at[at.offset];
+  const to = b.at[at.offset + words.length];
+  const marks = marksOf(doc, from, to);
+  if (from === undefined || to === undefined || !marks) return null;
+  return {
+    from,
+    to,
+    insert: change.insert,
+    marks: from === to ? undefined : marks,
+  };
 }
 
 /** The marks every character from `from` to `to` has, or null when they
@@ -215,6 +324,15 @@ function plan(
         insert: edit.insert,
         marks: from === to ? undefined : marks,
       });
+      placed[i] = true;
+      return;
+    }
+    // A block the editor shows a little differently: a change of plain
+    // words is still made where its words, and the text around them, are
+    // found exactly once.
+    const found = findPlain(map, editor.state.doc, change);
+    if (found) {
+      plain.set(i, found);
       placed[i] = true;
       return;
     }

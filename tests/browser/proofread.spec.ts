@@ -11,6 +11,8 @@ const SLIPS: Record<string, string> = {
   wierd: "weird",
   adress: "address",
   ошибкка: "ошибка",
+  карова: "корова",
+  сабака: "собака",
 };
 
 type Model = {
@@ -648,3 +650,50 @@ test("a whole-page proofread runs in the file it was started in, even when its c
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   await expect(editor(page)).toHaveText("I receive the letter.");
 });
+
+/** A long Russian text as a web page or a word processor pastes it: every
+ *  paragraph ends with a non-breaking space, and non-breaking spaces,
+ *  «» and „“ quotes, dashes, ё, a soft hyphen, a line break, a tab, and
+ *  characters the Markdown writer escapes are all through it. */
+async function pasteRussian(page: Page) {
+  const N = " ";
+  const paras = [
+    `В${N}этом письме есть ошибкка и${N}— как обычно —${N}длинное тире.`,
+    `«Привет», — сказал он. „Здесь“ всё хорошо, ёлки-палки, а${N}сабака спит.`,
+    `Первая строка, где ошибкка<br>вторая строка той же мысли.`,
+    `Цена 5 * 3 = 15, а _подчёркнутое_ и #хэштег, [скобки] и &lt;угол&gt; &amp; карова.`,
+    `1984. Год, когда карова ушла.`,
+    `\tС табуляцией сабака лает, а при­ехать нельзя.`,
+  ];
+  const html = Array.from({ length: 4 }, () =>
+    paras
+      .map((p) => `<p><span style="font-size:12pt">${p}</span>&nbsp;</p>`)
+      .join(""),
+  ).join("");
+  await editor(page).click();
+  // As the browser's paste hands it to the editor.
+  await page.evaluate((html) => {
+    const view = (document.querySelector(".tiptap") as any).editor.view;
+    view.pasteHTML(html);
+  }, html);
+  await expect(editor(page)).toContainText("Год, когда карова ушла.");
+}
+
+for (const edits of ["approve", "auto"])
+  test(`every ordinary fix in a long pasted Russian text is made in the visual editor (${edits})`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page, { edits });
+    await pasteRussian(page);
+    await pageButton(page).click();
+    if (edits === "approve") {
+      await expect(item(page)).toContainText("24 suggestions");
+      await item(page).getByRole("button", { name: "Accept all" }).click();
+    }
+    await expect(item(page)).toHaveText("24 edits made.Undo");
+    await expect(editor(page)).not.toContainText("ошибкка");
+    await expect(editor(page)).not.toContainText("карова");
+    await expect(editor(page)).not.toContainText("сабака");
+    await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+  });
