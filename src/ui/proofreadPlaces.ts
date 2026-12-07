@@ -129,6 +129,37 @@ function makeMap(editor: Editor, markdown: string) {
       ? r
       : -1,
   );
+  // And in step: between it and the sure pairs before and after it, as
+  // many paragraphs with text are left over on each side. A pair the diff
+  // made by shifting one paragraph onto its neighbour's twin is never in
+  // step on both sides.
+  if (!whole)
+    for (let changed = true; changed;) {
+      changed = false;
+      const pairs: [number, number][] = [];
+      align.forEach((r, e) => {
+        if (r >= 0) pairs.push([r, e]);
+      });
+      const left = (from: [number, number], to: [number, number]) => {
+        let reads = 0;
+        let shows = 0;
+        for (let r = from[0] + 1; r < to[0]; r++) if (read[r].trim()) reads++;
+        for (let e = from[1] + 1; e < to[1]; e++) if (shown[e].trim()) shows++;
+        return reads === shows;
+      };
+      const ends: [[number, number], [number, number]] = [
+        [-1, -1],
+        [read.length, blocks.length],
+      ];
+      pairs.forEach((pair, q) => {
+        const before = q > 0 ? pairs[q - 1] : ends[0];
+        const after = q + 1 < pairs.length ? pairs[q + 1] : ends[1];
+        if (!left(before, pair) || !left(pair, after)) {
+          align[pair[1]] = -1;
+          changed = true;
+        }
+      });
+    }
   const byReading = new Map<number, number>();
   align.forEach((r, e) => {
     if (r >= 0) byReading.set(r, e);
@@ -154,6 +185,99 @@ function makeMap(editor: Editor, markdown: string) {
           base: shown[holders[0]].length - text.length,
         });
     });
+  // The whole document's readable text on each side, every run of white
+  // space of any kind as one space, with where each of its characters
+  // came from. Built when first needed.
+  let flat: ReturnType<typeof flatten> | null = null;
+  function flatten() {
+    const side = (texts: readonly string[]) => {
+      let text = "";
+      const from: { block: number; offset: number }[] = [];
+      const index = texts.map(() => [] as number[]);
+      let space = true;
+      texts.forEach((t, block) => {
+        for (let offset = 0; offset <= t.length; offset++) {
+          // The end of a block is a space between it and the next.
+          const c = offset < t.length ? t[offset] : " ";
+          // A line break reads as an object character on one side and a
+          // newline on the other: both are white space here, as an image is.
+          const blank = /[\s\u00a0\u202f\u2028\u2029￼]/u.test(c);
+          if (blank && space) {
+            index[block].push(text.length - 1);
+            continue;
+          }
+          index[block].push(text.length);
+          text += blank ? " " : c;
+          from.push({ block, offset });
+          space = blank;
+        }
+      });
+      return { text, from, index };
+    };
+    return { read: side(places.texts), shown: side(blocks.map((b) => b.text)) };
+  }
+  const all = (text: string, part: string) => {
+    const at: number[] = [];
+    for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1))
+      at.push(i);
+    return at;
+  };
+  /**
+   * Where reading block `r`'s stretch from `i` to `j` is in the editor,
+   * found without lining paragraphs up: the stretch with a little of its
+   * paragraph around it, white space evened out, occurs as often in the
+   * editor's text of the whole document as in the Markdown's reading of
+   * it, and it is the same-numbered one. The Markdown was written from
+   * this same editor content, so equal counts in the same order are the
+   * same places. More of the paragraph is taken while the counts differ;
+   * null when they never agree, or an occurrence falls in a paragraph that
+   * surely lines up with another.
+   */
+  /** Why the last `find` found nothing, in a few words. */
+  let missed = "";
+  function find(r: number, i: number, j: number) {
+    flat ??= flatten();
+    const { read: R, shown: S } = flat;
+    missed = "";
+    const ci = R.index[r][i];
+    const cj = R.index[r][j];
+    const first = R.index[r][0];
+    const last = R.index[r][places.texts[r].length];
+    if (ci === undefined || cj === undefined) return null;
+    for (const reach of [16, 32, 64, Infinity]) {
+      const a = Math.max(first, ci - reach);
+      const z = Math.min(last, cj + reach);
+      const part = R.text.slice(a, z);
+      if (!part.trim()) continue;
+      const inRead = all(R.text, part);
+      const inShown = all(S.text, part);
+      const k = inRead.indexOf(a);
+      missed = `its words with ${part.length} characters of their paragraph occur ${inRead.length} times as the Markdown reads them, ${inShown.length} times as the editor shows them`;
+      if (k >= 0 && inRead.length === inShown.length) {
+        // Each occurrence where a paragraph surely lines up is in it.
+        const agree = inRead.every((at, q) => {
+          const rq = R.from[at + (ci - a)]?.block;
+          const eq = S.from[inShown[q] + (ci - a)]?.block;
+          const sure = rq === undefined ? undefined : byReading.get(rq);
+          return sure === undefined || sure === eq;
+        });
+        if (!agree) {
+          missed =
+            "its words occur alike elsewhere, in an order that doesn't match";
+          return null;
+        }
+        const at = inShown[k] + (ci - a);
+        const here = S.from[at];
+        // At the very end of a paragraph: just after its last character.
+        if (here && here.offset < blocks[here.block].text.length)
+          return { e: here.block, offset: here.offset };
+        const before = S.from[at - 1];
+        return before ? { e: before.block, offset: before.offset + 1 } : null;
+      }
+      if (a === first && z === last) break;
+    }
+    return null;
+  }
   /** Where reading block `r`'s character `k` is in the editor, or null
    *  where that isn't sure. */
   function locate(r: number, k: number): { e: number; offset: number } | null {
@@ -169,12 +293,17 @@ function makeMap(editor: Editor, markdown: string) {
     align,
     byReading,
     locate,
+    find,
+    /** Why the last `find` found nothing. */
+    missed: () => missed,
     /** The editor position of a Markdown offset, or null where it can't be
      *  found exactly. */
     pos(offset: number, side: -1 | 1): number | null {
       const place = places.toReading(offset, side);
       if (!place) return null;
-      const found = locate(place.block, place.offset);
+      const found =
+        locate(place.block, place.offset) ??
+        find(place.block, place.offset, place.offset);
       if (!found) return null;
       const b = blocks[found.e];
       const k = Math.min(found.offset, b.text.length);
@@ -234,21 +363,23 @@ export function editorSelection(
  * an editor block (editorMap's locate), and the editor holds exactly those
  * characters there. Null when any of that fails.
  */
-function findPlain(
+function tryPlain(
   map: ReturnType<typeof editorMap>,
   doc: PMNode,
   change: TextChange,
-): Op | null {
-  if (SYNTAX.test(change.insert)) return null;
+): Op | string {
+  if (SYNTAX.test(change.insert))
+    return "It puts in Markdown syntax, so its paragraph would be read anew.";
   const { places } = map;
   const start = places.toReading(change.from, 1);
-  if (!start) return null;
+  if (!start) return "Its place isn't in the text the editor shows.";
   const r = start.block;
   let i = start.offset;
   let j = i;
   if (change.to > change.from) {
     const end = places.toReading(change.to, -1);
-    if (!end || end.block !== r || end.offset <= i) return null;
+    if (!end || end.block !== r || end.offset <= i)
+      return "It reaches past its paragraph or holds no words.";
     j = end.offset;
   }
   // The stretch starts where a character starts and ends where one ends:
@@ -256,31 +387,43 @@ function findPlain(
   // break, which the editor doesn't show as text.
   const md = (offset: number, side: -1 | 1) =>
     places.toMarkdown({ block: r, offset }, side);
-  if (md(i, 1) !== change.from) return null;
-  if (j > i && md(j, -1) !== change.to) return null;
-  const at = map.locate(r, i);
-  if (!at) return null;
+  if (md(i, 1) !== change.from || (j > i && md(j, -1) !== change.to))
+    return "It takes in Markdown syntax at its edges.";
+  const at = map.locate(r, i) ?? map.find(r, i, j);
+  if (!at) return `Its place in the editor isn't sure: ${map.missed()}.`;
   const b = map.blocks[at.e];
   const words = places.texts[r].slice(i, j);
   // Never across a line break.
-  if (/[\r\n]/.test(words)) return null;
+  if (/[\r\n]/.test(words)) return "It spans a line break.";
   // The very words, not just ones that read alike.
-  if (b.text.slice(at.offset, at.offset + words.length) !== words) return null;
+  if (b.text.slice(at.offset, at.offset + words.length) !== words)
+    return "The editor holds other characters there.";
   // At the start of a line in the editor, "1. ", "- " or "# " would make
   // the saved file read a list or heading the editor doesn't show.
   if (at.offset === 0 || b.text[at.offset - 1] === "\n") {
     const rest = b.text.slice(at.offset + words.length).split("\n")[0];
-    if (LINE_START_SYNTAX.test(change.insert + rest)) return null;
+    if (LINE_START_SYNTAX.test(change.insert + rest))
+      return "At a line's start it would make a list or heading.";
   }
   const { from, to } = stretch(b, at.offset, at.offset + words.length);
   const marks = marksOf(doc, from, to);
-  if (from === undefined || to === undefined || !marks) return null;
+  if (from === undefined || to === undefined || !marks)
+    return "Its words don't all have the same formatting, link or comment.";
   return {
     from,
     to,
     insert: change.insert,
     marks: from === to ? undefined : marks,
   };
+}
+
+function findPlain(
+  map: ReturnType<typeof editorMap>,
+  doc: PMNode,
+  change: TextChange,
+): Op | null {
+  const found = tryPlain(map, doc, change);
+  return typeof found === "string" ? null : found;
 }
 
 /**
@@ -301,12 +444,20 @@ function endOf(b: EditorBlock, k: number) {
 }
 
 /** The marks every character from `from` to `to` has, or null when they
- *  differ. An empty stretch has none to keep. */
+ *  differ. At a single place (an insertion), the marks on both sides of
+ *  it, or null when they differ: at the edge of bold, italic or a link it
+ *  can't be told which side the new words belong to. */
 function marksOf(
   doc: PMNode,
   from: number,
   to: number,
 ): readonly Mark[] | null {
+  if (from === to) {
+    const $at = doc.resolve(from);
+    const before = $at.nodeBefore?.isInline ? $at.nodeBefore.marks : Mark.none;
+    const after = $at.nodeAfter?.isInline ? $at.nodeAfter.marks : Mark.none;
+    return Mark.sameSet(before, after) ? before : null;
+  }
   let marks: readonly Mark[] | undefined;
   let same = true;
   doc.nodesBetween(from, to, (node) => {
@@ -623,4 +774,72 @@ export function blockElement(editor: Editor, pos: number): Element | null {
   } catch {
     return null;
   }
+}
+
+/** Why a fix can't be made in the visual editor: for the writer to see,
+ *  and send us, without anything being sent anywhere. */
+export type PlaceReason = {
+  /** Which rule left it out, in words. */
+  rule: string;
+  /** Around the first difference between its paragraph as the editor
+   *  holds it and as the Markdown reads it (about 30 characters each
+   *  side), every character but letters, digits, a plain space and
+   *  common marks shown by its code point, as `U+00A0`. Null when the two
+   *  don't differ, or the paragraph can't be found in the editor. */
+  editor: string | null;
+  markdown: string | null;
+};
+
+/** Shows what can't be seen: odd spaces, invisible marks, line breaks,
+ *  each as its code point in brackets, such as `[U+00A0]`. */
+const visible = (text: string) =>
+  [...text]
+    .map((c) =>
+      /[\p{L}\p{N} .,;:!?'"()\-–—«»„“”‘’/&*_#%+=@$€]/u.test(c)
+        ? c
+        : `[U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`,
+    )
+    .join("");
+
+/** Why `change` (positions in `markdown`) can't be made in the visual
+ *  editor now, or null when it can. */
+export function whyNotPlaced(
+  editor: Editor,
+  markdown: string,
+  change: TextChange,
+): PlaceReason | null {
+  if (placeableInEditor(editor, markdown, [change])?.[0]) return null;
+  const map = editorMap(editor, markdown);
+  const found = tryPlain(map, editor.state.doc, change);
+  const rule =
+    typeof found !== "string"
+      ? "It overlaps another fix's place."
+      : SYNTAX.test(change.insert)
+        ? "It changes Markdown formatting, which is made by reading its paragraph anew: refused when the paragraph holds a comment, the editor shows it differently, or it can't be told apart from another."
+        : found;
+  // The paragraph on both sides, and where they first differ.
+  const place = map.places.toReading(change.from, 1);
+  if (!place) return { rule, editor: null, markdown: null };
+  const read = map.places.texts[place.block];
+  let e = map.locate(place.block, 0)?.e;
+  if (e === undefined) {
+    // The editor paragraph most like it: the longest start in common.
+    let best = -1;
+    map.blocks.forEach((b, i) => {
+      let n = 0;
+      while (n < b.text.length && n < read.length && b.text[n] === read[n]) n++;
+      if (n > best) {
+        best = n;
+        e = i;
+      }
+    });
+  }
+  const shown = e === undefined ? null : map.blocks[e].text;
+  if (shown === null || shown === read)
+    return { rule, editor: null, markdown: null };
+  let d = 0;
+  while (d < shown.length && d < read.length && shown[d] === read[d]) d++;
+  const around = (text: string) =>
+    visible(text.slice(Math.max(0, d - 30), d + 30));
+  return { rule, editor: around(shown), markdown: around(read) };
 }
