@@ -1023,29 +1023,39 @@ test("a double click on Reject decides only the suggestion it was drawn for", as
   await expect(entry(page, "wierd")).toHaveCount(1);
 });
 
-test("an Accept that can't be made in the visual editor leaves the suggestion waiting, for the source view", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  // A reference link: the editor shows the paragraph as a link that its
-  // Markdown alone doesn't make, so a change of syntax there can't be
-  // confirmed.
-  await writeMarkdown(
+test.describe("with comments", () => {
+  test.use({ flags: "comments" });
+
+  test("an Accept that can't be made in the visual editor leaves the suggestion waiting, for the source view", async ({
     page,
-    "Please bold me and see [the site][ref].\n\n[ref]: https://example.com\n",
-  );
-  await pageButton(page).click();
-  await expect(card(page)).toContainText("Suggestion 1 of 1");
-  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
-  await expect(card(page)).toContainText(
-    "This edit can’t be made in the visual editor here",
-  );
-  await expect(card(page)).toContainText("Suggestion 1 of 1");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
-  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
-  await expect(page.locator(".cm-content")).toContainText("**bold me**");
-  await expect(item(page)).toContainText("1 accepted, 0 rejected.");
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("Please bold me now. It is a good day.");
+    // A formatting fix in a passage with a comment isn't made in the
+    // visual editor, which would pull the comment out of the text.
+    await select(page, "good day");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Nice.");
+    await field.press("ControlOrMeta+Enter");
+    await expect(field).toHaveCount(0);
+    await pageButton(page).click();
+    // The fix comes as two suggestions: "bold" → "**bold", "me" → "me**".
+    await expect(card(page)).toContainText("Suggestion 1 of 2");
+    await card(page)
+      .getByRole("button", { name: "Accept", exact: true })
+      .first()
+      .click();
+    await expect(card(page)).toContainText(
+      "This edit can’t be made in the visual editor here",
+    );
+    await expect(card(page)).toContainText("Suggestion 1 of 2");
+    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(page.locator(".cm-content")).toContainText("**bold me**");
+    await expect(item(page)).toContainText("2 accepted, 0 rejected.");
+  });
 });
 
 test("Escape closes the popover until the caret leaves the suggestion", async ({
@@ -1054,28 +1064,32 @@ test("Escape closes the popover until the caret leaves the suggestion", async ({
   await fakeModel(page);
   await start(page);
   await threeSlips(page);
-  await editor(page).focus();
-  await expect(editor(page)).toBeFocused();
-  const toStart = () =>
-    expect
-      .poll(async () => {
-        await page.keyboard.press("ControlOrMeta+Home");
-        return page.evaluate(() => getSelection()!.anchorOffset);
-      })
-      .toBe(0);
-  await toStart();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  // The caret is put in place through the editor: arrow keys around the
+  // drawn suggestions move it differently in each browser.
+  const caretAt = (pos: number) =>
+    page.evaluate((pos) => {
+      const dom = document.querySelector(".tiptap") as HTMLElement & {
+        editor: { commands: { focus(at: number): void } };
+      };
+      dom.editor.commands.focus(pos);
+    }, pos);
+  // "recieve" is at 3–10 in the editor.
+  await caretAt(5);
   await expect(popover(page)).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
-  await page.keyboard.press("ArrowRight");
+  await caretAt(7);
+  await expect(editor(page)).toBeFocused();
   await expect(popover(page)).toHaveCount(0);
-  // From the popover too.
-  await page.keyboard.press("End");
-  await toStart();
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  // Away and back: it opens again.
+  await caretAt(20);
+  await caretAt(5);
   await expect(popover(page)).toBeVisible();
+  // From the popover too.
   await page.keyboard.press("Tab");
+  await expect(
+    popover(page).getByRole("button", { name: "Accept" }),
+  ).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
   await expect(editor(page)).toBeFocused();

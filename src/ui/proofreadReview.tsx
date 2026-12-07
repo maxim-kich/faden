@@ -624,11 +624,12 @@ function marksOf(
           )?.id,
       ),
   );
-  const open = hovered ?? caret;
+  // Not the caret's suggestion: drawing it anew under the caret would
+  // put the editor's selection out of step with the page's.
   const stateOf = (s: Suggestion) =>
     cn(
       currents.has(s.id) && "current",
-      (pointed === s.id || open === s.id) && "pointed",
+      (pointed === s.id || hovered === s.id) && "pointed",
     );
   const mark = (s: Suggestion, from: number, to: number): DiffMark => ({
     id: s.id,
@@ -719,7 +720,6 @@ export function ReviewMarks({
       proofreads.suggestions(docId).map((s) => [s.id, s.replacement]),
       pointed,
       hovered,
-      caret,
       [...reviews.values()].map((r) => [r.current, r.index]),
     ]);
     const lost =
@@ -807,6 +807,12 @@ export function ReviewMarks({
     };
     let frame = 0;
     const follow = () => {
+      // A caret that leaves the suggestion Escape closed, even for a
+      // moment, opens it again when it comes back.
+      if (dismissed && caretIn(view, docId) !== dismissed) {
+        dismissed = null;
+        notify();
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const active = document.activeElement;

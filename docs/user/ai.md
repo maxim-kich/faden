@@ -75,19 +75,28 @@ export stay as you wrote them until you accept.
 - **In the text**: point at a suggestion, or put the cursor in it, and a
   small box says what kind of slip it is and why, with **Accept** and
   **Reject**. On a touch screen, tap it. From the keyboard, Tab from the
-  text reaches the box's buttons.
+  text reaches the box's buttons. Escape closes the box until the cursor
+  leaves that suggestion.
 - **Beside the text**: a card lists every suggestion as
   `old → new`. It says where you are ("Suggestion 3 of 7"); the arrows go to
   the previous and next one, and the text scrolls to it. Pointing at a
   suggestion in the card marks it in the text, and pointing at one in the
-  text marks it in the card. Click one to go to it.
+  text marks it in the card. Click one to go to it. A suggestion whose
+  place Faden can't be sure of in the visual editor (where a stray `*`
+  makes the paragraph read differently, say) is in the card only, marked
+  "Not shown in the text".
 - **Accept** makes that one edit. One Undo in the editor takes it back; the
   suggestion doesn't come back. **Reject** drops it and leaves your text
-  as it is.
+  as it is. An edit that can't be made exactly in the visual editor (a
+  formatting fix in a passage with a comment, say) isn't made; the card
+  says so, and the suggestion waits for you to accept it in the Markdown
+  source view.
 - **Accept all** makes every suggestion still waiting at once, and one
   Undo takes them all back. **Reject all** drops them all.
 
-When none is left, the card says how many you accepted and rejected.
+When none is left, the card says how many you accepted and rejected, and
+how many went because the text changed or couldn't be made. After
+**Accept all** it also offers Undo.
 
 You can go on writing while suggestions wait. A suggestion whose words
 you change goes away; the others stay where they are. While suggestions
