@@ -88,7 +88,8 @@ const BROKEN =
 
 /**
  * The parts of `markdown` that are never edited: code blocks and inline
- * code, link and image addresses, HTML, front matter and the like. Sorted.
+ * code, link and image addresses, HTML, front matter, what ends a line
+ * (the spaces or backslash of a hard line break) and the like. Sorted.
  */
 export function protectedRanges(markdown: string): TextRange[] {
   const { hidden, code } = markdownSpans(markdown);
@@ -98,6 +99,12 @@ export function protectedRanges(markdown: string): TextRange[] {
   }));
   const front = frontMatter(markdown);
   if (front) ranges.push(front);
+  // What ends a line: spaces, tabs or no-break spaces before a line break
+  // or the end (two or more make a hard line break, and one changes
+  // nothing a writer sees), and a backslash before a line break, which
+  // also makes a hard line break.
+  for (const m of markdown.matchAll(/[ \t\u00A0]+(?=\r|\n|$)|\\(?=\r|\n)/g))
+    ranges.push({ from: m.index, to: m.index + m[0].length });
   // Inline code includes its backticks.
   for (const span of code) {
     let from = span.from;
@@ -269,7 +276,8 @@ Never:
 - rewrite, rephrase, reorder or shorten anything, or change the meaning, tone, style or word choice;
 - change grammar that is a matter of style, regional spellings used consistently, names, made-up words or deliberate informal writing;
 - translate: correct each passage in the language it is written in, by that language's rules;
-- touch code, text in backticks, link or image addresses, HTML, or Markdown syntax that is not a slip.
+- touch code, text in backticks, link or image addresses, HTML, or Markdown syntax that is not a slip;
+- touch line breaks or the spaces or backslash at the end of a line: they are deliberate, never mistakes.
 
 For each mistake give:
 - block: the block's number, n.
