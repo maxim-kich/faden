@@ -445,22 +445,31 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    // A letter with an accent can be one character or two (a letter and
-    // a mark), and the model may answer in the other form than the text's.
-    // The original is looked for as given, then in each form, and the
-    // replacement is written in the form that was found.
-    let at = -1;
-    let was = original;
-    let now = replacement;
-    for (const form of [null, "NFC", "NFD"] as const) {
-      const o = form ? original.normalize(form) : original;
-      at = locate(where.text, o, form ? context.normalize(form) : context);
-      if (at < 0) continue;
-      was = o;
-      now = form ? replacement.normalize(form) : replacement;
-      break;
-    }
-    if (at < 0 || was === now) continue;
+    // Placed in one space: the paragraph, the original and the context
+    // all composed (an accented letter can be one character or a letter
+    // and a mark, and the model may answer in the other form), with a way
+    // back to the writer's own characters. A match must begin and end
+    // between whole characters (a letter with its marks), or it is
+    // dropped.
+    const space = composedWithMap(where.text);
+    const found = locate(
+      space.text,
+      original.normalize("NFC"),
+      context.normalize("NFC"),
+    );
+    if (found < 0) continue;
+    const end = found + original.normalize("NFC").length;
+    const from0 = space.back.get(found);
+    const to0 = space.back.get(end);
+    if (from0 === undefined || to0 === undefined) continue;
+    const at = from0;
+    const was = where.text.slice(from0, to0);
+    // The fix in the form of the words it replaces: decomposed only when
+    // they are wholly decomposed, else composed.
+    const decomposed =
+      was === was.normalize("NFD") && was !== was.normalize("NFC");
+    const now = replacement.normalize(decomposed ? "NFD" : "NFC");
+    if (now.normalize("NFC") === was.normalize("NFC")) continue;
     placed.push({
       from: where.from + at,
       to: where.from + at + was.length,
@@ -531,6 +540,33 @@ export function readEdits(
   // Adjusted and split, no two may overlap: any that do are dropped (the
   // same edit twice is kept once).
   return withoutOverlaps(found, true);
+}
+
+// Whole characters: a letter with the marks that follow it.
+const GRAPHEMES =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+const graphemes = (text: string): string[] =>
+  GRAPHEMES
+    ? Array.from(GRAPHEMES.segment(text), (s) => s.segment)
+    : (text.match(/\P{M}\p{M}*|\p{M}+/gsu) ?? []);
+
+/**
+ * `text` composed (NFC), whole character by whole character, and for each
+ * place between whole characters in it, the same place in `text`. A place
+ * that isn't one (inside a character) has no way back.
+ */
+export function composedWithMap(text: string) {
+  let out = "";
+  let at = 0;
+  const back = new Map<number, number>([[0, 0]]);
+  for (const g of graphemes(text)) {
+    out += g.normalize("NFC");
+    at += g.length;
+    back.set(out.length, at);
+  }
+  return { text: out, back };
 }
 
 /** Where `original` is in `text`: once inside `context`, which is once in

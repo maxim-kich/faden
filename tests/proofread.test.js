@@ -2405,3 +2405,51 @@ test('a fix on a word in "_…_" keeps to the word, as in "*…*"', () => {
     assert.equal(md.slice(w.from, w.to), "teh", md);
   }
 });
+
+test("accented letters: placed in one form, between whole characters, in the text's own form", () => {
+  const read = (md, items) => {
+    const kept = P.readEdits(
+      { edits: items.map(([o, r, c]) => edit(1, o, r, { context: c })) },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    return { kept, after: applyEdits(md, kept) };
+  };
+  const NFD = (t) => t.normalize("NFD");
+  const NFC = (t) => t.normalize("NFC");
+  // Mixed forms in one paragraph: the context picks the right occurrence.
+  const mixed =
+    "First " + NFD("café déjà") + ". Second " + NFC("café déjà") + ".";
+  const one = read(mixed, [
+    [NFC("café déjà"), NFC("cafés déjà"), NFC("First café déjà")],
+  ]);
+  assert.equal(NFC(one.after), NFC("First cafés déjà. Second café déjà."));
+  // And the other way round.
+  const two = read(mixed, [
+    [NFC("café déjà"), NFC("cafés déjà"), NFC("Second café déjà")],
+  ]);
+  assert.equal(NFC(two.after), NFC("First café déjà. Second cafés déjà."));
+  // A match that would end inside a letter with its marks is dropped: the
+  // dot below never moves to another letter.
+  const marked = "First caf" + "ẹ́" + ".";
+  assert.deepEqual(read(marked, [["café", "cafés", "First café"]]).kept, []);
+  assert.deepEqual(read(marked, [["cafe", "cafes", "First cafe"]]).kept, []);
+  // All composed, and all decomposed: the fix is made in the text's form.
+  const composed = read(NFC("Ich bin müde und schwer."), [
+    ["schwer", "schwer!", "und schwer"],
+    [NFC("müde"), NFC("mütig"), NFC("bin müde")],
+  ]);
+  assert.equal(composed.after, NFC("Ich bin mütig und schwer!."));
+  const decomposed = read(NFD("Ich bin müde heute."), [
+    [NFC("müde"), NFC("mürbe"), NFC("bin müde")],
+  ]);
+  assert.equal(decomposed.after, NFD("Ich bin mürbe heute."));
+  assert.equal(decomposed.after, NFD(decomposed.after));
+  // Letters outside the fix keep their own form.
+  const keepsForm = "Grüße " + NFD("schöon") + " und " + NFC("Füße") + ".";
+  const k = read(keepsForm, [
+    [NFC("schöon"), NFC("schön"), NFC("Grüße schöon und")],
+  ]);
+  assert.equal(k.after, "Grüße " + NFD("schön") + " und " + NFC("Füße") + ".");
+});
