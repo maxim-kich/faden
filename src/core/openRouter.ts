@@ -104,6 +104,10 @@ export function openRouter({
     return body;
   };
 
+  // Models that refused to be asked not to think, while this provider
+  // lives: they aren't asked again, so each request is made once.
+  const mustThink = new Set<string>();
+
   return {
     name: NAME,
     async complete({
@@ -144,20 +148,26 @@ export function openRouter({
           }),
         });
       let body: unknown;
+      const askNotToThink = reasoning === false && !mustThink.has(asked);
       try {
-        body = await request(reasoning !== false);
+        body = await request(!askNotToThink);
       } catch (e) {
-        // Some models always think and refuse to be asked not to: ask them
-        // again without it.
+        // Some models always think and refuse to be asked not to; models
+        // that can't think have no provider for the setting at all. Either
+        // way: ask again without it, and don't ask this model again.
         if (
-          reasoning === false &&
+          askNotToThink &&
           e instanceof AiError &&
           e.kind === "other" &&
-          /reasoning/i.test(e.message) &&
-          /mandatory|cannot be disabled|required/i.test(e.message)
-        )
+          ((/reasoning/i.test(e.message) &&
+            /mandatory|cannot be disabled|required/i.test(e.message)) ||
+            /no endpoints found that can handle the requested parameters/i.test(
+              e.message,
+            ))
+        ) {
+          mustThink.add(asked);
           body = await request(true);
-        else throw e;
+        } else throw e;
       }
       const reply = body as {
         model?: unknown;

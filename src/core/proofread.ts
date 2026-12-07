@@ -675,11 +675,10 @@ export type ProofreadResult = {
 /** Tries after the first, for a failure worth trying again (busy,
  *  offline, too slow, the provider's own trouble). */
 export const RETRIES = 2;
-/** Why a part still didn't fit after it was split, in the writer's words. */
-export const CUT_OFF_PARAGRAPH =
-  "This paragraph is too long to proofread in one go. Select part of it and proofread that.";
-export const CUT_OFF_PART =
-  "This part of the text is too long to proofread in one go. Select a shorter part and proofread that.";
+/** Why a part still didn't fit after it was split, and what helps: a
+ *  block is always sent whole, so selecting less of it doesn't. */
+export const CUT_OFF_ADVICE =
+  "Part of this text is too long to proofread in one go. Choose another model in Settings → AI, or break it into shorter parts.";
 /** The most requests one proofread of `pieces` pieces may make. */
 export const maxRequests = (pieces: number) => pieces * 2 * (1 + RETRIES);
 /** Edits inside `within` (all of them without one). */
@@ -794,12 +793,7 @@ export async function proofread(
         }
         // What the writer can do about a part that doesn't fit.
         if (error.kind === "cut-off")
-          return fail(
-            new AiError(
-              "cut-off",
-              piece.length > 1 ? CUT_OFF_PART : CUT_OFF_PARAGRAPH,
-            ),
-          );
+          return fail(new AiError("cut-off", CUT_OFF_ADVICE));
         return fail(error);
       }
     }
