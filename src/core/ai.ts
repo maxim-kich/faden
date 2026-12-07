@@ -1,0 +1,133 @@
+// The one way Faden asks an AI model for something: every provider is an
+// AiProvider, so proofreading (and whatever comes after it) never knows which
+// provider answers. No React, no screen, no platform: a provider gets the
+// function that makes the request from platform code (src/platform/ai.ts).
+
+/** One message of a conversation with the model. */
+export type AiMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+
+/** A JSON Schema the reply must follow, for structured output. */
+export type AiSchema = {
+  /** A short name for the shape, in letters, digits, `_` and `-`. */
+  name: string;
+  schema: Record<string, unknown>;
+};
+
+export type AiRequest = {
+  messages: AiMessage[];
+  /** When given, the reply is JSON in this shape, read into `data`. */
+  schema?: AiSchema;
+  /** Stops the request; it then fails with the kind "aborted". */
+  signal?: AbortSignal;
+  /** At most this many tokens in the reply. */
+  maxTokens?: number;
+};
+
+export type AiReply = {
+  /** The reply as the model wrote it. */
+  text: string;
+  /** The reply read as JSON, when the request had a schema. */
+  data?: unknown;
+  /** The model that answered, as the provider names it. */
+  model: string;
+};
+
+/** What a key check found. */
+export type AiKeyCheck = {
+  /** The credit this key may still spend, in US dollars, when it has a
+   *  limit; null when it has none or the provider doesn't say. */
+  creditLeft: number | null;
+};
+
+export interface AiProvider {
+  /** The provider's name as a writer reads it: who receives the text. */
+  readonly name: string;
+  /** Asks the model. Fails with an AiError. */
+  complete(request: AiRequest): Promise<AiReply>;
+  /** Asks the provider whether the key is valid. Fails with an AiError. */
+  checkKey(signal?: AbortSignal): Promise<AiKeyCheck>;
+}
+
+export type AiErrorKind =
+  | "no-key"
+  | "key-refused"
+  | "no-credit"
+  | "rate-limit"
+  | "offline"
+  | "model-not-found"
+  | "aborted"
+  | "other";
+
+/** Why a request to the provider failed. Its message is in a writer's words
+ *  and never holds the key. */
+export class AiError extends Error {
+  readonly kind: AiErrorKind;
+  constructor(kind: AiErrorKind, message = aiErrorText(kind)) {
+    super(message);
+    this.name = "AiError";
+    this.kind = kind;
+  }
+}
+
+/** A failure's message for the writer, by its kind. */
+export function aiErrorText(kind: AiErrorKind, provider = "OpenRouter") {
+  switch (kind) {
+    case "no-key":
+      return `There is no ${provider} key in Settings → AI.`;
+    case "key-refused":
+      return `${provider} didn’t accept the key in Settings → AI.`;
+    case "no-credit":
+      return `The ${provider} account is out of credit. Add credit at ${provider}.`;
+    case "rate-limit":
+      return `${provider} is getting too many requests. Try again in a minute.`;
+    case "offline":
+      return `Couldn’t reach ${provider}. Check your internet connection.`;
+    case "model-not-found":
+      return `${provider} doesn’t know the model set in Settings → AI.`;
+    case "aborted":
+      return "Stopped.";
+    case "other":
+      return `${provider} couldn’t answer.`;
+  }
+}
+
+/** Removes the key from text that came back from the provider, in case it
+ *  ever quotes it. */
+export function withoutKey(text: string, key: string | null | undefined) {
+  return key ? text.split(key).join("…") : text;
+}
+
+// Settings → AI. They belong to this device, not to the writing: they are
+// never part of a workspace, a backup or an export.
+
+/** Approve: each edit waits for the writer. Auto: the AI makes the edits. */
+export type AiEdits = "approve" | "auto";
+
+export type AiSettings = {
+  /** The model asked, as the provider names it. */
+  model: string;
+  edits: AiEdits;
+};
+
+/** Small, fast and cheap, follows a schema, and reads many languages. */
+export const DEFAULT_AI_MODEL = "anthropic/claude-haiku-5.5";
+
+export const defaultAiSettings = (): AiSettings => ({
+  model: DEFAULT_AI_MODEL,
+  edits: "approve",
+});
+
+/** Settings as stored, with anything missing or unknown at its default. */
+export function readAiSettings(value: unknown): AiSettings {
+  const fallback = defaultAiSettings();
+  if (!value || typeof value !== "object") return fallback;
+  const { model, edits } = value as Record<string, unknown>;
+  return {
+    model:
+      typeof model === "string" && model.trim() ? model.trim() : fallback.model,
+    edits: edits === "auto" || edits === "approve" ? edits : fallback.edits,
+  };
+}

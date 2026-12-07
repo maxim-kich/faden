@@ -19,8 +19,8 @@ server that holds your text.
 ## Stage 1: before any server
 
 1. **AI that only suggests.** Proofreading, translating and editing arrive
-   as changes the writer accepts or rejects, one by one. AI never writes
-   into the text directly.
+   as changes the writer accepts or rejects, one by one. AI writes into the
+   text directly only when the writer chooses Auto in Settings → AI.
 2. **Versions in writers' words.** Named versions, compare, restore, and
    "try an alternative draft".
 3. **Waitlist** on the website.
@@ -52,15 +52,19 @@ server that holds your text.
 
 ### AI
 
-- AI proposes; the writer decides. Each change can be accepted or rejected
-  on its own, and there is an "accept all". No whole-paragraph rewrites
-  unless asked for.
+- The writer decides how AI changes reach the text, in Settings → AI.
+  Approve, the default: AI proposes and the writer decides; each change can
+  be accepted or rejected on its own, and there is an "accept all". Auto,
+  only by the writer's own choice: AI makes its changes in the text. No
+  whole-paragraph rewrites unless asked for.
 - The writer pays their own provider: their own API key, an OpenRouter
   sign-in, or "Sign in with ChatGPT" in the desktop app. Faden does not pay
   for AI and runs no AI proxy.
 - Requests go from the device straight to the provider the writer chose.
   Faden's server never sees the text. The app says which provider receives
   the text, and sends nothing in the background.
+- The key and the AI settings stay on the device. They are never part of
+  the writing, a backup or an export.
 - No sign-in with Claude or Gemini subscriptions: their terms forbid it for
   third-party apps.
 - Build the suggestion layer and one internal "AI provider" interface

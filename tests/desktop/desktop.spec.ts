@@ -2114,6 +2114,42 @@ test("the page keeps its address, so what it stores is found again after a resta
     await rm(directory, { recursive: true, force: true });
   }
 });
+test("the page may ask OpenRouter, the writer's AI provider, and no other site", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-connect-"));
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const page = await app.firstWindow();
+    await expect(page.locator(".tiptap")).toBeVisible();
+    // Whether the page's own rules refuse a request there, before it goes
+    // out: that needs no network. Settled by the refusal, or by the request
+    // ending either way.
+    const refused = (url: string) =>
+      page.evaluate(
+        (url) =>
+          new Promise<boolean>((resolve) => {
+            const noted = (event: SecurityPolicyViolationEvent) => {
+              if (event.blockedURI.startsWith(url)) resolve(true);
+            };
+            document.addEventListener("securitypolicyviolation", noted);
+            const controller = new AbortController();
+            fetch(url, { signal: controller.signal, cache: "no-store" })
+              .catch(() => {})
+              // The refusal is noted before fetch fails, but its event may
+              // come a moment after.
+              .then(() => setTimeout(() => resolve(false), 200));
+            // Don't wait for a slow network: going out is enough.
+            setTimeout(() => controller.abort(), 3000);
+          }),
+        url,
+      );
+    expect(await refused("https://example.com/")).toBe(true);
+    expect(await refused("https://openrouter.ai/api/v1/models")).toBe(false);
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 test("the desktop app registers no service worker and offers no install", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-desktop-sw-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;

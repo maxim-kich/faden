@@ -23,6 +23,7 @@ const H = await loadTs("historyStorage.ts");
 const R = await loadTs("store/records.ts");
 const S = await loadTs("store/saved.ts");
 const F = await loadTs("flags.ts");
+const A = await loadTs("platform/ai.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
 test("stored writing keeps its keys", () => {
@@ -35,6 +36,11 @@ test("stored writing keeps its keys", () => {
   assert.equal(S.RECORDS_PREFIX, "faden.");
   assert.equal(R.FORMAT_KEY, "faden.format");
   assert.equal(F.FLAGS_KEY, "faden.flags");
+});
+
+test("Settings → AI keeps its keys on this device", () => {
+  assert.equal(A.AI_KEY_KEY, "faden.ai.key");
+  assert.equal(A.AI_SETTINGS_KEY, "faden.ai.settings");
 });
 
 test("records keep their keys, made and read back by the code's own builders", () => {

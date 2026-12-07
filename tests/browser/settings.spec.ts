@@ -107,6 +107,7 @@ test("settings open from the files panel and the keyboard, and Escape returns fo
     "Appearance",
     "Storage and backup",
     "Keybindings",
+    "AI",
     "About",
   ]);
   await expect(
@@ -394,6 +395,7 @@ test("settings fit a phone screen in dark mode", async ({ page, baseURL }) => {
     "Appearance",
     "Storage and backup",
     "Keybindings",
+    "AI",
     "About",
   ]) {
     await dialog.getByRole("tab", { name: tab }).click();

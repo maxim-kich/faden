@@ -235,6 +235,11 @@ export default [
     [...SEARCH, ...CORE],
   ],
   [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
+  // The AI provider and Settings → AI's storage on this device.
+  [
+    /^src\/core\/(ai|openRouter)\.ts$|^src\/platform\/ai\.ts$/,
+    ["ai-settings", "settings"],
+  ],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
@@ -250,6 +255,9 @@ export default [
   // Which version a press of Update moves to.
   [/^src\/platform\/newestUpdate\.ts$/, BUILT],
   [/^src\/settings\//, SETTINGS],
+  // Settings → AI, its storage on this device, and the AI provider: only
+  // Settings → AI uses them so far.
+  [/^src\/settings\/AiSettings\.tsx$/, ["ai-settings"]],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],
   [/^src\/settings\/KeybindingsSettings\.tsx$/, SHORTCUTS],

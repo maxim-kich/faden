@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { HardDrive, Info, Keyboard, Palette, X } from "lucide-react";
+import { HardDrive, Info, Keyboard, Palette, Sparkles, X } from "lucide-react";
 import {
   FONT_SIZE,
   LINE_HEIGHT,
@@ -52,6 +52,7 @@ import { AppearanceSettingsPanel } from "./AppearanceSettings";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { FocusSettingsSection } from "./FocusSettings";
 import { KEEP_ESCAPE, KeybindingsSettings } from "./KeybindingsSettings";
+import { AiSettingsSection } from "./AiSettings";
 import { AppSection, BackupSection, StorageSection } from "./StorageSettings";
 import { SettingsUpdateButton, type UpdateProps } from "../offline/OfflineUi";
 import { loadLicenses } from "../platform/licenses";
@@ -63,7 +64,7 @@ const webVersion =
   typeof __WEB_VERSION__ === "string" ? __WEB_VERSION__ : "dev";
 
 export type SettingsSectionId =
-  "appearance" | "storage" | "keybindings" | "about";
+  "appearance" | "storage" | "keybindings" | "ai" | "about";
 /** The first one is where Settings opens, unless asked for another. */
 const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   // Appearance also holds fonts and text: everything about how Faden looks.
@@ -71,6 +72,8 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   // Where the writing is saved, storage, backups, offline use and install.
   { id: "storage", label: "Storage and backup", icon: <HardDrive /> },
   { id: "keybindings", label: "Keybindings", icon: <Keyboard /> },
+  // The writer's own AI provider, kept on this device only.
+  { id: "ai", label: "AI", icon: <Sparkles /> },
   { id: "about", label: "About", icon: <Info /> },
 ];
 
@@ -277,8 +280,8 @@ export default function SettingsDialog({
             <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2 sm:pb-3">
               <DialogTitle className="text-base">Settings</DialogTitle>
               <DialogDescription className="sr-only">
-                Appearance, fonts and writing, storage and backups, and keyboard
-                shortcuts.
+                Appearance, fonts and writing, storage and backups, keyboard
+                shortcuts, and AI proofreading.
               </DialogDescription>
               <DialogClose asChild>
                 <Button
@@ -381,6 +384,9 @@ export default function SettingsDialog({
                       update((s) => ({ ...s, keybindings }))
                     }
                   />
+                </TabsContent>
+                <TabsContent value="ai">
+                  <AiSettingsSection />
                 </TabsContent>
                 <TabsContent value="about">
                   <AboutSettings desktop={desktop} newVersion={newVersion} />

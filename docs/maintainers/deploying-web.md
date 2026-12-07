@@ -572,7 +572,9 @@ ask whether the zone has redirect rules:
 The app loads only its own files. The Content-Security-Policy allows
 scripts, styles and fonts only from its own address. The only other requests
 are ones the writer causes: pictures in a document that point to the web,
-**Include web images** in Export, and links the writer opens.
+**Include web images** in Export, links the writer opens, and requests to
+OpenRouter with the writer's own key from Settings → AI (**Check key**
+there, and a proofread the writer starts).
 `npm run deploy:verify` checks that the site sets no cookies and that
 nothing was added to the page.
 
