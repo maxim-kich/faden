@@ -18,7 +18,8 @@ one chosen is the one that proofreads.
 ### OpenRouter
 
 - **Key**: make a key at openrouter.ai and paste it here. It is hidden
-  while you type; the eye button shows it.
+  while you type; the eye button shows it. It is saved when you leave the
+  field, press Enter or press **Connect**.
 - **Connect** asks OpenRouter whether it accepts the key and, if the key has
   a spending limit, how much it can still spend: "Connected · $4.20 left".
   **Remove key** deletes it from this device.
@@ -40,15 +41,18 @@ requests in the shape of the OpenAI API. Their guides call this
   `127.0.0.1`) can use `http://`.
 - **Key (optional)**: the service's key, if it needs one.
 - **Connect** asks the service for its list of models, which says whether it
-  can be reached and takes the key.
+  can be reached. Many servers on your own computer answer whatever key is
+  sent, so "Connected" doesn't always mean the key was checked.
 - **Model**: choose from the service's list, or type the model's name.
 
 Services differ in what they understand. Faden asks for the answer's form
-in the most exact way first and, if the service refuses that, in simpler
-ways, then remembers what worked for that model until Faden closes. Every
-answer is checked the same way, however it came. Some models can't follow
-the form at all; the proofread then says the reply couldn't be read, and
-another model is the way out.
+in the most exact way first. If the service refuses that, the next try asks
+in a simpler way, and Faden remembers what worked for that model until it
+closes. These tries count toward the same limit on requests as any other
+retry. Every answer is checked the same way, however it came, and an answer
+in another form counts as unreadable, never as "no slips found". Some
+models can't follow the form at all; the proofread then says the reply
+couldn't be read, and another model is the way out.
 
 Many services don't accept requests from a web page. Then **Connect** says
 that it couldn't reach the service and that it may not accept requests

@@ -6,7 +6,7 @@
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
 import { diffArrays } from "diff";
-import { AiError, type AiProvider, type AiSchema } from "./ai";
+import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
 
@@ -768,7 +768,8 @@ export async function proofread(
           to: piece[piece.length - 1].to,
           error,
         });
-      if (made >= most) return fail(new AiError("other"));
+      if (made >= most)
+        return fail(new AiError("other", aiErrorText("other", provider.name)));
       made++;
       try {
         edits.push(

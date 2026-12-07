@@ -10,6 +10,8 @@ import {
 } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { openImportMenu, savedWorkspace } from "../browser/helpers";
 /** The apps tests have started and that still run. */
@@ -2169,6 +2171,53 @@ test("the page may ask the writer's AI service over https or on this computer, a
       ]);
   } finally {
     await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+test("the page reaches a model server on this computer, as Settings → AI's other service does", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-loopback-"));
+  // A server here, as a program that runs a model offers one, allowing
+  // the app's page to read its answers.
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`);
+    const allow = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    };
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, allow).end();
+      return;
+    }
+    response
+      .writeHead(200, { ...allow, "Content-Type": "application/json" })
+      .end(JSON.stringify({ object: "list", data: [{ id: "here-small" }] }));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const page = await app.firstWindow();
+    await expect(page.locator(".tiptap")).toBeVisible();
+    for (const host of ["127.0.0.1", "localhost"]) {
+      const answer = await page.evaluate(
+        (url) =>
+          fetch(url, { cache: "no-store", redirect: "error" }).then(
+            (r) => r.json(),
+            (e) => `failed: ${e}`,
+          ),
+        `http://${host}:${port}/v1/models`,
+      );
+      expect(answer, host).toEqual({
+        object: "list",
+        data: [{ id: "here-small" }],
+      });
+    }
+    expect(asked.filter((r) => r.startsWith("GET"))).toHaveLength(2);
+  } finally {
+    await closeApp(app);
+    await new Promise((done) => server.close(done));
     await rm(directory, { recursive: true, force: true });
   }
 });

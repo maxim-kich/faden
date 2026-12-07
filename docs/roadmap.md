@@ -60,8 +60,7 @@ server that holds your text.
 - The writer pays their own provider: their own API key (for OpenRouter
   or any service that speaks the OpenAI API, or none for a model on their
   own computer), an OpenRouter sign-in, or "Sign in with ChatGPT" in the
-  desktop app. Faden does not pay
-  for AI and runs no AI proxy.
+  desktop app. Faden does not pay for AI and runs no AI proxy.
 - Requests go from the device straight to the provider the writer chose.
   Faden's server never sees the text. The app says which provider receives
   the text, and sends nothing in the background.

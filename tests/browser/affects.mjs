@@ -237,7 +237,7 @@ export default [
   [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
   // The AI provider and Settings → AI's storage on this device.
   [
-    /^src\/core\/(ai|aiAddress|openAiCompatible|openRouter)\.ts$|^src\/platform\/ai\.ts$/,
+    /^src\/core\/(ai|aiAddress|openAiCompatible|openRouter)\.ts$|^src\/platform\/ai(Settings)?\.ts$/,
     ["ai-settings", "settings", "proofread"],
   ],
   // Proofreading: the request, the rules for running proofreads and their

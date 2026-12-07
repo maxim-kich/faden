@@ -110,27 +110,34 @@ export class AiError extends Error {
   }
 }
 
-/** A failure's message for the writer, by its kind. */
-export function aiErrorText(kind: AiErrorKind, provider = "OpenRouter") {
+/** A failure's message for the writer, by its kind, naming the provider
+ *  that failed; without one, in words that fit any. */
+export function aiErrorText(kind: AiErrorKind, provider?: string) {
+  const who = provider ?? "the AI service";
+  const Who = provider ?? "The AI service";
   switch (kind) {
     case "no-key":
-      return `There is no ${provider} key in Settings → AI.`;
+      return provider
+        ? `There is no ${provider} key in Settings → AI.`
+        : "AI proofreading isn’t set up in Settings → AI.";
     case "key-refused":
-      return `${provider} didn’t accept the key in Settings → AI.`;
+      return `${Who} didn’t accept the key in Settings → AI.`;
     case "no-credit":
-      return `The ${provider} account is out of credit. Add credit at ${provider}.`;
+      return provider
+        ? `The ${provider} account is out of credit. Add credit at ${provider}.`
+        : "The AI service’s account is out of credit.";
     case "rate-limit":
-      return `${provider} is getting too many requests. Try again in a minute.`;
+      return `${Who} is getting too many requests. Try again in a minute.`;
     case "offline":
-      return `Couldn’t reach ${provider}. Check your internet connection.`;
+      return `Couldn’t reach ${who}. Check your internet connection.`;
     case "model-not-found":
-      return `${provider} doesn’t know the model set in Settings → AI.`;
+      return `${Who} doesn’t know the model set in Settings → AI.`;
     case "aborted":
       return "Stopped.";
     case "cut-off":
-      return `The reply from ${provider} was cut off before it was complete.`;
+      return `The reply from ${who} was cut off before it was complete.`;
     case "other":
-      return `${provider} couldn’t answer.`;
+      return `${Who} couldn’t answer.`;
   }
 }
 

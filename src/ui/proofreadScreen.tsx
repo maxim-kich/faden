@@ -660,11 +660,12 @@ export function startProofread({
   begin(doc.id, doc.markdown, range);
 }
 
-/** Whether a proofread runs in the document (the file panel). */
 /** Who receives the text: the service in use in Settings → AI. */
 export const receiver = () => aiInUse().name;
 /** Whether that service is a server on this computer. */
 export const local = () => aiInUse().local;
+
+/** Whether a proofread runs in the document (the file panel). */
 
 export const running = (docId: string) => proofreads.running(docId);
 /** Whether a proofread ended in the document while it wasn't open, or

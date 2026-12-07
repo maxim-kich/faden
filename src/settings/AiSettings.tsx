@@ -192,7 +192,11 @@ export function AiSettingsSection() {
   }, [setups.openrouter, setups.custom]);
 
   const status = connect[service];
-  const canConnect = service === "openrouter" ? !!key : where.ok;
+  // The key field's text, saved when the writer leaves the field, presses
+  // Enter or Connect, or closes Settings: never a half-typed key.
+  const commitKey = useRef<() => void>(() => {});
+  const [typing, setTyping] = useState(false);
+  const canConnect = service === "openrouter" ? !!key || typing : where.ok;
 
   return (
     <div className="grid grid-cols-1 gap-8">
@@ -301,7 +305,9 @@ export function AiSettingsSection() {
                 key={service}
                 id={`${id}-key-${service}`}
                 value={service === "openrouter" ? key : customKey}
-                onChange={(value) => saving(() => saveAiKey(value, service))}
+                onSave={(value) => saving(() => saveAiKey(value, service))}
+                commit={commitKey}
+                onTyping={setTyping}
                 placeholder={service === "openrouter" ? "sk-or-…" : ""}
               />
               <div className="flex flex-wrap items-center gap-2">
@@ -310,7 +316,10 @@ export function AiSettingsSection() {
                   variant="outline"
                   size="sm"
                   disabled={!canConnect || status.state === "checking"}
-                  onClick={() => void doConnect(service)}
+                  onClick={() => {
+                    commitKey.current();
+                    void doConnect(service);
+                  }}
                 >
                   Connect
                 </Button>
@@ -440,25 +449,52 @@ export function AiSettingsSection() {
 
 /** A key's field, hidden until shown. It is left to itself and its text is
  *  set through `.value`: React would also write the key into the field's
- *  value attribute, where a page-wide CSS selector can see it. It always
- *  shows the key in use: what the writer types is that key already (give or
- *  take spaces around it), so only a change from another tab writes to it. */
+ *  value attribute, where a page-wide CSS selector can see it. What is
+ *  typed is saved when the writer leaves the field, presses Enter, or the
+ *  field goes (Settings closed, another service chosen), and by `commit`,
+ *  so a half-typed key is never saved or sent. Until then the field keeps
+ *  what was typed; otherwise it shows the key in use, also when another
+ *  tab changed it. */
 function KeyField({
   id,
   value,
-  onChange,
+  onSave,
+  commit,
+  onTyping,
   placeholder,
 }: {
   id: string;
   value: string | null;
-  onChange(value: string): void;
+  onSave(value: string): void;
+  commit: { current: () => void };
+  onTyping(typing: boolean): void;
   placeholder: string;
 }) {
   const [shown, setShown] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const saved = useRef(value);
+  saved.current = value;
+  // What was typed and isn't saved yet, or null: kept here, as the field
+  // may already be gone when Settings closes.
+  const typed = useRef<string | null>(null);
+  const save = useRef(() => {});
+  save.current = () => {
+    const value = typed.current;
+    if (value === null) return;
+    typed.current = null;
+    onTyping(false);
+    if (value.trim() !== (saved.current ?? "")) onSave(value);
+  };
+  useEffect(() => {
+    commit.current = () => save.current();
+    return () => {
+      save.current();
+      commit.current = () => {};
+    };
+  }, [commit]);
   useEffect(() => {
     const input = field.current;
-    if (input && input.value.trim() !== (value ?? ""))
+    if (input && typed.current === null && input.value.trim() !== (value ?? ""))
       input.value = value ?? "";
   }, [value]);
   return (
@@ -467,7 +503,14 @@ function KeyField({
         id={id}
         type={shown ? "text" : "password"}
         ref={field}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          typed.current = e.target.value;
+          onTyping(!!e.target.value.trim());
+        }}
+        onBlur={() => save.current()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") save.current();
+        }}
         placeholder={placeholder}
         autoComplete="off"
         // Not a password to offer to save: for the browser's own and

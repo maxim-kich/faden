@@ -75,6 +75,8 @@ export function openRouter({
         },
         ...(init.body ? { body: init.body } : {}),
         ...(init.signal ? { signal: init.signal } : {}),
+        // The key and the text go to OpenRouter's address only.
+        redirect: "error",
       });
       status = response.status;
       retryAfter = secondsOf(response.headers?.get("Retry-After") ?? null);
@@ -82,7 +84,9 @@ export function openRouter({
     } catch {
       // fetch fails without a status when the network is gone, the address
       // can't be reached or the request was stopped.
-      throw new AiError(init.signal?.aborted ? "aborted" : "offline");
+      throw init.signal?.aborted
+        ? new AiError("aborted")
+        : new AiError("offline", aiErrorText("offline", NAME));
     }
     let body: unknown = null;
     try {
@@ -221,12 +225,19 @@ export function openRouter({
       try {
         const response = await http(
           `${OPENROUTER_API}/models?supported_parameters=structured_outputs`,
-          { method: "GET", headers: {}, ...(signal ? { signal } : {}) },
+          {
+            method: "GET",
+            headers: {},
+            ...(signal ? { signal } : {}),
+            redirect: "error",
+          },
         );
         status = response.status;
         text = await response.text();
       } catch {
-        throw new AiError(signal?.aborted ? "aborted" : "offline");
+        throw signal?.aborted
+          ? new AiError("aborted")
+          : new AiError("offline", aiErrorText("offline", NAME));
       }
       let body: unknown = null;
       try {
@@ -266,9 +277,10 @@ export function errorOf(
   status: number,
   body: unknown,
 ): [AiErrorKind, string, number] | null {
-  const error = (
-    body as { error?: { code?: unknown; message?: unknown } } | null
-  )?.error;
+  const raw = (body as { error?: unknown } | null)?.error;
+  // Some servers put the message itself there: {"error": "…"}.
+  const error = (typeof raw === "string" ? { message: raw } : raw) as
+    { code?: unknown; message?: unknown } | null | undefined;
   const code = typeof error?.code === "number" ? error.code : status;
   const message = typeof error?.message === "string" ? error.message : "";
   if (!error && status >= 200 && status < 300) return null;

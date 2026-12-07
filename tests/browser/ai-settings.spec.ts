@@ -24,6 +24,12 @@ async function openAi(page: Page) {
 /** The key field of the service shown. */
 const keyField = (dialog: Locator) =>
   dialog.getByLabel(/^Key( \(optional\))?$/);
+/** Types a key and presses Enter, which saves it: a key is saved when the
+ *  writer leaves the field, presses Enter or Connect, never half-typed. */
+async function typeKey(dialog: Locator, key: string) {
+  await keyField(dialog).fill(key);
+  await keyField(dialog).press("Enter");
+}
 /** The model's button, which opens the list. */
 const modelButton = (dialog: Locator) =>
   dialog.getByRole("combobox", { name: "Model" });
@@ -121,6 +127,26 @@ test("the key is kept on this device, hidden until shown, and can be removed", a
   await expect(keyField(dialog)).toHaveValue("");
 });
 
+test("a key is saved once it is typed, never half-typed", async ({ page }) => {
+  await start(page);
+  const dialog = await openAi(page);
+  const stored = () =>
+    page.evaluate(() => localStorage.getItem("faden.ai.key"));
+  await keyField(dialog).pressSequentially("sk-or-half");
+  expect(await stored()).toBeNull();
+  // Connect can be pressed at once, and saves it first.
+  await expect(dialog.getByRole("button", { name: "Connect" })).toBeEnabled();
+  // Leaving the field saves it.
+  await keyField(dialog).press("Tab");
+  await expect.poll(stored).toBe("sk-or-half");
+  // Closing Settings while typing saves what was typed.
+  await keyField(dialog).fill(KEY);
+  expect(await stored()).toBe("sk-or-half");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect.poll(stored).toBe(KEY);
+});
+
 test("Connect says whether OpenRouter takes the key, and when it can't be reached", async ({
   page,
 }) => {
@@ -144,7 +170,7 @@ test("Connect says whether OpenRouter takes the key, and when it can't be reache
   await openRouter.ready;
   await start(page);
   const dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   await dialog.getByText("Auto", { exact: true }).click();
   // Typing a key and choosing never asks OpenRouter anything.
   expect(openRouter.asked()).toEqual([]);
@@ -167,7 +193,7 @@ test("Connect says whether OpenRouter takes the key, and when it can't be reache
     "Couldn’t reach OpenRouter. Check your internet connection.",
   );
   // A changed key clears what was found about the old one.
-  await keyField(dialog).fill(`${KEY}x`);
+  await typeKey(dialog, `${KEY}x`);
   await expect(status).toHaveText("Not checked yet");
   expect(
     openRouter.asked().filter((r) => r === "GET /api/v1/key"),
@@ -193,7 +219,7 @@ test("the model is chosen from OpenRouter's list, a few recommended first, or ty
   await openRouter.ready;
   await start(page);
   let dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   const model = modelButton(dialog);
   // The model's id, as the service names it in a request.
   await expect(model).toHaveText("anthropic/claude-haiku-5.5");
@@ -310,7 +336,7 @@ test("a save this device refuses says so", async ({ page }) => {
   });
   await start(page);
   const dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   const alert = dialog.getByRole("alert");
   await expect(alert).toHaveText(
     "The OpenRouter key isn’t saved. This browser didn’t let Faden save it, because its storage is full. It is kept until Faden closes.",
@@ -335,7 +361,7 @@ test("a save this device refuses says so", async ({ page }) => {
   await other.goto("/");
   await expect(other.locator(".tiptap")).toBeVisible();
   const there = await openAi(other);
-  await keyField(there).fill(`${KEY}-b`);
+  await typeKey(there, `${KEY}-b`);
   await expect(there.getByRole("alert")).toHaveCount(0);
   await other.close();
   await expect(keyField(dialog)).toHaveValue(`${KEY}-b`);
@@ -348,8 +374,9 @@ test("with Settings open in two tabs, each shows the keys and the service in use
   await start(page);
   const here = await openAi(page);
   const field = keyField(here);
-  // The cursor stays in the field after typing.
+  // The cursor stays in the field after typing, and after Enter saves it.
   await field.fill(KEY);
+  await field.press("Enter");
   await expect(field).toBeFocused();
 
   const other = await page.context().newPage();
@@ -360,16 +387,17 @@ test("with Settings open in two tabs, each shows the keys and the service in use
   await there.getByRole("button", { name: "Remove key" }).click();
   await expect(field).toHaveValue("");
   await expect(here.getByRole("button", { name: "Connect" })).toBeDisabled();
-  await keyField(there).fill(`${KEY}-b`);
+  await typeKey(there, `${KEY}-b`);
   await expect(field).toHaveValue(`${KEY}-b`);
   // Typing here goes on from the key in use.
   await field.press("End");
   await field.press("c");
+  await field.press("Enter");
   await expect(keyField(there)).toHaveValue(`${KEY}-bc`);
   // Another service chosen there, with its own key and address, shows here.
   await chooseService(there, "Other service");
   await there.getByLabel("Address").fill("https://api.example.com/v1");
-  await keyField(there).fill("other-key-1");
+  await typeKey(there, "other-key-1");
   await expect(
     here.getByRole("radio", { name: /^Other service/ }),
   ).toBeChecked();
@@ -387,7 +415,7 @@ test("a change in another tab counts here, also after Settings was closed", asyn
 }) => {
   await start(page);
   let dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
@@ -493,7 +521,7 @@ test("another service: its address, its own key and model, Connect, and back to 
   await service.ready;
   await start(page);
   const dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   await chooseService(dialog, "Other service");
   // Its own key field, empty, and an address that must be https.
   await expect(dialog.getByLabel("Key (optional)")).toHaveValue("");
@@ -514,7 +542,7 @@ test("another service: its address, its own key and model, Connect, and back to 
   await expect(dialog.getByRole("status")).toHaveText(
     "api.example.com needs a key. Add it in Settings → AI.",
   );
-  await keyField(dialog).fill("other-key-1");
+  await typeKey(dialog, "other-key-1");
   await expect(dialog.getByRole("status")).toHaveText("Not checked yet");
   await dialog.getByRole("button", { name: "Connect" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Connected");
@@ -673,7 +701,7 @@ test("the key is never in the writing, a backup or an export", async ({
   await start(page);
   await page.locator(".tiptap").fill("A short piece.");
   const dialog = await openAi(page);
-  await keyField(dialog).fill(KEY);
+  await typeKey(dialog, KEY);
   await dialog.getByRole("radio", { name: /Auto/ }).check();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);

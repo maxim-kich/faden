@@ -1,16 +1,19 @@
 // Another service as an AiProvider: any that speaks the OpenAI chat API
 // ("OpenAI-compatible"), elsewhere or on the writer's own computer. Such
-// services differ in what they accept, so a request starts with the most
-// exact way to ask for a reply's shape and steps down only when the service
-// refuses it:
+// services differ in what they accept, so a model is first asked in the most
+// exact way for a reply's shape, and in a simpler way only after the service
+// refused that:
 //   1. a JSON schema it must follow (`response_format: json_schema`),
 //   2. any JSON object (`response_format: json_object`), the schema in words,
 //   3. no `response_format` at all, the schema in words,
-// and `max_tokens` becomes `max_completion_tokens` when the service asks for
-// that. What worked is remembered per model in `memory`, so later requests
-// go straight to it. Each request makes at most MAX_TRIES, and every reply,
-// however it was asked for, goes through the engine's same checks.
-// It sends only what every such service knows: no OpenRouter fields.
+// and the token limit is named `max_completion_tokens` when the service
+// refuses `max_tokens`, then left out when it refuses that too. Each call
+// to `complete` makes one request: a refusal fails as worth trying again at
+// once, and the next request (the engine's retry, within its own cap) goes
+// the simpler way. What worked is remembered per model in `memory`.
+// A reply that doesn't have the schema's required fields counts as
+// unreadable, never as an empty answer. It sends only what every such
+// service knows: no OpenRouter fields.
 import {
   AiError,
   aiErrorText,
@@ -25,16 +28,12 @@ import {
 import { aiAddress } from "./aiAddress";
 import { errorOf, modelsOf, secondsOf, type AiHttp } from "./openRouter";
 
-/** How a model was last asked successfully: the reply's shape (0 a schema,
- *  1 a JSON object, 2 words only) and the name of the token limit. */
+/** How a model is asked: the reply's shape (0 a schema, 1 a JSON object,
+ *  2 words only) and the name of the token limit, or none. */
 export type AiAsked = {
   form: 0 | 1 | 2;
-  tokens: "max_tokens" | "max_completion_tokens";
+  tokens: "max_tokens" | "max_completion_tokens" | null;
 };
-
-/** The most requests one `complete` makes: the first, then one step down
- *  for each of the two reply shapes left and the other token limit's name. */
-export const MAX_TRIES = 4;
 
 export function openAiCompatible({
   http,
@@ -47,7 +46,8 @@ export function openAiCompatible({
   http: AiHttp;
   /** As the writer typed it; read once, so requests never move elsewhere. */
   address: string;
-  /** Read at each request; empty or null sends no key (a local server). */
+  /** Empty or null sends no key (a local server). Platform code gives
+   *  the key set up with `address`. */
   key: () => string | null;
   model: () => string;
   /** This app's own address, as a server must allow it (CORS). */
@@ -131,6 +131,12 @@ export function openAiCompatible({
     throw error;
   };
 
+  const unreadable = () =>
+    new AiError(
+      "other",
+      `${aiErrorText("other", name)} The reply couldn’t be read. The model may not be able to answer in the form proofreading needs; try another.`,
+    );
+
   return {
     name,
     async complete({ messages, schema, signal, maxTokens }: AiRequest) {
@@ -140,57 +146,66 @@ export function openAiCompatible({
           "model-not-found",
           `There is no model for ${name} in Settings → AI.`,
         );
-      const remembered = memory.get(asked);
-      let how: AiAsked = remembered
-        ? { ...remembered }
-        : { form: schema ? 0 : 2, tokens: "max_tokens" };
-      if (!schema) how.form = 2;
+      const how: AiAsked = memory.get(asked) ?? {
+        form: 0,
+        tokens: "max_tokens",
+      };
       let body: unknown;
-      for (let tries = 1; ; tries++) {
-        try {
-          ({ body } = await send("/chat/completions", {
-            method: "POST",
-            signal,
-            body: JSON.stringify({
-              model: asked,
-              messages:
-                schema && how.form > 0
-                  ? inWords(messages, schema.schema)
-                  : messages,
-              ...(maxTokens ? { [how.tokens]: maxTokens } : {}),
-              ...(schema && how.form === 0
-                ? {
-                    response_format: {
-                      type: "json_schema",
-                      json_schema: {
-                        name: schema.name,
-                        strict: true,
-                        schema: schema.schema,
-                      },
+      try {
+        ({ body } = await send("/chat/completions", {
+          method: "POST",
+          signal,
+          body: JSON.stringify({
+            model: asked,
+            messages:
+              schema && how.form > 0
+                ? inWords(messages, schema.schema)
+                : messages,
+            ...(maxTokens && how.tokens ? { [how.tokens]: maxTokens } : {}),
+            ...(schema && how.form === 0
+              ? {
+                  response_format: {
+                    type: "json_schema",
+                    json_schema: {
+                      name: schema.name,
+                      strict: true,
+                      schema: schema.schema,
                     },
-                  }
-                : schema && how.form === 1
-                  ? { response_format: { type: "json_object" } }
-                  : {}),
-            }),
-          }));
-          break;
-        } catch (e) {
-          const refused = e instanceof Refused ? e.asAsked : null;
-          if (!refused || tries >= MAX_TRIES) throw e;
-          // Asked for the other name of the token limit, or refused it.
-          if (
-            maxTokens &&
-            how.tokens === "max_tokens" &&
-            /max_completion_tokens|max_tokens/i.test(refused)
-          )
-            how = { ...how, tokens: "max_completion_tokens" };
-          else if (schema && how.form < 2)
-            how = { ...how, form: (how.form + 1) as 1 | 2 };
-          else throw e;
-        }
+                  },
+                }
+              : schema && how.form === 1
+                ? { response_format: { type: "json_object" } }
+                : {}),
+          }),
+        }));
+      } catch (e) {
+        if (!(e instanceof Refused) || !e.asAsked) throw e;
+        const refused = e.asAsked;
+        // The token limit's name, if the refusal names it; else the
+        // reply's shape. Only from the way this request was asked, so two
+        // requests refused at once step down once.
+        const next: AiAsked | null =
+          maxTokens &&
+          how.tokens &&
+          /max_completion_tokens|max_tokens/i.test(refused)
+            ? {
+                ...how,
+                tokens:
+                  how.tokens === "max_tokens" ? "max_completion_tokens" : null,
+              }
+            : schema && how.form < 2
+              ? { ...how, form: (how.form + 1) as 1 | 2 }
+              : null;
+        if (!next) throw e;
+        const now = memory.get(asked);
+        if (!now || (now.form === how.form && now.tokens === how.tokens))
+          memory.set(asked, next);
+        throw new AiError("other", e.message, {
+          retryable: true,
+          retryAfter: 0,
+        });
       }
-      memory.set(asked, how);
+      if (!memory.has(asked)) memory.set(asked, how);
       const reply = body as {
         model?: unknown;
         choices?: {
@@ -215,14 +230,14 @@ export function openAiCompatible({
         cutOff,
       };
       if (schema) {
-        const data = jsonIn(content);
+        // Cut off, only a reply that reads whole counts: a part of it may
+        // look like a smaller object.
+        const data = cutOff ? whole(content) : jsonIn(content);
         if (data === undefined)
           throw cutOff
             ? new AiError("cut-off", aiErrorText("cut-off", name))
-            : new AiError(
-                "other",
-                `${aiErrorText("other", name)} The reply couldn’t be read. The model may not be able to answer in the form proofreading needs; try another.`,
-              );
+            : unreadable();
+        if (!fits(data, schema.schema)) throw unreadable();
         answer.data = data;
       }
       return answer;
@@ -254,6 +269,51 @@ function inWords(messages: AiMessage[], schema: Record<string, unknown>) {
   return first?.role === "system"
     ? [{ ...first, content: `${first.content}\n\n${rule}` }, ...rest]
     : [{ role: "system" as const, content: rule }, ...messages];
+}
+
+/** The reply as JSON, when all of it is one object (in a code fence or
+ *  not); else undefined. */
+function whole(text: string): unknown {
+  const fenced = /^```(?:json)?\s*([\s\S]*?)```$/i.exec(text.trim());
+  try {
+    const value: unknown = JSON.parse(fenced ? fenced[1] : text);
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Whether `data` has every field the schema requires at its top, each of
+ *  the type it names: so a reply in another shape (the request echoed, a
+ *  list of something else) isn't read as one that found nothing. */
+export function fits(data: unknown, schema: Record<string, unknown>) {
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  const properties = (schema.properties ?? {}) as Record<
+    string,
+    { type?: unknown }
+  >;
+  const record = data as Record<string, unknown>;
+  return required.every((field) => {
+    if (typeof field !== "string" || !(field in record)) return false;
+    const value = record[field];
+    switch (properties[field]?.type) {
+      case "array":
+        return Array.isArray(value);
+      case "object":
+        return !!value && typeof value === "object" && !Array.isArray(value);
+      case "string":
+        return typeof value === "string";
+      case "number":
+      case "integer":
+        return typeof value === "number";
+      case "boolean":
+        return typeof value === "boolean";
+      default:
+        return true;
+    }
+  });
 }
 
 /** The JSON object in a reply: all of it, or inside a code fence, or from

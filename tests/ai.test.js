@@ -187,7 +187,8 @@ test("each failure has its own kind, in a writer's words", async () => {
   for (const [answer, kind] of cases) {
     const { ai } = provider(() => answer);
     const error = await failsWith(ai.complete({ messages: [] }), kind);
-    if (kind !== "other") assert.equal(error.message, AI.aiErrorText(kind));
+    if (kind !== "other")
+      assert.equal(error.message, AI.aiErrorText(kind, "OpenRouter"));
   }
   // No provider takes the request: OpenRouter's own words say why.
   const { ai } = provider(() => ({

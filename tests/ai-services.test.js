@@ -8,7 +8,7 @@ import { loadTs } from "./load-ts.js";
 
 const AI = await loadTs("core/ai.ts");
 const { aiAddress } = await loadTs("core/aiAddress.ts");
-const { openAiCompatible, jsonIn, MAX_TRIES } = await loadTs(
+const { openAiCompatible, jsonIn, fits } = await loadTs(
   "core/openAiCompatible.ts",
 );
 const { openRouter } = await loadTs("core/openRouter.ts");
@@ -209,7 +209,20 @@ test("without a key, no key is sent: a server on this computer needs none", asyn
   assert.match(error.message, /api\.example\.com needs a key/);
 });
 
-test("a service that refuses the schema is asked for a JSON object, then in words, and that is remembered", async () => {
+/** Calls `complete` as the engine's retries do, until it answers or fails
+ *  for good; every refusal on the way must be worth trying again at once. */
+async function asTheEngineRetries(ai, ask = ASK, most = 6) {
+  for (let call = 1; ; call++) {
+    try {
+      return await ai.complete(ask);
+    } catch (e) {
+      if (!e.retryable || call >= most) throw e;
+      assert.equal(e.retryAfter, 0, "tried again at once");
+    }
+  }
+}
+
+test("a service that refuses the schema is asked for a JSON object, then in words, one request per call, and that is remembered", async () => {
   const memory = new Map();
   // Refuses json_schema, takes json_object.
   const { ai, sent } = other(
@@ -219,6 +232,12 @@ test("a service that refuses the schema is asked for a JSON object, then in word
         : reply('{"edits":[]}'),
     { memory },
   );
+  // One call, one request: the refusal is worth trying again at once.
+  const refused = await failsWith(ai.complete(ASK), "other");
+  assert.equal(refused.retryable, true);
+  assert.equal(refused.retryAfter, 0);
+  assert.match(refused.message, /It said: response_format json_schema/);
+  assert.equal(sent.length, 1);
   assert.deepEqual((await ai.complete(ASK)).data, { edits: [] });
   assert.equal(sent.length, 2);
   assert.deepEqual(sent[1].body.response_format, { type: "json_object" });
@@ -245,7 +264,7 @@ test("a service that refuses the schema is asked for a JSON object, then in word
       ? refuse("Unrecognized request argument supplied: response_format", 422)
       : reply('Here you are:\n```json\n{"edits":[]}\n```'),
   );
-  assert.deepEqual((await words.ai.complete(ASK)).data, { edits: [] });
+  assert.deepEqual((await asTheEngineRetries(words.ai)).data, { edits: [] });
   assert.equal(words.sent.length, 3);
   assert.equal(words.sent[2].body.response_format, undefined);
   assert.match(words.sent[2].body.messages[0].content, /JSON Schema/);
@@ -255,12 +274,32 @@ test("a service that refuses the schema is asked for a JSON object, then in word
       ? refuse("no")
       : reply('{"edits":[]}'),
   );
-  await bare.ai.complete({ ...ASK, messages: [ASK.messages[1]] });
+  await asTheEngineRetries(bare.ai, { ...ASK, messages: [ASK.messages[1]] });
   assert.equal(bare.sent[2].body.messages[0].role, "system");
   assert.deepEqual(bare.sent[2].body.messages[1], ASK.messages[1]);
+
+  // Two requests refused at once step down once, not twice.
+  const both = new Map();
+  let release;
+  const gate = new Promise((done) => (release = done));
+  const at = other(
+    async (url, init) => {
+      await gate;
+      return JSON.parse(init.body).response_format?.type === "json_schema"
+        ? refuse("json_schema is not supported")
+        : reply('{"edits":[]}');
+    },
+    { memory: both },
+  );
+  const two = [at.ai.complete(ASK), at.ai.complete(ASK)].map((p) =>
+    p.catch((e) => e),
+  );
+  release();
+  await Promise.all(two);
+  assert.deepEqual(both.get("small-model"), { form: 1, tokens: "max_tokens" });
 });
 
-test("a service that wants max_completion_tokens gets it, in the same form", async () => {
+test("a service that wants max_completion_tokens gets it, in the same form; one that refuses that too gets no limit", async () => {
   const { ai, sent } = other((url, init) =>
     "max_tokens" in JSON.parse(init.body)
       ? refuse(
@@ -268,20 +307,33 @@ test("a service that wants max_completion_tokens gets it, in the same form", asy
         )
       : reply('{"edits":[]}'),
   );
-  await ai.complete(ASK);
+  await asTheEngineRetries(ai);
   assert.equal(sent.length, 2);
   assert.equal(sent[1].body.max_completion_tokens, 100);
   assert.equal(sent[1].body.max_tokens, undefined);
   assert.equal(sent[1].body.response_format.type, "json_schema");
+  // A limit too large for a small server, by either name: left out.
+  const small = other((url, init) => {
+    const body = JSON.parse(init.body);
+    return "max_tokens" in body || "max_completion_tokens" in body
+      ? refuse("max_tokens (100) is larger than the context window")
+      : reply('{"edits":[]}');
+  });
+  await asTheEngineRetries(small.ai);
+  assert.equal(small.sent.length, 3);
+  assert.equal(small.sent[2].body.max_tokens, undefined);
+  assert.equal(small.sent[2].body.max_completion_tokens, undefined);
+  assert.equal(small.sent[2].body.response_format.type, "json_schema");
 });
 
-test("a service that refuses everything is asked at most MAX_TRIES times, then the failure says why", async () => {
-  assert.equal(MAX_TRIES, 4);
+test("each call makes one request; a service that refuses everything fails for good once nothing is left to try", async () => {
   const { ai, sent } = other(() =>
     refuse(`Bad request, max_tokens or whatever, and your key ${KEY}`),
   );
-  const error = await failsWith(ai.complete(ASK), "other");
-  assert.equal(sent.length, MAX_TRIES);
+  // Two token names, two simpler forms: then a failure not worth trying
+  // again, with the service's own words and never the key.
+  const error = await failsWith(asTheEngineRetries(ai, ASK, 10), "other");
+  assert.equal(sent.length, 5);
   assert.match(
     error.message,
     /api\.example\.com couldn’t answer\. It said: Bad request/,
@@ -291,6 +343,16 @@ test("a service that refuses everything is asked at most MAX_TRIES times, then t
   const plain = other(() => refuse("Bad request"));
   await failsWith(plain.ai.complete({ messages: ASK.messages }), "other");
   assert.equal(plain.sent.length, 1);
+  // Its own words in another shape: {"error": "…"}.
+  const shaped = other(() => ({
+    status: 400,
+    body: { error: "invalid options: num_ctx must be positive" },
+  }));
+  const said = await failsWith(
+    shaped.ai.complete({ messages: ASK.messages }),
+    "other",
+  );
+  assert.match(said.message, /It said: invalid options: num_ctx/);
   // Failures that another form can't mend are not asked again.
   for (const [answer, kind] of [
     [refuse("The model `x` does not exist", 404), "model-not-found"],
@@ -501,12 +563,15 @@ test("a looser reply still goes through the proofread's own checks", async () =>
           })}`,
         ),
   );
-  const edits = await P.proofreadPiece(ai, markdown, blocks);
+  // Through the engine, whose retries take the simpler ways.
+  const result = await P.proofread(ai, markdown, { wait: async () => {} });
   assert.equal(sent.length, 3);
   assert.deepEqual(
-    edits.map((e) => [e.from, e.to, e.replacement]),
+    result.edits.map((e) => [e.from, e.to, e.replacement]),
     [[0, 3, "The"]],
   );
+  assert.equal(result.failures.length, 0);
+  assert.ok(blocks.length > 0);
 });
 
 // --- What is stored ---
@@ -663,4 +728,160 @@ test("an OpenRouter set up before the choice of service keeps its key, model and
   S.saveAiKey(null, "custom");
   assert.equal(storage.getItem("faden.ai.customKey"), null);
   delete globalThis.localStorage;
+});
+
+test("a reply in another shape, or cut off, is never read as one that found nothing", async () => {
+  // The request echoed back, valid JSON in the wrong shape.
+  for (const content of [
+    '{"blocks":[{"n":1,"text":"Teh cat."}]}',
+    '{"edits":"none"}',
+    '{"edits":{"block":1}}',
+    "[]",
+  ]) {
+    const { ai } = other(() => reply(content));
+    const error = await failsWith(ai.complete(ASK), "other");
+    assert.match(error.message, /couldn’t be read/, content);
+  }
+  // Cut off: a part that parses on its own isn't taken for the reply.
+  const cut = other(() =>
+    reply('[{"edits":[]},{"edits":[{"block":1,', { finish_reason: "length" }),
+  );
+  await failsWith(cut.ai.complete(ASK), "cut-off");
+  const prose = other(() =>
+    reply('Sure: {"edits":[]} and then', { finish_reason: "length" }),
+  );
+  await failsWith(prose.ai.complete(ASK), "cut-off");
+  // Cut off, but whole: read.
+  const whole = other(() => reply('{"edits":[]}', { finish_reason: "length" }));
+  assert.deepEqual((await whole.ai.complete(ASK)).data, { edits: [] });
+  // Through the engine: the whole page fails, it doesn't finish empty.
+  const echo = other((url, init) =>
+    reply(JSON.parse(init.body).messages.at(-1).content),
+  );
+  const result = await P.proofread(echo.ai, "Teh cat.", {
+    wait: async () => {},
+  });
+  assert.equal(result.answered, 0);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0].error.message, /couldn’t be read/);
+  // The check itself.
+  assert.equal(fits({ edits: [] }, SCHEMA.schema), true);
+  assert.equal(fits({ edits: [], more: 1 }, SCHEMA.schema), true);
+  assert.equal(fits({}, SCHEMA.schema), false);
+  assert.equal(fits({ edits: 3 }, SCHEMA.schema), false);
+  assert.equal(fits({ a: 1 }, { type: "object" }), true);
+});
+
+test("a proofread never sends more requests than the engine's cap, however the service refuses", async () => {
+  // Every piece refused in every way: each step down is one of the
+  // engine's tries, so the requests that carry the text stay within its
+  // cap.
+  const markdown = Array.from(
+    { length: 40 },
+    (_, i) => `Paragraph ${i} ${"word ".repeat(120)}`,
+  ).join("\n\n");
+  const pieces = P.proofreadPieces(P.proofreadBlocks(markdown)).length;
+  assert.ok(pieces > 1, "several pieces");
+  const { ai, sent } = other(() =>
+    refuse("max_tokens and response_format are not supported"),
+  );
+  const result = await P.proofread(ai, markdown, { wait: async () => {} });
+  assert.equal(result.answered, 0);
+  assert.ok(sent.length <= P.maxRequests(pieces), `${sent.length} requests`);
+  assert.ok(sent.every((r) => r.url.endsWith("/chat/completions")));
+});
+
+test("stopped while stepping down, nothing more is sent", async () => {
+  const controller = new AbortController();
+  const { ai, sent } = other(() => {
+    controller.abort();
+    return refuse("json_schema is not supported");
+  });
+  await assert.rejects(
+    P.proofread(ai, "Teh cat.", {
+      signal: controller.signal,
+      wait: async () => {},
+    }),
+    (e) => e.kind === "aborted",
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("loopback look-alikes are refused; other spellings of this computer are read as it", () => {
+  for (const typed of [
+    "http://[::1]:8080/v1",
+    "http://localhost.:8080/v1",
+    "http://localhost.example:8080/v1",
+    "http://127.0.0.2:8080/v1",
+    "http://0.0.0.0:8080/v1",
+  ])
+    assert.equal(aiAddress(typed).ok, false, typed);
+  // The browser reads these as 127.0.0.1 or localhost, and so does Faden:
+  // the request goes where the content security policy allows.
+  for (const [typed, base] of [
+    ["http://127.1:8080/v1", "http://127.0.0.1:8080/v1"],
+    ["http://0x7f000001:8080/v1", "http://127.0.0.1:8080/v1"],
+    ["http://LOCALHOST:8080/v1", "http://localhost:8080/v1"],
+    ["http://%6cocalhost:8080/v1", "http://localhost:8080/v1"],
+  ]) {
+    const read = aiAddress(typed);
+    assert.equal(read.ok, true, typed);
+    assert.equal(read.base, base, typed);
+    assert.equal(read.local, true, typed);
+  }
+});
+
+test("a proofread keeps the address and key it started with, whatever is typed meanwhile", async () => {
+  const storage = new FakeStorage();
+  globalThis.localStorage = storage;
+  const S = await loadTs("platform/ai.ts");
+  S.saveAiConnection({
+    use: "custom",
+    address: "https://a.example/v1",
+    model: "m",
+  });
+  S.saveAiKey("key-for-a", "custom");
+  const sent = [];
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url, auth: init.headers.Authorization });
+    return {
+      status: 200,
+      text: async () =>
+        JSON.stringify({ choices: [{ message: { content: "{}" } }] }),
+    };
+  };
+  try {
+    const running = S.aiProvider();
+    await running.complete({ messages: [] });
+    // Settings changed while it runs: another address, another key.
+    S.saveAiConnection({ address: "https://b.example/v1" });
+    S.saveAiKey("key-for-b", "custom");
+    await running.complete({ messages: [] });
+    assert.deepEqual(sent, [
+      {
+        url: "https://a.example/v1/chat/completions",
+        auth: "Bearer key-for-a",
+      },
+      {
+        url: "https://a.example/v1/chat/completions",
+        auth: "Bearer key-for-a",
+      },
+    ]);
+    // The next proofread goes to the new one.
+    await S.aiProvider().complete({ messages: [] });
+    assert.deepEqual(sent[2], {
+      url: "https://b.example/v1/chat/completions",
+      auth: "Bearer key-for-b",
+    });
+    // OpenRouter's too: its key as it was when the proofread started.
+    S.saveAiConnection({ use: "openrouter" });
+    S.saveAiKey("sk-or-first");
+    const openRouterRun = S.aiProvider();
+    S.saveAiKey("sk-or-second");
+    await openRouterRun.checkKey();
+    assert.equal(sent[3].auth, "Bearer sk-or-first");
+  } finally {
+    delete globalThis.fetch;
+    delete globalThis.localStorage;
+  }
 });
