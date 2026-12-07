@@ -2222,7 +2222,9 @@ test("Hide folds the card to a tab that says how many wait; the marks stay, and 
   const again = page.getByRole("button", { name: "Show the 2 suggestions" });
   await expect(again).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(card(page)).toBeFocused();
+  await expect(
+    card(page).locator(".current .proofread-row-main"),
+  ).toBeFocused();
 });
 
 test("the review card stays in view while a long page scrolls, its list scrolling inside it", async ({
@@ -2259,4 +2261,99 @@ test("the review card stays in view while a long page scrolls, its list scrollin
   await expect(
     card(page).getByRole("button", { name: "Accept all" }),
   ).toBeInViewport();
+});
+
+test("only the changed letters are drawn, in the visual editor and the source view", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  const letters = async (root: string) => {
+    const id = await page
+      .locator(`${root} .proofread-mark[data-original="recieve"]`)
+      .first()
+      .getAttribute("data-suggestion");
+    return {
+      gone: page.locator(`${root} .proofread-del[data-suggestion="${id}"]`),
+      come: page.locator(`${root} .proofread-ins[data-suggestion="${id}"]`),
+    };
+  };
+  const visual = await letters(".tiptap");
+  await expect(visual.gone).toHaveText("ie");
+  await expect(visual.come).toHaveText("ei");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = await letters(".cm-content");
+  await expect(source.gone).toHaveText("ie");
+  await expect(source.come).toHaveText("ei");
+});
+
+test("from the keyboard, the rows are one stop, the arrows go between them, and opening one keeps the focus", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  const current = card(page).locator(".current .proofread-row-main");
+  await current.focus();
+  await page.keyboard.press("ArrowDown");
+  const second = card(page).locator("li").nth(1).locator(".proofread-row-main");
+  await expect(second).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(card(page).locator("li").nth(1)).toHaveClass(/current/);
+  await expect(card(page)).toContainText("2 of 3 suggestions");
+  await expect(second).toBeFocused();
+  // Escape leaves the card for the writing.
+  await page.keyboard.press("Escape");
+  await expect(editor(page)).toBeFocused();
+  await expect(card(page)).toBeVisible();
+});
+
+test("the shortcut does nothing from a dialog's field", async ({ page }) => {
+  const model = await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("ControlOrMeta+o");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press(SHORTCUT);
+  await expect(item(page)).toHaveCount(0);
+  expect(model.asked).toEqual([]);
+});
+
+test.describe("with comments beside it", () => {
+  test.use({ flags: "comments" });
+
+  test("the pinned review card makes way for a comment card in the margin", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await fakeModel(page);
+    await start(page);
+    const lines = Array.from(
+      { length: 30 },
+      (_, i) => `Line ${i + 1} has teh slip in it.`,
+    ).join("\n\n");
+    await writeMarkdown(page, `${lines}\n\nA quiet last line to remark on.\n`);
+    await select(page, "quiet last line");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Note.");
+    await field.press("ControlOrMeta+Enter");
+    await expect(field).toHaveCount(0);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 30 suggestions");
+    const comment = page.locator(".comment-margin > .comment-card").first();
+    const scroller = page.locator(".document-scroll");
+    const clear = async () => {
+      const a = (await card(page).boundingBox())!;
+      const b = (await comment.boundingBox())!;
+      return a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
+    };
+    // At the top, and as the page scrolls the comment up past it.
+    for (const to of [0, 1000, 1400, 1800, 99999]) {
+      await scroller.evaluate((el, to) => el.scrollTo(0, to), to);
+      await expect.poll(clear).toBe(true);
+    }
+  });
 });

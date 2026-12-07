@@ -32,6 +32,7 @@ import {
   diffCount,
   hideDiff,
   INVISIBLE,
+  blank as blankText,
   partsOf,
   showDiff,
   withSigns,
@@ -502,6 +503,7 @@ function Act({
   act,
   decides,
   unavailable,
+  tabIndex,
   className,
   onClick,
   children,
@@ -513,6 +515,7 @@ function Act({
   decides?: boolean;
   /** Why it can't be used now; it stays focusable and says so on hover. */
   unavailable?: string;
+  tabIndex?: number;
   className: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -526,6 +529,7 @@ function Act({
       aria-disabled={unavailable ? true : undefined}
       aria-description={unavailable}
       data-act={act}
+      tabIndex={tabIndex}
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
         if (unavailable || (decides && event.detail > 1)) return;
@@ -581,10 +585,18 @@ function whyText(list: readonly Suggestion[]) {
 
 function Why({ list }: { list: readonly Suggestion[] }) {
   const [text] = useState(() => whyText(list));
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "copied" | "select">("");
+  const box = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(""), 2000);
+    return () => clearTimeout(t);
+  }, [copied]);
   return (
     <div className="proofread-review-explain" role="region" aria-label="Why">
-      <pre tabIndex={0}>{text}</pre>
+      <pre ref={box} tabIndex={0}>
+        {text}
+      </pre>
       <div className="proofread-review-explain-foot">
         <small>This stays on your device.</small>
         <button
@@ -592,13 +604,26 @@ function Why({ list }: { list: readonly Suggestion[] }) {
           className="proofread-action"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
-            void navigator.clipboard?.writeText(text).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            );
+            // Where the page may not copy, the text is selected instead,
+            // for the writer's own copy.
+            const select = () => {
+              const range = document.createRange();
+              if (box.current) range.selectNodeContents(box.current);
+              getSelection()?.removeAllRanges();
+              getSelection()?.addRange(range);
+              setCopied("select");
+            };
+            if (!navigator.clipboard) return select();
+            navigator.clipboard
+              .writeText(text)
+              .then(() => setCopied("copied"), select);
           }}
         >
-          {copied ? "Copied" : "Copy"}
+          {copied === "copied"
+            ? "Copied"
+            : copied === "select"
+              ? "Selected: copy it"
+              : "Copy"}
         </button>
       </div>
     </div>
@@ -611,23 +636,38 @@ const kindOf = (s: Suggestion) => ({
   dot: `k-${s.kind}`,
 });
 
-/** Text for the card: a drawn sign for each space, a written one for each
- *  other character you can't see. */
+/** Text for the card. Where what changes is only spaces, a drawn sign for
+ *  each space and a written one for each other character you can't see;
+ *  spaces inside a change of words stay spaces. */
 function signed(text: string) {
+  if (!blankText(text)) return text;
   return [...text].map((c, i) =>
     c === " " ? (
       <span key={i} className="proofread-sp" role="img" aria-label="space" />
-    ) : /[\s\u200b-\u200d\u2060\ufeff]/.test(c) ? (
-      withSigns(c)
     ) : (
-      c
+      withSigns(c)
     ),
   );
 }
 
-/** The suggestion as only its changed letters, as the text shows it. The
+/** How much unchanged text a closed row keeps on each side of a change,
+ *  so its one line always shows the change itself. */
+const CONTEXT = 8;
+const shortened = (text: string, where: "start" | "middle" | "end") => {
+  const chars = [...text];
+  if (where === "start" && chars.length > CONTEXT)
+    return `…${chars.slice(-CONTEXT).join("")}`;
+  if (where === "end" && chars.length > CONTEXT)
+    return `${chars.slice(0, CONTEXT).join("")}…`;
+  if (where === "middle" && chars.length > 2 * CONTEXT)
+    return `${chars.slice(0, CONTEXT).join("")}…${chars.slice(-CONTEXT).join("")}`;
+  return text;
+};
+
+/** The suggestion as only its changed letters, as the text shows it; in a
+ *  closed row (`compact`) with long unchanged stretches shortened. The
  *  whole change in words is beside it for screen readers. */
-function Letters({ s }: { s: Suggestion }) {
+function Letters({ s, compact }: { s: Suggestion; compact?: boolean }) {
   const read = spacesOnly(s)
     ? { original: s.original, replacement: s.replacement, syntax: false }
     : asRead(s);
@@ -637,7 +677,18 @@ function Letters({ s }: { s: Suggestion }) {
       <span className={cn("proofread-word", read.syntax && "mono")} aria-hidden>
         {parts.map((p, i) =>
           p.kind === "same" ? (
-            <span key={i}>{p.text}</span>
+            <span key={i}>
+              {compact
+                ? shortened(
+                    p.text,
+                    i === 0
+                      ? "start"
+                      : i === parts.length - 1
+                        ? "end"
+                        : "middle",
+                  )
+                : p.text}
+            </span>
           ) : p.kind === "del" ? (
             <del key={i}>{signed(p.text)}</del>
           ) : (
@@ -647,6 +698,18 @@ function Letters({ s }: { s: Suggestion }) {
       </span>
       <span className="sr-only">{said(s)}</span>
     </>
+  );
+}
+
+/** A kind's coloured dot, with its name for whoever can't see the colour. */
+function Dot({ kind }: { kind: { word: string; dot: string } }) {
+  return (
+    <span
+      className={cn("proofread-dot", kind.dot)}
+      role="img"
+      aria-label={kind.word}
+      title={kind.word}
+    />
   );
 }
 
@@ -725,7 +788,7 @@ export function ReviewCard({
               requestAnimationFrame(() =>
                 document
                   .querySelector<HTMLElement>(
-                    `.proofread-review[data-job="${job.id}"]`,
+                    `.proofread-review[data-job="${job.id}"] .current .proofread-row-main`,
                   )
                   ?.focus(),
               );
@@ -748,6 +811,14 @@ export function ReviewCard({
       aria-label="AI proofread suggestions"
       data-job={job.id}
       tabIndex={-1}
+      // Escape closes an open explanation, else goes back to the writing.
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (why) setWhy(null);
+        else focusWriting();
+      }}
     >
       <div className="proofread-review-head">
         <span className="proofread-review-count" aria-live="polite">
@@ -819,7 +890,36 @@ export function ReviewCard({
           )}
         </div>
       )}
-      <ul ref={listRef} className="proofread-review-list">
+      <ul
+        ref={listRef}
+        className="proofread-review-list"
+        // The rows are one stop for Tab; the arrows go between them.
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          const mains = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>(
+              ".proofread-row-main",
+            ),
+          ];
+          const at = mains.indexOf(document.activeElement as HTMLElement);
+          if (at < 0) return;
+          event.preventDefault();
+          mains[
+            Math.max(
+              0,
+              Math.min(
+                mains.length - 1,
+                at + (event.key === "ArrowDown" ? 1 : -1),
+              ),
+            )
+          ]?.focus();
+        }}
+      >
+        {why === "all" && (
+          <li className="proofread-review-explain-row">
+            <Why list={blocked} />
+          </li>
+        )}
         {list.map((s) => {
           const isCurrent = s.id === current?.id;
           const kind = kindOf(s);
@@ -840,21 +940,32 @@ export function ReviewCard({
               onFocus={() => set("pointed", s.id)}
               onBlur={() => set("pointed", null)}
             >
-              {isCurrent ? (
+              {/* Always first, so a row opened from the keyboard keeps
+                  its focus. */}
+              <Act
+                label={`${kind.word}: ${said(s)}${
+                  stuck ? " (can’t be made in this view)" : ""
+                }`}
+                className="proofread-row-main"
+                tabIndex={isCurrent ? 0 : -1}
+                onClick={() => walkTo(job, s)}
+              >
+                {!isCurrent && <Dot kind={kind} />}
+                <Letters s={s} compact={!isCurrent} />
+                {!isCurrent && (
+                  <ChevronRight
+                    size={14}
+                    className="proofread-go"
+                    aria-hidden
+                  />
+                )}
+              </Act>
+              {isCurrent && (
                 <>
                   <span className="proofread-kindline">
-                    <span className={cn("proofread-dot", kind.dot)} />
+                    <Dot kind={kind} />
                     {kind.word}
                   </span>
-                  <Act
-                    label={`${kind.word}: ${said(s)}${
-                      stuck ? " (can’t be made in this view)" : ""
-                    }`}
-                    className="proofread-row-main"
-                    onClick={() => walkTo(job, s)}
-                  >
-                    <Letters s={s} />
-                  </Act>
                   <span className="proofread-review-why">
                     {spacesOnly(s) && "Only spaces change. "}
                     {s.reason}
@@ -905,31 +1016,11 @@ export function ReviewCard({
                     </Act>
                   </div>
                 </>
-              ) : (
-                <Act
-                  label={`${kind.word}: ${said(s)}${
-                    stuck ? " (can’t be made in this view)" : ""
-                  }`}
-                  className="proofread-row-main"
-                  onClick={() => walkTo(job, s)}
-                >
-                  <span
-                    className={cn("proofread-dot", kind.dot)}
-                    title={kind.word}
-                  />
-                  <Letters s={s} />
-                  <ChevronRight
-                    size={14}
-                    className="proofread-go"
-                    aria-hidden
-                  />
-                </Act>
               )}
             </li>
           );
         })}
       </ul>
-      {why === "all" && <Why list={blocked} />}
       <div className="proofread-review-foot">
         {blocked.length > 0 && !none && (
           <div className="proofread-review-fnote">

@@ -638,6 +638,12 @@ export function startProofread({
   docId?: string;
 }) {
   if (!host) return;
+  // The shortcut sends the writing: never from a dialog's own field.
+  if (
+    whole === undefined &&
+    document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
+  )
+    return;
   if (!aiState().key) {
     host.openAiSettings();
     return;
@@ -1021,6 +1027,17 @@ export function ProofreadLayer({
         const end = scroller.getBoundingClientRect().bottom;
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
+      // Comment cards in the same column, looked up only for a review card.
+      let comments: { top: number; bottom: number }[] | undefined;
+      const commentCards = () =>
+        [
+          ...(el.parentElement?.querySelectorAll(
+            ".comment-margin > .comment-card",
+          ) ?? []),
+        ].map((c) => {
+          const r = c.getBoundingClientRect();
+          return { top: r.top - origin, bottom: r.bottom - origin };
+        });
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
@@ -1049,7 +1066,14 @@ export function ProofreadLayer({
                   ),
                 )
               : bottom + 6;
-        const at = Math.max(wanted, below + 8);
+        let at = Math.max(wanted, below + 8);
+        // A pinned review card shares the margin with comment cards: where
+        // one would come under it, it stops above it and scrolls away with
+        // it, and pins again once the comment has gone by.
+        if (places.wide && item.classList.contains("review"))
+          for (const c of (comments ??= commentCards()))
+            if (c.top < at + height && c.bottom > at)
+              at = Math.min(at, c.top - height - 8);
         item.style.top = `${at}px`;
         below = at + height;
       }

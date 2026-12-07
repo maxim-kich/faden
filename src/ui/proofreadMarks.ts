@@ -6,7 +6,15 @@
 import type { Editor } from "@tiptap/react";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { diffChars, diffWordsWithSpace } from "diff";
+import { diffArrays, diffWordsWithSpace } from "diff";
+
+const segmenter =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+/** The characters of `text` as a writer sees them. */
+const graphemes = (text: string) =>
+  segmenter ? [...segmenter.segment(text)].map((g) => g.segment) : [...text];
 
 /** One suggestion as drawn, in the editor's own positions. */
 export type DiffMark = {
@@ -57,7 +65,17 @@ export function partsOf(original: string, replacement: string): Part[] {
   const words =
     bare(original) !== bare(replacement) &&
     (/\s/.test(original.trim()) || /\s/.test(replacement.trim()));
-  const raw = (words ? diffWordsWithSpace : diffChars)(original, replacement);
+  // By whole characters as a writer sees them: a letter and its accent
+  // stay together.
+  const raw = words
+    ? diffWordsWithSpace(original, replacement).map((c) => ({
+        ...c,
+        value: c.value,
+      }))
+    : diffArrays(graphemes(original), graphemes(replacement)).map((c) => ({
+        ...c,
+        value: c.value.join(""),
+      }));
   let parts: Part[] = raw.map((c) => ({
     kind: c.added ? "ins" : c.removed ? "del" : "same",
     text: c.value,
@@ -65,7 +83,7 @@ export function partsOf(original: string, replacement: string): Part[] {
   if (!words)
     parts = parts.flatMap((p, i) =>
       p.kind === "same" &&
-      [...p.text].length === 1 &&
+      graphemes(p.text).length === 1 &&
       changed(parts[i - 1]) &&
       changed(parts[i + 1])
         ? [
@@ -127,7 +145,8 @@ export function insertedElement(
   el.dataset.suggestion = mark.id;
   el.dataset.reads = mark.replacement;
   el.setAttribute("aria-hidden", "true");
-  el.append(...signedNodes(text));
+  if (blank(text)) el.append(...signedNodes(text));
+  else el.textContent = text;
   return el;
 }
 

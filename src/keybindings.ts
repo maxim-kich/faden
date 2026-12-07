@@ -133,7 +133,6 @@ export const COMMANDS: CommandInfo[] = [
     id: "proofread",
     label: "Proofread",
     group: "Writing",
-    description: "The selection, or else the page.",
     // Free in browsers and in the editor on a Mac, Windows and Linux;
     // ⌘⇧P opens a private window in Firefox, ⌘P prints.
     defaults: same("mod+alt+p"),
@@ -322,7 +321,8 @@ const CODE_KEYS: Record<string, string> = {
 type KeyEventLike = Pick<
   KeyboardEvent,
   "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
->;
+> &
+  Partial<Pick<KeyboardEvent, "getModifierState">>;
 
 /**
  * The key of a key press, the same way for recording and for matching:
@@ -374,8 +374,31 @@ export function matchesBinding(
 ): boolean {
   if (!binding) return false;
   const pressed = bindingFromEvent(event, mac);
-  return !!pressed && pressed === normalizeBinding(binding);
+  return (
+    !!pressed &&
+    pressed === normalizeBinding(binding) &&
+    !typedWithAltGr(event, pressed.split("+").pop()!, mac)
+  );
 }
+
+/**
+ * Whether a key press typed a character through AltGr rather than asked
+ * for a shortcut: outside a Mac, AltGr reaches the page as Ctrl+Alt, and
+ * the writer is typing (ö with AltGr+P on US-International, µ with AltGr+M
+ * on a German keyboard). A shortcut must never take that keystroke. The
+ * browser says so when it can (AltGraph); else a character other than the
+ * binding's own key gives it away, if it is from the Latin and Latin-1
+ * range (below Greek): a letter of another alphabet is the shortcut, by
+ * position (Ctrl+Alt+з on a Russian layout).
+ */
+const typedWithAltGr = (event: KeyEventLike, key: string, mac: boolean) =>
+  !!event.getModifierState?.("AltGraph") ||
+  (!mac &&
+    event.ctrlKey &&
+    event.altKey &&
+    event.key.length === 1 &&
+    event.key.toLowerCase() !== key &&
+    event.key < "\u0370");
 
 const MAC_SYMBOLS: Record<Modifier, string> = {
   mod: "⌘",

@@ -380,19 +380,14 @@
 
   /* The review card beside the text: a column whose head and foot stay,
      with the list scrolling between them, no taller than the view. */
+  /* The kinds' colours: each hue mixed with the theme's own text colour,
+     so they follow its light, dark and the writer's own appearance. */
   :root {
-    --k-spelling: #a8742a;
-    --k-grammar: #4a76a6;
-    --k-punctuation: #8662a6;
-    --k-typo: #7b877e;
-    --k-formatting: #2f8582;
-  }
-  .dark {
-    --k-spelling: #d6a75e;
-    --k-grammar: #8db0d8;
-    --k-punctuation: #b9a0d4;
-    --k-typo: #9aa69c;
-    --k-formatting: #79c2bd;
+    --k-spelling: color-mix(in oklab, #c08a35 68%, var(--foreground));
+    --k-grammar: color-mix(in oklab, #5a86b6 68%, var(--foreground));
+    --k-punctuation: color-mix(in oklab, #9672b6 68%, var(--foreground));
+    --k-typo: var(--muted-foreground);
+    --k-formatting: color-mix(in oklab, #3a9592 68%, var(--foreground));
   }
   .proofread-item.review {
     display: flex;
@@ -547,6 +542,7 @@
     font-size: 13.5px;
   }
   .proofread-kindline {
+    order: -1;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -638,6 +634,9 @@
   .proofread-review-explain {
     margin: 4px 0;
     padding: 0 4px;
+  }
+  .proofread-review-explain-row > .proofread-review-explain > pre {
+    max-height: 160px;
   }
   .proofread-review-explain > pre {
     max-height: 220px;
@@ -739,9 +738,9 @@
     .proofread-line {
       background: Highlight;
     }
-    .proofread-del.current,
+    .proofread-mark.current,
+    .proofread-mark.pointed,
     .proofread-ins.current,
-    .proofread-del.pointed,
     .proofread-ins.pointed,
     .proofread-review-list > li.current {
       outline: 2px solid Highlight;

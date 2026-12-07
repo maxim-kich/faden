@@ -124,6 +124,44 @@ test("a key press gives the same binding to record and to match", () => {
   assert.ok(!matchesBinding(ctrlF, null, false));
 });
 
+test("a character typed with AltGr never fires a shortcut", () => {
+  const altGr = (key, code, extra = {}) =>
+    press(key, code, { ctrlKey: true, altKey: true, ...extra });
+  const withAltGraph = (event) => ({
+    ...event,
+    getModifierState: (k) => k === "AltGraph",
+  });
+  // US-International on Windows: AltGr+P types ö.
+  assert.ok(!matchesBinding(altGr("ö", "KeyP"), "mod+alt+p", false));
+  assert.ok(
+    !matchesBinding(withAltGraph(altGr("ö", "KeyP")), "mod+alt+p", false),
+  );
+  // German: AltGr+M types µ; AltGr+Q types @, even when the browser says
+  // AltGraph only.
+  assert.ok(!matchesBinding(altGr("µ", "KeyM"), "mod+alt+m", false));
+  assert.ok(
+    !matchesBinding(withAltGraph(altGr("@", "KeyQ")), "mod+alt+q", false),
+  );
+  // Polish programmer: AltGr+O types ó, AltGr+L types ł.
+  assert.ok(!matchesBinding(altGr("ó", "KeyO"), "mod+alt+o", false));
+  assert.ok(!matchesBinding(altGr("ł", "KeyL"), "mod+alt+l", false));
+  // The real shortcut still works: Ctrl+Alt+P on Windows and Linux, ⌘⌥P on
+  // a Mac (⌥P alone types π and is no shortcut), and Ctrl+Alt+з on a
+  // Russian layout, by the key's position.
+  assert.ok(matchesBinding(altGr("p", "KeyP"), "mod+alt+p", false));
+  assert.ok(
+    matchesBinding(
+      press("π", "KeyP", { metaKey: true, altKey: true }),
+      "mod+alt+p",
+      true,
+    ),
+  );
+  assert.ok(
+    !matchesBinding(press("π", "KeyP", { altKey: true }), "mod+alt+p", true),
+  );
+  assert.ok(matchesBinding(altGr("з", "KeyP"), "mod+alt+p", false));
+});
+
 test("defaults differ only where a Mac needs it", () => {
   const macKeys = resolveKeybindings(undefined, true);
   const other = resolveKeybindings(undefined, false);

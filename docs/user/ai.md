@@ -94,6 +94,9 @@ export stay as you wrote them until you accept.
   card marks it in the text, and pointing at one in the text marks it in
   the card. The card stays in view while you scroll, its list scrolling
   inside it, with **Accept all** and **Reject all** always at its foot.
+- **From the keyboard**: Tab reaches the card; the up and down arrows go
+  between its suggestions, Enter opens one, and Escape goes back to your
+  text.
 - **Hide for now** (–) folds the card to a small tab that says how many
   suggestions wait; the marks stay in the text. Click the tab to open the
   card again. Reloading Faden drops the suggestions, as before.

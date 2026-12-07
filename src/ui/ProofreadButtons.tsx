@@ -2,6 +2,7 @@
 // from the first load. The button beside a selection loads with the first
 // selection (ProofreadSelection.tsx), the rest on first use (proofreadHub.ts).
 import { useEffect, useState, type ComponentProps } from "react";
+import { createLucideIcon } from "lucide-react";
 import {
   LOAD_FAILED,
   OFFLINE,
@@ -11,8 +12,8 @@ import {
   useOnline,
   useProofreading,
 } from "./proofreadHub";
-import { createLucideIcon } from "lucide-react";
 import { Tool } from "./Tool";
+import { useShortcutLabel, withShortcut } from "../useKeybindings";
 
 /** Proofreading's icon: a line of text, a wavy slip mark and a tick,
  *  drawn on the app's 24-unit grid. Its moving form, for a proofread that
@@ -26,7 +27,6 @@ export const ProofreadIcon = createLucideIcon("proofread", [
     },
   ],
 ]);
-import { useShortcutLabel, withShortcut } from "../useKeybindings";
 
 /**
  * The formatting bar's button: proofreads the whole page. Always shown;
