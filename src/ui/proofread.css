@@ -453,7 +453,7 @@
   .proofread-row.marked .proofread-row-main {
     background: color-mix(in srgb, var(--foreground) 5%, transparent);
   }
-  .proofread-row-main .proofread-word {
+  .proofread-row:not(.current) .proofread-row-main .proofread-word {
     flex: 1;
     min-width: 0;
     overflow: hidden;

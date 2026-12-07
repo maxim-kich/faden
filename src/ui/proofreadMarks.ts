@@ -13,7 +13,7 @@ const segmenter =
     ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
     : null;
 /** The characters of `text` as a writer sees them. */
-const graphemes = (text: string) =>
+export const graphemes = (text: string) =>
   segmenter ? [...segmenter.segment(text)].map((g) => g.segment) : [...text];
 
 /** One suggestion as drawn, in the editor's own positions. */
@@ -68,10 +68,7 @@ export function partsOf(original: string, replacement: string): Part[] {
   // By whole characters as a writer sees them: a letter and its accent
   // stay together.
   const raw = words
-    ? diffWordsWithSpace(original, replacement).map((c) => ({
-        ...c,
-        value: c.value,
-      }))
+    ? diffWordsWithSpace(original, replacement)
     : diffArrays(graphemes(original), graphemes(replacement)).map((c) => ({
         ...c,
         value: c.value.join(""),

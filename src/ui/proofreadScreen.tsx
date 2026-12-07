@@ -856,6 +856,8 @@ function placeOf(
 /** Room the items take to the right of the text: the line and the column
  *  of the selection buttons, the item, and a little space after it. */
 const ITEM_ROOM = 272;
+/** The least height a review card is made, to fit beside comment cards. */
+const MIN_CARD = 180;
 /** While the writer types, places are read again at most this often. */
 const MEASURE_MS = 150;
 
@@ -1067,18 +1069,65 @@ export function ProofreadLayer({
                 )
               : bottom + 6;
         let at = Math.max(wanted, below + 8);
-        // A pinned review card shares the margin with comment cards: where
-        // one would come under it, it stops above it and scrolls away with
-        // it, and pins again once the comment has gone by.
-        if (places.wide && item.classList.contains("review"))
-          for (const c of (comments ??= commentCards()))
-            if (c.top < at + height && c.bottom > at)
-              at = Math.min(at, c.top - height - 8);
+        // A pinned review card shares the margin with comment cards. It
+        // must always be there to use, so it never leaves the view and
+        // never goes above its own text: where comment cards are at its
+        // place, it takes the nearest clear place in view, above or below
+        // them, made shorter (its list scrolls) if that is what fits; with
+        // no clear place in view at all, it keeps its own and lies over
+        // them.
+        if (places.wide && item.classList.contains("review")) {
+          item.style.maxHeight = "";
+          const cards = (comments ??= commentCards());
+          const clear = (y: number, h: number) =>
+            cards.every((c) => c.bottom <= y || c.top >= y + h);
+          if (!clear(at, height)) {
+            const floor = Math.max(top, viewTop);
+            const end = scroller.getBoundingClientRect().bottom - origin - 8;
+            const choices = cards
+              .flatMap((c) => [c.top - height - 8, c.bottom + 8])
+              .filter(
+                (y) => y >= floor && y + height <= end && clear(y, height),
+              )
+              .sort((p, q) => Math.abs(p - at) - Math.abs(q - at));
+            if (choices.length) at = choices[0];
+            else {
+              // Shorter, in the largest free stretch of the view: from its
+              // top, or below a comment.
+              const room = (y: number) =>
+                Math.min(
+                  end,
+                  ...cards.filter((c) => c.top >= y).map((c) => c.top - 8),
+                ) - y;
+              const below = [floor, ...cards.map((c) => c.bottom + 8)]
+                .filter(
+                  (y) =>
+                    y >= floor && room(y) >= MIN_CARD && clear(y, MIN_CARD),
+                )
+                .sort((p, q) => room(q) - room(p))[0];
+              if (below !== undefined) {
+                at = below;
+                item.style.maxHeight = `${room(below)}px`;
+              }
+            }
+          }
+        }
         item.style.top = `${at}px`;
-        below = at + height;
+        below =
+          at + Math.min(height, parseFloat(item.style.maxHeight) || height);
       }
     };
     position();
+    // Comment cards that move (opened, answered, resolved) move the review
+    // card's clear place with them.
+    const margin = el.parentElement?.querySelector(".comment-margin");
+    const moved = margin && new MutationObserver(() => position());
+    moved?.observe(margin!, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
     // While the page scrolls the items keep their place on screen at once,
     // not gliding after it, so a button under the pointer stays there.
     let still = 0;
@@ -1091,6 +1140,7 @@ export function ProofreadLayer({
     scroller.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       clearTimeout(still);
+      moved?.disconnect();
       scroller.removeEventListener("scroll", scrolled);
     };
   });

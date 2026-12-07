@@ -385,20 +385,24 @@ export function matchesBinding(
  * Whether a key press typed a character through AltGr rather than asked
  * for a shortcut: outside a Mac, AltGr reaches the page as Ctrl+Alt, and
  * the writer is typing (ö with AltGr+P on US-International, µ with AltGr+M
- * on a German keyboard). A shortcut must never take that keystroke. The
- * browser says so when it can (AltGraph); else a character other than the
- * binding's own key gives it away, if it is from the Latin and Latin-1
- * range (below Greek): a letter of another alphabet is the shortcut, by
- * position (Ctrl+Alt+з on a Russian layout).
+ * on a German keyboard). A shortcut must never take that keystroke. Only
+ * Ctrl+Alt outside a Mac can be AltGr (on a Mac, ⌘ is held and nothing is
+ * typed, whatever Firefox says of Option). The browser says so when it
+ * can (AltGraph); else a character gives it away that isn't the binding's
+ * own key, from the Latin and Latin-1 range below Greek: not a letter of
+ * another alphabet (Ctrl+Alt+з on a Russian layout is the shortcut, by
+ * position), a space, or a sign Shift typed (Ctrl+Alt+Shift+1 types !).
  */
 const typedWithAltGr = (event: KeyEventLike, key: string, mac: boolean) =>
-  !!event.getModifierState?.("AltGraph") ||
-  (!mac &&
-    event.ctrlKey &&
-    event.altKey &&
-    event.key.length === 1 &&
-    event.key.toLowerCase() !== key &&
-    event.key < "\u0370");
+  !mac &&
+  event.ctrlKey &&
+  event.altKey &&
+  (!!event.getModifierState?.("AltGraph") ||
+    (event.key.length === 1 &&
+      event.key.trim() !== "" &&
+      event.key.toLowerCase() !== key &&
+      event.key < "\u0370" &&
+      !(event.shiftKey && event.key < "\u0080")));
 
 const MAC_SYMBOLS: Record<Modifier, string> = {
   mod: "⌘",

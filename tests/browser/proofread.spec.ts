@@ -2100,6 +2100,18 @@ test("a suggestion that can't be made here says why, in text to read or copy tha
   await expect(
     card(page).locator(".proofread-review-explain pre"),
   ).toContainText("plan* → plan**");
+  // It opens in view, its text focused; Escape closes it and goes back to
+  // the "Why?" that opened it.
+  await expect(
+    card(page).locator(".proofread-review-explain pre"),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(card(page).locator(".proofread-review-explain")).toHaveCount(0);
+  await expect(
+    card(page)
+      .locator(".proofread-review-foot")
+      .getByRole("button", { name: "Why?" }),
+  ).toBeFocused();
 });
 
 test("the shortcut proofreads the selection, or else the whole page, in both views", async ({
@@ -2299,6 +2311,9 @@ test("from the keyboard, the rows are one stop, the arrows go between them, and 
   await page.keyboard.press("ArrowDown");
   const second = card(page).locator("li").nth(1).locator(".proofread-row-main");
   await expect(second).toBeFocused();
+  // Tab comes back to the row the arrows are on.
+  await expect(second).toHaveAttribute("tabindex", "0");
+  await expect(current).toHaveAttribute("tabindex", "-1");
   await page.keyboard.press("Enter");
   await expect(card(page).locator("li").nth(1)).toHaveClass(/current/);
   await expect(card(page)).toContainText("2 of 3 suggestions");
@@ -2324,36 +2339,104 @@ test("the shortcut does nothing from a dialog's field", async ({ page }) => {
 test.describe("with comments beside it", () => {
   test.use({ flags: "comments" });
 
-  test("the pinned review card makes way for a comment card in the margin", async ({
+  async function comment(page: Page, words: string, note: string) {
+    await select(page, words);
+    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill(note);
+    await field.press("ControlOrMeta+Enter");
+    await expect(field).toHaveCount(0);
+  }
+  const lines = (n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) => `Line ${i + 1} has teh slip in it.`,
+    ).join("\n\n");
+  /** The review card is there to use, and no comment card lies under it. */
+  async function shared(page: Page, overlapAllowed = false) {
+    await expect(
+      card(page).getByRole("button", { name: "Accept all" }),
+    ).toBeInViewport();
+    if (overlapAllowed) return;
+    await expect
+      .poll(async () => {
+        const a = (await card(page).boundingBox())!;
+        for (const c of await page
+          .locator(".comment-margin > .comment-card")
+          .all()) {
+          const b = await c.boundingBox();
+          if (b && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1)
+            return false;
+        }
+        return true;
+      })
+      .toBe(true);
+  }
+
+  test("the review card keeps clear of a comment at the end of the page as it scrolls by", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1400, height: 700 });
     await fakeModel(page);
     await start(page);
-    const lines = Array.from(
-      { length: 30 },
-      (_, i) => `Line ${i + 1} has teh slip in it.`,
-    ).join("\n\n");
-    await writeMarkdown(page, `${lines}\n\nA quiet last line to remark on.\n`);
-    await select(page, "quiet last line");
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill("Note.");
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
+    await writeMarkdown(
+      page,
+      `${lines(30)}\n\nA quiet last line to remark on.\n`,
+    );
+    await comment(page, "quiet last line", "Note.");
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 30 suggestions");
-    const comment = page.locator(".comment-margin > .comment-card").first();
     const scroller = page.locator(".document-scroll");
-    const clear = async () => {
-      const a = (await card(page).boundingBox())!;
-      const b = (await comment.boundingBox())!;
-      return a.y + a.height <= b.y + 1 || b.y + b.height <= a.y + 1;
-    };
-    // At the top, and as the page scrolls the comment up past it.
     for (const to of [0, 1000, 1400, 1800, 99999]) {
       await scroller.evaluate((el, to) => el.scrollTo(0, to), to);
-      await expect.poll(clear).toBe(true);
+      await shared(page);
     }
+  });
+
+  test("with a comment on the first paragraph, at the top of the page, the review card is there and clear of it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await fakeModel(page);
+    await start(page);
+    await writeMarkdown(page, `${lines(12)}\n`);
+    await comment(page, "Line 1 has", "First.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 12 suggestions");
+    await shared(page);
+  });
+
+  test("with two comments close together, the review card is there and clear of both", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await fakeModel(page);
+    await start(page);
+    await writeMarkdown(page, `${lines(12)}\n`);
+    await comment(page, "Line 1 has", "First.");
+    await comment(page, "Line 2 has", "Second.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 12 suggestions");
+    await shared(page);
+  });
+
+  test("beside a comment taller than the view, the review card stays in view to use", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 520 });
+    await fakeModel(page);
+    await start(page);
+    await writeMarkdown(page, `${lines(12)}\n`);
+    await comment(
+      page,
+      "Line 1 has",
+      Array.from({ length: 40 }, () => "A long thought about this line.").join(
+        " ",
+      ),
+    );
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 12 suggestions");
+    // No clear place in view: it lies over the comment rather than leave.
+    await shared(page, true);
   });
 });

@@ -33,6 +33,7 @@ import {
   hideDiff,
   INVISIBLE,
   blank as blankText,
+  graphemes,
   partsOf,
   showDiff,
   withSigns,
@@ -654,7 +655,7 @@ function signed(text: string) {
  *  so its one line always shows the change itself. */
 const CONTEXT = 8;
 const shortened = (text: string, where: "start" | "middle" | "end") => {
-  const chars = [...text];
+  const chars = graphemes(text);
   if (where === "start" && chars.length > CONTEXT)
     return `…${chars.slice(-CONTEXT).join("")}`;
   if (where === "end" && chars.length > CONTEXT)
@@ -702,14 +703,23 @@ function Letters({ s, compact }: { s: Suggestion; compact?: boolean }) {
 }
 
 /** A kind's coloured dot, with its name for whoever can't see the colour. */
-function Dot({ kind }: { kind: { word: string; dot: string } }) {
-  return (
+function Dot({
+  kind,
+  named = true,
+}: {
+  kind: { word: string; dot: string };
+  /** False beside the kind's name in words, which says it already. */
+  named?: boolean;
+}) {
+  return named ? (
     <span
       className={cn("proofread-dot", kind.dot)}
       role="img"
       aria-label={kind.word}
       title={kind.word}
     />
+  ) : (
+    <span className={cn("proofread-dot", kind.dot)} aria-hidden />
   );
 }
 
@@ -741,6 +751,16 @@ export function ReviewCard({
   const blocked = list.filter(blockedOf);
   // The explanation open: one suggestion's, or all of them ("all").
   const [why, setWhy] = useState<string | null>(null);
+  // An explanation for all of them opens at the list's top: shown, and
+  // its text focused.
+  useEffect(() => {
+    if (why !== "all") return;
+    const ul = listRef.current;
+    if (ul) ul.scrollTop = 0;
+    ul?.querySelector<HTMLElement>(".proofread-review-explain pre")?.focus();
+  }, [why]);
+  // The row the arrow keys are on: the one Tab comes back to.
+  const [roving, setRoving] = useState<string | null>(null);
   const none = list.length > 0 && blocked.length === list.length;
   const stale = r?.readyStale ?? 0;
   const step = (delta: number) => {
@@ -816,8 +836,14 @@ export function ReviewCard({
         if (event.key !== "Escape") return;
         event.preventDefault();
         event.stopPropagation();
-        if (why) setWhy(null);
-        else focusWriting();
+        if (why) {
+          // Back to the "Why?" that opened it.
+          const opener = card.current?.querySelector<HTMLElement>(
+            '.proofread-review-whybutton[aria-expanded="true"]',
+          );
+          setWhy(null);
+          opener?.focus();
+        } else focusWriting();
       }}
     >
       <div className="proofread-review-head">
@@ -903,6 +929,17 @@ export function ReviewCard({
           ];
           const at = mains.indexOf(document.activeElement as HTMLElement);
           if (at < 0) return;
+          const next =
+            mains[
+              Math.max(
+                0,
+                Math.min(
+                  mains.length - 1,
+                  at + (event.key === "ArrowDown" ? 1 : -1),
+                ),
+              )
+            ];
+          setRoving(next?.closest("li")?.dataset.id ?? null);
           event.preventDefault();
           mains[
             Math.max(
@@ -947,7 +984,12 @@ export function ReviewCard({
                   stuck ? " (can’t be made in this view)" : ""
                 }`}
                 className="proofread-row-main"
-                tabIndex={isCurrent ? 0 : -1}
+                tabIndex={
+                  (list.some((x) => x.id === roving) ? roving : current?.id) ===
+                  s.id
+                    ? 0
+                    : -1
+                }
                 onClick={() => walkTo(job, s)}
               >
                 {!isCurrent && <Dot kind={kind} />}
@@ -963,7 +1005,7 @@ export function ReviewCard({
               {isCurrent && (
                 <>
                   <span className="proofread-kindline">
-                    <Dot kind={kind} />
+                    <Dot kind={kind} named={false} />
                     {kind.word}
                   </span>
                   <span className="proofread-review-why">

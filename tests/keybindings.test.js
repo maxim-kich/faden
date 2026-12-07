@@ -162,6 +162,39 @@ test("a character typed with AltGr never fires a shortcut", () => {
   assert.ok(matchesBinding(altGr("з", "KeyP"), "mod+alt+p", false));
 });
 
+test("on a Mac every ⌥ shortcut works, even when the browser reports AltGraph", () => {
+  // Firefox on a Mac may say AltGraph while Option is held.
+  const firefoxMac = (key, code, mods) => ({
+    ...press(key, code, mods),
+    getModifierState: (k) => k === "AltGraph",
+  });
+  const cmdOpt = { metaKey: true, altKey: true };
+  for (const [binding, key, code, mods] of [
+    ["mod+alt+p", "π", "KeyP", cmdOpt],
+    ["mod+alt+m", "µ", "KeyM", cmdOpt],
+    ["mod+alt+f", "ƒ", "KeyF", cmdOpt],
+    ["mod+alt+shift+h", "Ó", "KeyH", { ...cmdOpt, shiftKey: true }],
+    ["mod+alt+1", "¡", "Digit1", cmdOpt],
+    ["mod+alt+c", "ç", "KeyC", cmdOpt],
+    ["alt+arrowleft", "ArrowLeft", "ArrowLeft", { altKey: true }],
+  ])
+    assert.ok(
+      matchesBinding(firefoxMac(key, code, mods), binding, true),
+      binding,
+    );
+});
+
+test("what the Keybindings setting records outside a Mac also fires", () => {
+  const ctrlAlt = (key, code, extra = {}) =>
+    press(key, code, { ctrlKey: true, altKey: true, ...extra });
+  const space = ctrlAlt(" ", "Space");
+  assert.equal(bindingFromEvent(space, false), "mod+alt+space");
+  assert.ok(matchesBinding(space, "mod+alt+space", false));
+  const shiftOne = ctrlAlt("!", "Digit1", { shiftKey: true });
+  assert.equal(bindingFromEvent(shiftOne, false), "mod+alt+shift+1");
+  assert.ok(matchesBinding(shiftOne, "mod+alt+shift+1", false));
+});
+
 test("defaults differ only where a Mac needs it", () => {
   const macKeys = resolveKeybindings(undefined, true);
   const other = resolveKeybindings(undefined, false);
