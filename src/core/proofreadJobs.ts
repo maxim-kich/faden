@@ -9,7 +9,9 @@
 import { AiError, aiErrorText, type AiEdits, type AiProvider } from "./ai";
 import {
   proofread as proofreadText,
+  isProtected,
   proofreadBlocks,
+  protectedRanges,
   wholeWords,
   type ProofreadEdit,
   type ProofreadResult,
@@ -111,6 +113,10 @@ const wordAt = (text: string, at: number) =>
 const edgesOf = (text: string, s: TextRange) =>
   `${wordAt(text, s.from - 1) ? 1 : 0}${wordAt(text, s.to) ? 1 : 0}`;
 
+/** Whether `range` lies within `outer`. */
+const inside = (range: TextRange, outer: TextRange) =>
+  range.from >= outer.from && range.to <= outer.to;
+
 type Running = {
   controller: AbortController;
   /** The Markdown as it was asked about. */
@@ -149,7 +155,8 @@ export function createProofreads({
   };
 
   /** Why a proofread of `range` (null: the whole document) can't start
-   *  now, or null when it can. Changes nothing, so a screen may ask it
+   *  now, or null when it can. A selection counts as widened to whole
+   *  words, as `start` widens it. Changes nothing, so a screen may ask it
    *  while drawing; `markdown` is the document now, whose edits `edited`
    *  has had. */
   function check(
@@ -162,6 +169,7 @@ export function createProofreads({
       kind,
       reason: REFUSAL_TEXT[kind],
     });
+    if (range) range = wholeWords(markdown, range);
     const doc = docs.get(docId);
     if (doc) {
       const jobs = [...doc.jobs.values()];
@@ -202,8 +210,8 @@ export function createProofreads({
   }):
     { ok: true; job: ProofreadJob } | { ok: false; refusal: ProofreadRefusal } {
     edited(docId, markdown);
-    if (range) range = wholeWords(markdown, range);
     const refusal = check(docId, markdown, range, { hasKey, online });
+    if (range) range = wholeWords(markdown, range);
     if (refusal) return { ok: false, refusal };
     let doc = docs.get(docId);
     if (!doc) {
@@ -274,6 +282,7 @@ export function createProofreads({
     // The answer is about the text as it was asked: carry each edit over
     // every change since, and keep it only if its words are untouched.
     const waiting = [...doc.suggestions.values()];
+    const protect = protectedRanges(doc.markdown);
     const found: Suggestion[] = [];
     for (const edit of result.edits) {
       let range: TextRange | null = edit;
@@ -285,6 +294,8 @@ export function createProofreads({
         !range ||
         doc.markdown.slice(range.from, range.to) !== edit.original ||
         edgesOf(doc.markdown, range) !== edgesOf(state.asked, edit) ||
+        !inside(range, job.range) ||
+        isProtected(range, protect) ||
         waiting.some((s) => overlaps(s, range!))
       )
         continue;
@@ -353,11 +364,7 @@ export function createProofreads({
   function edited(docId: string, markdown: string) {
     const doc = docs.get(docId);
     if (!doc || doc.markdown === markdown) return;
-    const keep = [
-      ...doc.suggestions.values(),
-      ...[...doc.jobs.values()].map((j) => j.range),
-    ];
-    move(doc, changesBetween(doc.markdown, markdown, keep), markdown);
+    move(doc, changesBetween(doc.markdown, markdown), markdown);
     forget(docId);
     emit({ type: "changed", docId });
   }
@@ -378,12 +385,19 @@ export function createProofreads({
         : (mapGrowing(changes, job.range) ?? { from: at, to: at });
       update(job, { range });
     }
+    // Text that became code, a link's address and the like is never
+    // edited, even by a suggestion made before it did.
+    const protect = doc.suggestions.size ? protectedRanges(markdown) : [];
     for (const s of doc.suggestions.values()) {
       const range = mapExact(changes, s);
+      const job = doc.jobs.get(s.jobId);
       if (
         range &&
         markdown.slice(range.from, range.to) === s.original &&
-        edgesOf(markdown, range) === edgesOf(before, s)
+        edgesOf(markdown, range) === edgesOf(before, s) &&
+        !!job &&
+        inside(range, job.range) &&
+        !isProtected(range, protect)
       )
         doc.suggestions.set(s.id, { ...s, ...range });
       else doc.suggestions.delete(s.id);
@@ -417,11 +431,13 @@ export function createProofreads({
     if (!chosen.length) return null;
     const applied: Suggestion[] = [];
     const changes: TextChange[] = [];
+    const protect = protectedRanges(doc.markdown);
     for (const s of chosen) {
       doc.suggestions.delete(s.id);
       const last = changes[changes.length - 1];
       if (
         doc.markdown.slice(s.from, s.to) !== s.original ||
+        isProtected(s, protect) ||
         (last && last.to > s.from)
       )
         continue;

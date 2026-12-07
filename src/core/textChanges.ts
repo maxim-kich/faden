@@ -15,18 +15,17 @@ export type TextRange = { from: number; to: number };
 /** Edits this far apart or more are compared as one change, which costs
  *  little to compute and only makes more stretches go stale. */
 const MAX_EDIT = 2000;
+/** Changes with fewer unchanged characters than this between them are
+ *  taken as one. */
+const JOIN_GAP = 40;
 
 /**
  * The changes that turn `before` into `after`: sorted, not overlapping,
  * positions in `before`. Where a change could sit in more than one place
- * (typing "s" next to another "s"), it is put where it touches none of
- * `keep` inside, so a word typed beside a stretch doesn't spoil it.
+ * (an "s" typed next to another "s" could be either), it covers every
+ * place it could be, so whatever it might have touched counts as touched.
  */
-export function changesBetween(
-  before: string,
-  after: string,
-  keep: readonly TextRange[] = [],
-): TextChange[] {
+export function changesBetween(before: string, after: string): TextChange[] {
   if (before === after) return [];
   const most = Math.min(before.length, after.length);
   let start = 0;
@@ -39,70 +38,87 @@ export function changesBetween(
     end++;
   const oldTo = before.length - end;
   const newTo = after.length - end;
-  if (start === oldTo || start === newTo)
-    return [slid(before, after, start, oldTo, newTo, keep)];
-  const parts = diffChars(
-    before.slice(start, oldTo),
-    after.slice(start, newTo),
-    {
-      maxEditLength: MAX_EDIT,
-    },
-  );
-  if (!parts)
-    return [{ from: start, to: oldTo, insert: after.slice(start, newTo) }];
-  const changes: TextChange[] = [];
-  let at = start;
-  for (const part of parts) {
-    if (!part.added && !part.removed) {
-      at += part.value.length;
-      continue;
+  // Each change with its place in both texts.
+  let spans: Span[] = [];
+  const parts =
+    start < oldTo && start < newTo
+      ? diffChars(before.slice(start, oldTo), after.slice(start, newTo), {
+          maxEditLength: MAX_EDIT,
+        })
+      : null;
+  if (!parts) spans = [{ from: start, to: oldTo, newFrom: start, newTo }];
+  else {
+    let at = start;
+    let atNew = start;
+    for (const part of parts) {
+      const n = part.value.length;
+      if (!part.added && !part.removed) {
+        at += n;
+        atNew += n;
+        continue;
+      }
+      // Changes with little unchanged text between them are one: "b " →
+      // "c c" is one edit, not "b" → "c" with the space kept and a "c"
+      // typed after it. Only far-apart changes (Replace in all files)
+      // stay apart.
+      const last = spans[spans.length - 1];
+      if (last && at - last.to < JOIN_GAP) {
+        last.to = at;
+        last.newTo = atNew;
+      }
+      const span =
+        last && last.to === at && last.newTo === atNew
+          ? last
+          : { from: at, to: at, newFrom: atNew, newTo: atNew };
+      if (span !== last) spans.push(span);
+      if (part.removed) {
+        span.to += n;
+        at += n;
+      } else {
+        span.newTo += n;
+        atNew += n;
+      }
     }
-    const last = changes[changes.length - 1];
-    const change =
-      last && last.to === at ? last : { from: at, to: at, insert: "" };
-    if (change !== last) changes.push(change);
-    if (part.removed) {
-      change.to += part.value.length;
-      at += part.value.length;
-    } else change.insert += part.value;
   }
-  return changes;
+  // Widen each pure insertion or deletion over the run it could slide
+  // along, then join any that now meet.
+  const joined: Span[] = [];
+  for (const span of spans.map((x) => widened(before, after, x))) {
+    const last = joined[joined.length - 1];
+    if (last && span.from <= last.to) {
+      last.to = Math.max(last.to, span.to);
+      last.newTo = Math.max(last.newTo, span.newTo);
+    } else joined.push({ ...span });
+  }
+  return joined.map((x) => ({
+    from: x.from,
+    to: x.to,
+    insert: after.slice(x.newFrom, x.newTo),
+  }));
 }
 
-/** A pure insertion or deletion at `start`, slid along a run of repeated
- *  text to a place that spoils none of `keep`. */
-function slid(
-  before: string,
-  after: string,
-  start: number,
-  oldTo: number,
-  newTo: number,
-  keep: readonly TextRange[],
-): TextChange {
-  const removed = oldTo - start;
-  const length = Math.max(removed, newTo - start);
-  const at = (k: number): TextChange =>
-    removed
-      ? { from: k, to: k + removed, insert: "" }
-      : { from: k, to: k, insert: after.slice(k, k + length) };
-  const spoils = (c: TextChange) => keep.some((r) => touches(c, r));
-  const first = at(start);
-  if (!keep.length || !spoils(first)) return first;
-  // The same change fits anywhere from `lowest` to `start`: the text it
-  // adds or removes repeats what lies before it.
-  const longer = removed ? before : after;
-  let lowest = start;
-  while (lowest > 0 && longer[lowest - 1] === longer[lowest - 1 + length])
-    lowest--;
-  const places = [
-    lowest,
-    ...keep.flatMap((r) => [r.from, r.to, r.from - length, r.to - length]),
-  ].filter((k) => k >= lowest && k <= start);
-  for (const k of places) {
-    const change = at(k);
-    if (!spoils(change)) return change;
-  }
-  return first;
+type Span = { from: number; to: number; newFrom: number; newTo: number };
+
+/** A pure insertion or deletion stretched over every place it could sit:
+ *  where the text it adds or removes repeats what is beside it. */
+function widened(before: string, after: string, x: Span): Span {
+  const inserted = x.newTo - x.newFrom;
+  const removed = x.to - x.from;
+  if (inserted && removed) return x;
+  const text = removed ? before : after;
+  const lo = removed ? x.from : x.newFrom;
+  const hi = removed ? x.to : x.newTo;
+  let left = 0;
+  while (lo - left > 0 && text[lo - left - 1] === text[hi - left - 1]) left++;
+  let right = 0;
+  while (hi + right < text.length && text[hi + right] === text[lo + right])
+    right++;
+  return {
+    from: x.from - left,
+    to: x.to + right,
+    newFrom: x.newFrom - left,
+    newTo: x.newTo + right,
+  };
 }
 
 /** The text with `changes` (sorted, positions in `text`) made. */

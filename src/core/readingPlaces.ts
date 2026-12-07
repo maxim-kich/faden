@@ -6,6 +6,7 @@
 // blocks with the editor's.
 import { diffArrays } from "diff";
 import { OBJECT, readingText } from "../readingText";
+import { LINE_START_SYNTAX } from "./proofread";
 import type { TextChange } from "./textChanges";
 
 /** A place in the reading text: a block, and a character offset in it. */
@@ -23,7 +24,7 @@ export type PlainEdit = {
 
 // A character that would be Markdown syntax: such a change is more than
 // plain text, and the visual editor can't make it by typing.
-const SYNTAX = /[*_`\\[\]#>|~<&\n]/;
+const SYNTAX = /[*_`\\[\]#>|~<&\r\n]/;
 
 /** The reading text of `markdown` and the ways between it and the
  *  Markdown. Build it once per version of the text. */
@@ -71,12 +72,21 @@ export function readingPlaces(markdown: string) {
 
     toReading,
 
-    /** The Markdown offset of a reading place: before its character, or at
-     *  the end of the block's last one. Null for a block that isn't there. */
-    toMarkdown({ block, offset }: ReadingPlace): number | null {
+    /**
+     * The Markdown offset of a reading place. `side` 1 (a start): where
+     * the character after it begins, past any syntax before that
+     * character. `side` -1 (an end): where the character before it ends,
+     * before any syntax after it, so the end of "plan" in `**plan**` stays
+     * inside the bold. Null for a block that isn't there.
+     */
+    toMarkdown(
+      { block, offset }: ReadingPlace,
+      side: -1 | 1 = 1,
+    ): number | null {
       const b = blocks[block];
       if (!b || !b.text.length || offset < 0 || offset > b.text.length)
         return null;
+      if (side < 0 && offset > 0) return b.to[offset - 1];
       return offset < b.text.length ? b.from[offset] : b.to[offset - 1];
     },
 
@@ -93,8 +103,13 @@ export function readingPlaces(markdown: string) {
       if (!start) return null;
       const b = blocks[start.block];
       const i = start.offset;
+      // At the start of a line, "- ", "1. ", "# " or spaces would make a
+      // list, heading or code where the source view would.
+      const lineStart = (end: number) =>
+        (i === 0 || b.lineStart[i] === 1) &&
+        LINE_START_SYNTAX.test(change.insert + b.text.slice(end));
       if (change.from === change.to)
-        return b.from[i] === change.from
+        return b.from[i] === change.from && !lineStart(i)
           ? {
               block: start.block,
               from: i,
@@ -105,7 +120,12 @@ export function readingPlaces(markdown: string) {
           : null;
       let j = i;
       while (j < b.text.length && b.to[j] <= change.to) j++;
-      if (j === i || b.from[i] !== change.from || b.to[j - 1] !== change.to)
+      if (
+        j === i ||
+        b.from[i] !== change.from ||
+        b.to[j - 1] !== change.to ||
+        lineStart(j)
+      )
         return null;
       for (let k = i; k < j; k++) {
         if (
