@@ -99,12 +99,20 @@ export function protectedRanges(markdown: string): TextRange[] {
   }));
   const front = frontMatter(markdown);
   if (front) ranges.push(front);
-  // What ends a line: spaces, tabs or no-break spaces before a line break
-  // or the end (two or more make a hard line break, and one changes
-  // nothing a writer sees), and a backslash before a line break, which
-  // also makes a hard line break.
-  for (const m of markdown.matchAll(/[ \t\u00A0]+(?=\r|\n|$)|\\(?=\r|\n)/g))
-    ranges.push({ from: m.index, to: m.index + m[0].length });
+  // What ends a line: any kind of space before a line break or the end
+  // (two or more make a hard line break, and one changes nothing a writer
+  // sees), and a backslash before a line break, which also makes one.
+  // Spaces before a table cell's closing "|" change nothing either. Each
+  // run of spaces is matched once, whole, and what follows it checked
+  // here, so a long run costs no more than its length.
+  for (const m of markdown.matchAll(/[^\S\r\n]+/g)) {
+    const end = m.index + m[0].length;
+    const next = markdown[end];
+    if (next === undefined || next === "\r" || next === "\n" || next === "|")
+      ranges.push({ from: m.index, to: end });
+  }
+  for (const m of markdown.matchAll(/\\(?=\r|\n)/g))
+    ranges.push({ from: m.index, to: m.index + 1 });
   // Inline code includes its backticks.
   for (const span of code) {
     let from = span.from;
