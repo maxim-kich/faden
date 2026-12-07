@@ -239,6 +239,171 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* The review (proofreadReview.tsx). In the text, each waiting suggestion
+     as a diff: the original struck through as going, the replacement after
+     it underlined as coming, in the colors the version compare uses
+     (style.css), which Settings checks in each theme. Strike and underline
+     carry it without color too. */
+  .proofread-del {
+    border-radius: 2px;
+    color: var(--destructive);
+    background: var(--error-surface);
+    text-decoration: line-through 1.5px;
+    text-decoration-skip-ink: none;
+  }
+  .proofread-ins {
+    margin-left: 2px;
+    padding: 0 1px;
+    border-radius: 2px;
+    background: var(--accent);
+    color: var(--foreground);
+    text-decoration: underline 2px var(--accent-visible);
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: none;
+    white-space: pre-wrap;
+    cursor: default;
+    user-select: none;
+  }
+  .proofread-ins.syntax {
+    font-family: var(--font-source);
+    font-size: 0.88em;
+  }
+  /* The current suggestion of the review, and the one pointed at. */
+  .proofread-del.current,
+  .proofread-ins.current {
+    outline: 1.5px solid color-mix(in srgb, var(--foreground) 40%, transparent);
+    outline-offset: 1px;
+  }
+  .proofread-del.pointed,
+  .proofread-ins.pointed {
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
+  }
+
+  /* At a suggestion in the text: its kind, its reason, Accept, Reject. */
+  .proofread-pop {
+    position: absolute;
+    z-index: 6;
+    width: max-content;
+    max-width: min(300px, calc(100% - 8px));
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 4px 14px #2832221f;
+    font-family: var(--font-interface);
+    font-size: 12.5px;
+    line-height: 1.4;
+    pointer-events: auto;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+  }
+  .proofread-pop > p {
+    margin: 0 0 7px;
+  }
+  .proofread-pop strong {
+    margin-right: 3px;
+    font-weight: 600;
+  }
+
+  /* The review card beside the text. */
+  .proofread-item.review {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .proofread-item.review:focus {
+    outline: none;
+  }
+  .proofread-review-head {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .proofread-review-head > .proofread-text {
+    font-weight: 600;
+  }
+  .proofread-review-list {
+    max-height: min(320px, 45vh);
+    margin: 0 -4px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+  .proofread-review-list > li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: center;
+    padding: 1px 2px 1px 6px;
+    border-radius: 6px;
+  }
+  .proofread-review-list > li.current {
+    background: var(--accent);
+  }
+  .proofread-review-list > li.marked,
+  .proofread-review-list > li:hover {
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  .proofread-review-change {
+    min-width: 0;
+    padding: 3px 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .proofread-review-change del {
+    color: var(--destructive);
+    text-decoration-thickness: 1px;
+  }
+  .proofread-review-change ins {
+    text-decoration: underline 1.5px var(--accent-visible);
+    text-underline-offset: 2px;
+  }
+  .proofread-review-change ins.blank {
+    font-style: italic;
+    color: var(--muted-foreground);
+  }
+  .proofread-review-why {
+    grid-column: 1 / -1;
+    padding-bottom: 4px;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .proofread-review-note {
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .proofread-review-note.problem {
+    color: var(--destructive);
+  }
+  .proofread-item.review > .proofread-actions {
+    margin-left: 0;
+  }
+  .proofread-icon.accept:hover {
+    color: var(--accent-visible);
+  }
+  /* At the text's edge, the card takes the text's width. */
+  .proofread-layer.compact .proofread-item.review {
+    left: calc(var(--document-gutter) - 8px);
+    right: calc(var(--document-gutter) - 8px);
+    width: auto;
+  }
+  .proofread-layer.compact .proofread-review-list {
+    max-height: 30vh;
+  }
+  /* Room for a finger. */
+  @media (pointer: coarse) {
+    .proofread-pop .proofread-action,
+    .proofread-item.review .proofread-action {
+      height: 36px;
+      padding: 0 12px;
+    }
+    .proofread-item.review .proofread-icon {
+      width: 36px;
+      height: 36px;
+    }
+  }
+
   /* Room for the items, when the margin needs it: the writing slides left,
      as it does for comment cards (whose room, when it is there, is wider). */
   .document-scroll[data-proofread-room]:not([data-comment-room]) > * {
@@ -253,6 +418,13 @@
     .proofread-line {
       background: Highlight;
     }
+    .proofread-del.current,
+    .proofread-ins.current,
+    .proofread-del.pointed,
+    .proofread-ins.pointed,
+    .proofread-review-list > li.current {
+      outline: 2px solid Highlight;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .proofread-overlay {
@@ -265,6 +437,9 @@
     }
     .proofread-item {
       transition: none;
+    }
+    .proofread-pop {
+      animation: none;
     }
   }
 }

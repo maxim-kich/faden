@@ -14,7 +14,8 @@ you can build from the source code.
 - [Where your writing is stored](storage-and-backups.md): saving, backups,
   version history and moving to another device.
 - [AI proofreading](ai.md): setting up your own OpenRouter key, proofreading
-  a selection or a whole page, and what is sent where.
+  a selection or a whole page, reviewing its suggestions, and what is sent
+  where.
 
 In these pages, **Ctrl** means ⌘ (Command) on a Mac, and **Alt** means ⌥
 (Option).

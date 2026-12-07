@@ -54,8 +54,8 @@ When the answer arrives:
   found." A suggestion for words you changed while the proofread ran is
   left out, and so is one Faden can't place exactly; the note says how
   many.
-- With **Approve**, the note says how many suggestions there are, with
-  **Accept all** and **Discard**.
+- With **Approve**, the suggestions wait for your review. See
+  [Reviewing suggestions](#reviewing-suggestions).
 - If it failed (the key was refused, the account is out of credit, there
   is no connection), the note says so, with **Try again** where that can
   help.
@@ -64,6 +64,44 @@ A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
 it. Its text from before is in History. Running proofreads and waiting suggestions aren't saved: reloading
 Faden drops them and leaves your text as it is.
+
+## Reviewing suggestions
+
+With **Approve**, each suggestion is shown in your text without changing
+it: the words it would take out are struck through, and the words it
+would put in follow, underlined. Your text, what you copy, and what you
+export stay as you wrote them until you accept.
+
+- **In the text**: point at a suggestion, or put the cursor in it, and a
+  small box says what kind of slip it is and why, with **Accept** and
+  **Reject**. On a touch screen, tap it. From the keyboard, Tab from the
+  text reaches the box's buttons.
+- **Beside the text**: a card lists every suggestion as
+  `old → new`. It says where you are ("Suggestion 3 of 7"); the arrows go to
+  the previous and next one, and the text scrolls to it. Pointing at a
+  suggestion in the card marks it in the text, and pointing at one in the
+  text marks it in the card. Click one to go to it.
+- **Accept** makes that one edit. One Undo in the editor takes it back; the
+  suggestion doesn't come back. **Reject** drops it and leaves your text
+  as it is.
+- **Accept all** makes every suggestion still waiting at once, and one
+  Undo takes them all back. **Reject all** drops them all.
+
+When none is left, the card says how many you accepted and rejected.
+
+You can go on writing while suggestions wait. A suggestion whose words
+you change goes away; the others stay where they are. While suggestions
+wait on some text, it can't be proofread again; the buttons say why.
+
+They work the same in the Markdown source view. Suggestions in a file you
+switch away from wait there: a dot in the file panel marks the file, and
+the review is back when you open it. On a phone, the card sits at the
+bottom of the screen while its text is in view.
+
+The first edit you make in the visual editor to a file that came from
+elsewhere (with `*` for lists or `_` for italic, say) writes the file in
+Faden's own Markdown. Suggestions right beside what that changes no longer
+fit and are dropped; the card says how many.
 
 ## What is sent where
 

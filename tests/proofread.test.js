@@ -1045,8 +1045,12 @@ test("the editor's blocks line up with the reading blocks they show", () => {
 
 test("the app loads the proofreading engine only on first use", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
-  // These two hold the engine and are reached only through import().
-  const screen = ["ui/proofreadScreen.tsx", "ui/proofreadPlaces.ts"];
+  // These hold the engine and are reached only through import().
+  const screen = [
+    "ui/proofreadScreen.tsx",
+    "ui/proofreadReview.tsx",
+    "ui/proofreadPlaces.ts",
+  ];
   const files = readdirSync(new URL("../src/", import.meta.url), {
     recursive: true,
   }).filter(

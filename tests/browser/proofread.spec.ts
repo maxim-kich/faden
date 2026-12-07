@@ -12,6 +12,11 @@ const SLIPS: Record<string, string> = {
   adress: "address",
 };
 
+/** Formatting slips the model finds as they are written, and fixes. */
+const FORMATTING: Record<string, string> = {
+  "**watering plan*": "**watering plan**",
+};
+
 type Model = {
   /** The text of each request's blocks, in order. */
   asked: string[][];
@@ -65,7 +70,9 @@ async function fakeModel(page: Page): Promise<Model> {
           ]
         : []),
       ...Object.entries(SLIPS)
-        .filter(([wrong]) => new RegExp(`\\b${wrong}\\b`).test(text))
+        .filter(([wrong]) =>
+          new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "u").test(text),
+        )
         .map(([wrong, right]) => ({
           block: i + 1,
           original: wrong,
@@ -73,6 +80,18 @@ async function fakeModel(page: Page): Promise<Model> {
           context: wrong,
           kind: "spelling",
           reason: "Misspelled word.",
+        })),
+      ...Object.entries(FORMATTING)
+        .filter(
+          ([wrong]) => text.includes(wrong) && !text.includes(`${wrong}*`),
+        )
+        .map(([wrong, right]) => ({
+          block: i + 1,
+          original: wrong,
+          replacement: right,
+          context: wrong,
+          kind: "formatting",
+          reason: "The bold isn’t closed.",
         })),
     ]);
     await route
@@ -223,7 +242,7 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 });
 
-test("the whole page is proofread from the formatting bar; Approve shows the count, Accept all and Discard", async ({
+test("the whole page is proofread from the formatting bar; Approve shows the review, with Accept all and Reject all", async ({
   page,
 }) => {
   const model = await fakeModel(page);
@@ -235,11 +254,13 @@ test("the whole page is proofread from the formatting bar; Approve shows the cou
     "Proofread the whole page with AI: sends it to OpenRouter",
   );
   await pageButton(page).click();
-  await expect(item(page)).toContainText("3 suggestions");
+  await expect(item(page)).toContainText("Suggestion 1 of 3");
   expect(model.asked).toEqual([["I recieve teh letter.", "A wierd day."]]);
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  await item(page).getByRole("button", { name: "Discard" }).click();
+  await item(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("0 accepted, 3 rejected");
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(item(page)).toHaveCount(0);
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 
@@ -588,4 +609,346 @@ test("suggestions left out because the text changed while the proofread ran are 
     "1 edit made. 1 suggestion was left out because the text changed while the proofread ran.",
   );
   await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
+// The review in Approve mode: the diff in the text, the popover at a
+// suggestion and the card beside the text.
+const card = (page: Page) => page.locator(".proofread-review");
+const entry = (page: Page, text: string) =>
+  card(page).locator("li", { hasText: text });
+const going = (page: Page, text: string) =>
+  page.locator(".proofread-del", { hasText: new RegExp(`^${text}$`) });
+const coming = (page: Page) => page.locator(".proofread-ins");
+const popover = (page: Page) =>
+  page.getByRole("group", { name: "AI suggestion" });
+
+/** The text as written, without the suggestions drawn in it. */
+const written = (page: Page, root = ".tiptap") =>
+  page.locator(root).evaluate((el) => {
+    const copy = el.cloneNode(true) as Element;
+    copy.querySelectorAll(".proofread-ins").forEach((n) => n.remove());
+    return copy.textContent;
+  });
+
+const ORIGINAL = "I recieve teh letter.A wierd day.";
+
+async function threeSlips(page: Page) {
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+}
+
+/** The plain text that copying the selection gives away. The editor
+ *  takes a new selection a moment after the keys: until then the copy is
+ *  the browser's own, so it is asked again. */
+async function copied(page: Page) {
+  const copy = async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { taken?: string };
+      w.taken = undefined;
+      document.addEventListener(
+        "copy",
+        (event) => (w.taken = event.clipboardData!.getData("text/plain")),
+        { once: true },
+      );
+    });
+    await page.keyboard.press("ControlOrMeta+c");
+    return page.evaluate(() => (window as unknown as { taken?: string }).taken);
+  };
+  let taken: string | undefined;
+  await expect.poll(async () => (taken = await copy())).toBeTruthy();
+  return taken;
+}
+
+test("Approve shows each suggestion as a diff in the text, which stays as written until accepted", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  for (const word of ["recieve", "teh", "wierd"])
+    await expect(going(page, word)).toBeVisible();
+  await expect(coming(page)).toHaveText(["receive", "the", "weird"]);
+  expect(await written(page)).toBe(ORIGINAL);
+  // A copy gives the text as written, not the suggestions.
+  await editor(page).focus();
+  await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(".tiptap p")!);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  expect(await copied(page)).toBe("I recieve teh letter.");
+  // So does the Markdown.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content .proofread-del")).toHaveCount(3);
+  expect(await written(page, ".cm-content")).toBe(ORIGINAL);
+});
+
+test("a suggestion is accepted or rejected at its place in the text or in the card; Undo brings the text back", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+
+  await going(page, "teh").hover();
+  await expect(popover(page)).toContainText("Spelling Misspelled word.");
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  expect(await written(page)).toBe("I recieve the letter.A wierd day.");
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(popover(page)).toHaveCount(0);
+
+  await going(page, "recieve").hover();
+  await popover(page).getByRole("button", { name: "Reject" }).click();
+  await expect(going(page, "recieve")).toHaveCount(0);
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  expect(await written(page)).toBe("I recieve the letter.A wierd day.");
+
+  // Undo takes the accepted edit back; the suggestion doesn't return.
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(() => written(page)).toBe(ORIGINAL);
+  await expect(going(page, "teh")).toHaveCount(0);
+  await expect(going(page, "wierd")).toHaveCount(1);
+
+  await entry(page, "wierd").getByRole("button", { name: "Accept" }).click();
+  await expect(editor(page)).toHaveText("I recieve teh letter.A weird day.");
+  await expect(card(page)).toHaveCount(0);
+  await expect(item(page)).toContainText("2 accepted, 1 rejected");
+});
+
+test("the card walks through the suggestions and points at them in the text, and the text at the card", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await expect(going(page, "recieve")).toHaveClass(/current/);
+  await card(page).getByRole("button", { name: "Next suggestion" }).click();
+  await expect(card(page)).toContainText("Suggestion 2 of 3");
+  await expect(going(page, "teh")).toHaveClass(/current/);
+  await expect(going(page, "recieve")).not.toHaveClass(/current/);
+  await card(page).getByRole("button", { name: "Previous suggestion" }).click();
+  await card(page).getByRole("button", { name: "Previous suggestion" }).click();
+  await expect(card(page)).toContainText("Suggestion 3 of 3");
+  await expect(going(page, "wierd")).toHaveClass(/current/);
+  await expect(entry(page, "wierd")).toContainText(
+    "Spelling: Misspelled word.",
+  );
+
+  await entry(page, "teh").hover();
+  await expect(going(page, "teh")).toHaveClass(/pointed/);
+  await going(page, "recieve").hover();
+  await expect(entry(page, "recieve")).toHaveClass(/marked/);
+  await expect(going(page, "teh")).not.toHaveClass(/pointed/);
+  await entry(page, "recieve").getByText("recieve").click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("3 edits made");
+  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
+  await expect(coming(page)).toHaveCount(0);
+});
+
+test("typing into a suggestion's word removes it; typing elsewhere keeps every suggestion in place", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type(" Fine.");
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(coming(page)).toHaveText(["receive", "the", "weird"]);
+
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("x");
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(going(page, "wierd")).toHaveCount(0);
+  await expect(coming(page)).toHaveText(["receive", "the"]);
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  // Where in the word the caret lands differs a little between browsers.
+  await expect(editor(page)).toHaveText(
+    /^I receive the letter\.A w[a-z]*x[a-z]* day\. Fine\.$/,
+  );
+});
+
+test("in the source view the review shows the same diff and card", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await expect(source).toBeVisible();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(source.locator(".proofread-del")).toHaveCount(3);
+  await expect(source.locator(".proofread-ins")).toHaveText([
+    "receive",
+    "the",
+    "weird",
+  ]);
+  await entry(page, "teh").getByRole("button", { name: "Accept" }).click();
+  await expect
+    .poll(() => written(page, ".cm-content"))
+    .toBe("I recieve the letter.A wierd day.");
+  await going(page, "wierd").hover();
+  await popover(page).getByRole("button", { name: "Reject" }).click();
+  await expect(source.locator(".proofread-del")).toHaveCount(1);
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(going(page, "recieve")).toBeVisible();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+});
+
+test("waiting suggestions stay with a file switched away from, marked in the file panel, and two reviews can show at once", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await select(page, "I recieve teh letter.");
+  await selectionButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await select(page, "A wierd day.");
+  await selectionButton(page).click();
+  await expect(card(page)).toHaveCount(2);
+  await expect(card(page).nth(1)).toContainText("Suggestion 1 of 1");
+
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Second");
+  await expect(card(page)).toHaveCount(0);
+  await expect(coming(page)).toHaveCount(0);
+  const mark = page.getByRole("img", { name: "AI proofread finished" });
+  await expect(mark).toHaveCount(1);
+  await page.getByRole("button", { name: "Untitled", exact: true }).click();
+  await expect(card(page)).toHaveCount(2);
+  await expect(coming(page)).toHaveText(["receive", "the", "weird"]);
+  await expect(mark).toHaveCount(0);
+});
+
+test("the review works from the keyboard alone", async ({ page }) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  const focused = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return el?.getAttribute("aria-label") ?? el?.textContent ?? "";
+    });
+
+  // The caret in a suggestion opens its popover; Tab reaches its buttons.
+  await editor(page).focus();
+  await expect(editor(page)).toBeFocused();
+  // The editor puts the caret back where it was as it takes the focus.
+  await expect
+    .poll(async () => {
+      await page.keyboard.press("ControlOrMeta+Home");
+      return page.evaluate(() => getSelection()!.anchorOffset);
+    })
+    .toBe(0);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect(popover(page)).toContainText("Spelling");
+  await page.keyboard.press("Tab");
+  expect(await focused()).toBe("Accept");
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => written(page))
+    .toBe("I receive teh letter.A wierd day.");
+  await expect(editor(page)).toBeFocused();
+
+  // From the text to the card, and through it.
+  await page.keyboard.press("ControlOrMeta+End");
+  for (let i = 0; i < 8 && (await focused()) !== "Next suggestion"; i++)
+    await page.keyboard.press("Tab");
+  expect(await focused()).toBe("Next suggestion");
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toContainText("Suggestion 2 of 2");
+  await expect(going(page, "wierd")).toHaveClass(/current/);
+  for (let i = 0; i < 8; i++) {
+    const at = await page.evaluate(
+      () => !!document.activeElement?.matches(".current [data-act='accept']"),
+    );
+    if (at) break;
+    await page.keyboard.press("Tab");
+  }
+  await page.keyboard.press("Enter");
+  await expect
+    .poll(() => written(page))
+    .toBe("I receive teh letter.A weird day.");
+  // The focus stays in the card, on the next suggestion's Accept.
+  await expect.poll(focused).toBe("Accept");
+  await page.keyboard.press("Tab");
+  expect(await focused()).toBe("Reject");
+  await page.keyboard.press("Enter");
+  await expect(card(page)).toHaveCount(0);
+  await expect(item(page)).toContainText("2 accepted, 1 rejected");
+});
+
+test("a formatting suggestion is accepted in the visual editor", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await source.click();
+  await page.keyboard.type("Check the **watering plan* today.");
+  await expect(source).toHaveText("Check the **watering plan* today.");
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(editor(page)).toBeVisible();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await expect(card(page)).toContainText("Formatting: The bold isn’t closed.");
+  await expect(coming(page)).toHaveClass(/syntax/);
+  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(editor(page).locator("strong")).toHaveText("watering plan");
+  await expect(editor(page)).toHaveText("Check the watering plan today.");
+});
+
+test("the diff and accepting work in a file written in its own Markdown style", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await source.click();
+  // As an imported file: `*` bullets, `_` for italic, a final line break.
+  await page.keyboard.type("* I recieve _teh_ letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(coming(page)).toHaveText(["receive", "the", "weird"]);
+  await expect(going(page, "teh")).toBeVisible();
+  await going(page, "teh").hover();
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  await expect(editor(page).locator("li em")).toHaveText("the");
+  await expect(editor(page)).toHaveText("I recieve the letter.A wierd day.");
+  // The first edit writes the file in the editor's own Markdown form, so
+  // suggestions near what it rewrote no longer fit, and the card says so.
+  await expect(item(page)).toContainText(
+    "1 accepted, 0 rejected, 2 no longer fit the text",
+  );
 });

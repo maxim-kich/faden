@@ -1,8 +1,8 @@
 // AI proofreading on screen, from the click to the result: starting a
 // proofread, the line, overlay and item beside a running one, and what
 // happens when its answer arrives. Auto makes the edits as one undoable
-// step; Approve leaves the suggestions waiting, with "Accept all" and
-// "Discard" (the review of each one comes later). Loaded on first use
+// step; Approve leaves the suggestions waiting for the writer's review
+// (proofreadReview.tsx). Loaded on first use
 // (proofreadHub.ts), with the engine (core/proofreadJobs.ts).
 //
 // Nothing here is saved. A reload drops running proofreads, waiting
@@ -52,6 +52,7 @@ import {
   editorSelection,
 } from "./proofreadPlaces";
 import type { ProofreadHost, ProofreadView } from "./proofreadHub";
+import { ReviewCard, ReviewMarks } from "./proofreadReview";
 import { cn } from "@/lib/utils";
 import "./proofread.css";
 
@@ -68,7 +69,8 @@ export type ProofreadNotice = {
   /** The text it was about, in the document's Markdown now. */
   range: TextRange;
   whole: boolean;
-  kind: "applied" | "clean" | "failed";
+  /** Reviewed: the writer decided each suggestion; `message` says how. */
+  kind: "applied" | "clean" | "failed" | "reviewed";
   /** Edits made. */
   count: number;
   /** The failure, or a part that failed. */
@@ -117,7 +119,7 @@ let nextNotice = 0;
 
 let version = 0;
 const listeners = new Set<() => void>();
-function notify() {
+export function notify() {
   version++;
   for (const listener of [...listeners]) listener();
 }
@@ -229,7 +231,7 @@ function move(docId: string, before: string, after: string) {
 const noticesOf = (docId: string) =>
   [...notices.values()].filter((n) => n.docId === docId);
 
-function addNotice(
+export function addNotice(
   job: { docId: string; range: TextRange; whole: boolean },
   fields: Partial<ProofreadNotice> & Pick<ProofreadNotice, "kind">,
 ) {
@@ -327,11 +329,12 @@ type Applied =
     }
   | { ok: false; message: string };
 
-/** The suggestions `acceptAll` would make now, to check them first. */
-function pending(docId: string, jobId: string) {
+/** The suggestions `acceptAll` (or `accept`, with `id`) would make now,
+ *  to check them first. */
+function pending(docId: string, jobId: string, id?: string) {
   const changes: (TextChange & { id: string })[] = [];
   for (const s of proofreads.suggestions(docId)) {
-    if (s.jobId !== jobId) continue;
+    if (s.jobId !== jobId || (id && s.id !== id)) continue;
     if (changes.length && changes[changes.length - 1].to > s.from) continue;
     changes.push({ from: s.from, to: s.to, insert: s.replacement, id: s.id });
   }
@@ -365,12 +368,23 @@ async function readyView(docId: string): Promise<ProofreadView | null | false> {
 }
 
 /**
- * Makes a proofread's waiting suggestions in its document, as one step the
- * writer can undo, through the same path as their own edits: the visual
- * editor or the source view when the document is open, else the document
- * itself. All or nothing.
+ * Makes a proofread's waiting suggestions (or only the one `id`) in its
+ * document, as one step the writer can undo, through the same path as
+ * their own edits: the visual editor or the source view when the document
+ * is open, else the document itself. All or nothing. The text from
+ * before is kept as a version unless `keep` is false (a review keeps one,
+ * before its first accept).
  */
-async function apply(docId: string, jobId: string): Promise<Applied> {
+export async function apply(
+  docId: string,
+  jobId: string,
+  id?: string,
+  keep = true,
+): Promise<Applied> {
+  const accept = (markdown: string) =>
+    id
+      ? proofreads.accept(id, markdown)
+      : proofreads.acceptAll(docId, markdown, jobId);
   const view = await readyView(docId);
   if (view === false || !host) return { ok: false, message: CANT_APPLY };
   const none = {
@@ -391,16 +405,16 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     proofreads.edited(docId, markdown);
     // An edit whose place in the editor can't be confirmed is left out,
     // never made somewhere unsure; the others are made.
-    const asked = pending(docId, jobId);
+    const asked = pending(docId, jobId, id);
     const placed = placeableInEditor(editor, markdown, asked);
     if (!placed) return { ok: false, message: CANT_APPLY };
     const left = asked.filter((_, i) => !placed[i]);
     for (const s of left) proofreads.reject(s.id);
-    const done = proofreads.acceptAll(docId, markdown, jobId);
+    const done = accept(markdown);
     if (!done) return { ...none, left: left.length };
     // The text from before is in History too: switching views drops the
     // editor's own undo.
-    host.keepVersion(docId);
+    if (keep) host.keepVersion(docId);
     const made = applyWithUndo(editor, markdown, done.changes);
     if (!made) {
       proofreads.edited(docId, markdown);
@@ -421,9 +435,9 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   }
   if (view?.kind === "source") {
     const markdown = view.source.getMarkdown();
-    const done = proofreads.acceptAll(docId, markdown, jobId);
+    const done = accept(markdown);
     if (!done) return none;
-    host.keepVersion(docId);
+    if (keep) host.keepVersion(docId);
     view.source.applyChanges(done.changes);
     // The reverse: each original back where its replacement now is.
     let shift = 0;
@@ -451,7 +465,7 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
-  const done = proofreads.acceptAll(docId, doc.markdown, jobId);
+  const done = accept(doc.markdown);
   if (!done) return none;
   // It records the text from before in History.
   if (!host.applyClosed(docId, done.before, done.after)) {
@@ -475,7 +489,7 @@ function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
 
 /** Applies a ready proofread (Auto, or "Accept all"), and says how it went
  *  beside its text. */
-async function applyJob(job: ProofreadJob) {
+export async function applyJob(job: ProofreadJob) {
   const part = partFailures.get(job.id) ?? "";
   const counts = readyCounts.get(job.id) ?? { count: 0, stale: 0 };
   const result = await apply(job.docId, job.id);
@@ -627,8 +641,16 @@ export function startProofread({ whole }: { whole: boolean }) {
 
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);
-/** Whether a proofread ended in the document while it wasn't open. */
-export const finished = (docId: string) => unseen.has(docId);
+/** Whether a proofread ended in the document while it wasn't open, or
+ *  its suggestions wait there while it isn't. */
+export const finished = (docId: string) =>
+  unseen.has(docId) ||
+  (host?.openId() !== docId && proofreads.suggestions(docId).length > 0);
+/** How many of a ready proofread's suggestions were left out because the
+ *  text changed while it ran. */
+export const staleOf = (jobId: string) => readyCounts.get(jobId)?.stale ?? 0;
+/** What to say about a ready proofread some of whose parts failed. */
+export const partFailure = (jobId: string) => partFailures.get(jobId);
 
 function dismiss(id: string) {
   notices.delete(id);
@@ -687,7 +709,7 @@ function undo(n: ProofreadNotice) {
 
 /** Back to the writing, after a button of an item that had the keyboard's
  *  focus took the item away. */
-function focusWriting() {
+export function focusWriting() {
   const view = host?.view();
   if (view?.kind === "visual" && !view.editor.isDestroyed)
     view.editor.view.focus();
@@ -928,11 +950,25 @@ export function ProofreadLayer({
         const height = item.offsetHeight;
         const top = p ? p.top : 0;
         const bottom = p ? p.bottom : 0;
-        // At the text's edge a card goes below its text, not over it.
-        const wanted =
-          !places.wide && !item.classList.contains("round")
-            ? bottom + 6
-            : Math.max(top, Math.min(viewTop, bottom - height));
+        // At the text's edge a card goes below its text, not over it; a
+        // review there stays at the bottom of the view while its text is.
+        // Above the floating formatting bar, where it covers the text.
+        const bar = document
+          .querySelector(".formatbar")
+          ?.getBoundingClientRect();
+        const end = scroller.getBoundingClientRect().bottom;
+        const viewBottom =
+          (bar && bar.height && bar.top < end ? bar.top : end) - origin;
+        const wanted = places.wide
+          ? Math.max(top, Math.min(viewTop, bottom - height))
+          : item.classList.contains("round")
+            ? Math.max(top, Math.min(viewTop, bottom - height))
+            : item.classList.contains("review")
+              ? Math.min(
+                  bottom + 6,
+                  Math.max(top + 24, viewBottom - height - 8),
+                )
+              : bottom + 6;
         const at = Math.max(wanted, below + 8);
         item.style.top = `${at}px`;
         below = at + height;
@@ -948,6 +984,7 @@ export function ProofreadLayer({
       ref={layer}
       className={cn("proofread-layer", !places.wide && "compact")}
     >
+      <ReviewMarks docId={docId} markdown={markdown} view={view} />
       {entries.map((entry) => {
         const p = places.at[entry.key];
         const state = entry.job?.status ?? "notice";
@@ -1034,42 +1071,13 @@ function Item({
       </div>
     );
   }
-  if (job) {
-    const count = proofreads
-      .suggestions(job.docId)
-      .filter((s) => s.jobId === job.id).length;
-    const part = partFailures.get(job.id);
-    return (
-      <div ref={ref} className="proofread-item ready" role="status">
-        <span className="proofread-text">
-          {plural(count, "suggestion", "suggestions")}
-          {part && <small>{part}</small>}
-        </span>
-        <div className="proofread-actions">
-          <button
-            type="button"
-            className="proofread-action primary"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={thenWriting(() => void applyJob(job))}
-          >
-            Accept all
-          </button>
-          <button
-            type="button"
-            className="proofread-action"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={thenWriting(() => proofreads.rejectAll(job.docId, job.id))}
-          >
-            Discard
-          </button>
-        </div>
-      </div>
-    );
-  }
+  if (job) return <ReviewCard job={job} itemRef={ref} />;
   if (!notice) return null;
   const canUndo = notice.count > 0 && !!undoView(notice);
   const text =
-    notice.kind === "failed" ? notice.message : noticeText(notice, canUndo);
+    notice.kind === "failed" || notice.kind === "reviewed"
+      ? notice.message
+      : noticeText(notice, canUndo);
   return (
     <div
       ref={ref}
@@ -1078,9 +1086,8 @@ function Item({
     >
       <span className="proofread-text">
         {text}
-        {notice.kind !== "failed" && notice.message && (
-          <small>{notice.message}</small>
-        )}
+        {(notice.kind === "applied" || notice.kind === "clean") &&
+          notice.message && <small>{notice.message}</small>}
       </span>
       <div className="proofread-actions">
         {canUndo && (
