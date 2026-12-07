@@ -70,12 +70,12 @@ A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
 it. Its text from before is in History.
 
-In a file that isn't in Faden's own form yet, such as one just opened from
-elsewhere, switching between the visual editor and the Markdown source ends
-its proofreads and drops their suggestions, and nothing more is made; a note
-says so, with **Proofread again**. Opening another file does the same to a
-proofread from the visual editor, and so does the file becoming one that only
-the Markdown source can show.
+In a file not stored in Faden's own form, such as one just opened from
+elsewhere, switching between the visual editor and the Markdown source can
+end its proofreads: their suggestions are dropped and nothing more is made,
+and a note says so, with **Proofread again**. Opening another file can do the
+same to a proofread from the visual editor, and so can the file becoming one
+that only the Markdown source can show.
 
 ## After a reload
 
