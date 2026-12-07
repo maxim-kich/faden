@@ -4,7 +4,7 @@
 // there as one undoable step. Loaded with the rest of the proofreading
 // screen, on first use.
 import type { Editor } from "@tiptap/react";
-import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
+import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Step } from "@tiptap/pm/transform";
 import { alignBlocks, readingPlaces } from "../core/readingPlaces";
@@ -37,8 +37,10 @@ function editorBlocks(doc: PMNode): EditorBlock[] {
     // text pasted with them) stay in the editor but aren't in what the
     // Markdown reads: left out here, so the block still lines up with its
     // reading text. The positions of the rest are unchanged.
+    // The same as the reading drops: spaces and tabs before a line, any
+    // white space (a non-breaking space too) after it.
     const lead = text.length - text.replace(/^[ \t]+/, "").length;
-    const kept = text.slice(lead).replace(/[ \t]+$/, "");
+    const kept = text.slice(lead).replace(/[^\S\n]+$/u, "");
     if (kept.length !== text.length && !node.type.spec.code) {
       blocks.push({
         pos,
@@ -131,7 +133,31 @@ export function editorSelection(
     : null;
 }
 
-type Op = { from: number; to: number; insert: string | Fragment };
+/** The marks every character from `from` to `to` has, or null when they
+ *  differ. An empty stretch has none to keep. */
+function marksOf(
+  doc: PMNode,
+  from: number,
+  to: number,
+): readonly Mark[] | null {
+  let marks: readonly Mark[] | undefined;
+  let same = true;
+  doc.nodesBetween(from, to, (node) => {
+    if (!node.isInline) return true;
+    if (marks === undefined) marks = node.marks;
+    else if (!Mark.sameSet(marks, node.marks)) same = false;
+    return false;
+  });
+  return same ? (marks ?? Mark.none) : null;
+}
+
+type Op = {
+  from: number;
+  to: number;
+  insert: string | Fragment;
+  /** The marks of the text it replaces, which the new text keeps. */
+  marks?: readonly Mark[];
+};
 
 const strip = (node: Record<string, unknown>): Record<string, unknown> => ({
   ...node,
@@ -174,11 +200,20 @@ function plan(
     const edit = map.places.plainEdit(change);
     const e = edit ? map.byReading.get(edit.block) : undefined;
     const b = e === undefined ? null : map.blocks[e];
-    if (edit && b && comparable(b.text) === comparable(edit.text)) {
+    const from = b?.at[edit?.from ?? 0];
+    const to = b?.at[edit?.to ?? 0];
+    // The new words keep the marks of those they replace (a link, a
+    // comment, bold), when all of them have the same; else not typed here.
+    const marks =
+      edit && b && from !== undefined && to !== undefined
+        ? marksOf(editor.state.doc, from, to)
+        : null;
+    if (edit && b && marks && comparable(b.text) === comparable(edit.text)) {
       plain.set(i, {
-        from: b.at[edit.from],
-        to: b.at[edit.to],
+        from: from!,
+        to: to!,
         insert: edit.insert,
+        marks: from === to ? undefined : marks,
       });
       placed[i] = true;
       return;
@@ -321,6 +356,12 @@ export function applyWithUndo(
     for (const op of ops)
       if (typeof op.insert !== "string")
         tr.replaceWith(op.from, op.to, op.insert);
+      else if (op.insert && op.marks)
+        tr.replaceWith(
+          op.from,
+          op.to,
+          editor.schema.text(op.insert, op.marks as Mark[]),
+        );
       else if (op.insert) tr.insertText(op.insert, op.from, op.to);
       else tr.delete(op.from, op.to);
   } catch {

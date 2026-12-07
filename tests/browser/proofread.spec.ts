@@ -257,6 +257,13 @@ test("the whole page is proofread from the formatting bar; Approve shows the cou
 
   // Nothing about it is kept: a reload leaves the text as it is.
   await page.keyboard.press("ControlOrMeta+y");
+  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
+  // Once that is saved.
+  await expect
+    .poll(async () =>
+      (await savedWorkspace(page)).docs.map((d: any) => d.markdown),
+    )
+    .toContain("I receive the letter.\n\nA weird day.");
   await page.reload();
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await expect(item(page)).toHaveCount(0);
@@ -609,4 +616,35 @@ test("a paragraph that ends with a typed space takes its fixes, in Russian too",
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 edit made.");
   await expect(editor(page)).toContainText("тут ошибка.");
+});
+
+test("a whole-page proofread runs in the file it was started in, even when its code arrives after a switch", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  // The proofreading code arrives late.
+  let arrive = () => {};
+  const late = new Promise<void>((done) => (arrive = done));
+  await page.route(/proofreadScreen/, async (route) => {
+    await late;
+    await route.continue();
+  });
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Second");
+  await editor(page).fill("A wierd day.");
+  arrive();
+  await expect(
+    page.getByRole("img", { name: "AI proofread finished" }),
+  ).toHaveCount(1);
+  expect(model.asked).toEqual([["I recieve teh letter."]]);
+  await expect(editor(page)).toHaveText("A wierd day.");
+  await page.getByRole("button", { name: "Untitled", exact: true }).click();
+  await expect(editor(page)).toHaveText("I receive the letter.");
 });

@@ -343,3 +343,72 @@ test("a paragraph with spaces at its start or end, as typing or pasting leaves, 
     "  Второй абзац, тут ошибка.",
   ]);
 });
+
+test("a fixed word keeps its link or comment, at the end, the start or the middle of it, and Undo puts it back", async (t) => {
+  const { open, applyWithUndo, undoInEditor } = await setup(t);
+  const marked = (editor, type) => {
+    const found = [];
+    editor.state.doc.descendants((node) => {
+      if (node.isText && node.marks.some((m) => m.type.name === type))
+        found.push(node.text);
+    });
+    return found.join("|");
+  };
+  for (const [type, attrs] of [
+    ["link", { href: "https://x.y" }],
+    ["comment", { id: "c1" }],
+  ])
+    for (const [words, fixed] of [
+      ["link teh", "link the"],
+      ["teh link", "the link"],
+      ["one teh link", "one the link"],
+    ]) {
+      const editor = open("see x after", (json) => {
+        json.content[0].content = [
+          { type: "text", text: "see " },
+          { type: "text", text: words, marks: [{ type, attrs }] },
+          { type: "text", text: " after" },
+        ];
+        return json;
+      });
+      const md = markdownOf(editor);
+      const undo = applyWithUndo(editor, md, [at(md, "teh", "the")]);
+      assert.ok(undo, `${type}: ${words}`);
+      assert.equal(marked(editor, type), fixed, `${type}: ${words}`);
+      assert.equal(editor.state.doc.textContent, `see ${fixed} after`);
+      assert.ok(undoInEditor(editor, undo));
+      assert.equal(marked(editor, type), words, `${type}: ${words}, undone`);
+    }
+});
+
+test("a fix in a word only partly under a comment is left out", async (t) => {
+  const { open, placeableInEditor } = await setup(t);
+  const editor = open("see tehx after", (json) => {
+    json.content[0].content = [
+      { type: "text", text: "see te" },
+      {
+        type: "text",
+        text: "hx",
+        marks: [{ type: "comment", attrs: { id: "c1" } }],
+      },
+      { type: "text", text: " after" },
+    ];
+    return json;
+  });
+  const md = markdownOf(editor);
+  assert.deepEqual(placeableInEditor(editor, md, [at(md, "tehx", "thex")]), [
+    false,
+  ]);
+});
+
+test("a paragraph ending with a non-breaking space takes its plain fixes", async (t) => {
+  const { open, placeableInEditor } = await setup(t);
+  const editor = open("Hello teh world.", (json) => {
+    json.content[0].content[0].text += " ";
+    return json;
+  });
+  const md = markdownOf(editor);
+  assert.deepEqual(placeableInEditor(editor, md, [at(md, "teh", "the")]), [
+    true,
+  ]);
+});
