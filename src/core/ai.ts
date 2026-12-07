@@ -24,6 +24,10 @@ export type AiRequest = {
   signal?: AbortSignal;
   /** At most this many tokens in the reply. */
   maxTokens?: number;
+  /** false: ask the model not to think before it answers, where it can
+   *  help it. Thinking counts against `maxTokens`, takes time and costs
+   *  money, and a task like proofreading doesn't need it. */
+  reasoning?: false;
 };
 
 export type AiReply = {

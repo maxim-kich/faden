@@ -106,35 +106,59 @@ export function openRouter({
 
   return {
     name: NAME,
-    async complete({ messages, schema, signal, maxTokens }: AiRequest) {
+    async complete({
+      messages,
+      schema,
+      signal,
+      maxTokens,
+      reasoning,
+    }: AiRequest) {
       const asked = model();
-      const body = await send("/chat/completions", {
-        method: "POST",
-        signal,
-        body: JSON.stringify({
-          model: asked,
-          messages,
-          ...(maxTokens ? { max_tokens: maxTokens } : {}),
-          ...(schema
-            ? {
-                response_format: {
-                  type: "json_schema",
-                  json_schema: {
-                    name: schema.name,
-                    strict: true,
-                    schema: schema.schema,
+      const request = (think: boolean) =>
+        send("/chat/completions", {
+          method: "POST",
+          signal,
+          body: JSON.stringify({
+            model: asked,
+            messages,
+            ...(maxTokens ? { max_tokens: maxTokens } : {}),
+            ...(think ? {} : { reasoning: { enabled: false } }),
+            ...(schema
+              ? {
+                  response_format: {
+                    type: "json_schema",
+                    json_schema: {
+                      name: schema.name,
+                      strict: true,
+                      schema: schema.schema,
+                    },
                   },
-                },
-              }
-            : {}),
-          provider: {
-            // Only providers that don't keep or train on what they are sent.
-            data_collection: "deny",
-            // Only providers that can follow the schema.
-            ...(schema ? { require_parameters: true } : {}),
-          },
-        }),
-      });
+                }
+              : {}),
+            provider: {
+              // Only providers that don't keep or train on what they are sent.
+              data_collection: "deny",
+              // Only providers that can follow the schema.
+              ...(schema ? { require_parameters: true } : {}),
+            },
+          }),
+        });
+      let body: unknown;
+      try {
+        body = await request(reasoning !== false);
+      } catch (e) {
+        // Some models always think and refuse to be asked not to: ask them
+        // again without it.
+        if (
+          reasoning === false &&
+          e instanceof AiError &&
+          e.kind === "other" &&
+          /reasoning/i.test(e.message) &&
+          /mandatory|cannot be disabled|required/i.test(e.message)
+        )
+          body = await request(true);
+        else throw e;
+      }
       const reply = body as {
         model?: unknown;
         choices?: {
