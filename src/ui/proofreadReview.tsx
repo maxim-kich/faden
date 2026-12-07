@@ -18,7 +18,7 @@ import {
   proofreads,
   type ProofreadNotice,
 } from "./proofreadScreen";
-import { blockElement, editorMap } from "./proofreadPlaces";
+import { blockElement, editorMap, plainPlaces } from "./proofreadPlaces";
 import {
   diffAt,
   diffCount,
@@ -397,6 +397,14 @@ function reveal(s: Suggestion) {
   const { view, markdown, root } = shown;
   let box: { top: number; bottom: number } | null = null;
   if (view.kind === "source") box = view.source.lines(s.from, s.to);
+  else if (
+    !view.editor.isDestroyed &&
+    root.querySelector(`[data-suggestion="${s.id}"]`)
+  )
+    // Drawn: where it is drawn.
+    box = root
+      .querySelector(`[data-suggestion="${s.id}"]`)!
+      .getBoundingClientRect();
   else if (!view.editor.isDestroyed) {
     const map = editorMap(view.editor, markdown);
     const pos = notInText.has(s.id) ? null : map.pos(s.from, 1);
@@ -772,21 +780,33 @@ function marksOf(
   const editor = view.editor;
   if (editor.isDestroyed || !list.length) return { marks: [], behind };
   const map = editorMap(editor, markdown);
+  // A change of plain words is drawn where making it would type it (the
+  // same rule, asked of the code that makes it), so what is drawn is what
+  // Accept changes; others where their block is shown as the Markdown
+  // reads it. A suggestion with no confirmed place is in the card only.
+  const typed = plainPlaces(
+    editor,
+    markdown,
+    list.map((s) => ({ from: s.from, to: s.to, insert: s.replacement })),
+  );
   const marks: DiffMark[] = [];
-  for (const s of list) {
+  list.forEach((s, i) => {
+    const place = typed[i];
+    if (place) {
+      marks.push(mark(s, place.from, place.to));
+      return;
+    }
     const from = map.pos(s.from, 1);
     const to = map.pos(s.to, -1);
-    // Drawn only where its place is confirmed: what is drawn is what
-    // Accept changes. Others are in the card only.
-    if (from === null || to === null || to < from) continue;
+    if (from === null || to === null || to < from) return;
     const read = asRead(s);
     if (
       !read.syntax &&
       editor.state.doc.textBetween(from, to, "\n", "￼") !== read.original
     )
-      continue;
+      return;
     marks.push(mark(s, from, to));
-  }
+  });
   return { marks, behind };
 }
 

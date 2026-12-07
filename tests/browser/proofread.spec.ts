@@ -11,6 +11,8 @@ const SLIPS: Record<string, string> = {
   wierd: "weird",
   adress: "address",
   ошибкка: "ошибка",
+  карова: "корова",
+  сабака: "собака",
 };
 
 /** Formatting slips the model finds as they are written, and fixes. */
@@ -292,6 +294,13 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
 
   // Nothing about it is kept: a reload leaves the text as it is.
   await page.keyboard.press("ControlOrMeta+y");
+  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
+  // Once that is saved.
+  await expect
+    .poll(async () =>
+      (await savedWorkspace(page)).docs.map((d: any) => d.markdown),
+    )
+    .toContain("I receive the letter.\n\nA weird day.");
   await page.reload();
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await expect(item(page)).toHaveCount(0);
@@ -646,6 +655,87 @@ test("a paragraph that ends with a typed space takes its fixes, in Russian too",
   await expect(editor(page)).toContainText("тут ошибка.");
 });
 
+test("a whole-page proofread runs in the file it was started in, even when its code arrives after a switch", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  // The proofreading code arrives late.
+  let arrive = () => {};
+  const late = new Promise<void>((done) => (arrive = done));
+  await page.route(/proofreadScreen/, async (route) => {
+    await late;
+    await route.continue();
+  });
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Second");
+  await editor(page).fill("A wierd day.");
+  arrive();
+  await expect(
+    page.getByRole("img", { name: "AI proofread finished" }),
+  ).toHaveCount(1);
+  expect(model.asked).toEqual([["I recieve teh letter."]]);
+  await expect(editor(page)).toHaveText("A wierd day.");
+  await page.getByRole("button", { name: "Untitled", exact: true }).click();
+  await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
+/** A long Russian text as a web page or a word processor pastes it: every
+ *  paragraph ends with a non-breaking space, and non-breaking spaces,
+ *  «» and „“ quotes, dashes, ё, a soft hyphen, a line break, a tab, and
+ *  characters the Markdown writer escapes are all through it. */
+async function pasteRussian(page: Page) {
+  const N = " ";
+  const paras = [
+    `В${N}этом письме есть ошибкка и${N}— как обычно —${N}длинное тире.`,
+    `«Привет», — сказал он. „Здесь“ всё хорошо, ёлки-палки, а${N}сабака спит.`,
+    `Первая строка, где ошибкка<br>вторая строка той же мысли.`,
+    `Цена 5 * 3 = 15, а _подчёркнутое_ и #хэштег, [скобки] и &lt;угол&gt; &amp; карова.`,
+    `1984. Год, когда карова ушла.`,
+    `\tС табуляцией сабака лает, а при­ехать нельзя.`,
+  ];
+  const html = Array.from({ length: 4 }, () =>
+    paras
+      .map((p) => `<p><span style="font-size:12pt">${p}</span>&nbsp;</p>`)
+      .join(""),
+  ).join("");
+  await editor(page).click();
+  // As the browser's paste hands it to the editor.
+  await page.evaluate((html) => {
+    const view = (document.querySelector(".tiptap") as any).editor.view;
+    view.pasteHTML(html);
+  }, html);
+  await expect(editor(page)).toContainText("Год, когда карова ушла.");
+}
+
+for (const edits of ["approve", "auto"])
+  test(`every ordinary fix in a long pasted Russian text is made in the visual editor (${edits})`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page, { edits });
+    await pasteRussian(page);
+    await pageButton(page).click();
+    if (edits === "approve") {
+      await expect(card(page)).toContainText("Suggestion 1 of 24");
+      // Every one is drawn in the text, where Accept makes it.
+      await expect(card(page)).not.toContainText("Not shown in the text");
+      await expect(coming(page)).toHaveCount(24);
+      await card(page).getByRole("button", { name: "Accept all" }).click();
+      await expect(item(page)).toHaveText("24 accepted.Undo");
+    } else await expect(item(page)).toHaveText("24 edits made.Undo");
+    await expect(editor(page)).not.toContainText("ошибкка");
+    await expect(editor(page)).not.toContainText("карова");
+    await expect(editor(page)).not.toContainText("сабака");
+    await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+  });
+
 // The review in Approve mode: the diff in the text, the popover at a
 // suggestion and the card beside the text.
 const card = (page: Page) => page.locator(".proofread-review");
@@ -888,16 +978,16 @@ test("the review works from the keyboard alone", async ({ page }) => {
     });
 
   // The caret in a suggestion opens its popover; Tab reaches its buttons.
-  await editor(page).focus();
+  // The caret is put there through the editor: arrow keys around the
+  // drawn suggestions move it differently in each browser.
+  await page.evaluate(() => {
+    const dom = document.querySelector(".tiptap") as HTMLElement & {
+      editor: { commands: { focus(at: number): void } };
+    };
+    // Inside "recieve".
+    dom.editor.commands.focus(5);
+  });
   await expect(editor(page)).toBeFocused();
-  // The editor puts the caret back where it was as it takes the focus.
-  await expect
-    .poll(async () => {
-      await page.keyboard.press("ControlOrMeta+Home");
-      return page.evaluate(() => getSelection()!.anchorOffset);
-    })
-    .toBe(0);
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
   await expect(popover(page)).toContainText("Spelling");
   await page.keyboard.press("Tab");
   expect(await focused()).toBe("Accept");
@@ -1398,4 +1488,37 @@ test("clicking a suggestion that isn't drawn in the text goes to its paragraph",
   await card(page).locator(".proofread-review-change").first().click();
   await expect(paragraph).toBeInViewport();
   await expect(paragraph).toHaveClass(/proofread-flash/);
+});
+
+test("in pasted text the review draws what Accept makes: hover, click and accept work there", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await fakeModel(page);
+  await start(page);
+  await pasteRussian(page);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 24");
+  await expect(card(page)).not.toContainText("Not shown in the text");
+  await expect(coming(page)).toHaveCount(24);
+  const items = card(page).locator("li");
+  // The last «1984. Год…» paragraph's slip: far down the page.
+  const last = items.filter({ hasText: "карова" }).last();
+  const id = await last.getAttribute("data-id");
+  const mark = page.locator(`.tiptap .proofread-del[data-suggestion="${id}"]`);
+  await expect(mark).toHaveText("карова");
+  await last.scrollIntoViewIfNeeded();
+  const b = (await last.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  await expect(mark).toHaveClass(/pointed/);
+  await last.locator(".proofread-review-change").click();
+  await expect(mark).toBeInViewport();
+  await expect(mark).toHaveClass(/current/);
+  await last.getByRole("button", { name: "Accept" }).click();
+  await expect(card(page)).toContainText("of 23");
+  await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+  // Only that one: the other copies are as written.
+  expect(
+    ((await written(page)) ?? "").split("1984. Год, когда карова ушла.").length,
+  ).toBe(4);
 });

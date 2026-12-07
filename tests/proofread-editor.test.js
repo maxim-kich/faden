@@ -343,3 +343,185 @@ test("a paragraph with spaces at its start or end, as typing or pasting leaves, 
     "  Второй абзац, тут ошибка.",
   ]);
 });
+
+test("a fixed word keeps its link or comment, at the end, the start or the middle of it, and Undo puts it back", async (t) => {
+  const { open, applyWithUndo, undoInEditor } = await setup(t);
+  const marked = (editor, type) => {
+    const found = [];
+    editor.state.doc.descendants((node) => {
+      if (node.isText && node.marks.some((m) => m.type.name === type))
+        found.push(node.text);
+    });
+    return found.join("|");
+  };
+  for (const [type, attrs] of [
+    ["link", { href: "https://x.y" }],
+    ["comment", { id: "c1" }],
+  ])
+    for (const [words, fixed] of [
+      ["link teh", "link the"],
+      ["teh link", "the link"],
+      ["one teh link", "one the link"],
+    ]) {
+      const editor = open("see x after", (json) => {
+        json.content[0].content = [
+          { type: "text", text: "see " },
+          { type: "text", text: words, marks: [{ type, attrs }] },
+          { type: "text", text: " after" },
+        ];
+        return json;
+      });
+      const md = markdownOf(editor);
+      const undo = applyWithUndo(editor, md, [at(md, "teh", "the")]);
+      assert.ok(undo, `${type}: ${words}`);
+      assert.equal(marked(editor, type), fixed, `${type}: ${words}`);
+      assert.equal(editor.state.doc.textContent, `see ${fixed} after`);
+      assert.ok(undoInEditor(editor, undo));
+      assert.equal(marked(editor, type), words, `${type}: ${words}, undone`);
+    }
+});
+
+test("a fix in a word only partly under a comment is left out", async (t) => {
+  const { open, placeableInEditor } = await setup(t);
+  const editor = open("see tehx after", (json) => {
+    json.content[0].content = [
+      { type: "text", text: "see te" },
+      {
+        type: "text",
+        text: "hx",
+        marks: [{ type: "comment", attrs: { id: "c1" } }],
+      },
+      { type: "text", text: " after" },
+    ];
+    return json;
+  });
+  const md = markdownOf(editor);
+  assert.deepEqual(placeableInEditor(editor, md, [at(md, "tehx", "thex")]), [
+    false,
+  ]);
+});
+
+test("a paragraph ending with a non-breaking space takes its plain fixes", async (t) => {
+  const { open, placeableInEditor } = await setup(t);
+  const editor = open("Hello teh world.", (json) => {
+    json.content[0].content[0].text += " ";
+    return json;
+  });
+  const md = markdownOf(editor);
+  assert.deepEqual(placeableInEditor(editor, md, [at(md, "teh", "the")]), [
+    true,
+  ]);
+});
+
+test("in a paragraph the editor shows a little differently, plain fixes are placed by their words, only where they are found exactly once", async (t) => {
+  const { open, placeableInEditor, applyWithUndo, editorMap } = await setup(t);
+  // Pasted as a paragraph, written to Markdown as "1984. …", which the
+  // Markdown reads as a numbered list item: the texts don't line up.
+  const editor = open(
+    "Первый абзац с ошибкка.\n\nx\n\nПоследний, тут сабака.",
+    (json) => {
+      json.content[1] = {
+        type: "paragraph",
+        content: [{ type: "text", text: "1984. Год, когда карова ушла." }],
+      };
+      return json;
+    },
+  );
+  const md = markdownOf(editor);
+  assert.match(md, /^1984\. Год/m);
+  const changes = [
+    at(md, "ошибкка", "ошибка"),
+    at(md, "карова", "корова"),
+    at(md, "сабака", "собака"),
+  ];
+  assert.deepEqual(placeableInEditor(editor, md, changes), [true, true, true]);
+  // It is drawn there too.
+  const map = editorMap(editor, md);
+  const from = map.pos(changes[1].from, 1);
+  const to = map.pos(changes[1].to, -1);
+  assert.equal(editor.state.doc.textBetween(from, to), "карова");
+  assert.ok(applyWithUndo(editor, md, changes));
+  const texts = [];
+  editor.state.doc.forEach((node) => texts.push(node.textContent));
+  assert.deepEqual(texts.slice(0, 3), [
+    "Первый абзац с ошибка.",
+    "1984. Год, когда корова ушла.",
+    "Последний, тут собака.",
+  ]);
+});
+
+test("a block that doesn't line up costs only its own fixes, and words that could be in two places are left out", async (t) => {
+  const { open, placeableInEditor } = await setup(t);
+  const same = {
+    type: "paragraph",
+    content: [{ type: "text", text: "1984. Карова ушла." }],
+  };
+  const editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
+    json.content[1] = same;
+    json.content[2] = structuredClone(same);
+    return json;
+  });
+  const md = markdownOf(editor);
+  const changes = [
+    at(md, "сабака", "собака"),
+    at(md, "Карова", "Корова"),
+    at(md, "сабака", "собака", 1),
+  ];
+  // Two paragraphs read alike and neither lines up: unsure which is meant,
+  // so left out; the others stand.
+  assert.deepEqual(placeableInEditor(editor, md, changes), [true, false, true]);
+});
+
+test("paragraphs with line breaks in them take fixes on every line, but never a change of a line break", async (t) => {
+  const { open, placeableInEditor, applyWithUndo, editorMap } = await setup(t);
+  for (const [name, file] of [
+    [
+      "hard breaks",
+      "this is just fun!  \nYou haven't seen my real work setup.\n\nYou already know they can:  \n– ignore your requirments  \n– never test thier work  \n– have the worst tsate\n",
+    ],
+    [
+      "backslash breaks",
+      "this is just fun!\\\nYou haven't seen my real work setup.\n\nYou already know they can:\\\n– ignore your requirments\\\n– never test thier work\\\n– have the worst tsate\n",
+    ],
+    [
+      "soft breaks",
+      "this is just fun!\nYou haven't seen my real work setup.\n\nYou already know they can:\n- ignore your requirments\n- never test thier work\n- have the worst tsate\n",
+    ],
+  ]) {
+    const editor = open(file);
+    const md = markdownOf(editor);
+    const changes = [
+      at(md, "this", "This"),
+      at(md, "requirments", "requirements"),
+      at(md, "thier", "their"),
+      at(md, "tsate", "taste"),
+    ];
+    assert.deepEqual(
+      placeableInEditor(editor, md, changes),
+      [true, true, true, true],
+      `${name}: ${JSON.stringify(md)}`,
+    );
+    // Drawn where they are.
+    const map = editorMap(editor, md);
+    for (const c of changes)
+      assert.equal(
+        editor.state.doc.textBetween(map.pos(c.from, 1), map.pos(c.to, -1)),
+        md.slice(c.from, c.to),
+        name,
+      );
+    // Taking away the spaces or backslash of a line break is never made.
+    const end = md.indexOf("fun!") + "fun!".length;
+    const brk = md.slice(end, md.indexOf("\n", end) + 1);
+    if (brk.trim() !== "")
+      assert.deepEqual(
+        placeableInEditor(editor, md, [
+          { from: end - 4, to: end + brk.length - 1, insert: "fun!" },
+        ]),
+        [false],
+        name,
+      );
+    assert.ok(applyWithUndo(editor, md, changes), name);
+    assert.match(editor.state.doc.textContent, /This is just fun!/);
+    assert.match(editor.state.doc.textContent, /worst taste/);
+  }
+});
