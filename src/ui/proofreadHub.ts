@@ -32,6 +32,10 @@ export type ProofreadHost = {
    *  writer's, if it is still `before`. False when it isn't. */
   applyClosed(docId: string, before: string, after: string): boolean;
   openAiSettings(): void;
+  /** Keeps the document's text now as a version in its History. */
+  keepVersion(docId: string): void;
+  /** Opens the open document's History. */
+  openHistory(): void;
 };
 
 let screen: Screen | null = null;

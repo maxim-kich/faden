@@ -221,3 +221,31 @@ test("nothing is made when an edit can't be placed exactly", async (t) => {
   assert.equal(applyInEditor(editor, md, overlapping), false);
   assert.equal(markdownOf(editor), md);
 });
+
+test("Undo takes back exactly the edits, in text the editor writes in its own form, and only while its content is as they left it", async (t) => {
+  const { open, applyWithUndo, undoInEditor, canUndoInEditor } = await setup(t);
+  // As the file holds it: a final line break, `_` and `* ` the editor
+  // writes as `*` and `- `.
+  const file = "I recieve teh _letter_.\n\n* one wierd item\n* two\n";
+  const editor = open(file);
+  const shown = markdownOf(editor);
+  const undo = applyWithUndo(editor, file, [
+    at(file, "recieve", "receive"),
+    at(file, "teh", "the"),
+    at(file, "wierd", "weird"),
+  ]);
+  assert.ok(undo);
+  assert.equal(
+    markdownOf(editor),
+    "I receive the *letter*.\n\n- one weird item\n- two\n\n",
+  );
+  // Typing that is taken out again leaves the content as it was.
+  editor.commands.insertContentAt(editor.state.doc.content.size - 1, "x");
+  assert.equal(canUndoInEditor(editor, undo), false);
+  assert.equal(undoInEditor(editor, undo), false);
+  editor.commands.undo();
+  assert.equal(canUndoInEditor(editor, undo), true);
+  assert.ok(undoInEditor(editor, undo));
+  // The editor adds an empty paragraph after a list at its first edit.
+  assert.equal(markdownOf(editor).trimEnd(), shown.trimEnd());
+});

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from "./test";
+import { savedWorkspace } from "./helpers";
 
 // AI proofreading from the click to the result. OpenRouter is never asked
 // for real: a route answers as the model would, finding a few known slips
@@ -296,10 +297,14 @@ test("the file panel shows a running proofread, also in a file switched away fro
   await expect(editor(page)).toHaveText("I receive the letter.");
   await expect(done).toHaveCount(0);
   await expect(item(page)).toContainText("2 edits made");
-  // Made while the file was closed, they are still taken back by Undo.
-  await item(page).getByRole("button", { name: "Undo" }).click();
-  await expect(editor(page)).toHaveText("I recieve teh letter.");
-  await expect(item(page)).toHaveCount(0);
+  // Made while the file was closed: no Undo in the item, and the way back
+  // is in History.
+  await expect(item(page)).toHaveText(
+    "2 edits made while this file was closed. The text from before is in History.History",
+  );
+  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await item(page).getByRole("button", { name: "History" }).click();
+  await expect(page.locator("#history-panel-title")).toBeVisible();
 });
 
 test("a failure is shown in plain words, with Try again", async ({ page }) => {
@@ -429,6 +434,87 @@ test("an answer that arrives after switching to the source view is made there", 
   await expect(source).toHaveText("I receive the letter.");
   await item(page).getByRole("button", { name: "Undo" }).click();
   await expect(source).toHaveText("I recieve teh letter.");
+});
+
+test("after a switch of view there is no Undo in the item; it points to History, which holds the text from before", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("2 edits made");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await expect(item(page)).toContainText(
+    "2 edits made. The text from before is in History.",
+  );
+  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  // The visual editor opens anew from the text: still no Undo there, and
+  // History holds the text from before.
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(editor(page)).toHaveText("I receive the letter.");
+  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await item(page).getByRole("button", { name: "History" }).click();
+  await expect(page.locator("#history-panel-title")).toBeVisible();
+  await expect
+    .poll(async () =>
+      (await savedWorkspace(page)).docs.flatMap((d: any) =>
+        (d.revisions ?? []).map((r: any) => r.markdown),
+      ),
+    )
+    .toContain("I recieve teh letter.");
+});
+
+/** Opens a file from outside Faden, in a form the editor writes otherwise:
+ *  a final line break, `_italic_`, `* ` bullets. */
+async function importFile(page: Page) {
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: "Letter.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("I recieve teh _letter_.\n\n* one wierd item\n* two\n"),
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Letter");
+}
+
+test("a file in another form: Undo in the item works in the editor that made the edits", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await importFile(page);
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("3 edits made");
+  await expect(editor(page)).toContainText("I receive the letter.");
+  await expect(editor(page)).toContainText("one weird item");
+  await item(page).getByRole("button", { name: "Undo" }).click();
+  await expect(item(page)).toHaveCount(0);
+  await expect(editor(page)).toContainText("I recieve teh letter.");
+  await expect(editor(page)).toContainText("one wierd item");
+  await expect(editor(page).locator("em")).toHaveText("letter");
+});
+
+test("a file in another form changed while closed: the item points to History, with no Undo", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await importFile(page);
+  const release = model.hold();
+  await pageButton(page).click();
+  await page.getByRole("button", { name: "Untitled", exact: true }).click();
+  release();
+  await expect(
+    page.getByRole("img", { name: "AI proofread finished" }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Letter", exact: true }).click();
+  await expect(editor(page)).toContainText("I receive the letter.");
+  await expect(item(page)).toContainText(
+    "3 edits made while this file was closed. The text from before is in History.",
+  );
+  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
 test("when proofreading can't be loaded, the page stays and the buttons say so or wait", async ({

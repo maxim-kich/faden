@@ -46,9 +46,12 @@ that can't start says why on hover.
 
 When the answer arrives:
 
-- With **Auto**, the edits are made, and the note says how many. One Undo,
-  in the note or in the editor, takes them all back. If nothing was wrong,
-  it says "No slips found."
+- With **Auto**, the edits are made, and the note says how many. One Undo
+  in the editor takes them all back. **Undo** in the note does the same
+  while the text is still as the edits left it, in the view that made
+  them. Otherwise the note says that the text from before is in History,
+  where you can bring it back. If nothing was wrong, it says "No slips
+  found."
 - With **Approve**, the note says how many suggestions there are, with
   **Accept all** and **Discard**.
 - If it failed (the key was refused, the account is out of credit, there
@@ -57,7 +60,7 @@ When the answer arrives:
 
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
-it. Running proofreads and waiting suggestions aren't saved: reloading
+it. Its text from before is in History. Running proofreads and waiting suggestions aren't saved: reloading
 Faden drops them and leaves your text as it is.
 
 ## What is sent where

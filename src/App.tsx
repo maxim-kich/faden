@@ -1237,8 +1237,18 @@ export default function App() {
         : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
     [usingSource, source, editor, doc?.id],
   );
-  const proofreadApp = useRef({ view: proofreadView, patch, openSettings });
-  proofreadApp.current = { view: proofreadView, patch, openSettings };
+  const proofreadApp = useRef({
+    view: proofreadView,
+    patch,
+    openSettings,
+    openHistory,
+  });
+  proofreadApp.current = {
+    view: proofreadView,
+    patch,
+    openSettings,
+    openHistory,
+  };
   useEffect(() => {
     setProofreadHost({
       docs: () => latest.current?.docs ?? [],
@@ -1271,6 +1281,15 @@ export default function App() {
         return true;
       },
       openAiSettings: () => proofreadApp.current.openSettings("ai"),
+      keepVersion: (id) =>
+        proofreadApp.current.patch(id, (old) => ({
+          ...old,
+          revisions: recordRevision(old.revisions, {
+            markdown: old.markdown,
+            at: old.updated,
+          }),
+        })),
+      openHistory: () => proofreadApp.current.openHistory(),
     });
   }, []);
   const Proofreading = useProofreadingLoaded();

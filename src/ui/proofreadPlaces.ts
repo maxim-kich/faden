@@ -6,6 +6,7 @@
 import type { Editor } from "@tiptap/react";
 import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
+import type { Step } from "@tiptap/pm/transform";
 import { alignBlocks, readingPlaces } from "../core/readingPlaces";
 import type { TextChange, TextRange } from "../core/textChanges";
 import { OBJECT } from "../readingText";
@@ -232,8 +233,22 @@ export function applyInEditor(
   markdown: string,
   changes: readonly TextChange[],
 ): boolean {
+  return !!applyWithUndo(editor, markdown, changes);
+}
+
+/** How to take edits made by `applyWithUndo` back: the editor's content
+ *  right after them, and the steps that invert them. */
+export type EditorUndo = { doc: PMNode; steps: Step[] };
+
+/** `applyInEditor`, giving back how to undo exactly those edits; null
+ *  when nothing was made. */
+export function applyWithUndo(
+  editor: Editor,
+  markdown: string,
+  changes: readonly TextChange[],
+): EditorUndo | null {
   const ops = plan(editor, markdown, changes);
-  if (!ops) return false;
+  if (!ops) return null;
   const tr = editor.state.tr;
   try {
     for (const op of ops)
@@ -242,9 +257,29 @@ export function applyInEditor(
       else if (op.insert) tr.insertText(op.insert, op.from, op.to);
       else tr.delete(op.from, op.to);
   } catch {
+    return null;
+  }
+  const steps = tr.steps.map((step, i) => step.invert(tr.docs[i])).reverse();
+  // Its own step: typing just before or after isn't undone with it.
+  editor.view.dispatch(closeHistory(tr));
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  return { doc: editor.state.doc, steps };
+}
+
+/** Whether `undo` can take its edits back now: the editor's content is
+ *  just as they left it. */
+export const canUndoInEditor = (editor: Editor, undo: EditorUndo) =>
+  editor.state.doc === undo.doc || editor.state.doc.eq(undo.doc);
+
+/** Takes edits back as a new step of their own, as the writer's edit. */
+export function undoInEditor(editor: Editor, undo: EditorUndo): boolean {
+  if (!canUndoInEditor(editor, undo)) return false;
+  const tr = editor.state.tr;
+  try {
+    for (const step of undo.steps) tr.step(step);
+  } catch {
     return false;
   }
-  // Its own step: typing just before or after isn't undone with it.
   editor.view.dispatch(closeHistory(tr));
   editor.view.dispatch(closeHistory(editor.state.tr));
   return true;

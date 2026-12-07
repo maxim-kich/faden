@@ -14,18 +14,23 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { LoaderCircle, RotateCcw, Settings, Undo2, X } from "lucide-react";
+import {
+  History,
+  LoaderCircle,
+  RotateCcw,
+  Settings,
+  Undo2,
+  X,
+} from "lucide-react";
 import {
   createProofreads,
   REFUSAL_TEXT,
   type PartFailure,
-  type ProofreadApply,
   type ProofreadEvent,
   type ProofreadJob,
 } from "../core/proofreadJobs";
 import { wholeWords } from "../core/proofread";
 import {
-  applyChanges as applyText,
   changesBetween,
   mapGrowing,
   mapPos,
@@ -37,7 +42,11 @@ import type { AiErrorKind } from "../core/ai";
 import { aiProvider, aiState } from "../platform/ai";
 import {
   applyInEditor,
+  applyWithUndo,
   blockElement,
+  canUndoInEditor,
+  undoInEditor,
+  type EditorUndo,
   canApplyInEditor,
   editorMap,
   editorSelection,
@@ -66,9 +75,16 @@ export type ProofreadNotice = {
   message: string;
   /** What the failure item offers. */
   action: "again" | "settings" | null;
-  /** How to take the edits back: the reverse changes, positions in
-   *  `after`, offered only while the document's Markdown is `after`. */
-  undo: { after: string; changes: TextChange[] } | null;
+  /** Undo in the item, in the kind of view that made the edits, while its
+   *  text is still `text` (as right after them): in the source view the
+   *  reverse changes, positions in `text`; in the visual editor the
+   *  editor's own inverted steps, while its content is as they left it. */
+  undo:
+    | { view: "source"; text: string; changes: TextChange[] }
+    | { view: "visual"; text: string; editor: EditorUndo }
+    | null;
+  /** The edits were made while the file was closed. */
+  closed: boolean;
 };
 
 const CANT_APPLY =
@@ -188,6 +204,7 @@ function addNotice(
     message: "",
     action: null,
     undo: null,
+    closed: false,
     ...fields,
   });
   const doc = host?.docs().find((d) => d.id === job.docId);
@@ -258,6 +275,7 @@ type Applied =
       ok: true;
       changes: TextChange[];
       undo: ProofreadNotice["undo"];
+      closed: boolean;
     }
   | { ok: false; message: string };
 
@@ -298,21 +316,6 @@ async function readyView(docId: string): Promise<ProofreadView | null | false> {
   }
 }
 
-/** The changes that take `done` back: positions in `done.after`. */
-function reverse(done: ProofreadApply): ProofreadNotice["undo"] {
-  let shift = 0;
-  const changes = done.changes.map((c) => {
-    const from = c.from + shift;
-    shift += c.insert.length - (c.to - c.from);
-    return {
-      from,
-      to: from + c.insert.length,
-      insert: done.before.slice(c.from, c.to),
-    };
-  });
-  return { after: done.after, changes };
-}
-
 /**
  * Makes a proofread's waiting suggestions in its document, as one step the
  * writer can undo, through the same path as their own edits: the visual
@@ -322,36 +325,81 @@ function reverse(done: ProofreadApply): ProofreadNotice["undo"] {
 async function apply(docId: string, jobId: string): Promise<Applied> {
   const view = await readyView(docId);
   if (view === false || !host) return { ok: false, message: CANT_APPLY };
+  const none = { ok: true as const, changes: [], undo: null, closed: false };
   if (view?.kind === "visual") {
     const editor = view.editor;
-    const markdown = editor.markdown!.serialize(editor.getJSON());
+    // The file's text as the app holds it, which the editor's every edit
+    // updates at once: the engine follows that text, and the editor's
+    // places are found from it by what the text reads, whatever its form
+    // (a final line break, `_` or `*`).
+    const markdown = host.docs().find((d) => d.id === docId)?.markdown;
+    if (markdown === undefined) return { ok: false, message: GONE };
     proofreads.edited(docId, markdown);
     if (!canApplyInEditor(editor, markdown, pending(docId, jobId)))
       return { ok: false, message: CANT_APPLY };
     const done = proofreads.acceptAll(docId, markdown, jobId);
-    if (!done) return { ok: true, changes: [], undo: null };
-    if (!applyInEditor(editor, markdown, done.changes)) {
+    if (!done) return none;
+    // The text from before is in History too: switching views drops the
+    // editor's own undo.
+    host.keepVersion(docId);
+    const made = applyWithUndo(editor, markdown, done.changes);
+    if (!made) {
       proofreads.edited(docId, markdown);
       return { ok: false, message: CANT_APPLY };
     }
-    return { ok: true, changes: done.changes, undo: reverse(done) };
+    return {
+      ok: true,
+      changes: done.changes,
+      undo: { view: "visual", text: textOf(editor), editor: made },
+      closed: false,
+    };
   }
   if (view?.kind === "source") {
     const markdown = view.source.getMarkdown();
     const done = proofreads.acceptAll(docId, markdown, jobId);
-    if (!done) return { ok: true, changes: [], undo: null };
+    if (!done) return none;
+    host.keepVersion(docId);
     view.source.applyChanges(done.changes);
-    return { ok: true, changes: done.changes, undo: reverse(done) };
+    // The reverse: each original back where its replacement now is.
+    let shift = 0;
+    const back = done.changes.map((c) => {
+      const from = c.from + shift;
+      shift += c.insert.length - (c.to - c.from);
+      return {
+        from,
+        to: from + c.insert.length,
+        insert: done.before.slice(c.from, c.to),
+      };
+    });
+    return {
+      ok: true,
+      changes: done.changes,
+      undo: { view: "source", text: view.source.getMarkdown(), changes: back },
+      closed: false,
+    };
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
   const done = proofreads.acceptAll(docId, doc.markdown, jobId);
-  if (!done) return { ok: true, changes: [], undo: null };
+  if (!done) return none;
+  // It records the text from before in History.
   if (!host.applyClosed(docId, done.before, done.after)) {
     proofreads.edited(docId, doc.markdown);
     return { ok: false, message: GONE };
   }
-  return { ok: true, changes: done.changes, undo: reverse(done) };
+  return { ok: true, changes: done.changes, undo: null, closed: true };
+}
+
+// The visual editor's own Markdown, once per version of its text.
+const serialized = new WeakMap<object, string>();
+function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
+  const doc = editor.state.doc;
+  let text = serialized.get(doc);
+  if (text === undefined) {
+    text = editor.markdown!.serialize(editor.getJSON());
+    serialized.set(doc, text);
+  }
+  return text;
 }
 
 /** Applies a ready proofread (Auto, or "Accept all"), and says how it went
@@ -378,6 +426,7 @@ async function applyJob(job: ProofreadJob) {
         count: result.changes.length,
         message: part,
         undo: result.changes.length ? result.undo : null,
+        closed: result.closed,
       },
     );
   }
@@ -513,39 +562,47 @@ function retry(n: ProofreadNotice) {
   notify();
 }
 
-/** Whether "Undo" can take a proofread's edits back now: the text is as
- *  they left it, wherever it is now (the editor that made them, another
- *  view, or the file closed). Undo then makes the reverse edits, as a new
- *  step the writer can undo in turn. */
-function undoable(n: ProofreadNotice) {
-  if (!n.undo || !host) return false;
-  return host.docs().find((d) => d.id === n.docId)?.markdown === n.undo.after;
+/**
+ * The view where Undo in the item can take the edits back now, or null:
+ * the kind of view that made them, showing the file, with its own text
+ * just as the edits left it. The button shows, and Undo acts, by this one
+ * check. Elsewhere the text from before is in History.
+ */
+function undoView(n: ProofreadNotice): ProofreadView | null {
+  const u = n.undo;
+  if (!u || !host || host.openId() !== n.docId) return null;
+  const view = host.view();
+  if (!view || view.docId !== n.docId || view.kind !== u.view) return null;
+  // The app's copy of the text first, which costs nothing to compare: it
+  // differs as soon as the writer has typed.
+  if (host.docs().find((d) => d.id === n.docId)?.markdown !== u.text)
+    return null;
+  if (view.kind === "source")
+    return u.view === "source" && view.source.getMarkdown() === u.text
+      ? view
+      : null;
+  return u.view === "visual" && canUndoInEditor(view.editor, u.editor)
+    ? view
+    : null;
 }
 
-async function undo(n: ProofreadNotice) {
+/** Takes a proofread's edits back with the reverse changes, as a new step
+ *  the writer can undo in turn. */
+function undo(n: ProofreadNotice) {
+  const view = undoView(n);
   const u = n.undo;
-  if (!u || !host) return;
-  const view = await readyView(n.docId);
-  const doc = host.docs().find((d) => d.id === n.docId);
-  const markdown =
-    view === false || !doc
-      ? null
-      : view?.kind === "visual"
-        ? view.editor.markdown!.serialize(view.editor.getJSON())
-        : view?.kind === "source"
-          ? view.source.getMarkdown()
-          : doc.markdown;
-  const done =
-    markdown === u.after &&
-    (view && view.kind === "visual"
-      ? applyInEditor(view.editor, markdown, u.changes)
-      : view && view.kind === "source"
-        ? (view.source.applyChanges(u.changes), true)
-        : host.applyClosed(n.docId, markdown, applyText(markdown, u.changes)));
-  if (done) notices.delete(n.id);
-  // The text moved on meanwhile: Undo is no longer offered.
-  else notices.set(n.id, { ...n, undo: null });
-  notify();
+  if (!view || !u) return;
+  if (view.kind === "source" && u.view === "source")
+    view.source.applyChanges(u.changes);
+  else if (
+    !(view.kind === "visual" && u.view === "visual") ||
+    !undoInEditor(view.editor, u.editor)
+  ) {
+    notices.set(n.id, { ...n, undo: null });
+    notify();
+    return;
+  }
+  dismiss(n.id);
 }
 
 /** Back to the writing, after a button of an item that had the keyboard's
@@ -755,14 +812,9 @@ export function ProofreadLayer({
     const scroller = el?.closest<HTMLElement>(".document-scroll");
     const article = el?.parentElement;
     if (!scroller || !article) return;
-    // A change of width moves everything; one of height only follows an
-    // edit, which the text's own check above sees.
-    let widths = "";
-    const observer = new ResizeObserver(() => {
-      const now = `${article.clientWidth} ${scroller.clientWidth}`;
-      if (now !== widths) schedule();
-      widths = now;
-    });
+    // A change of size moves what is below it: an image that loads, a
+    // window made narrower. Measured at most every MEASURE_MS.
+    const observer = new ResizeObserver(schedule);
     observer.observe(article);
     observer.observe(scroller);
     return () => {
@@ -931,9 +983,16 @@ function Item({
     );
   }
   if (!notice) return null;
+  const canUndo = notice.kind === "applied" && !!undoView(notice);
   const text =
     notice.kind === "applied"
-      ? plural(notice.count, "edit made", "edits made")
+      ? plural(
+          notice.count,
+          notice.closed ? "edit made while this file was closed" : "edit made",
+          notice.closed
+            ? "edits made while this file was closed"
+            : "edits made",
+        ) + (canUndo ? "" : ". The text from before is in History.")
       : notice.kind === "clean"
         ? "No slips found."
         : notice.message;
@@ -950,15 +1009,25 @@ function Item({
         )}
       </span>
       <div className="proofread-actions">
-        {notice.kind === "applied" && undoable(notice) && (
+        {canUndo && (
           <button
             type="button"
             className="proofread-action"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={thenWriting(() => void undo(notice))}
+            onClick={thenWriting(() => undo(notice))}
           >
             <Undo2 size={13} aria-hidden />
             Undo
+          </button>
+        )}
+        {notice.kind === "applied" && !canUndo && (
+          <button
+            type="button"
+            className="proofread-action"
+            onClick={() => host?.openHistory()}
+          >
+            <History size={13} aria-hidden />
+            History
           </button>
         )}
         {notice.action === "again" && (
