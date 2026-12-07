@@ -85,10 +85,16 @@ export stay as you wrote them until you accept.
   one shows why it is suggested. Pointing at a suggestion in the card
   marks it in the text, and pointing at one in the text marks it in the
   card. Click one to go to it in the text. A long list scrolls inside the
-  card. A suggestion whose place Faden can't be sure of in the visual
-  editor (where a stray `*` makes the paragraph read differently, say) is
-  in the card only, marked "Not shown in the text"; clicking it goes to
-  its paragraph and marks it for a moment.
+  card.
+- **When the visual editor can't make some**: where Faden can't be sure
+  of a suggestion's place in the visual editor (a stray `*` makes the
+  paragraph read differently, say, or the same paragraph appears twice),
+  it isn't drawn in the text and the card says so. One such suggestion
+  has a short line of its own; when there are several, the card says how
+  many once, above the list, marks each with "source view only", and
+  offers **Open in Markdown source**, where every suggestion can be made
+  and the review stays open. Clicking such a suggestion goes to its
+  paragraph and marks it for a moment.
 - **Spaces**: a suggestion that only changes spaces shows a dot for each
   space, in the card and in the text, and says "Only spaces change."
 - **Accept** makes that one edit. One Undo in the editor takes it back; the

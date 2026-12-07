@@ -1237,17 +1237,39 @@ export default function App() {
         : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
     [usingSource, source, editor, doc?.id],
   );
+  /** Between the visual editor and the Markdown source. */
+  function toggleSource() {
+    if (!doc) return;
+    // The blocks as the visual editor has them, for the source
+    // to keep: held here, not written, until the writer edits.
+    switched.current =
+      !usingSource && editor
+        ? {
+            id: doc.id,
+            anchors: anchorsForSource(editor, doc.markdown),
+          }
+        : null;
+    setSourceMode((v) => !v);
+    setEditor(null);
+    setSource(null);
+    setBlocks([]);
+    setEditorEpoch((v) => v + 1);
+  }
   const proofreadApp = useRef({
     view: proofreadView,
     patch,
     openSettings,
     openHistory,
+    toggleSource,
+    usingSource,
   });
   proofreadApp.current = {
     view: proofreadView,
     patch,
     openSettings,
     openHistory,
+    toggleSource,
+    usingSource,
   };
   useEffect(() => {
     setProofreadHost({
@@ -1290,6 +1312,10 @@ export default function App() {
           }),
         })),
       openHistory: () => proofreadApp.current.openHistory(),
+      openSource: () => {
+        if (!proofreadApp.current.usingSource)
+          proofreadApp.current.toggleSource();
+      },
     });
   }, []);
   const Proofreading = useProofreadingLoaded();
@@ -2183,22 +2209,7 @@ export default function App() {
             usingSource={usingSource}
             sourceOnlyReason={doc.sourceOnlyReason}
             preloadSource={SourceEditor.preload}
-            toggleSource={() => {
-              // The blocks as the visual editor has them, for the source
-              // to keep: held here, not written, until the writer edits.
-              switched.current =
-                !usingSource && editor
-                  ? {
-                      id: doc.id,
-                      anchors: anchorsForSource(editor, doc.markdown),
-                    }
-                  : null;
-              setSourceMode((v) => !v);
-              setEditor(null);
-              setSource(null);
-              setBlocks([]);
-              setEditorEpoch((v) => v + 1);
-            }}
+            toggleSource={toggleSource}
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}
