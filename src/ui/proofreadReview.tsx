@@ -24,6 +24,7 @@ import {
   editorMap,
   placeableInEditor,
   plainPlaces,
+  whyNotPlaced,
 } from "./proofreadPlaces";
 import {
   diffAt,
@@ -521,6 +522,74 @@ function Act({
   );
 }
 
+/** Opens or closes why a suggestion can't be made in this view. */
+function WhyButton({ open, toggle }: { open: boolean; toggle: () => void }) {
+  return (
+    <button
+      type="button"
+      className="proofread-review-whybutton"
+      aria-expanded={open}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={toggle}
+    >
+      Why?
+    </button>
+  );
+}
+
+/** Why each of `list` can't be made in the visual editor, as plain text
+ *  to read, select or copy: worked out only when opened. */
+function whyText(list: readonly Suggestion[]) {
+  if (!shown || shown.view.kind !== "visual" || shown.view.editor.isDestroyed)
+    return "";
+  const { editor } = shown.view;
+  const { markdown } = shown;
+  return list
+    .map((s) => {
+      const reason = whyNotPlaced(editor, markdown, {
+        from: s.from,
+        to: s.to,
+        insert: s.replacement,
+      });
+      const lines = [`${said(s)}`];
+      if (!reason) lines.push("  It can be made now.");
+      else {
+        lines.push(`  ${reason.rule}`);
+        if (reason.editor !== null) lines.push(`  Editor:   ${reason.editor}`);
+        if (reason.markdown !== null)
+          lines.push(`  Markdown: ${reason.markdown}`);
+      }
+      return lines.join("\n");
+    })
+    .join("\n\n");
+}
+
+function Why({ list }: { list: readonly Suggestion[] }) {
+  const [text] = useState(() => whyText(list));
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="proofread-review-explain" role="region" aria-label="Why">
+      <pre tabIndex={0}>{text}</pre>
+      <div className="proofread-review-explain-foot">
+        <small>This stays on your device.</small>
+        <button
+          type="button"
+          className="proofread-action"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            void navigator.clipboard?.writeText(text).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            );
+          }}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** `original → replacement`, as the card lists it. */
 function Change({ s: suggestion }: { s: Suggestion }) {
   if (spacesOnly(suggestion))
@@ -572,6 +641,8 @@ export function ReviewCard({
   // list, with the way to the view that makes them; one among many on its
   // own line.
   const blocked = list.filter((s) => placing.get(s.id)?.made === false);
+  // The explanation open: one suggestion's, or all of them ("all").
+  const [why, setWhy] = useState<string | null>(null);
   const none = list.length > 0 && blocked.length === list.length;
   const together = none || blocked.length > 1;
   const stale = r?.readyStale ?? 0;
@@ -644,8 +715,13 @@ export function ReviewCard({
           >
             Open in Markdown source
           </Act>
+          <WhyButton
+            open={why === "all"}
+            toggle={() => setWhy(why === "all" ? null : "all")}
+          />
         </div>
       )}
+      {together && why === "all" && <Why list={blocked} />}
       <div className="proofread-actions">
         <Act
           decides
@@ -763,6 +839,13 @@ export function ReviewCard({
                     {placingText(placing.get(s.id)!)}
                   </small>
                 ))}
+              {placing.get(s.id)?.made === false && (
+                <WhyButton
+                  open={why === s.id}
+                  toggle={() => setWhy(why === s.id ? null : s.id)}
+                />
+              )}
+              {why === s.id && <Why list={[s]} />}
             </li>
           );
         })}
