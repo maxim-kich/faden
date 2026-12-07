@@ -390,7 +390,7 @@ export function matchesBinding(
  * typed, whatever Firefox says of Option). The browser says so when it
  * can (AltGraph); else a character gives it away that isn't the binding's
  * own key, from the Latin and Latin-1 range below Greek: not a letter of
- * another alphabet (Ctrl+Alt+з on a Russian layout is the shortcut, by
+ * another alphabet (Ctrl+Alt+π on a Greek layout is the shortcut, by
  * position), a space, or a sign Shift typed (Ctrl+Alt+Shift+1 types !).
  */
 const typedWithAltGr = (event: KeyEventLike, key: string, mac: boolean) =>
