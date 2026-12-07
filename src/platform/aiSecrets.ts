@@ -39,17 +39,23 @@ let wrapping: Promise<CryptoKey | null> | null = null;
 export function useWrapStore(next: WrapStore | null) {
   store = next;
   wrapping = null;
+  broken = false;
 }
 
 /** Whether this browser can encrypt keys: WebCrypto (in a secure page) and
  *  IndexedDB, or a store given instead. */
 export function canEncrypt() {
   return (
+    !broken &&
     typeof crypto === "object" &&
     typeof crypto.subtle?.encrypt === "function" &&
-    (!!store || typeof indexedDB === "object")
+    (!!store || (typeof indexedDB === "object" && indexedDB !== null))
   );
 }
+
+// IndexedDB is there but refuses (turned off, blocked, a private window):
+// this page can't encrypt after all, and says so.
+let broken = false;
 
 function request<T>(r: IDBRequest<T>) {
   return new Promise<T>((resolve, reject) => {
@@ -108,6 +114,7 @@ function wrapKey(make: boolean): Promise<CryptoKey | null> {
       );
       return (await from.add(key)) ? key : ((await from.get()) ?? null);
     } catch {
+      broken = true;
       return null;
     }
   };

@@ -248,7 +248,7 @@ test("every plain key from before is encrypted or removed: none is left that no 
   delete globalThis.localStorage;
 });
 
-test("where encrypting fails while the page runs, the key isn't saved in plain text: the save is refused and says why", async () => {
+test("where IndexedDB refuses while the page runs, the key is kept in plain text and the screen is told so; a browser with IndexedDB turned off can't encrypt", async () => {
   const storage = new FakeStorage();
   globalThis.localStorage = storage;
   // IndexedDB there, but it refuses (blocked, or the disk is full).
@@ -261,19 +261,20 @@ test("where encrypting fails while the page runs, the key isn't saved in plain t
     },
   });
   S.saveAiProviders([{ id: "openrouter", kind: "openrouter" }]);
-  await assert.rejects(S.saveAiKey("sk-or-plain-zzz"), (e) =>
-    /couldn’t encrypt it, so it isn’t saved/.test(e.message),
-  );
-  assert.ok(!raw(storage).includes("sk-or-plain-zzz"));
-  assert.equal(S.aiState().plain, false);
-  assert.deepEqual(
-    S.aiState().unsaved.map((u) => [u.what, u.id]),
-    [["key", "openrouter"]],
-  );
-  assert.match(S.aiState().unsaved[0].why, /couldn’t encrypt it/);
-  // It still counts until the page closes.
+  await S.saveAiKey("sk-or-plain-zzz");
+  assert.equal(storage.getItem("faden.ai.key"), "sk-or-plain-zzz");
+  assert.equal(S.aiState().plain, true);
+  assert.deepEqual(S.aiState().plainKeys, ["openrouter"]);
+  assert.deepEqual(S.aiState().unsaved, []);
   assert.equal(await S.aiKey("openrouter"), "sk-or-plain-zzz");
+  // IndexedDB turned off altogether (null): can't encrypt, from the start.
   X.useWrapStore(null);
+  globalThis.indexedDB = null;
+  try {
+    assert.equal(X.canEncrypt(), false);
+  } finally {
+    delete globalThis.indexedDB;
+  }
   delete globalThis.localStorage;
 });
 

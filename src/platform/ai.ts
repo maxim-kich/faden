@@ -35,7 +35,7 @@ import { aiAddress } from "../core/aiAddress";
 import { openAiCompatible, type AiAsked } from "../core/openAiCompatible";
 import { openRouter, type AiHttp } from "../core/openRouter";
 import { AiError } from "../core/ai";
-import { canEncrypt, isOldSeal, seal, unseal } from "./aiSecrets";
+import { canEncrypt, isOldSeal, isSealed, seal, unseal } from "./aiSecrets";
 
 // New names: see tests/kept-names.test.js.
 export const AI_KEY_KEY = "faden.ai.key";
@@ -85,6 +85,10 @@ export type AiState = {
   lost: string[];
   /** This browser can't encrypt keys: they are kept in plain text. */
   plain: boolean;
+  /** Providers whose key is in fact kept in plain text (the screen says
+   *  so): from a browser that can't encrypt, or from before and not yet
+   *  encrypted. */
+  plainKeys: string[];
   /** OpenRouter's model, and Approve or Auto for every provider. */
   settings: AiSettings;
   /** Why what this tab holds isn't saved: a save storage refused, by what
@@ -170,6 +174,9 @@ export function aiState(): AiState {
       .filter((p) => keys[p.id] && lost.has(keys[p.id]!))
       .map((p) => p.id),
     plain: !canEncrypt(),
+    plainKeys: providers
+      .filter((p) => keys[p.id] && !isSealed(keys[p.id]!))
+      .map((p) => p.id),
     settings: readAiSettings(json(rawSettings)),
     // One for each thing, though a key may be refused under two names.
     unsaved: Object.keys(refused)
@@ -238,27 +245,20 @@ export async function saveAiKey(key: string | null, id = "openrouter") {
     if (refusal) throw refusal;
     return;
   }
-  // Only a browser without what encrypting needs keeps a key in plain text,
-  // and the screen says so. Where encrypting fails here, the key isn't
-  // saved: it counts until the page closes, and the screen says why.
-  if (!canEncrypt()) {
+  // A browser that can't encrypt (WebCrypto or IndexedDB missing, turned
+  // off or refusing) keeps the key in plain text, and the screen says so
+  // for each key kept that way.
+  let sealed: string | null = null;
+  if (canEncrypt())
+    try {
+      sealed = await seal(value, id);
+    } catch {
+      // As below: plain text, said on the screen.
+    }
+  if (sealed === null) {
     save(keyName(id), value);
+    remove(secretName(id));
     return;
-  }
-  let sealed: string;
-  try {
-    sealed = await seal(value, id);
-  } catch {
-    const error = new AiSaveError(
-      null,
-      "This browser couldn’t encrypt it, so it isn’t saved. It is kept until Faden closes.",
-    );
-    refused = {
-      ...refused,
-      [secretName(id)]: { value, why: error.message },
-    };
-    changed();
-    throw error;
   }
   save(secretName(id), sealed);
   // The plain copy, from before, goes once the encrypted one is saved.
@@ -289,9 +289,12 @@ export async function aiKey(id: string): Promise<string | null> {
     lost.add(stored);
     changed();
   }
+  const entry = aiState().providers.find((p) => p.id === id);
   throw new AiError(
     "no-key",
-    "The saved key can’t be read any more. Enter it again in Settings → AI.",
+    `The saved key for ${
+      entry ? aiDescribe(entry).name : "this provider"
+    } can’t be read any more. Enter it again in Settings → AI.`,
   );
 }
 

@@ -237,4 +237,6 @@ fit and are dropped; the card says how many.
   Faden itself can still read them, to send each to its provider. If the
   browser's data for Faden is partly cleared, a key can't be read any more:
   the provider says so, and you enter the key again. A browser that can't
-  encrypt keys keeps them as plain text, and Settings → AI says so.
+  encrypt keys keeps them as plain text, and Settings → AI says so. If the browser
+  doesn't let Faden save a key, Settings → AI says so, and the key is kept
+  until Faden closes.

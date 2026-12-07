@@ -389,6 +389,7 @@ test("the key and settings are kept on this device, and a refused save says so",
     // the screen says so. tests/ai-secrets.test.js encrypts.
     lost: [],
     plain: true,
+    plainKeys: [],
     settings: { model: "a/b", edits: "approve" },
     unsaved: [],
   });

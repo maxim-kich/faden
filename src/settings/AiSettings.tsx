@@ -450,6 +450,10 @@ function ProviderItem({
   const [removing, setRemoving] = useState(false);
 
   const lost = state.lost.includes(entry.id);
+  // The key is (or would be) kept in plain text here: said under it.
+  const plainHere = state.plain || state.plainKeys.includes(entry.id);
+  // A key storage refused: kept in this tab only.
+  const held = state.unsaved.some((u) => u.what === "key" && u.id === entry.id);
   const stateText = lost
     ? "Not connected"
     : connect.state === "checking"
@@ -596,7 +600,7 @@ function ProviderItem({
             htmlFor={`${id}-key`}
             stack
             description={
-              (entry.kind === "openrouter" || state.plain) && (
+              (entry.kind === "openrouter" || plainHere) && (
                 <>
                   {entry.kind === "openrouter" && (
                     <span className="block">
@@ -612,7 +616,7 @@ function ProviderItem({
                       .
                     </span>
                   )}
-                  {state.plain && (
+                  {plainHere && (
                     <span className="block">
                       This browser can’t encrypt the key. It is kept as plain
                       text on this device.
@@ -625,6 +629,7 @@ function ProviderItem({
               <KeyField
                 id={`${id}-key`}
                 stored={key}
+                held={held}
                 reveal={() => aiKey(entry.id).catch(() => null)}
                 onSave={(value) => saving(() => saveAiKey(value, entry.id))}
                 commit={commitKey}
@@ -803,6 +808,7 @@ function TextField({
 function KeyField({
   id,
   stored,
+  held,
   reveal,
   onSave,
   commit,
@@ -812,6 +818,9 @@ function KeyField({
   id: string;
   /** The key as stored (encrypted), or null: to know when it changes. */
   stored: string | null;
+  /** The key isn't saved: storage refused it; it is kept until Faden
+   *  closes. */
+  held: boolean;
   reveal(): Promise<string | null>;
   onSave(value: string): Promise<void>;
   commit: { current: () => Promise<void> };
@@ -895,7 +904,13 @@ function KeyField({
         onKeyDown={(e) => {
           if (e.key === "Enter") void save.current();
         }}
-        placeholder={stored ? "A key is saved" : placeholder}
+        placeholder={
+          stored
+            ? held
+              ? "Kept until Faden closes"
+              : "A key is saved"
+            : placeholder
+        }
         maxLength={1000}
         autoComplete="off"
         // Not a password to offer to save: for the browser's own and

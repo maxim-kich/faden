@@ -89,7 +89,10 @@ async function expectKey(item: Locator, key: string) {
   // Shown once the key saved (in this tab or another) is this one: a save
   // still being encrypted shows the one before until then.
   await expect(async () => {
-    await expect(field).toHaveAttribute("placeholder", "A key is saved");
+    await expect(field).toHaveAttribute(
+      "placeholder",
+      /^(A key is saved|Kept until Faden closes)$/,
+    );
     if ((await field.getAttribute("type")) === "text")
       await item.getByRole("button", { name: "Hide key" }).click();
     await expect(field).toHaveValue("");
@@ -531,6 +534,10 @@ test("a save this device refuses says so", async ({ page }) => {
     "The key for OpenRouter isn’t saved. This browser didn’t let Faden save it, because its storage is full. It is kept until Faden closes.",
   );
   await expect(alert).not.toContainText(KEY);
+  await expect(keyField(item)).toHaveAttribute(
+    "placeholder",
+    "Kept until Faden closes",
+  );
   // What was typed still counts until the page closes.
   await expectKey(item, KEY);
   // A later save of the other settings, which storage takes, doesn't hide
@@ -603,6 +610,72 @@ test("with Settings open in two tabs, each shows the keys, the providers and the
   // Each key is its own: OpenRouter's is as it was.
   await expectKey(item, `${KEY}-c`);
   await other.close();
+});
+
+test("a key being shown while another tab saves a new one isn't shown: neither the old one nor any", async ({
+  page,
+}) => {
+  // Decryption here waits until told, so the other tab's save lands first.
+  await page.addInitScript(() => {
+    const decrypt = crypto.subtle.decrypt.bind(crypto.subtle);
+    const w = window as unknown as {
+      hold?: Promise<void>;
+      release?: () => void;
+      decrypted?: boolean;
+    };
+    crypto.subtle.decrypt = async (...args: Parameters<typeof decrypt>) => {
+      if (w.hold) await w.hold;
+      const result = await decrypt(...args);
+      w.decrypted = true;
+      return result;
+    };
+  });
+  await start(page);
+  const here = await openAi(page);
+  const item = await openProvider(here, "OpenRouter");
+  await typeKey(item, KEY);
+  await expect(keyField(item)).toHaveAttribute("placeholder", "A key is saved");
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      hold?: Promise<void>;
+      release?: () => void;
+      decrypted?: boolean;
+    };
+    w.decrypted = false;
+    w.hold = new Promise((resolve) => (w.release = resolve));
+  });
+  await item.getByRole("button", { name: "Show key" }).click();
+
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.locator(".tiptap")).toBeVisible();
+  const before = await page.evaluate(() =>
+    localStorage.getItem("faden.ai.secret.openrouter"),
+  );
+  await typeKey(
+    await openProvider(await openAi(other), "OpenRouter"),
+    `${KEY}-new`,
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => localStorage.getItem("faden.ai.secret.openrouter")),
+    )
+    .not.toBe(before);
+  await other.close();
+  // The old key's decryption ends now: it isn't put in the field.
+  await page.evaluate(() =>
+    (window as unknown as { release: () => void }).release(),
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (window as unknown as { decrypted: boolean }).decrypted,
+      ),
+    )
+    .toBe(true);
+  await expect(keyField(item)).toHaveValue("");
+  await expect(keyField(item)).toHaveAttribute("type", "password");
+  expect(await page.content()).not.toContain(KEY);
 });
 
 test("a change in another tab counts here, also after Settings was closed", async ({
