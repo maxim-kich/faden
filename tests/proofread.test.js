@@ -1850,3 +1850,60 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
     [1, 2],
   );
 });
+
+// --- Two slips in one place ---
+
+test("edits that agree are made together; a comma goes before the space", () => {
+  const read = (md, items) => {
+    const kept = P.readEdits(
+      {
+        edits: items.map(([original, replacement, context]) =>
+          edit(1, original, replacement, { context, kind: "typo" }),
+        ),
+      },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    return applyEdits(md, kept);
+  };
+  // A typo, and the same word again with the comma after it: one edit.
+  assert.equal(
+    read("Сначала дочь очень переживлаа что не найдёт друзей.", [
+      ["переживлаа", "переживала", "очень переживлаа что"],
+      ["переживлаа что", "переживала, что", "очень переживлаа что не"],
+    ]),
+    "Сначала дочь очень переживала, что не найдёт друзей.",
+  );
+  // A wrong ending, and the same word again with the full stop.
+  assert.equal(
+    read("Никаких сообщений по выходными", [
+      ["по выходными", "по выходным", "и по выходными"],
+      ["выходными", "выходным.", "по выходными"],
+    ]),
+    "Никаких сообщений по выходным.",
+  );
+  // A comma put before a word lands after the word before it, and a
+  // capital letter on that word is made too.
+  assert.equal(
+    read("Мы переехали в конце Августа когда жара спала.", [
+      ["Августа", "августа", "в конце Августа когда"],
+      ["когда", ", когда", "Августа когда жара"],
+    ]),
+    "Мы переехали в конце августа, когда жара спала.",
+  );
+  assert.equal(
+    read("I did not know if that was true but it felt old.", [
+      ["but", ", but", "true but it"],
+    ]),
+    "I did not know if that was true, but it felt old.",
+  );
+  // Edits that disagree are both dropped.
+  assert.equal(
+    read("We went by shop now.", [
+      ["shop", "shops", "by shop now"],
+      ["shop", "shoppe", "by shop now"],
+    ]),
+    "We went by shop now.",
+  );
+});

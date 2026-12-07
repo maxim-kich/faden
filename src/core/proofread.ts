@@ -5,7 +5,7 @@
 // also lets the model see and fix formatting. What follows the writer's
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
-import { diffArrays } from "diff";
+import { diffArrays, diffChars } from "diff";
 import { AiError, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
@@ -432,9 +432,19 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    const at = locate(where.text, original, context);
+    let at = locate(where.text, original, context);
     if (at < 0) continue;
-    for (const edit of smallEdits(where.text, at, original, replacement)) {
+    // "когда" → ", когда" puts a comma before a word: it goes where the
+    // space before the word is, not after it ("августа, когда", not
+    // "августа , когда").
+    let was = original;
+    const mark = /^[,.;:!?…]/.exec(replacement)?.[0];
+    if (mark && !original.startsWith(mark)) {
+      const space = /[^\S\r\n]+$/.exec(where.text.slice(0, at))?.[0] ?? "";
+      at -= space.length;
+      was = space + original;
+    }
+    for (const edit of smallEdits(where.text, at, was, replacement)) {
       const from = where.from + edit.from;
       const to = where.from + edit.to;
       // At the start of a line, a space, - + * = # > or "1." makes a list,
@@ -668,20 +678,107 @@ function shortReason(reason: string) {
     : text;
 }
 
-/** The edits in order, the same edit given twice kept once, and any two
- *  that overlap both dropped. */
+/**
+ * The edits in order, the same edit given twice kept once. Edits that
+ * overlap are one edit when they agree: the model often gives a word's
+ * typo and the comma after it as two items, one inside the other
+ * ("переживлаа" → "переживала" and "переживлаа что" → "переживала, что").
+ * The one whose result holds all the other's changes and more is kept.
+ * Edits that disagree are both dropped.
+ */
 export function withoutOverlaps(edits: readonly ProofreadEdit[]) {
   const sorted = [...edits].sort((a, b) => a.from - b.from || a.to - b.to);
-  const unique = sorted.filter(
-    (e, i) =>
-      !i ||
-      e.from !== sorted[i - 1].from ||
-      e.to !== sorted[i - 1].to ||
-      e.replacement !== sorted[i - 1].replacement,
-  );
-  return unique.filter(
-    (e, i) => !unique.some((other, j) => j !== i && overlaps(e, other)),
-  );
+  const result: ProofreadEdit[] = [];
+  let group: ProofreadEdit[] = [];
+  let end = -1;
+  const close = () => {
+    const merged = group.reduce<ProofreadEdit | null>(
+      (a, b) => a && merge(a, b),
+      group[0] ?? null,
+    );
+    if (merged) result.push(merged);
+    group = [];
+  };
+  for (const e of sorted) {
+    if (group.length && e.from >= end) close();
+    group.push(e);
+    end = group.length === 1 ? e.to : Math.max(end, e.to);
+  }
+  close();
+  return result;
+}
+
+/** Two overlapping edits as one, or null when they disagree. */
+function merge(a: ProofreadEdit, b: ProofreadEdit): ProofreadEdit | null {
+  if (!overlaps(a, b)) return null;
+  const from = Math.min(a.from, b.from);
+  const to = Math.max(a.to, b.to);
+  // The text both cover, put together from their originals.
+  const first = a.from <= b.from ? a : b;
+  const second = first === a ? b : a;
+  const original =
+    first.original + second.original.slice(Math.max(0, first.to - second.from));
+  if (original.length !== to - from) return null;
+  const applied = (e: ProofreadEdit) =>
+    original.slice(0, e.from - from) +
+    e.replacement +
+    original.slice(e.to - from);
+  const textA = applied(a);
+  const textB = applied(b);
+  // Does `big` hold everything `small` changed, only adding to it?
+  const holds = (small: string, big: string) =>
+    diffChars(small, big).every((part) => !part.removed);
+  const pick =
+    textA === textB || holds(textB, textA) ? a : holds(textA, textB) ? b : null;
+  let replacement = pick && applied(pick);
+  if (!pick) {
+    // Each one's own change, past what it leaves as it was: when these
+    // don't meet, both are made ("Августа" → "августа" and "Августа " →
+    // "Августа, ").
+    const core = (e: ProofreadEdit) => {
+      const was = e.original;
+      const now = e.replacement;
+      let start = 0;
+      while (
+        start < was.length &&
+        start < now.length &&
+        was[start] === now[start]
+      )
+        start++;
+      let end = 0;
+      while (
+        end < was.length - start &&
+        end < now.length - start &&
+        was[was.length - 1 - end] === now[now.length - 1 - end]
+      )
+        end++;
+      return {
+        from: e.from - from + start,
+        to: e.from - from + was.length - end,
+        insert: now.slice(start, now.length - end),
+      };
+    };
+    const [x, y] = [core(a), core(b)].sort((p, q) => p.from - q.from);
+    if (
+      x.to > y.from ||
+      (x.to === y.from && x.from === x.to && y.from === y.to)
+    )
+      return null;
+    replacement =
+      original.slice(0, x.from) +
+      x.insert +
+      original.slice(x.to, y.from) +
+      y.insert +
+      original.slice(y.to);
+  }
+  return {
+    ...(pick ?? (a.from <= b.from ? a : b)),
+    from,
+    to,
+    original,
+    replacement: replacement!,
+    syntax: a.syntax || b.syntax,
+  };
 }
 
 export type ProofreadResult = {
