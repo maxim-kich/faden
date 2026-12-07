@@ -316,3 +316,30 @@ test("a syntax fix in a block with a comment is left out, keeping the comment; o
   assert.match(markdownOf(spaced), /The \*second\* one\./);
   assert.equal(spaced.state.doc.child(1).content.size, 0, "still there");
 });
+
+test("a paragraph with spaces at its start or end, as typing or pasting leaves, takes its plain fixes", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  // A space typed before Enter, and spaces pasted in front: the editor keeps
+  // them, while the Markdown's reading of the paragraph leaves them out.
+  const editor = open(
+    "Я очень хочу приехать но.\n\nВторой абзац, тут ошибкка.",
+    (json) => {
+      json.content[0].content[0].text += "  ";
+      json.content[1].content[0].text = "  " + json.content[1].content[0].text;
+      return json;
+    },
+  );
+  const md = markdownOf(editor);
+  const changes = [
+    at(md, "приехать", "приехать,"),
+    at(md, "ошибкка", "ошибка"),
+  ];
+  assert.deepEqual(placeableInEditor(editor, md, changes), [true, true]);
+  assert.ok(applyWithUndo(editor, md, changes));
+  const texts = [];
+  editor.state.doc.forEach((node) => texts.push(node.textContent));
+  assert.deepEqual(texts.slice(0, 2), [
+    "Я очень хочу приехать, но.  ",
+    "  Второй абзац, тут ошибка.",
+  ]);
+});

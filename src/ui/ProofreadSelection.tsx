@@ -152,7 +152,7 @@ export default function ProofreadSelection({
           onClick={() => {
             if (reason) return;
             setAt(null);
-            start(false);
+            start(false, docId);
           }}
         >
           <SpellCheck size={at.phone ? 18 : 15} />

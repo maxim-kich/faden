@@ -33,6 +33,21 @@ function editorBlocks(doc: PMNode): EditorBlock[] {
       }
     });
     at.push(pos + 1 + node.content.size);
+    // Spaces at a paragraph's start or end (a space typed before Enter,
+    // text pasted with them) stay in the editor but aren't in what the
+    // Markdown reads: left out here, so the block still lines up with its
+    // reading text. The positions of the rest are unchanged.
+    const lead = text.length - text.replace(/^[ \t]+/, "").length;
+    const kept = text.slice(lead).replace(/[ \t]+$/, "");
+    if (kept.length !== text.length && !node.type.spec.code) {
+      blocks.push({
+        pos,
+        node,
+        text: kept,
+        at: at.slice(lead, lead + kept.length + 1),
+      });
+      return false;
+    }
     blocks.push({ pos, node, text, at });
     return false;
   });

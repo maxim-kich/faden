@@ -10,6 +10,7 @@ const SLIPS: Record<string, string> = {
   teh: "the",
   wierd: "weird",
   adress: "address",
+  ошибкка: "ошибка",
 };
 
 type Model = {
@@ -65,7 +66,10 @@ async function fakeModel(page: Page): Promise<Model> {
           ]
         : []),
       ...Object.entries(SLIPS)
-        .filter(([wrong]) => new RegExp(`\\b${wrong}\\b`).test(text))
+        // Whole words, in any alphabet.
+        .filter(([wrong]) =>
+          new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "u").test(text),
+        )
         .map(([wrong, right]) => ({
           block: i + 1,
           original: wrong,
@@ -517,6 +521,7 @@ test("a file in another form changed while closed: the item points to History, w
   await importFile(page);
   const release = model.hold();
   await pageButton(page).click();
+  await expect(item(page)).toHaveText("AI proofread in progress");
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   release();
   await expect(
@@ -588,4 +593,20 @@ test("suggestions left out because the text changed while the proofread ran are 
     "1 edit made. 1 suggestion was left out because the text changed while the proofread ran.",
   );
   await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
+test("a paragraph that ends with a typed space takes its fixes, in Russian too", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  // A space before Enter stays in the editor, though the Markdown leaves
+  // it out of what the paragraph reads.
+  await editor(page).click();
+  await page.keyboard.type("Я хочу приехать, тут ошибкка. ");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Второй абзац.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("1 edit made.");
+  await expect(editor(page)).toContainText("тут ошибка.");
 });
