@@ -67,9 +67,11 @@ suggestions aren't saved: reloading Faden drops them and leaves your text as
 it is.
 
 In a file that isn't in Faden's own form yet, such as one just opened from
-elsewhere, switching between the visual editor and the Markdown source, or
-to another file, ends its proofreads and drops their suggestions, and
-nothing more is made. A note says so, with **Proofread again**.
+elsewhere, switching between the visual editor and the Markdown source ends
+its proofreads and drops their suggestions, and nothing more is made; a note
+says so, with **Proofread again**. Opening another file does the same to a
+proofread from the visual editor, and so does the file becoming one that only
+the Markdown source can show.
 
 ## What is sent where
 

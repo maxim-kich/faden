@@ -120,20 +120,30 @@ const held = new Map<string, { form: Form; text: string }>();
 /** Proofreads ended by a change of view, whose answer makes nothing. */
 const ended = new Set<string>();
 
-const formNow = (docId: string): Form => {
-  const view = host?.view();
-  return view?.docId === docId && view.kind === "visual" ? "editor" : "stored";
-};
+/**
+ * The document's text as what shows it now writes it, and its form: the
+ * open editor's, or the stored text when the file isn't open. Null while
+ * the open file's editor is being made (a switch of view or file, or one
+ * made anew), when neither is sure.
+ */
+function current(docId: string): { form: Form; text: string } | null {
+  const doc = host?.docs().find((d) => d.id === docId);
+  if (!host || !doc) return null;
+  if (host.openId() !== docId) return { form: "stored", text: doc.markdown };
+  const view = host.view();
+  if (!view || view.docId !== docId) return null;
+  return view.kind === "visual"
+    ? { form: "editor", text: textOf(view.editor) }
+    : { form: "stored", text: view.source.getMarkdown() };
+}
 
 /**
- * Brings the document's proofreads to `text`, the document as the view
- * that shows it writes it now. When the view changed and writes the file
- * otherwise (a file opened from elsewhere and not yet rewritten, say),
- * no place in one text is carried to the other: every proofread of the
- * file ends, and one item says so.
+ * Brings the document's proofreads to `text`, in `form`. Where that is the
+ * other form and another text (a file opened from elsewhere and not yet
+ * rewritten, say), no place in one text is carried to the other: every
+ * proofread of the file ends, and one item says so.
  */
-function follow(docId: string, text: string) {
-  const form = formNow(docId);
+function follow(docId: string, text: string, form: Form) {
   const was = held.get(docId);
   if (was && was.form !== form && was.text !== text) endAll(docId, text);
   else proofreads.edited(docId, text);
@@ -169,9 +179,11 @@ const ENDED = "The proofread ended because the view changed.";
  *  the text they were accepted on, for its item. */
 const acceptedAt = new Map<string, TextRange>();
 
-/** Accepts a document's waiting suggestions on `text`, the document now. */
-function acceptAll(docId: string, text: string, jobId: string) {
-  follow(docId, text);
+/** Accepts a document's waiting suggestions on `text`, the document now
+ *  in `form`: nothing when that ended them. */
+function acceptAll(docId: string, text: string, form: Form, jobId: string) {
+  follow(docId, text, form);
+  if (ended.has(jobId)) return null;
   const job = proofreads.jobs(docId).find((j) => j.id === jobId);
   if (job) acceptedAt.set(jobId, job.range);
   return proofreads.acceptAll(docId, text, jobId);
@@ -229,8 +241,11 @@ function sync() {
       dirty = true;
       continue;
     }
-    const text = textFor(doc);
-    follow(id, text);
+    // While the open file's editor is being made, nothing moves.
+    const now = current(id);
+    if (!now) continue;
+    const { text } = now;
+    follow(id, text, now.form);
     const before = seen.get(id);
     if (before !== undefined && before !== text) {
       move(id, before, text);
@@ -271,20 +286,10 @@ export function releaseUndos() {
   return released;
 }
 
-/**
- * The text a document's proofreads follow now: the Markdown the visual
- * editor writes while it shows the document (a file opened from elsewhere
- * and not yet edited is stored as it came, in another form, until a fix or
- * an edit), else the stored text the source view shows. Nothing is stored
- * until the writer changes something.
- */
-function textFor(doc: { id: string; markdown: string }) {
-  const view = host?.view();
-  if (view?.docId !== doc.id) return doc.markdown;
-  return view.kind === "visual"
-    ? textOf(view.editor)
-    : view.source.getMarkdown();
-}
+/** The text a document's proofreads follow now (`current`), or the stored
+ *  text while that isn't sure. */
+const textFor = (doc: { id: string; markdown: string }) =>
+  current(doc.id)?.text ?? doc.markdown;
 
 /** The text proofreads in a document follow, for drawing and placing. */
 export function proofreadText(docId: string) {
@@ -476,7 +481,8 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     // The Markdown the editor writes of its content: what proofreads in
     // the visual editor work on, so each block's place in it is exact.
     const markdown = textOf(editor);
-    follow(docId, markdown);
+    follow(docId, markdown, "editor");
+    if (ended.has(jobId)) return none;
     // An edit whose place in the editor can't be confirmed is left out,
     // never made somewhere unsure; the others are made.
     const asked = pending(docId, jobId);
@@ -484,14 +490,14 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     if (!placed) return { ok: false, message: CANT_APPLY };
     const left = asked.filter((_, i) => !placed[i]);
     for (const s of left) proofreads.reject(s.id);
-    const done = acceptAll(docId, markdown, jobId);
+    const done = acceptAll(docId, markdown, "editor", jobId);
     if (!done) return { ...none, left: left.length };
     // The text from before is in History too: switching views drops the
     // editor's own undo.
     host.keepVersion(docId);
     const made = applyWithUndo(editor, markdown, done.changes);
     if (!made) {
-      follow(docId, markdown);
+      follow(docId, markdown, "editor");
       return { ok: false, message: CANT_APPLY };
     }
     return {
@@ -509,7 +515,7 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   }
   if (view?.kind === "source") {
     const markdown = view.source.getMarkdown();
-    const done = acceptAll(docId, markdown, jobId);
+    const done = acceptAll(docId, markdown, "stored", jobId);
     if (!done) return none;
     host.keepVersion(docId);
     view.source.applyChanges(done.changes);
@@ -539,11 +545,13 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
-  const done = acceptAll(docId, doc.markdown, jobId);
+  // Only on the very text its proofread follows: from the editor's form,
+  // nothing is made in the stored one.
+  const done = acceptAll(docId, doc.markdown, "stored", jobId);
   if (!done) return none;
   // It records the text from before in History.
   if (!host.applyClosed(docId, doc.markdown, done.after)) {
-    follow(docId, doc.markdown);
+    follow(docId, doc.markdown, "stored");
     return { ok: false, message: GONE };
   }
   return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
@@ -685,8 +693,12 @@ export function selectionRefusal(
     : null;
 }
 
-function begin(docId: string, markdown: string, range: TextRange | null) {
-  follow(docId, markdown);
+function begin(
+  docId: string,
+  { text: markdown, form }: { text: string; form: Form },
+  range: TextRange | null,
+) {
+  follow(docId, markdown, form);
   const result = proofreads.start({
     docId,
     markdown,
@@ -732,10 +744,11 @@ export function startProofread({
   if (!doc) return;
   const view = host.view();
   const here = view?.docId === doc.id ? view : null;
-  const markdown = textFor(doc);
-  const range = whole ? null : selectionOf(here, markdown);
+  const now = current(doc.id);
+  if (!now) return;
+  const range = whole ? null : selectionOf(here, now.text);
   if (!whole && !range) return;
-  begin(doc.id, markdown, range);
+  begin(doc.id, now, range);
 }
 
 /** Whether a proofread runs in the document (the file panel). */
@@ -749,10 +762,11 @@ function dismiss(id: string) {
 }
 
 function retry(n: ProofreadNotice) {
-  const doc = host?.docs().find((d) => d.id === n.docId);
+  const now = current(n.docId);
+  if (!now) return;
   notices.delete(n.id);
   // The item's place is in the text proofreads follow now.
-  if (doc) begin(n.docId, textFor(doc), n.whole ? null : n.range);
+  begin(n.docId, now, n.whole ? null : n.range);
   notify();
 }
 

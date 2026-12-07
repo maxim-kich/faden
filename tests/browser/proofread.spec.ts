@@ -717,6 +717,58 @@ test("an Auto proofread of a file in another form makes nothing after a switch, 
   await expect(page.locator(".cm-content")).toContainText("* one item");
 });
 
+const SETEXT = "Title\n=====\n\nSome text with teh typo.\n";
+
+test("renaming another file keeps the open file's waiting suggestions", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await openFile(page, SETEXT);
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  await page
+    .getByRole("button", { name: "File actions: Untitled", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Other");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "File actions: Other", exact: true }),
+  ).toBeVisible();
+  await expect(item(page)).toContainText("1 suggestion");
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("1 edit made");
+  await expect(editor(page).locator("p")).toHaveText(
+    "Some text with the typo.",
+  );
+});
+
+test("an Auto answer that arrives after another file is opened changes nothing in a file in another form", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await openFile(page, SETEXT);
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("AI proofread in progress");
+  await openFile(page, "Another file.\n", "Second");
+  release();
+  await expect(
+    page.getByRole("img", { name: "AI proofread finished" }),
+  ).toHaveCount(1);
+  expect(
+    (await savedWorkspace(page)).docs.find((d: any) => d.title === "Letter")
+      .markdown,
+  ).toBe(SETEXT);
+  await page.getByRole("button", { name: "Letter", exact: true }).click();
+  await expect(item(page)).toContainText(ENDED);
+  await expect(editor(page).locator("p")).toHaveText(
+    "Some text with teh typo.",
+  );
+});
+
 test("in a file whose two forms are the same, suggestions are shown and accepted in both views", async ({
   page,
 }) => {
