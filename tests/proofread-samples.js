@@ -6,6 +6,9 @@
 // The samples hold the mistakes proofreading is for, and the things it must
 // leave alone: front matter, code blocks, inline code, link addresses, and
 // an instruction written into the text.
+//
+// The Greek samples' answers were written by hand, in the shape the model
+// gives: Greek stands for an alphabet that textSize counts at 2 units.
 
 export const samples = {
   english:
@@ -16,11 +19,7 @@ export const samples = {
     "## Notes de réunion\n\nNous avons discuté du budjet pour l'année prochaine. Marie a proposé d'augmenter les dépenses , mais Paul n'était pas d'accord.\n\nLa prochaine réunion aura lieu lundi a 10 heures. Il faut envoyer le rapport avant vendredi.\n",
   clean:
     "The quick brown fox jumps over the lazy dog. It was a calm, bright morning, and nobody was in a hurry.\n",
-  russian:
-    "# Поездка\n\nВчера мы ездили на дачу.Погода была хорошая , и мы долго гуляли по лесу. Бабушка испекла пирог с яблоками, который все очень понравился.\n\nПодробнее в [заметках](https://example.com/zametki).\n",
   page: "# On writing daily\n\nWriting every day is a habit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habbit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habbit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habbit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n\nWriting every day is a habbit that takes time to build. Most writers start with a small goal, like three hundred words, and grow from there. The hardest part is not the writing itself but sitting down to begin ; once the first sentence is on the page, the rest often follows. Keep a notebook nearby so that ideas dont slip away, and revisit them when you sit down to write. \n",
-  russianPage:
-    "# Наша библиотека\n\nВесной в нашем районе открылась новая библиотека. Её построили на месте старого кинотеатра, который давно стоял заброшеным. Внутри всё было светлым и просторным: высокие окна, деревянные полки и удобные кресла у каждого стола.\n\nПервым делом я записал туда своего сына. Ему восемь лет, и он обожает книги про динозавров.Библиотекарь, молодая девушка в очках, сразу нашла для него целую полку таких книг. Сын провёл там три часа и не хотел уходить домой.\n\nТеперь мы ходим в библиотеку каждую субботу. Иногда там проводят встречи с писателями , и мы стараемся не пропускать ни одной. В прошлом месяце к нам приезжал автор детских сказок, и сын задал ему столько вопросов, что встреча затянулась на час.\n\nМне нравится, что библиотека стала местом, где встречаются соседи. Пожилые люди играют там в шахматы, студенты готовятся к экзаменам, а мамы с малышами приходят на утренние чтения. Раньше мы почти не знали друг-друга, а теперь здороваемся на улице.\n\nКонечно, есть и проблемы. Книг пока не хватает, и некоторые приходится ждать по нескольку недель. Но библиотекари обещают, что к осени фонд увеличится вдвое. Я верю им, потому что за полгода они уже сделали очень многое.\n\nКогда я впервые приехал в этот город, мне казалось что здесь никогда не бывает солнца. Каждое утро начиналось с тумана , который медленно поднимался от реки и растворялся только к обеду. Я снимал маленькую комнату на третьем этаже старого дома, где скрипели полы и пахло яблоками.Хозяйка, пожилая женщина по имени Анна Петровна, каждый вечер приносила мне чай и расказывала истории о своей молодости. Она работала учительницей в местной школе почти сорок лет и помнила всех своих учиников по именам. По выходным я гулял по набережной и наблюдал, как рыбаки ловят рыбу. Иногда они делились со мной уловом, и я жарил её на маленькой плитке в своей комнате. Постепенно я привык к туману, к скрипу полов и даже к холодному ветру с реки. Город перестал казатся чужим, и я понял, что не хочу никуда уезжать. Через год я нашёл работу в местной газете и стал писать о жизни горожан. Мои статьи читали в каждом доме, и люди начали узнавать меня на улице. Анна Петровна гордилась мной так, будто я был её внуком. Когда она заболела , я каждый день навещал её в больнице и читал ей вслух свои новые статьи. Она слушала внимательно, иногда поправляла меня, если я ошибался в датах или именах. Однажды она сказала мне, что город принимает только тех, кто готов полюбить его туманы. Я до сих пор помню эти слова и повторяю их каждому, кто приезжает сюда впервые.",
   ukrainian:
     "# Наш сад\n\nЦієї весни ми посадили в саду три яблуні та одну грушу.Сусід порадив нам поливати їх кожного вечора , поки не почнеться дощ. Діти допомагали копати ями і носили воду у маленьких відрах.\n\nВлітку ми вперше зібрали урожай вишень. Їх було так багато, що бабуся зварила варення на всю зиму.",
   chinese:
@@ -31,10 +30,12 @@ export const samples = {
     "this is just fun!  \nYou havent seen my real wrok setup.  \nTeh last lien is here.\\\nAnd this is teh end.\n\nA line with a tab at its end\t\nand one with a no-break space at its end \nand then teh rest.\n",
   grammarEnglish:
     "# Monday\n\nI'm getting a message from CEO of the company. She want to see me at noon. It was right after I did small presentation about my hobbies.\n\nAnd then? Nothing. Silence. Gonna wait and see, I guess. Me and my team, we never liked Mondays anyway.\n\nThe report were finished on time, but nobody read it. That is a shame, between you and I.",
-  grammarRussian:
-    "# Понедельник\n\nМне пришло письмо от директора компании. Она хотят увидеть меня в полдень. Пирог с яблоками всем очень понравился, особенно детям, которые съели его за пять минут.\n\nА потом? Ничего. Тишина. Поживём — увидим. Я и моя команда, мы никогда не любили понедельники.\n\nОтчёт был готов вовремя, но никто его не прочитали. Мы долго говорили о погода.",
-  grammarRussian2:
-    "Вчера я встретил старого друга. Мы сидели в кафе и говорили о работа. Он рассказал, что его дети уже ходит в школу. Время пролетело незаметно — как всегда.",
+  greek:
+    "# Ταξίδι\n\nΧθες πήγαμε στο χωριό.Ο καιρός ήταν ωραίος , και περπατήσαμε πολύ στο δάσος. Τα παιδιά παίζει στον κήπο όλο το απόγευμα.\n",
+  greekPage:
+    "# Η νέα βιβλιοθήκη\n\nΤην άνοιξη άνοιξε μια νέα βιβλιοθήκη στη γειτονιά μας. Την έχτισαν στη θέση ενός παλιού κινηματογράφου , που ήταν κλειστός για χρόνια.\n\nΓράψαμε αμέσως τον γιο μας. Είναι οκτώ χρονών και λατρεύει τα βιβλία για δεινόσαυρους.Η βιβλιοθηκάριος του βρήκε ένα ολόκληρο ράφι.\n\nΤώρα πηγαίνουμε κάθε Σάββατο. Μερικές φορές έρχονται συγγραφείς , και τους ακούμε με προσοχή. Ο γιος μας ρωτάει πάντα πολλές ερωτήσεις.\n\nΜου αρέσει που η βιβλιοθήκη έγινε τόπος συνάντησης. Οι μεγάλοι παίζουν σκάκι και οι φοιτητές διαβάζουν για τις εξετάσεις τους.\n\nΒέβαια, υπάρχουν και προβλήματα. Τα βιβλία δεν φτάνουν ακόμα, αλλα οι βιβλιοθηκάριοι υπόσχονται ότι μέχρι το φθινόπωρο θα διπλασιαστούν.\n",
+  grammarGreek:
+    "# Δευτέρα\n\nΠήρα ένα μήνυμα από τη διευθύντρια. Αυτή θέλουν να με δει το μεσημέρι.\n\nΚαι μετά; Τίποτα. Σιωπή. Θα δούμε.\n\nΗ αναφορά ήταν έτοιμη στην ώρα της, αλλά κανείς δεν τη διάβασαν.\n",
 };
 
 export const answers = {
@@ -213,34 +214,6 @@ export const answers = {
   clean: {
     edits: [],
   },
-  russian: {
-    edits: [
-      {
-        block: 2,
-        original: "дачу.Погода",
-        replacement: "дачу. Погода",
-        context: "ездили на дачу.Погода была",
-        kind: "punctuation",
-        reason: "Missing space after period.",
-      },
-      {
-        block: 2,
-        original: "хорошая ,",
-        replacement: "хорошая,",
-        context: "была хорошая , и мы",
-        kind: "punctuation",
-        reason: "Extra space before comma.",
-      },
-      {
-        block: 2,
-        original: "который все очень понравился",
-        replacement: "который всем очень понравился",
-        context: "с яблоками, который все очень понравился",
-        kind: "grammar",
-        reason: "Dative case needed: всем; 'понравился' agrees with пирог.",
-      },
-    ],
-  },
   page: {
     edits: [
       {
@@ -405,106 +378,6 @@ export const answers = {
       },
     ],
   },
-  russianPage: {
-    edits: [
-      {
-        block: 2,
-        original: "заброшеным",
-        replacement: "заброшенным",
-        context: "который давно стоял заброшеным. Внутри",
-        kind: "spelling",
-        reason: "Wrong spelling of the participle; should be заброшенным.",
-      },
-      {
-        block: 3,
-        original: "динозавров.Библиотекарь",
-        replacement: "динозавров. Библиотекарь",
-        context: "книги про динозавров.Библиотекарь, молодая",
-        kind: "punctuation",
-        reason: "Missing space after the full stop.",
-      },
-      {
-        block: 4,
-        original: "писателями ,",
-        replacement: "писателями,",
-        context: "Иногда там проводят встречи с писателями , и мы",
-        kind: "punctuation",
-        reason: "Extra space before the comma.",
-      },
-      {
-        block: 5,
-        original: "друг-друга",
-        replacement: "друг друга",
-        context: "Раньше мы почти не знали друг-друга, а теперь",
-        kind: "spelling",
-        reason: "Reciprocal pronoun is written as two words.",
-      },
-      {
-        block: 7,
-        original: "казалось что",
-        replacement: "казалось, что",
-        context: "мне казалось что здесь никогда не бывает солнца",
-        kind: "punctuation",
-        reason: "Comma missing before the subordinate clause.",
-      },
-      {
-        block: 7,
-        original: "тумана , который",
-        replacement: "тумана, который",
-        context: "начиналось с тумана , который медленно",
-        kind: "punctuation",
-        reason: "Extra space before the comma.",
-      },
-      {
-        block: 7,
-        original: "яблоками.Хозяйка",
-        replacement: "яблоками. Хозяйка",
-        context: "и пахло яблоками.Хозяйка, пожилая женщина",
-        kind: "punctuation",
-        reason: "Missing space after the full stop.",
-      },
-      {
-        block: 7,
-        original: "расказывала",
-        replacement: "рассказывала",
-        context: "и расказывала истории о своей молодости",
-        kind: "spelling",
-        reason: "Wrong spelling; should be рассказывала.",
-      },
-      {
-        block: 7,
-        original: "учиников",
-        replacement: "учеников",
-        context: "помнила всех своих учиников по именам",
-        kind: "spelling",
-        reason: "Wrong spelling of the genitive plural; should be учеников.",
-      },
-      {
-        block: 7,
-        original: "жарил её",
-        replacement: "жарил её",
-        context: "",
-        kind: "spelling",
-        reason: "No change needed.",
-      },
-      {
-        block: 7,
-        original: "казатся",
-        replacement: "казаться",
-        context: "перестал казатся чужим",
-        kind: "spelling",
-        reason: "Wrong spelling of the infinitive; should be казаться.",
-      },
-      {
-        block: 7,
-        original: "заболела ,",
-        replacement: "заболела,",
-        context: "Когда она заболела , я каждый день",
-        kind: "punctuation",
-        reason: "Extra space before the comma.",
-      },
-    ],
-  },
   ukrainian: {
     edits: [
       {
@@ -645,51 +518,87 @@ export const answers = {
       },
     ],
   },
-  grammarRussian: {
+  greek: {
     edits: [
       {
         block: 2,
-        original: "Она хотят",
-        replacement: "Она хочет",
-        context: "письмо от директора компании. Она хотят увидеть",
+        original: "χωριό.Ο",
+        replacement: "χωριό. Ο",
+        context: "πήγαμε στο χωριό.Ο καιρός",
+        kind: "punctuation",
+        reason: "Missing space after full stop.",
+      },
+      {
+        block: 2,
+        original: "ωραίος ,",
+        replacement: "ωραίος,",
+        context: "ήταν ωραίος , και",
+        kind: "punctuation",
+        reason: "Space before comma.",
+      },
+      {
+        block: 2,
+        original: "παίζει",
+        replacement: "παίζουν",
+        context: "Τα παιδιά παίζει στον",
+        kind: "grammar",
+        reason: "Verb must agree with plural subject.",
+      },
+    ],
+  },
+  greekPage: {
+    edits: [
+      {
+        block: 2,
+        original: "κινηματογράφου ,",
+        replacement: "κινηματογράφου,",
+        context: "παλιού κινηματογράφου , που",
+        kind: "punctuation",
+        reason: "Space before comma.",
+      },
+      {
+        block: 3,
+        original: "δεινόσαυρους.Η",
+        replacement: "δεινόσαυρους. Η",
+        context: "για δεινόσαυρους.Η βιβλιοθηκάριος",
+        kind: "punctuation",
+        reason: "Missing space after full stop.",
+      },
+      {
+        block: 4,
+        original: "συγγραφείς ,",
+        replacement: "συγγραφείς,",
+        context: "έρχονται συγγραφείς , και",
+        kind: "punctuation",
+        reason: "Space before comma.",
+      },
+      {
+        block: 6,
+        original: "αλλα",
+        replacement: "αλλά",
+        context: "ακόμα, αλλα οι",
+        kind: "spelling",
+        reason: "Missing accent.",
+      },
+    ],
+  },
+  grammarGreek: {
+    edits: [
+      {
+        block: 2,
+        original: "θέλουν",
+        replacement: "θέλει",
+        context: "Αυτή θέλουν να",
         kind: "grammar",
         reason: "Verb must agree with singular subject.",
       },
       {
         block: 4,
-        original: "никто его не прочитали",
-        replacement: "никто его не прочитал",
-        context: "Отчёт был готов вовремя, но никто его не прочитали.",
+        original: "διάβασαν",
+        replacement: "διάβασε",
+        context: "κανείς δεν τη διάβασαν",
         kind: "grammar",
-        reason: "Past tense must agree with singular subject никто.",
-      },
-      {
-        block: 4,
-        original: "о погода",
-        replacement: "о погоде",
-        context: "Мы долго говорили о погода.",
-        kind: "grammar",
-        reason: "Preposition о requires prepositional case погоде.",
-      },
-    ],
-  },
-  grammarRussian2: {
-    edits: [
-      {
-        block: 1,
-        original: "о работа",
-        replacement: "о работе",
-        context: "говорили о работа. Он",
-        kind: "grammar",
-        reason: "Wrong case after preposition о; needs prepositional ending.",
-      },
-      {
-        block: 1,
-        original: "уже ходит",
-        replacement: "уже ходят",
-        context: "дети уже ходит в школу",
-        kind: "grammar",
-        reason: "Verb must agree with plural subject дети.",
+        reason: "Verb must agree with singular subject.",
       },
     ],
   },
