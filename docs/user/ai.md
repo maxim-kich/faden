@@ -92,7 +92,9 @@ export stay as you wrote them until you accept.
   says so, and the suggestion waits for you to accept it in the Markdown
   source view.
 - **Accept all** makes every suggestion still waiting at once, and one
-  Undo takes them all back. **Reject all** drops them all.
+  Undo takes them all back. In the visual editor it leaves out any edit
+  that can't be made there exactly, and the closing line says how many.
+  **Reject all** drops them all.
 
 When none is left, the card says how many you accepted and rejected, and
 how many went because the text changed or couldn't be made. After
