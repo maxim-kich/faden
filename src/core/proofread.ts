@@ -146,14 +146,20 @@ function frontMatter(markdown: string): TextRange | null {
 /** `range` widened to whole words, so a selection that starts or ends
  *  inside a word doesn't send half of it. */
 export function wholeWords(markdown: string, range: TextRange): TextRange {
-  const inWord = (at: number) =>
-    at >= 0 &&
-    at < markdown.length &&
-    /[\p{L}\p{N}\p{M}'’]/u.test(markdown[at]);
-  let { from, to } = range;
-  while (from > 0 && inWord(from - 1) && inWord(from)) from--;
-  while (to < markdown.length && inWord(to) && inWord(to - 1)) to++;
-  return { from, to };
+  // Word ends found by the same segmentation as the size limit, so a
+  // selection in a language written without spaces takes in its words,
+  // not the whole run of text up to the next space.
+  const snap = (at: number, side: -1 | 1) => {
+    const start = Math.max(0, at - EDIT_CHARS);
+    let edge = start;
+    for (const token of tokens(markdown.slice(start, at + EDIT_CHARS))) {
+      const end = edge + token.length;
+      if (edge < at && at < end && isWord(token)) return side < 0 ? edge : end;
+      edge = end;
+    }
+    return at;
+  };
+  return { from: snap(range.from, -1), to: snap(range.to, 1) };
 }
 
 /**
@@ -285,7 +291,7 @@ The user sends a document in Markdown as JSON: a list of blocks, each with its n
 Report only these mistakes:
 - spelling: a misspelled word, or a missing capital letter the language requires.
 - typo: a slip of the keyboard, such as a doubled, missing or swapped letter, or a doubled word ("the the").
-- punctuation: a missing, wrong or doubled punctuation mark (including a comma the language's rules require between two clauses that each have their own subject, or after an introductory clause), a missing or wrong space around one, or a doubled space between words.
+- punctuation: a missing, wrong or doubled punctuation mark (including a comma where the text's language requires one: between two clauses that each have their own subject, or after an introductory clause), a missing or wrong space around one, or a doubled space between words.
 - grammar: a plain grammar slip, in any language: a missing or doubled article or small word, a verb that doesn't agree with its subject, a wrong case or ending. Leave alone what could be deliberate.
 - formatting: a Markdown slip, such as unbalanced emphasis markers (**word*) or a heading without a space after its #.
 
@@ -439,13 +445,27 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    const at = locate(where.text, original, context);
-    if (at < 0) continue;
+    // A letter with an accent can be one character or two (a letter and
+    // a mark), and the model may answer in the other form than the text's.
+    // The original is looked for as given, then in each form, and the
+    // replacement is written in the form that was found.
+    let at = -1;
+    let was = original;
+    let now = replacement;
+    for (const form of [null, "NFC", "NFD"] as const) {
+      const o = form ? original.normalize(form) : original;
+      at = locate(where.text, o, form ? context.normalize(form) : context);
+      if (at < 0) continue;
+      was = o;
+      now = form ? replacement.normalize(form) : replacement;
+      break;
+    }
+    if (at < 0 || was === now) continue;
     placed.push({
       from: where.from + at,
-      to: where.from + at + original.length,
-      original,
-      replacement,
+      to: where.from + at + was.length,
+      original: was,
+      replacement: now,
       kind: kind as ProofreadKind,
       reason: shortReason(reason),
       syntax: false,
@@ -459,12 +479,13 @@ export function readEdits(
   for (const item of withoutOverlaps(placed) as typeof placed) {
     const { block: where, original, replacement, kind, reason } = item;
     let at = item.at;
-    // "когда" → ", когда" puts a comma before a word: it goes where the
-    // space before the word is, not after it ("августа, когда", not
-    // "августа , когда"). Only a comma with a space after it: other marks
+    // "but" → ", but" puts a comma before a word: it goes where the space
+    // before the word is, not after it ("true, but", not "true , but"). The
+    // same for the Arabic comma. Only a comma with a space after it: other marks
     // keep the model's own spacing (French puts a space before a colon).
     let was = original;
-    if (replacement.startsWith(", ") && !original.startsWith(",")) {
+    const comma = /^[,،] /.exec(replacement)?.[0][0];
+    if (comma && !original.startsWith(comma)) {
       const space = /[^\S\r\n]+$/.exec(where.text.slice(0, at))?.[0] ?? "";
       at -= space.length;
       was = space + original;
@@ -730,8 +751,8 @@ function shortReason(reason: string) {
  * - The same stretch and the same replacement: one is kept.
  * - The same stretch, different replacements: both are dropped.
  * - One stretch strictly inside the other, and the wider one's replacement
- *   holds the narrower one's: the wider one is kept as it is ("переживлаа
- *   что" → "переживала, что" over "переживлаа" → "переживала").
+ *   holds the narrower one's: the wider one is kept as it is ("recieve
+ *   it" → "receive it," over "recieve" → "receive").
  * - Anything else: both are dropped.
  */
 export function withoutOverlaps<T extends ProofreadEdit>(

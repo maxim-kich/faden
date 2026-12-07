@@ -71,7 +71,12 @@ test("the prompt says the text is data, keeps its language and stays small", () 
   assert.match(prompt, /never edit for style/);
   assert.match(
     prompt,
-    /a comma the language's rules require between two clauses that each have their own subject/,
+    /a comma where the text's language requires one: between two clauses/,
+  );
+  assert.doesNotMatch(
+    prompt,
+    /[\u0400-\u04FF]/,
+    "no example in one language's script",
   );
   for (const kind of P.PROOFREAD_KINDS) assert.ok(prompt.includes(kind));
   const schema = P.PROOFREAD_SCHEMA.schema;
@@ -2374,4 +2379,75 @@ test("overlaps are settled on the items as the model gave them, before a comma i
     [],
   );
   assert.deepEqual(kept, []);
+});
+
+// --- Languages written without spaces, and other scripts ---
+
+test("a selection in a language without spaces takes in its words, not the whole run", () => {
+  const md = "我今天去商店买了很多水果和蔬菜。";
+  // "水果" (fruit) selected, cut in the middle of the word on one side.
+  const from = md.indexOf("水果") + 1;
+  const to = md.indexOf("水果") + 2;
+  const w = P.wholeWords(md, { from, to });
+  assert.equal(md.slice(w.from, w.to), "水果");
+  const both = P.wholeWords(md, {
+    from: md.indexOf("水果"),
+    to: md.indexOf("水果") + 1,
+  });
+  assert.equal(md.slice(both.from, both.to), "水果");
+  assert.ok(w.to - w.from < 4, "not the whole sentence");
+});
+
+test("an Arabic comma put before a word lands after the word before it", () => {
+  const md = "ذهبت إلى السوق و اشتريت الخبز.";
+  const kept = P.readEdits(
+    { edits: [edit(1, "و اشتريت", "، و اشتريت", { kind: "punctuation" })] },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(applyEdits(md, kept), "ذهبت إلى السوق، و اشتريت الخبز.");
+});
+
+test("text with accents written as a letter and a mark is matched in either form", () => {
+  // "Müller" and "schön" with the umlaut as a separate mark, as some
+  // systems write them; the model answers with the one-character form.
+  const md = "Herr Müller ist sehr schöon.".normalize("NFD");
+  const kept = P.readEdits(
+    {
+      edits: [
+        edit(1, "schöon".normalize("NFC"), "schön".normalize("NFC"), {
+          context: "sehr schöon".normalize("NFC"),
+        }),
+      ],
+    },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(kept.length, 1);
+  const after = applyEdits(md, kept);
+  assert.equal(after.normalize("NFC"), "Herr Müller ist sehr schön.");
+  // The fix is written in the text's own form.
+  assert.equal(after, after.normalize("NFD"));
+});
+
+test('a fix on a word in "_…_" keeps to the word, as in "*…*"', () => {
+  for (const md of ["Look at _teh_ house.", "Look at *teh* house."]) {
+    const kept = P.readEdits(
+      { edits: [edit(1, "teh", "the", { context: "at _teh_ house" })] },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    assert.deepEqual(
+      kept.map((e) => [e.original, e.replacement]),
+      [["teh", "the"]],
+      md,
+    );
+    // A selection inside the word widens to the word, not the marks.
+    const at = md.indexOf("teh");
+    const w = P.wholeWords(md, { from: at + 1, to: at + 2 });
+    assert.equal(md.slice(w.from, w.to), "teh", md);
+  }
 });
