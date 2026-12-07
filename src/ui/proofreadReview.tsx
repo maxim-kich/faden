@@ -12,12 +12,11 @@ import type { ProofreadJob, Suggestion } from "../core/proofreadJobs";
 import {
   addNotice,
   apply,
-  applyJob,
   focusWriting,
   notify,
   partFailure,
   proofreads,
-  staleOf,
+  type ProofreadNotice,
 } from "./proofreadScreen";
 import { editorMap } from "./proofreadPlaces";
 import {
@@ -30,54 +29,237 @@ import {
 import type { ProofreadView } from "./proofreadHub";
 import { cn } from "@/lib/utils";
 
-/** How the writer's review of one proofread goes. */
+/** How the writer's review of one proofread goes, and its tally: every
+ *  line the writer reads about it is made from this. */
 type Review = {
+  /** The proofread, as last seen: its suggestions go with it. */
+  job: ProofreadJob;
+  /** Its suggestions still waiting, as last counted. */
+  known: Set<string>;
   /** The suggestion walked to, and its place in the list. */
   current: string | null;
   index: number;
   accepted: number;
   rejected: number;
-  /** An edit that couldn't be made, to say so on the card. */
-  problem: string;
+  /** Not made: their place in the editor couldn't be confirmed. */
+  left: number;
+  /** Dropped by the engine because the text changed. */
+  stale: number;
+  /** Of those, the ones dropped before the answer arrived. */
+  readyStale: number;
+  /** A decision is being made: what goes meanwhile is counted by it. */
+  busy: boolean;
   /** The text from before the first accept is kept as a version. */
   kept: boolean;
-  /** Others an accept took away: the editor wrote the text around them
-   *  anew (a file not yet in its own Markdown form, say). */
-  dropped: number;
+  /** An edit that couldn't be made, to say so on the card. */
+  problem: string;
   /** What to say about the last decision, if anything. */
   note: string;
 };
 const reviews = new Map<string, Review>();
-const reviewOf = (jobId: string) => {
-  let r = reviews.get(jobId);
+const idsOf = (job: { docId: string; id: string }) =>
+  new Set(
+    proofreads
+      .suggestions(job.docId)
+      .filter((s) => s.jobId === job.id)
+      .map((s) => s.id),
+  );
+const reviewOf = (job: ProofreadJob, stale = 0) => {
+  let r = reviews.get(job.id);
   if (!r) {
     r = {
+      job,
+      known: idsOf(job),
       current: null,
       index: 0,
       accepted: 0,
       rejected: 0,
-      problem: "",
+      left: 0,
+      stale,
+      readyStale: stale,
+      busy: false,
       kept: false,
-      dropped: 0,
+      problem: "",
       note: "",
     };
-    reviews.set(jobId, r);
+    reviews.set(job.id, r);
   }
   return r;
 };
+
+/** A proofread's suggestions arrived in Approve mode: its review starts,
+ *  counting those already left out because the text changed. */
+export function startReview(job: ProofreadJob, stale: number) {
+  reviewOf(job, stale);
+}
+
+/**
+ * The document's suggestions changed. Those that went without a decision
+ * were dropped by the engine because the text changed; when none is
+ * left, the review closes, however its last suggestion went.
+ */
+export function reviewChanged(docId: string) {
+  for (const r of [...reviews.values()])
+    if (r.job.docId === docId && !r.busy) recount(r);
+}
+
+function recount(r: Review) {
+  const now = idsOf(r.job);
+  let lost = 0;
+  for (const id of r.known) if (!now.has(id)) lost++;
+  r.stale += lost;
+  r.known = now;
+  const job = proofreads.jobs(r.job.docId).find((j) => j.id === r.job.id);
+  if (job) r.job = job;
+  else close(r);
+  return lost;
+}
+
+const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+/** What the review came to, in one line. */
+function tally(r: Review) {
+  const said = [`${r.accepted} accepted, ${r.rejected} rejected.`];
+  if (r.left)
+    said.push(
+      `${plural(r.left, "suggestion", "suggestions")} couldn’t be made here.`,
+    );
+  if (r.stale)
+    said.push(
+      `${plural(r.stale, "suggestion was", "suggestions were")} left out because the text changed.`,
+    );
+  return said.join(" ");
+}
+
+/** The card goes, with the tally in its place. After Accept all, the
+ *  closing line offers Undo for what it made. */
+function close(
+  r: Review,
+  made?: Pick<ProofreadNotice, "count" | "undo" | "closed">,
+) {
+  if (reviews.get(r.job.id) !== r) return;
+  reviews.delete(r.job.id);
+  addNotice(r.job, { kind: "reviewed", message: tally(r), ...made });
+}
+
+const waiting = (s: Suggestion) =>
+  proofreads.suggestions(s.docId).some((x) => x.id === s.id);
+
+const CANT_PLACE =
+  "This edit can’t be made in the visual editor here, so the text is as it was. You can accept it in the Markdown source view.";
+const droppedText = (n: number) =>
+  `${n === 1 ? "Another suggestion" : `${n} other suggestions`} no longer fit the text after that edit, so ${n === 1 ? "it was" : "they were"} dropped.`;
+const frame = () => new Promise((done) => requestAnimationFrame(done));
+
+/** Makes one suggestion, the one the button was drawn with, if it still
+ *  waits. One that can't be made exactly here stays waiting. */
+async function accept(s: Suggestion) {
+  const job = proofreads.jobs(s.docId).find((j) => j.id === s.jobId);
+  if (!job || !waiting(s)) return;
+  const r = reviewOf(job);
+  r.busy = true;
+  try {
+    const result = await apply(s.docId, s.jobId, s.id, !r.kept);
+    r.problem = r.note = "";
+    if (!result.ok) r.problem = result.message;
+    else if (result.changes.length) {
+      r.kept = true;
+      r.accepted += result.changes.length;
+      r.known.delete(s.id);
+      // The editor's own Markdown reaches the app a moment later; what it
+      // takes away then went with this edit.
+      await frame();
+      await frame();
+    } else if (result.left) r.problem = CANT_PLACE;
+  } finally {
+    r.busy = false;
+  }
+  if (caret === s.id) caret = null;
+  if (hovered === s.id) hovered = null;
+  const lost = recount(r);
+  if (lost && reviews.has(r.job.id)) r.note = droppedText(lost);
+  notify();
+}
+
+function reject(s: Suggestion) {
+  const job = proofreads.jobs(s.docId).find((j) => j.id === s.jobId);
+  if (!job || !waiting(s)) return;
+  const r = reviewOf(job);
+  r.busy = true;
+  const done = proofreads.reject(s.id);
+  r.busy = false;
+  if (done) {
+    r.rejected++;
+    r.known.delete(s.id);
+  }
+  r.problem = r.note = "";
+  recount(r);
+  notify();
+}
+
+function rejectAll(job: ProofreadJob) {
+  const r = reviewOf(job);
+  r.busy = true;
+  const n = proofreads.rejectAll(job.docId, job.id);
+  r.busy = false;
+  r.rejected += n;
+  r.known = idsOf(job);
+  recount(r);
+  notify();
+}
+
+/** Makes every suggestion still waiting, as one step; the closing line
+ *  adds them to the tally and offers Undo for them. */
+async function acceptAll(job: ProofreadJob) {
+  const r = reviewOf(job);
+  const before = r.known.size;
+  r.busy = true;
+  let result;
+  try {
+    result = await apply(job.docId, job.id, undefined, !r.kept);
+  } finally {
+    r.busy = false;
+  }
+  if (!result.ok) {
+    r.problem = result.message;
+    notify();
+    return;
+  }
+  const made = result.changes.length;
+  r.accepted += made;
+  r.left += result.left;
+  r.stale += Math.max(0, before - made - result.left);
+  r.known = idsOf(job);
+  if (made) r.kept = true;
+  if (!r.known.size)
+    close(r, {
+      count: made,
+      undo: made ? result.undo : null,
+      closed: result.closed,
+    });
+  else recount(r);
+  notify();
+}
 
 /** The suggestion pointed at in the card, in the text, and the one the
  *  caret is in. Only the open document's. */
 let pointed: string | null = null;
 let hovered: string | null = null;
 let caret: string | null = null;
+/** The suggestion whose popover Escape closed: it stays closed until the
+ *  caret leaves that suggestion. */
+let dismissed: string | null = null;
 function set(which: "pointed" | "hovered" | "caret", id: string | null) {
   const old =
     which === "pointed" ? pointed : which === "hovered" ? hovered : caret;
   if (old === id) return;
   if (which === "pointed") pointed = id;
   else if (which === "hovered") hovered = id;
-  else caret = id;
+  else {
+    caret = id;
+    if (id !== dismissed) dismissed = null;
+  }
   notify();
 }
 
@@ -128,7 +310,7 @@ function currentOf(jobId: string, list: readonly Suggestion[]) {
 }
 
 function walkTo(job: ProofreadJob, s: Suggestion) {
-  const r = reviewOf(job.id);
+  const r = reviewOf(job);
   r.current = s.id;
   r.index = suggestionsOf(job).findIndex((x) => x.id === s.id);
   reveal(s);
@@ -164,84 +346,6 @@ function reveal(s: Suggestion) {
   });
 }
 
-const tally = (r: Review) =>
-  `${r.accepted} accepted, ${r.rejected} rejected${
-    r.dropped ? `, ${r.dropped} no longer fit the text` : ""
-  }`;
-const droppedText = (n: number) =>
-  `${n === 1 ? "Another suggestion" : `${n} other suggestions`} no longer fit the text after that edit, so ${n === 1 ? "it was" : "they were"} dropped.`;
-const frame = () => new Promise((done) => requestAnimationFrame(done));
-
-/** When the writer has decided the last suggestion, the card goes, with a
- *  closing line in its place. */
-function closeIfDone(job: ProofreadJob) {
-  if (proofreads.jobs(job.docId).some((j) => j.id === job.id)) return;
-  const r = reviews.get(job.id);
-  reviews.delete(job.id);
-  if (!r) return;
-  if (r.problem)
-    addNotice(job, { kind: "failed", message: r.problem, action: null });
-  else addNotice(job, { kind: "reviewed", message: tally(r) });
-}
-
-const GONE_ONE = "That suggestion no longer fits the text, so it was dropped.";
-const CANT_PLACE =
-  "That edit couldn’t be made here, so the text is as it was. Accept it in the Markdown source view, or make it yourself.";
-
-async function accept(s: Suggestion) {
-  const job = proofreads.jobs(s.docId).find((j) => j.id === s.jobId);
-  if (!job) return;
-  const r = reviewOf(job.id);
-  const others = suggestionsOf(job).length - 1;
-  const result = await apply(s.docId, s.jobId, s.id, !r.kept);
-  if (!result.ok) {
-    proofreads.reject(s.id);
-    r.problem = result.message;
-  } else if (!result.changes.length)
-    r.problem = result.left ? CANT_PLACE : GONE_ONE;
-  else {
-    r.kept = true;
-    r.accepted += result.changes.length;
-    r.problem = r.note = "";
-    // The editor's own Markdown reaches the app a moment later.
-    await frame();
-    await frame();
-    const lost = others - suggestionsOf(job).length;
-    if (lost > 0) {
-      r.dropped += lost;
-      r.note = droppedText(lost);
-    }
-  }
-  if (caret === s.id) caret = null;
-  if (hovered === s.id) hovered = null;
-  closeIfDone(job);
-  notify();
-}
-
-function reject(s: Suggestion) {
-  const job = proofreads.jobs(s.docId).find((j) => j.id === s.jobId);
-  if (!job || !proofreads.reject(s.id)) return;
-  const r = reviewOf(job.id);
-  r.rejected++;
-  r.problem = r.note = "";
-  closeIfDone(job);
-  notify();
-}
-
-function rejectAll(job: ProofreadJob) {
-  const r = reviewOf(job.id);
-  r.rejected += proofreads.rejectAll(job.docId, job.id);
-  r.problem = r.note = "";
-  closeIfDone(job);
-  notify();
-}
-
-function acceptAll(job: ProofreadJob) {
-  // Its own closing line: "N edits made", with Undo.
-  reviews.delete(job.id);
-  return applyJob(job);
-}
-
 /** After a decision made from the keyboard, the focus stays in the card,
  *  on the same button of the suggestion now current, or goes back to the
  *  text when nothing is left there. */
@@ -274,12 +378,16 @@ function keepFocus(
 function Act({
   label,
   act,
+  decides,
   className,
   onClick,
   children,
 }: {
   label?: string;
   act?: string;
+  /** Accepts or rejects: the second click of a double click, which would
+   *  land on whatever moved into its place, is ignored. */
+  decides?: boolean;
   className: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -292,7 +400,10 @@ function Act({
       title={label}
       data-act={act}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={onClick}
+      onClick={(event) => {
+        if (decides && event.detail > 1) return;
+        onClick();
+      }}
     >
       {children}
     </button>
@@ -335,7 +446,7 @@ export function ReviewCard({
   const at = current ? list.indexOf(current) : -1;
   const r = reviews.get(job.id);
   const part = partFailure(job.id);
-  const stale = staleOf(job.id);
+  const stale = r?.readyStale ?? 0;
   const step = (delta: number) => {
     if (!list.length) return;
     walkTo(job, list[(at + delta + list.length) % list.length]);
@@ -410,6 +521,7 @@ export function ReviewCard({
               <Act
                 label="Accept"
                 act="accept"
+                decides
                 className="proofread-icon accept"
                 onClick={() => {
                   keepFocus(card.current, "accept", () => accept(s));
@@ -420,6 +532,7 @@ export function ReviewCard({
               <Act
                 label="Reject"
                 act="reject"
+                decides
                 className="proofread-icon"
                 onClick={() => {
                   keepFocus(card.current, "reject", () => reject(s));
@@ -430,6 +543,11 @@ export function ReviewCard({
               {isCurrent && (
                 <small className="proofread-review-why">
                   {KIND[s.kind] ?? s.kind}: {s.reason}
+                </small>
+              )}
+              {notInText.has(s.id) && (
+                <small className="proofread-review-why">
+                  Not shown in the text
                 </small>
               )}
             </li>
@@ -461,6 +579,7 @@ export function ReviewCard({
       )}
       <div className="proofread-actions">
         <Act
+          decides
           className="proofread-action primary"
           onClick={() => {
             keepFocus(card.current, "none", () => acceptAll(job));
@@ -469,6 +588,7 @@ export function ReviewCard({
           Accept all
         </Act>
         <Act
+          decides
           className="proofread-action"
           onClick={() => {
             keepFocus(card.current, "none", () => rejectAll(job));
@@ -528,11 +648,9 @@ function marksOf(
   for (const s of list) {
     const from = map.pos(s.from, 1);
     const to = map.pos(s.to, -1);
-    if (from === null || to === null || to < from) {
-      const found = loosely(map, s);
-      if (found) marks.push(mark(s, found.from, found.to));
-      continue;
-    }
+    // Drawn only where its place is confirmed: what is drawn is what
+    // Accept changes. Others are in the card only.
+    if (from === null || to === null || to < from) continue;
     const read = asRead(s);
     if (
       !read.syntax &&
@@ -544,53 +662,13 @@ function marksOf(
   return { marks, behind };
 }
 
-/**
- * Where a suggestion is in the visual editor when the editor shows its
- * paragraph differently from how the Markdown reads (a stray `*` the
- * editor shows as a character, say): its words, without their syntax,
- * found as whole words exactly once among the paragraphs the editor
- * doesn't share with the Markdown there. Else nowhere: the card still
- * has it.
- */
-const letter = /[\p{L}\p{N}\p{M}'’]/u;
-function loosely(map: ReturnType<typeof editorMap>, s: Suggestion) {
-  const words = s.original.replace(/[*_`~\\]/g, "").trim();
-  const place = map.places.toReading(s.from, 1);
-  if (!words || !place) return null;
-  let found: { e: number; at: number } | null = null;
-  for (let e = 0; e < map.blocks.length; e++) {
-    const r = map.align[e];
-    if (r >= 0 && r < place.block) {
-      found = null;
-      continue;
-    }
-    if (r >= 0) break;
-    const text = map.blocks[e].text;
-    for (
-      let at = text.indexOf(words);
-      at >= 0;
-      at = text.indexOf(words, at + 1)
-    ) {
-      const whole =
-        !(letter.test(words[0]) && letter.test(text[at - 1] ?? "")) &&
-        !(
-          letter.test(words[words.length - 1]) &&
-          letter.test(text[at + words.length] ?? "")
-        );
-      if (!whole) continue;
-      if (found) return null;
-      found = { e, at };
-    }
-  }
-  if (!found) return null;
-  const b = map.blocks[found.e];
-  return { from: b.at[found.at], to: b.at[found.at + words.length] };
-}
-
 type SourceMarks = typeof import("./proofreadSourceMarks");
 let sourceMarks: SourceMarks | null = null;
-/** The source view's diff couldn't be loaded (offline, say). */
+/** The source view's diff couldn't be loaded (offline, say); it is tried
+ *  again with the next change of the suggestions. */
 let sourceFailed = false;
+/** The open document's suggestions that aren't drawn in the text. */
+let notInText = new Set<string>();
 
 /**
  * The open document's suggestions in the text: the diff, and a popover at
@@ -652,13 +730,26 @@ export function ReviewMarks({
     drawn.current = behind ? "" : what;
     if (!behind) retries.current = 0;
     else if (retries.current++ < 20) requestAnimationFrame(() => notify());
+    const missing = new Set(
+      behind
+        ? []
+        : proofreads
+            .suggestions(docId)
+            .filter((s) => !marks.some((m) => m.id === s.id))
+            .map((s) => s.id),
+    );
+    if ([...missing].join() !== [...notInText].join()) {
+      notInText = missing;
+      requestAnimationFrame(() => notify());
+    }
     if (view.kind === "visual")
       drawnCount.current = showDiff(view.editor, marks);
     else if (sourceMarks) sourceMarks.showSourceDiff(root, marks);
-    else if (marks.length && !sourceFailed)
+    else if (marks.length)
       void import("./proofreadSourceMarks").then(
         (part) => {
           sourceMarks = part;
+          sourceFailed = false;
           drawn.current = "";
           notify();
         },
@@ -723,8 +814,16 @@ export function ReviewMarks({
         set("caret", inside ? caretIn(view, docId) : null);
       });
     };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (!hovered && (!caret || caret === dismissed)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closePopover();
+    };
     root.addEventListener("mouseover", over);
     root.addEventListener("mouseout", out);
+    root.addEventListener("keydown", escape, true);
     document.addEventListener("selectionchange", follow);
     document.addEventListener("focusin", follow);
     document.addEventListener("focusout", follow);
@@ -736,13 +835,14 @@ export function ReviewMarks({
       cancelAnimationFrame(frame);
       root.removeEventListener("mouseover", over);
       root.removeEventListener("mouseout", out);
+      root.removeEventListener("keydown", escape, true);
       document.removeEventListener("selectionchange", follow);
       document.removeEventListener("focusin", follow);
       document.removeEventListener("focusout", follow);
     };
   }, [view, root, docId]);
 
-  const openId = hovered ?? caret;
+  const openId = hovered ?? (caret !== dismissed ? caret : null);
   const s = openId
     ? proofreads.suggestions(docId).find((x) => x.id === openId)
     : undefined;
@@ -791,8 +891,8 @@ export function ReviewMarks({
           }}
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
-            hovered = caret = null;
-            notify();
+            event.preventDefault();
+            closePopover();
             focusWriting();
           }}
         >
@@ -801,6 +901,7 @@ export function ReviewMarks({
           </p>
           <div className="proofread-actions">
             <Act
+              decides
               className="proofread-action primary"
               onClick={() => {
                 const back = pop.current?.contains(document.activeElement);
@@ -814,6 +915,7 @@ export function ReviewMarks({
               Accept
             </Act>
             <Act
+              decides
               className="proofread-action"
               onClick={() => {
                 const back = pop.current?.contains(document.activeElement);
@@ -830,6 +932,14 @@ export function ReviewMarks({
       )}
     </>
   );
+}
+
+/** Escape: the popover closes, and one opened by the caret stays closed
+ *  until the caret leaves that suggestion. */
+function closePopover() {
+  if (caret) dismissed = caret;
+  hovered = null;
+  notify();
 }
 
 /** The suggestion the caret is in (or at the edge of), if no text is

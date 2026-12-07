@@ -15,6 +15,7 @@ const SLIPS: Record<string, string> = {
 /** Formatting slips the model finds as they are written, and fixes. */
 const FORMATTING: Record<string, string> = {
   "**watering plan*": "**watering plan**",
+  "plan*s": "plans",
 };
 
 type Model = {
@@ -266,7 +267,7 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
 
   await pageButton(page).click();
   await item(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(item(page)).toContainText("3 edits made");
+  await expect(item(page)).toContainText("3 accepted, 0 rejected.");
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await editor(page).click();
   await page.keyboard.press("ControlOrMeta+z");
@@ -749,7 +750,7 @@ test("the card walks through the suggestions and points at them in the text, and
   await expect(card(page)).toContainText("Suggestion 1 of 3");
 
   await card(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(item(page)).toContainText("3 edits made");
+  await expect(item(page)).toContainText("3 accepted, 0 rejected.");
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await expect(coming(page)).toHaveCount(0);
 });
@@ -915,7 +916,10 @@ test("a formatting suggestion is accepted in the visual editor", async ({
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 1");
   await expect(card(page)).toContainText("Formatting: The bold isn’t closed.");
-  await expect(coming(page)).toHaveClass(/syntax/);
+  // The editor shows the stray `*` as a character, so its place in the
+  // text can't be confirmed: the card has it, and says so.
+  await expect(card(page)).toContainText("Not shown in the text");
+  await expect(coming(page)).toHaveCount(0);
   await card(page).getByRole("button", { name: "Accept", exact: true }).click();
   await expect(editor(page).locator("strong")).toHaveText("watering plan");
   await expect(editor(page)).toHaveText("Check the watering plan today.");
@@ -949,6 +953,194 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   // The first edit writes the file in the editor's own Markdown form, so
   // suggestions near what it rewrote no longer fit, and the card says so.
   await expect(item(page)).toContainText(
-    "1 accepted, 0 rejected, 2 no longer fit the text",
+    "1 accepted, 0 rejected. 2 suggestions were left out because the text changed.",
   );
+});
+
+/** Writes `markdown` as the file's whole text, in the source view, and
+ *  goes back to the visual editor. */
+async function writeMarkdown(page: Page, markdown: string) {
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(markdown);
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(editor(page)).toBeVisible();
+}
+
+test("Accept all after some decisions adds to the tally and says nothing went stale", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await entry(page, "teh").getByRole("button", { name: "Accept" }).click();
+  await entry(page, "recieve").getByRole("button", { name: "Reject" }).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toHaveText(/^2 accepted, 1 rejected\./);
+  await expect(item(page)).not.toContainText("left out");
+  await expect(editor(page)).toHaveText("I recieve the letter.A weird day.");
+  // Undo takes back what Accept all made.
+  await item(page).getByRole("button", { name: "Undo" }).click();
+  await expect(editor(page)).toHaveText("I recieve the letter.A wierd day.");
+});
+
+test("a suggestion whose place the editor can't confirm is in the card only, never drawn elsewhere", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // Two paragraphs side by side that the editor reads differently from the
+  // Markdown: the suggestion's words are also in the other one.
+  await writeMarkdown(
+    page,
+    "Intro.\n\nOur plan*s are set.\n\nThe *plans* for spring *start now.\n\nEnd.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await expect(card(page)).toContainText("Not shown in the text");
+  await expect(page.locator(".proofread-del, .proofread-ins")).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  // Accept changes only the suggestion's own paragraph, or nothing.
+  await expect(editor(page)).toContainText("for spring");
+  await expect(editor(page).locator("p").nth(2)).toContainText(
+    "plans for spring",
+  );
+});
+
+test("a double click on Reject decides only the suggestion it was drawn for", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await entry(page, "recieve")
+    .getByRole("button", { name: "Reject" })
+    .dblclick();
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(entry(page, "teh")).toHaveCount(1);
+  await expect(entry(page, "wierd")).toHaveCount(1);
+});
+
+test("an Accept that can't be made in the visual editor leaves the suggestion waiting, for the source view", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // A reference link: the editor shows the paragraph as a link that its
+  // Markdown alone doesn't make, so a change of syntax there can't be
+  // confirmed.
+  await writeMarkdown(
+    page,
+    "Please bold me and see [the site][ref].\n\n[ref]: https://example.com\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(card(page)).toContainText(
+    "This edit can’t be made in the visual editor here",
+  );
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.locator(".cm-content")).toContainText("**bold me**");
+  await expect(item(page)).toContainText("1 accepted, 0 rejected.");
+});
+
+test("Escape closes the popover until the caret leaves the suggestion", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await editor(page).focus();
+  await expect(editor(page)).toBeFocused();
+  const toStart = () =>
+    expect
+      .poll(async () => {
+        await page.keyboard.press("ControlOrMeta+Home");
+        return page.evaluate(() => getSelection()!.anchorOffset);
+      })
+      .toBe(0);
+  await toStart();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect(popover(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(popover(page)).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(popover(page)).toHaveCount(0);
+  // From the popover too.
+  await page.keyboard.press("End");
+  await toStart();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await expect(popover(page)).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Escape");
+  await expect(popover(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
+});
+
+test("when the last suggestion goes because the text changed, the tally still closes the review", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await entry(page, "teh").getByRole("button", { name: "Accept" }).click();
+  await entry(page, "recieve").getByRole("button", { name: "Reject" }).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await editor(page).focus();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.type("x");
+  await expect(card(page)).toHaveCount(0);
+  await expect(item(page)).toContainText(
+    "1 accepted, 1 rejected. 1 suggestion was left out because the text changed.",
+  );
+});
+
+test("on a phone the review card stays above the formatting bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 700 });
+  await fakeModel(page);
+  await start(page);
+  const filler = Array.from(
+    { length: 12 },
+    (_, i) => `Paragraph ${i + 1} is here to fill the page with text.`,
+  ).join("\n\n");
+  await writeMarkdown(page, `I recieve teh letter.\n\n${filler}\n`);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  const bar = await page.locator(".formatbar").boundingBox();
+  await expect
+    .poll(async () => {
+      const box = await card(page).boundingBox();
+      return box!.y + box!.height;
+    })
+    .toBeLessThanOrEqual(bar!.y);
+});
+
+test("when the source view's diff can't be loaded, the card says so, and it is tried again", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  const blocked = /proofreadSourceMarks/;
+  const block = (route: Route) => route.abort("internetdisconnected");
+  await page.route(blocked, block);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText(
+    "The suggestions can’t be shown in the text here.",
+  );
+  await page.unroute(blocked, block);
+  await entry(page, "recieve").getByRole("button", { name: "Reject" }).click();
+  await expect(page.locator(".cm-content .proofread-del")).toHaveCount(2);
+  await expect(card(page)).not.toContainText("can’t be shown");
 });

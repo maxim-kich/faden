@@ -52,7 +52,12 @@ import {
   editorSelection,
 } from "./proofreadPlaces";
 import type { ProofreadHost, ProofreadView } from "./proofreadHub";
-import { ReviewCard, ReviewMarks } from "./proofreadReview";
+import {
+  ReviewCard,
+  ReviewMarks,
+  reviewChanged,
+  startReview,
+} from "./proofreadReview";
 import { cn } from "@/lib/utils";
 import "./proofread.css";
 
@@ -288,7 +293,9 @@ function handle(event: ProofreadEvent) {
       });
       // After the engine has told everyone, not in the middle of it.
       if (event.auto) void Promise.resolve(event.job).then(applyJob);
-      else if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
+      else startReview(event.job, event.stale);
+      if (event.auto) return;
+      if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
       return;
     case "done":
       addNotice(event.job, {
@@ -305,14 +312,13 @@ function handle(event: ProofreadEvent) {
       });
       return;
     case "cancelled":
-    case "changed":
-      for (const id of partFailures.keys())
-        if (
-          !proofreads
-            .jobs(event.type === "changed" ? event.docId : event.job.docId)
-            .some((j) => j.id === id)
-        )
-          partFailures.delete(id);
+    case "changed": {
+      const docId = event.type === "changed" ? event.docId : event.job.docId;
+      for (const map of [partFailures, readyCounts])
+        for (const id of map.keys())
+          if (!proofreads.jobs(docId).some((j) => j.id === id)) map.delete(id);
+      if (event.type === "changed") reviewChanged(docId);
+    }
   }
 }
 
@@ -409,6 +415,9 @@ export async function apply(
     const placed = placeableInEditor(editor, markdown, asked);
     if (!placed) return { ok: false, message: CANT_APPLY };
     const left = asked.filter((_, i) => !placed[i]);
+    // One suggestion asked for on its own stays waiting: it can still be
+    // accepted in the source view.
+    if (id && left.length) return { ...none, left: left.length };
     for (const s of left) proofreads.reject(s.id);
     const done = accept(markdown);
     if (!done) return { ...none, left: left.length };
@@ -646,9 +655,6 @@ export const running = (docId: string) => proofreads.running(docId);
 export const finished = (docId: string) =>
   unseen.has(docId) ||
   (host?.openId() !== docId && proofreads.suggestions(docId).length > 0);
-/** How many of a ready proofread's suggestions were left out because the
- *  text changed while it ran. */
-export const staleOf = (jobId: string) => readyCounts.get(jobId)?.stale ?? 0;
 /** What to say about a ready proofread some of whose parts failed. */
 export const partFailure = (jobId: string) => partFailures.get(jobId);
 
@@ -941,6 +947,17 @@ export function ProofreadLayer({
       const origin = el.getBoundingClientRect().top;
       const viewTop = scroller.getBoundingClientRect().top - origin + 12;
       let below = -Infinity;
+      // The bottom of the view for a review card at the text's edge: above
+      // the floating formatting bar, where that covers the text. Looked up
+      // only when such a card is placed.
+      let viewBottom: number | undefined;
+      const reviewBottom = () => {
+        const bar = document
+          .querySelector(".formatbar")
+          ?.getBoundingClientRect();
+        const end = scroller.getBoundingClientRect().bottom;
+        return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
+      };
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
@@ -952,13 +969,6 @@ export function ProofreadLayer({
         const bottom = p ? p.bottom : 0;
         // At the text's edge a card goes below its text, not over it; a
         // review there stays at the bottom of the view while its text is.
-        // Above the floating formatting bar, where it covers the text.
-        const bar = document
-          .querySelector(".formatbar")
-          ?.getBoundingClientRect();
-        const end = scroller.getBoundingClientRect().bottom;
-        const viewBottom =
-          (bar && bar.height && bar.top < end ? bar.top : end) - origin;
         const wanted = places.wide
           ? Math.max(top, Math.min(viewTop, bottom - height))
           : item.classList.contains("round")
@@ -966,7 +976,10 @@ export function ProofreadLayer({
             : item.classList.contains("review")
               ? Math.min(
                   bottom + 6,
-                  Math.max(top + 24, viewBottom - height - 8),
+                  Math.max(
+                    top + 24,
+                    (viewBottom ??= reviewBottom()) - height - 8,
+                  ),
                 )
               : bottom + 6;
         const at = Math.max(wanted, below + 8);

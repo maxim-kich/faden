@@ -244,8 +244,14 @@ export default [
   // suggestions, how places follow edits, and the screen that shows them.
   // The app loads all of it on first use only.
   [
-    /^src\/core\/(proofread|proofreadJobs|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofreadReview\.tsx|proofreadPlaces\.ts|proofreadMarks\.ts|proofreadSourceMarks\.ts|proofread\.css)$/,
+    /^src\/core\/(proofread|proofreadJobs|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofreadPlaces\.ts|proofread\.css)$/,
     ["proofread"],
+  ],
+  // The review of a proofread's suggestions: its card at the text's edge
+  // is placed with the phone's formatting bar and beside comment cards.
+  [
+    /^src\/ui\/(proofreadReview\.tsx|proofreadMarks\.ts|proofreadSourceMarks\.ts|proofreadScreen\.tsx|proofread\.css)$/,
+    ["proofread", "comments", "phone-bars"],
   ],
   // The proofread button beside a selection: it loads with the first
   // selection, as comments and Find select text.
