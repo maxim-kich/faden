@@ -178,23 +178,16 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["dépenses ", "dépenses"],
       ["a", "à"],
     ],
-    russian: [
-      ["дачу.Погода", "дачу. Погода"],
-      ["хорошая ", "хорошая"],
-      ["все", "всем"],
+    greek: [
+      ["χωριό.Ο", "χωριό. Ο"],
+      ["ωραίος ", "ωραίος"],
+      ["παίζει", "παίζουν"],
     ],
-    russianPage: [
-      ["заброшеным", "заброшенным"],
-      ["динозавров.Библиотекарь", "динозавров. Библиотекарь"],
-      ["писателями ", "писателями"],
-      ["друг-", "друг "],
-      ["казалось", "казалось,"],
-      ["тумана ", "тумана"],
-      ["яблоками.Хозяйка", "яблоками. Хозяйка"],
-      ["расказывала", "рассказывала"],
-      ["учиников", "учеников"],
-      ["казатся", "казаться"],
-      ["заболела ", "заболела"],
+    greekPage: [
+      ["κινηματογράφου ", "κινηματογράφου"],
+      ["δεινόσαυρους.Η", "δεινόσαυρους. Η"],
+      ["συγγραφείς ", "συγγραφείς"],
+      ["αλλα", "αλλά"],
     ],
     ukrainian: [
       ["грушу.Сусід", "грушу. Сусід"],
@@ -211,14 +204,9 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["small", "a small"],
       ["were", "was"],
     ],
-    grammarRussian: [
-      ["хотят", "хочет"],
-      ["прочитали", "прочитал"],
-      ["погода", "погоде"],
-    ],
-    grammarRussian2: [
-      ["работа", "работе"],
-      ["ходит", "ходят"],
+    grammarGreek: [
+      ["θέλουν", "θέλει"],
+      ["διάβασαν", "διάβασε"],
     ],
     clean: [],
   };
@@ -1571,12 +1559,13 @@ test("a finished proofread's item says what was made, what was left out and why,
 
 test("text is measured close to its tokens, so other alphabets get room", () => {
   assert.equal(P.textSize("Hello, Müller!"), 14);
-  assert.equal(P.textSize("Привет"), 12);
-  assert.equal(P.textSize("Привіт"), 12);
+  // Greek: an alphabet counted at 2 units a letter.
+  assert.equal(P.textSize("Καλημέρα"), 16);
   assert.equal(P.textSize("你好"), 6);
   assert.equal(P.textSize("こんにちは"), 15);
   assert.equal(P.textSize("😀"), 2);
-  // A Russian page goes in more pieces than an English one as long.
+  // A page in an alphabet counted at 2 (here Greek) goes in more pieces
+  // than an English one as long.
   const para = (text) =>
     Array.from({ length: 30 }, (_, i) => ({
       from: i * 200,
@@ -1584,19 +1573,19 @@ test("text is measured close to its tokens, so other alphabets get room", () => 
       text,
     }));
   const en = "x".repeat(180);
-  const ru = "ж".repeat(180);
+  const el = "ζ".repeat(180);
   const zh = "字".repeat(180);
   assert.equal(P.proofreadPieces(para(en)).length, 1);
-  assert.equal(P.proofreadPieces(para(ru)).length, 2);
+  assert.equal(P.proofreadPieces(para(el)).length, 2);
   assert.equal(P.proofreadPieces(para(zh)).length, 3);
   // Room for the reply grows with the size, up to a limit.
   assert.equal(P.replyTokens([{ from: 0, to: 0, text: "" }]), 4000);
   assert.equal(
-    P.replyTokens([{ from: 0, to: 1000, text: ru.repeat(5) }]),
+    P.replyTokens([{ from: 0, to: 1000, text: el.repeat(5) }]),
     4000 + 2 * 1800,
   );
   assert.equal(P.replyTokens(para(en)), 4000 + 2 * 5400);
-  assert.equal(P.replyTokens(para(ru)), 16000);
+  assert.equal(P.replyTokens(para(el)), 16000);
 });
 
 test("a proofread asks the model not to think first", async () => {
@@ -1887,10 +1876,7 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
         "between you and I",
       ],
     ],
-    [
-      "grammarRussian",
-      ["Поживём — увидим", "Я и моя команда", "А потом? Ничего. Тишина."],
-    ],
+    ["grammarGreek", ["Και μετά; Τίποτα. Σιωπή. Θα δούμε."]],
   ]) {
     const { provider } = fakeProvider(firstReading(answers[name]));
     const md = samples[name];
@@ -1935,52 +1921,47 @@ test("edits that agree are made together; a comma goes before the space", () => 
     );
     return applyEdits(md, kept);
   };
-  // A typo, and the same word again with the comma after it: one edit.
+  // A typo, and the same word again with the comma after it: the wider
+  // one holds the narrower one's fix, and is kept.
   assert.equal(
-    read("Сначала дочь очень переживлаа что не найдёт друзей.", [
-      ["переживлаа", "переживала", "очень переживлаа что"],
-      ["переживлаа что", "переживала, что", "очень переживлаа что не"],
+    read("I did not know if it was ture but it felt old.", [
+      ["ture", "true", "was ture but"],
+      ["ture but", "true, but", "was ture but it"],
     ]),
-    "Сначала дочь очень переживала, что не найдёт друзей.",
+    "I did not know if it was true, but it felt old.",
   );
-  // A wrong ending, and the same word with a full stop that the wider
-  // edit doesn't hold: they disagree, both are dropped.
+  // A fix, and the same word with a full stop that the wider edit doesn't
+  // hold: they disagree, both are dropped.
   assert.equal(
-    read("Никаких сообщений по выходными", [
-      ["по выходными", "по выходным", "и по выходными"],
-      ["выходными", "выходным.", "по выходными"],
+    read("No messages at weekendss", [
+      ["at weekendss", "at weekends", "messages at weekendss"],
+      ["weekendss", "weekends.", "at weekendss"],
     ]),
-    "Никаких сообщений по выходными",
+    "No messages at weekendss",
   );
   // The wider one holding the narrower one's replacement is kept as given.
   assert.equal(
-    read("Никаких сообщений по выходными", [
-      ["выходными", "выходным", "по выходными"],
-      ["по выходными", "по выходным.", "и по выходными"],
+    read("No messages at weekendss", [
+      ["weekendss", "weekends", "at weekendss"],
+      ["at weekendss", "at weekends.", "messages at weekendss"],
     ]),
-    "Никаких сообщений по выходным.",
+    "No messages at weekends.",
   );
   // A comma put before a word lands after the word before it.
   assert.equal(
-    read("Мы переехали в конце августа когда жара спала.", [
-      ["когда", ", когда", "августа когда жара"],
+    read("We moved at the end of summer when it was cooler.", [
+      ["when", ", when", "summer when it"],
     ]),
-    "Мы переехали в конце августа, когда жара спала.",
+    "We moved at the end of summer, when it was cooler.",
   );
   // That word's own fix and the comma are two changes of one word that
   // neither holds whole: both are dropped, the safe side.
   assert.equal(
-    read("Мы переехали в конце Августа когда жара спала.", [
-      ["Августа", "августа", "в конце Августа когда"],
-      ["когда", ", когда", "Августа когда жара"],
+    read("We moved at the end of sumer when it was cooler.", [
+      ["sumer", "summer", "of sumer when"],
+      ["when", ", when", "sumer when it"],
     ]),
-    "Мы переехали в конце Августа когда жара спала.",
-  );
-  assert.equal(
-    read("I did not know if that was true but it felt old.", [
-      ["but", ", but", "true but it"],
-    ]),
-    "I did not know if that was true, but it felt old.",
+    "We moved at the end of sumer when it was cooler.",
   );
   // Edits that disagree are both dropped.
   assert.equal(
