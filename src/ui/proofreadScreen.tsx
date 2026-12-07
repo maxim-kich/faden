@@ -19,6 +19,8 @@ import {
 import { X } from "lucide-react";
 import {
   createProofreads,
+  KEEP_QUIET_MS,
+  RELOAD_EDITED_TEXT,
   REFUSAL_TEXT,
   type PartFailure,
   type ProofreadEvent,
@@ -37,6 +39,8 @@ import {
 import type { AiErrorKind } from "../core/ai";
 import {
   KEPT_VERSION,
+  fingerprint,
+  isText,
   readKept,
   type KeptNotice,
   type KeptRecord,
@@ -404,7 +408,7 @@ function bringWaiting() {
     }
     // Only onto the very text it was kept for, whatever its kind; the
     // engine checks a proofread's again.
-    if (!sameText(record.markdown, now.text)) {
+    if (!isText(record.text, now.text)) {
       void discardKept([record.id]);
       continue;
     }
@@ -500,24 +504,53 @@ function keepNotice(
 ) {
   // The note of a proofread a change of view ended isn't kept.
   if (n.kind === "ended" || !now) return;
-  const { form, text: markdown } = now;
-  const { id, docId, whole, undo: _, ...notice } = n;
-  const to = Math.min(n.range.to, markdown.length);
-  void proofreadStore
-    .put(id, {
-      v: KEPT_VERSION,
-      kind: "notice",
-      id,
-      docId,
-      savedAt: Date.now(),
-      markdown,
-      form,
-      whole,
-      range: { from: Math.min(n.range.from, to), to },
-      notice,
-    })
-    .catch(() => {});
+  dueNotices.set(n.id, { n, now });
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(flushNotices, KEEP_QUIET_MS);
 }
+
+/** Items whose record waits to be written, with the text then. */
+const dueNotices = new Map<
+  string,
+  { n: ProofreadNotice; now: { form: "editor" | "stored"; text: string } }
+>();
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** Writes the records of items that wait, now: the text's fingerprint is
+ *  taken only then. */
+function flushNotices() {
+  clearTimeout(noticeTimer);
+  for (const [id, { n, now }] of dueNotices) {
+    dueNotices.delete(id);
+    const { id: _, docId, whole, undo: _u, ...notice } = n;
+    const to = Math.min(n.range.to, now.text.length);
+    void proofreadStore
+      .put(id, {
+        v: KEPT_VERSION,
+        kind: "notice",
+        id,
+        docId,
+        savedAt: Date.now(),
+        text: fingerprint(now.text),
+        form: now.form,
+        whole,
+        range: { from: Math.min(n.range.from, to), to },
+        notice,
+      })
+      .catch(() => {});
+  }
+}
+
+/** When the page goes (a reload, the tab closed or hidden): what waits to
+ *  be kept is written at once. */
+function flushKept() {
+  proofreads.flush();
+  flushNotices();
+}
+addEventListener("pagehide", flushKept);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") flushKept();
+});
 
 /** A document's stored text, as the text its proofreads follow while it
  *  isn't open. */
@@ -528,6 +561,7 @@ function stored(docId: string) {
 
 /** An item goes, and so does what was kept of it. */
 function dropNotice(id: string) {
+  dueNotices.delete(id);
   if (!notices.delete(id)) return;
   void proofreadStore.remove(id).catch(() => {});
 }
@@ -668,6 +702,16 @@ function handle(event: ProofreadEvent) {
       });
       return;
     case "failed": {
+      // Stopped at a reload, its text changed since it started: said as
+      // a proofread a change ended, with Proofread again.
+      if (event.message === RELOAD_EDITED_TEXT) {
+        addNotice(event.job, {
+          kind: "ended",
+          message: event.message,
+          action: "again",
+        });
+        return;
+      }
       // A failure that is about the provider: another one set up may help,
       // and is offered by name.
       const next = (

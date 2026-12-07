@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test, expect, type Locator, type Page, type Route } from "./test";
 import { savedWorkspace } from "./helpers";
 
@@ -3252,7 +3253,10 @@ test("a note comes back at its place on the very text it was kept for, and not o
             const t2 = open.result.transaction("proofreads", "readwrite");
             const s2 = t2.objectStore("proofreads");
             all.result.forEach((r: any, i: number) =>
-              s2.put({ ...r, markdown: `${r.markdown} More.` }, keys.result[i]),
+              s2.put(
+                { ...r, text: { ...r.text, hash: "0".repeat(64) } },
+                keys.result[i],
+              ),
             );
             t2.oncomplete = () => {
               open.result.close();
@@ -3291,7 +3295,9 @@ test("a file in another form, unchanged, gets its suggestions back after a reloa
       (await kept(page)).map((r) => [
         r.suggestions?.length,
         r.form,
-        r.markdown === stored,
+        // The editor's writing of it: not the stored text.
+        r.text.hash ===
+          createHash("sha256").update(stored.trimEnd()).digest("hex"),
       ]),
     )
     .toEqual([[3, "editor", false]]);
