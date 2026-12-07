@@ -285,7 +285,7 @@ Report only these mistakes:
 
 Never:
 - rewrite, rephrase, reorder or shorten anything, or change the meaning, tone, style or word choice;
-- change grammar that is a matter of style or could be read as deliberate, regional spellings used consistently, names, made-up words or deliberate informal writing;
+- change grammar that is a matter of style or could be read as deliberate, such as widely used forms ("between you and I", "who" for "whom", a split infinitive) or a change of tense; regional spellings used consistently, names, made-up words or deliberate informal writing;
 - translate: correct each passage in the language it is written in, by that language's rules;
 - touch code, text in backticks, link or image addresses, HTML, or Markdown syntax that is not a slip;
 - touch line breaks or the spaces or backslash at the end of a line: they are deliberate, never mistakes.
@@ -295,7 +295,7 @@ For each mistake give:
 - original: the exact text to replace, copied character for character from the block: the shortest stretch that holds the whole mistake, at least one whole word. Include every wrong character, such as the space before a misplaced comma. For a missing mark, the word before it.
 - replacement: what replaces original. Change only the mistake; everything else in original stays as it is.
 - context: original with a few words before and after it, copied exactly from the block, so it can be found.
-- kind: spelling, typo, punctuation, grammar or formatting. A missing article is grammar, not spelling.
+- kind: spelling, typo, punctuation, grammar or formatting. A missing article is grammar, not spelling. A wrong word that is another spelling of the right one ("to" for "too", "its" for "it's", a missing accent) is spelling, not grammar.
 - reason: why, in at most eight plain words, in English.
 
 Headings are blocks like any other: check them and go on to the next block. Read every block to the end before you answer, and report the mistakes of all of them. One mistake per item. Never report text that is already correct: a block without mistakes gets no item. If there are no mistakes at all, return an empty list.`;
