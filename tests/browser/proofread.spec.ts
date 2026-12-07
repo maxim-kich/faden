@@ -260,14 +260,16 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
   await item(page).getByRole("button", { name: "Reject all" }).click();
-  await expect(item(page)).toContainText("0 accepted, 3 rejected");
+  await expect(item(page)).toContainText(
+    "3 rejected. Your text wasn’t changed.",
+  );
   await item(page).getByRole("button", { name: "Dismiss" }).click();
   await expect(item(page)).toHaveCount(0);
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 
   await pageButton(page).click();
   await item(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(item(page)).toContainText("3 accepted, 0 rejected.");
+  await expect(item(page)).toContainText("3 accepted.");
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await editor(page).click();
   await page.keyboard.press("ControlOrMeta+z");
@@ -750,7 +752,7 @@ test("the card walks through the suggestions and points at them in the text, and
   await expect(card(page)).toContainText("Suggestion 1 of 3");
 
   await card(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(item(page)).toContainText("3 accepted, 0 rejected.");
+  await expect(item(page)).toContainText("3 accepted.");
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await expect(coming(page)).toHaveCount(0);
 });
@@ -953,7 +955,7 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   // The first edit writes the file in the editor's own Markdown form, so
   // suggestions near what it rewrote no longer fit, and the card says so.
   await expect(item(page)).toContainText(
-    "1 accepted, 0 rejected. 2 suggestions were left out because the text changed.",
+    "1 accepted. 2 suggestions went away because their words changed.",
   );
 });
 
@@ -979,7 +981,7 @@ test("Accept all after some decisions adds to the tally and says nothing went st
   await expect(card(page)).toContainText("Suggestion 1 of 1");
   await card(page).getByRole("button", { name: "Accept all" }).click();
   await expect(item(page)).toHaveText(/^2 accepted, 1 rejected\./);
-  await expect(item(page)).not.toContainText("left out");
+  await expect(item(page)).not.toContainText("went away");
   await expect(editor(page)).toHaveText("I recieve the letter.A weird day.");
   // Undo takes back what Accept all made.
   await item(page).getByRole("button", { name: "Undo" }).click();
@@ -1054,7 +1056,30 @@ test.describe("with comments", () => {
     await page.getByRole("button", { name: "Edit Markdown source" }).click();
     await card(page).getByRole("button", { name: "Accept all" }).click();
     await expect(page.locator(".cm-content")).toContainText("**bold me**");
-    await expect(item(page)).toContainText("2 accepted, 0 rejected.");
+    await expect(item(page)).toContainText("2 accepted.");
+  });
+
+  test("when nothing could be placed and nothing was decided, the closing line says nothing changed and what to do", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("Please bold me now. It is a good day.");
+    await select(page, "good day");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Nice.");
+    await field.press("ControlOrMeta+Enter");
+    await expect(field).toHaveCount(0);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("Suggestion 1 of 2");
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toHaveText(
+      "The proofread made 2 suggestions, but they couldn’t be placed exactly in your text, so nothing was changed. To try again, proofread it in the Markdown source view.",
+    );
+    await expect(editor(page)).toHaveText(
+      "Please bold me now. It is a good day.",
+    );
   });
 });
 
@@ -1115,7 +1140,7 @@ test("when the last suggestion goes because the text changed, the tally still cl
   await page.keyboard.type("x");
   await expect(card(page)).toHaveCount(0);
   await expect(item(page)).toContainText(
-    "1 accepted, 1 rejected. 1 suggestion was left out because the text changed.",
+    "1 accepted, 1 rejected. 1 suggestion went away because its words changed.",
   );
 });
 

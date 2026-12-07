@@ -118,17 +118,43 @@ function recount(r: Review) {
 const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
 
-/** What the review came to, in one line. */
-function tally(r: Review) {
-  const said = [`${r.accepted} accepted, ${r.rejected} rejected.`];
-  if (r.left)
+/**
+ * What the review came to, in the writer's words. Counts that are zero are
+ * left out. When the writer decided nothing, it says what became of the
+ * proofread's suggestions instead, and that the text is as it was.
+ */
+function tally(r: {
+  accepted: number;
+  rejected: number;
+  left: number;
+  stale: number;
+}) {
+  const { accepted, rejected, left, stale } = r;
+  const again = "To try again, proofread it in the Markdown source view.";
+  if (!accepted && !rejected) {
+    const n = left + stale;
+    const found = `The proofread made ${plural(n, "suggestion", "suggestions")}`;
+    const one = n === 1;
+    if (!stale)
+      return `${found}, but ${one ? "it" : "they"} couldn’t be placed exactly in your text, so nothing was changed. ${again}`;
+    if (!left)
+      return `${found}, but the words ${one ? "it was" : "they were"} for changed before you decided, so nothing was changed.`;
+    return `${found}: ${left} couldn’t be placed exactly in your text, and the words of ${stale} changed before you decided, so nothing was changed. ${again}`;
+  }
+  const said = [
+    `${[accepted && `${accepted} accepted`, rejected && `${rejected} rejected`]
+      .filter(Boolean)
+      .join(", ")}.`,
+  ];
+  if (left)
     said.push(
-      `${plural(r.left, "suggestion", "suggestions")} couldn’t be made here.`,
+      `${plural(left, "suggestion", "suggestions")} couldn’t be placed exactly in your text, so ${left === 1 ? "it wasn’t" : "they weren’t"} made.`,
     );
-  if (r.stale)
+  if (stale)
     said.push(
-      `${plural(r.stale, "suggestion was", "suggestions were")} left out because the text changed.`,
+      `${plural(stale, "suggestion", "suggestions")} went away because ${stale === 1 ? "its" : "their"} words changed.`,
     );
+  if (!accepted) said.push("Your text wasn’t changed.");
   return said.join(" ");
 }
 

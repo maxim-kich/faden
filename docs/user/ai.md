@@ -97,7 +97,9 @@ export stay as you wrote them until you accept.
   **Reject all** drops them all.
 
 When none is left, the card says how many you accepted and rejected, and
-how many went because the text changed or couldn't be made. After
+what became of the rest: suggestions whose words you changed go away, and
+an edit that couldn't be placed exactly in your text isn't made. If you
+decided none of them, it says whether your text changed. After
 **Accept all** it also offers Undo.
 
 You can go on writing while suggestions wait. A suggestion whose words
