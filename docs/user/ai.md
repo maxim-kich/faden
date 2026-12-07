@@ -68,8 +68,16 @@ When the answer arrives:
 
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
-it. Its text from before is in History. Running proofreads and waiting suggestions aren't saved: reloading
-Faden drops them and leaves your text as it is.
+it. Its text from before is in History. Running proofreads and waiting
+suggestions aren't saved: reloading Faden drops them and leaves your text as
+it is.
+
+In a file that isn't in Faden's own form yet, such as one just opened from
+elsewhere, switching between the visual editor and the Markdown source ends
+its proofreads and drops their suggestions, and nothing more is made; a note
+says so, with **Proofread again**. Opening another file does the same to a
+proofread from the visual editor, and so does the file becoming one that only
+the Markdown source can show.
 
 ## Reviewing suggestions
 

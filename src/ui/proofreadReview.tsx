@@ -12,6 +12,7 @@ import type { ProofreadJob, Suggestion } from "../core/proofreadJobs";
 import {
   addNotice,
   apply,
+  endedByView,
   focusWriting,
   notify,
   openSourceView,
@@ -113,10 +114,12 @@ function show(job: ProofreadJob) {
   notify();
 }
 
-/** A comment card is open in the margin: the reviews step aside, their
- *  marks staying in the text, and come back as the writer left them once
- *  it closes. */
+/** A comment card is open in the margin: the reviews and the items of
+ *  finished proofreads step aside, the marks staying in the text, and come
+ *  back as the writer left them once it closes. */
 let commentOpen = false;
+/** Whether a comment card is open: proofreads' items step aside too. */
+export const commentIsOpen = () => commentOpen;
 export function commentCardOpen(open: boolean) {
   if (open === commentOpen) return;
   commentOpen = open;
@@ -147,6 +150,7 @@ function recount(r: Review) {
   r.known = now;
   const job = proofreads.jobs(r.job.docId).find((j) => j.id === r.job.id);
   if (job) r.job = job;
+  else if (endedByView(r.job.id)) reviews.delete(r.job.id);
   else close(r);
   return lost;
 }
