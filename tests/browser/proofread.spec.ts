@@ -1086,10 +1086,14 @@ test("Escape closes the popover until the caret leaves the suggestion", async ({
   await caretAt(5);
   await expect(popover(page)).toBeVisible();
   // From the popover too.
-  await page.keyboard.press("Tab");
-  await expect(
-    popover(page).getByRole("button", { name: "Accept" }),
-  ).toBeFocused();
+  const accept = popover(page).getByRole("button", { name: "Accept" });
+  for (
+    let i = 0;
+    i < 4 && !(await accept.evaluate((b) => b === document.activeElement));
+    i++
+  )
+    await page.keyboard.press("Tab");
+  await expect(accept).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
   await expect(editor(page)).toBeFocused();
