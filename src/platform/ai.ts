@@ -528,24 +528,26 @@ export function aiProvider(id = aiInUse().id): AiProvider {
   key.catch(() => {});
   if (!entry || entry.kind === "openrouter") {
     const model = state.settings.model;
-    return openRouter({
-      http,
-      key: () => key,
-      model: () => model,
-    });
+    return {
+      ...openRouter({ http, key: () => key, model: () => model }),
+      ...(entry ? { id } : {}),
+    };
   }
   const where = aiAddress(entry.address);
   const memory = asked.get(where.ok ? where.base : "") ?? new Map();
   if (where.ok) asked.set(where.base, memory);
-  return openAiCompatible({
-    http,
-    address: entry.address,
-    name: entry.name,
-    key: () => key,
-    model: () => entry.model,
-    origin: typeof location === "object" ? location.origin : undefined,
-    memory,
-  });
+  return {
+    ...openAiCompatible({
+      http,
+      address: entry.address,
+      name: entry.name,
+      key: () => key,
+      model: () => entry.model,
+      origin: typeof location === "object" ? location.origin : undefined,
+      memory,
+    }),
+    id,
+  };
 }
 
 // Each list of models once while the page is open, by provider, address

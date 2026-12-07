@@ -4,18 +4,34 @@
 // still waits. Everything follows the writer's edits (textChanges.ts), and
 // a suggestion whose original words were edited is dropped, never applied.
 //
-// Held in memory only: a reload drops running proofreads and waiting
-// suggestions and leaves the text as it is. Nothing here is saved.
+// Given a store (proofreadKeep.ts), it keeps what a reload would lose: a
+// running proofread's answered pieces and its count of requests, and the
+// suggestions waiting. `restore` brings a kept proofread back, carried over
+// every change since it was kept, and lets a running one go on with the
+// pieces not yet answered, or end with what it has.
 import { AiError, aiErrorText, type AiEdits, type AiProvider } from "./ai";
 import {
   proofread as proofreadText,
   isProtected,
+  maxRequests,
   proofreadBlocks,
+  proofreadPieces,
   protectedRanges,
   wholeWords,
+  withoutOverlaps,
+  type PieceAnswer,
   type ProofreadEdit,
   type ProofreadResult,
 } from "./proofread";
+import {
+  KEPT_VERSION,
+  MOST_RESUMES,
+  type KeptReady,
+  type KeptRecord,
+  type KeptRunning,
+  type ProofreadStore,
+} from "./proofreadKeep";
+import { uid } from "../id";
 import {
   applyChanges,
   changesBetween,
@@ -101,7 +117,58 @@ export type ProofreadEvent =
   | { type: "failed"; job: ProofreadJob; message: string; kind: string }
   | { type: "cancelled"; job: ProofreadJob }
   /** Suggestions were accepted, rejected or went stale; ranges moved. */
-  | { type: "changed"; docId: string };
+  | { type: "changed"; docId: string }
+  /** A kept proofread is back after a reload: running again, or ready
+   *  with `count` of its suggestions; `dropped` no longer fit the text.
+   *  A ready one with none left is gone again at once. */
+  | {
+      type: "restored";
+      job: ProofreadJob;
+      count: number;
+      dropped: number;
+      stale: number;
+      failed: PartFailure | null;
+      /** What the screen kept with it. */
+      extra: unknown;
+    };
+
+/** Why a kept running proofread couldn't go on, for its parts not done. */
+export const STOPPED_TEXT =
+  "Proofreading stopped when Faden was reloaded, and couldn’t go on.";
+export const CHANGED_TEXT = "The text changed while proofreading was stopped.";
+/** Why a proofread stopped when its count of requests couldn't be kept. */
+export const UNCOUNTED_TEXT =
+  "Proofreading stopped because Faden couldn’t save its progress on this device.";
+/** How long a write to the store may take before it counts as failed. */
+export const KEEP_WAIT_MS = 5000;
+
+/**
+ * Whether a kept suggestion can't be trusted after the page was closed:
+ * a change reached it or borders it (what changed while closed is
+ * unknown, so even "," typed right after "Hello" may be the suggestion
+ * already made), or the text at its place already reads as its
+ * replacement.
+ */
+function changedNear(
+  changes: readonly TextChange[],
+  s: TextRange & { original: string; replacement: string },
+  markdown: string,
+  placed: TextRange,
+) {
+  if (changes.some((c) => c.from <= s.to && c.to >= s.from)) return true;
+  // Only a replacement that adds to its words can already be there:
+  // "Hello" → "Hello," with "Hello," in the text. One that takes away
+  // ("done.." → "done.") always reads as the start of its own words.
+  const { original: o, replacement: r } = s;
+  if (r.length <= o.length) return false;
+  return (
+    (r.startsWith(o) && markdown.startsWith(r, placed.from)) ||
+    (r.endsWith(o) && markdown.slice(0, placed.to).endsWith(r))
+  );
+}
+
+/** How a write of a record ended. */
+type WriteEnd = "kept" | "refused" | "late";
 
 /** Some parts of a proofread failed; the others' suggestions stand. */
 export type PartFailure = { parts: number; message: string };
@@ -131,6 +198,30 @@ type Running = {
   asked: string;
   /** Every change since, to bring its answer up to date. */
   log: TextChange[][];
+  /** What was asked, in `asked` (null: all of it). */
+  range: TextRange | null;
+  pieces: number;
+  /** From before a reload: kept and added to the answer. */
+  before: Omit<ProofreadResult, "pieces">;
+  /** Pieces done, and what they found, before a reload and since. */
+  done: Set<number>;
+  edits: ProofreadEdit[];
+  failures: ProofreadResult["failures"];
+  answered: number;
+  requests: number;
+  resumes: number;
+  /** Whether its record is kept: unknown until the first write before a
+   *  request answers; "unkept" when this device can't keep it at all. */
+  kept: "unknown" | "kept" | "unkept";
+  /** Every write of its record, and how each ended. */
+  writes: Promise<WriteEnd>[];
+  /** A count of requests couldn't be kept: no more are sent. */
+  uncounted: boolean;
+  /** The provider it asks (AiProvider.id), kept so that after a reload it
+   *  goes on with the same one. */
+  provider?: string;
+  /** What changed while the page was closed, after a reload. */
+  closed: TextChange[];
 };
 
 export type Proofreads = ReturnType<typeof createProofreads>;
@@ -143,20 +234,139 @@ export type Proofreads = ReturnType<typeof createProofreads>;
 export function createProofreads({
   edits = () => "approve",
   run = proofreadText,
-  newId = counter(),
+  newId = uid,
+  store,
+  extra = () => null,
+  writtenFrom = () => undefined,
+  now = Date.now,
+  keepWait = KEEP_WAIT_MS,
 }: {
   edits?: () => AiEdits;
   run?: typeof proofreadText;
   newId?: () => string;
+  /** Where proofreads are kept across reloads; none: in memory only. */
+  store?: ProofreadStore;
+  /** What the screen keeps with a ready proofread. */
+  extra?: (jobId: string) => unknown;
+  /** The stored text's fingerprint, when `markdown` is the visual
+   *  editor's writing of a document stored in another form. */
+  writtenFrom?: (docId: string, markdown: string) => string | undefined;
+  now?: () => number;
+  /** How long a write to `store` may take before it counts as failed. */
+  keepWait?: number;
 } = {}) {
   const docs = new Map<string, Doc>();
   const running = new Map<string, Running>();
   const listeners = new Set<(event: ProofreadEvent) => void>();
+  /** Each kept job's document and what was last written for it. */
+  const kept = new Map<string, { docId: string; sign: string }>();
   let version = 0;
   const emit = (event: ProofreadEvent) => {
     version++;
     for (const listener of [...listeners]) listener(event);
+    // After the screen has heard, so what it keeps with a job is current.
+    keepDoc("docId" in event ? event.docId : event.job.docId);
   };
+
+  /** What a job's record says, short: written again only when it
+   *  changes, not with every keystroke that moves its places. */
+  function signOf(job: ProofreadJob, doc: Doc) {
+    const state = running.get(job.id);
+    if (state)
+      return `run ${state.done.size} ${state.requests} ${state.resumes}`;
+    return `ready ${[...doc.suggestions.values()]
+      .filter((s) => s.jobId === job.id)
+      .map((s) => s.id)
+      .join(" ")}`;
+  }
+
+  function recordOf(job: ProofreadJob, doc: Doc): KeptRecord {
+    const base = {
+      v: KEPT_VERSION,
+      id: job.id,
+      docId: job.docId,
+      savedAt: now(),
+      whole: job.whole,
+    } as const;
+    const state = running.get(job.id);
+    if (state)
+      return {
+        ...base,
+        kind: "running",
+        markdown: state.asked,
+        writtenFrom: writtenFrom(job.docId, state.asked),
+        range: state.range ?? { from: 0, to: state.asked.length },
+        pieces: state.pieces,
+        done: [...state.done],
+        edits: state.edits,
+        failures: state.failures.map((f) => ({
+          from: f.from,
+          to: f.to,
+          kind: f.error.kind,
+          message: f.error.message,
+        })),
+        answered: state.answered,
+        requests: state.requests,
+        resumes: state.resumes,
+        ...(state.provider ? { provider: state.provider } : {}),
+      } satisfies KeptRunning;
+    const info = readyInfo.get(job.id);
+    return {
+      ...base,
+      kind: "ready",
+      markdown: doc.markdown,
+      writtenFrom: writtenFrom(job.docId, doc.markdown),
+      range: job.range,
+      suggestions: [...doc.suggestions.values()]
+        .filter((s) => s.jobId === job.id)
+        .map(({ docId: _d, jobId: _j, ...s }) => s),
+      count: info?.count ?? 0,
+      stale: info?.stale ?? 0,
+      failed: info?.failed ?? null,
+      extra: extra(job.id),
+    } satisfies KeptReady;
+  }
+  /** A ready job's numbers from when it was ready, for its record. */
+  const readyInfo = new Map<
+    string,
+    { count: number; stale: number; failed: PartFailure | null }
+  >();
+
+  /** Writes a job's record now: "kept", "refused" by the store, or
+   *  "late", no answer within `keepWait` (it may still land). A store
+   *  that fails is let be: the proofread goes on in memory. */
+  function put(job: ProofreadJob, doc: Doc): Promise<WriteEnd> {
+    if (!store) return Promise.resolve("refused");
+    kept.set(job.id, { docId: job.docId, sign: signOf(job, doc) });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = Promise.race([
+      store.put(job.id, recordOf(job, doc)).then(
+        () => "kept" as const,
+        () => "refused" as const,
+      ),
+      new Promise<WriteEnd>((resolve) => {
+        timer = setTimeout(() => resolve("late"), keepWait);
+      }),
+    ]).finally(() => clearTimeout(timer));
+    running.get(job.id)?.writes.push(end);
+    return end;
+  }
+
+  /** Brings the document's records in line with its jobs. */
+  function keepDoc(docId: string) {
+    if (!store) return;
+    const doc = docs.get(docId);
+    for (const job of doc?.jobs.values() ?? []) {
+      if (running.get(job.id)?.kept === "unkept") continue;
+      if (kept.get(job.id)?.sign !== signOf(job, doc!)) void put(job, doc!);
+    }
+    for (const [id, k] of kept)
+      if (k.docId === docId && !doc?.jobs.has(id)) {
+        kept.delete(id);
+        readyInfo.delete(id);
+        void store.remove(id).catch(() => {});
+      }
+  }
   const forget = (docId: string) => {
     const doc = docs.get(docId);
     if (doc && !doc.jobs.size && !doc.suggestions.size) docs.delete(docId);
@@ -241,22 +451,90 @@ export function createProofreads({
       controller: new AbortController(),
       asked: markdown,
       log: [],
+      range,
+      pieces: store ? piecesOf(markdown, range).length : 0,
+      before: { edits: [], failures: [], answered: 0 },
+      done: new Set(),
+      edits: [],
+      failures: [],
+      answered: 0,
+      requests: 0,
+      resumes: 0,
+      kept: "unknown",
+      writes: [],
+      uncounted: false,
+      closed: [],
     };
     running.set(job.id, state);
     emit({ type: "started", job });
-    run(provider, markdown, {
-      range: range ?? undefined,
+    if (provider.id) state.provider = provider.id;
+    launch(job, state, provider);
+    return { ok: true, job: doc.jobs.get(job.id)! };
+  }
+
+  /** Asks the model about a running job's pieces not yet done. */
+  function launch(job: ProofreadJob, state: Running, provider: AiProvider) {
+    const doc = () => docs.get(job.docId);
+    run(provider, state.asked, {
+      range: state.range ?? undefined,
       signal: state.controller.signal,
+      skip: state.done,
+      made: state.requests,
       onPiece: (done, of) => {
-        if (!running.has(job.id)) return;
+        if (running.get(job.id) !== state) return;
         update(job, { piecesDone: done, pieces: of });
-        emit({ type: "changed", docId });
+        emit({ type: "changed", docId: job.docId });
+      },
+      onAnswer: (piece: number, answer: PieceAnswer) => {
+        state.done.add(piece);
+        state.edits.push(...answer.edits);
+        state.failures.push(...answer.failures);
+        state.answered += answer.answered;
+      },
+      // The count is kept before each request is sent, so reloading
+      // again and again can't make more than one proofread's worth.
+      beforeRequest: async (made: number) => {
+        state.requests = made;
+        if (state.uncounted) throw new AiError("other", UNCOUNTED_TEXT);
+        const now = doc()?.jobs.get(job.id);
+        if (
+          !store ||
+          !now ||
+          running.get(job.id) !== state ||
+          state.kept === "unkept"
+        )
+          return;
+        const end = await put(now, doc()!);
+        // Another request's write may have settled it meanwhile.
+        if (running.get(job.id)?.kept === "unkept") return;
+        if (end === "kept") {
+          state.kept = "kept";
+          return;
+        }
+        // No storage here at all, as in a private window: every write of
+        // it was refused, none landed and none may land later. It runs as
+        // it would without a store, and nothing of it can go on after a
+        // reload. One write that is late, or that landed, means a record
+        // with a count may be there: then nothing more is sent.
+        if (
+          end === "refused" &&
+          state.kept === "unknown" &&
+          (await Promise.all(state.writes)).every((w) => w === "refused")
+        ) {
+          if (running.get(job.id) !== state) return;
+          state.kept = "unkept";
+          kept.delete(job.id);
+          return;
+        }
+        // Kept before, but this count isn't: a reload could send more than
+        // the most, so nothing more is sent.
+        state.uncounted = true;
+        throw new AiError("other", UNCOUNTED_TEXT);
       },
     }).then(
       (result) => finish(job.id, result),
       (error: unknown) => fail(job.id, error),
     );
-    return { ok: true, job: doc.jobs.get(job.id)! };
   }
 
   /** Jobs are replaced, never changed, so a screen can compare them. */
@@ -267,10 +545,21 @@ export function createProofreads({
     doc.jobs.set(job.id, { ...now, ...change });
   }
 
-  function finish(jobId: string, result: ProofreadResult) {
+  function finish(jobId: string, answer: ProofreadResult) {
     const state = running.get(jobId);
     if (!state) return;
     running.delete(jobId);
+    // With what was found before a reload.
+    const { before } = state;
+    const result: ProofreadResult =
+      before.answered + before.failures.length
+        ? {
+            edits: withoutOverlaps([...before.edits, ...answer.edits]),
+            failures: [...before.failures, ...answer.failures],
+            pieces: answer.pieces,
+            answered: before.answered + answer.answered,
+          }
+        : answer;
     const job = findJob(jobId);
     if (!job) return;
     const doc = docs.get(job.docId)!;
@@ -302,6 +591,8 @@ export function createProofreads({
         !range ||
         doc.markdown.slice(range.from, range.to) !== edit.original ||
         edgesOf(doc.markdown, range) !== edgesOf(state.asked, edit) ||
+        (state.closed.length &&
+          changedNear(state.closed, edit, doc.markdown, range)) ||
         !inside(range, job.range) ||
         isProtected(range, protect) ||
         waiting.some((s) => overlaps(s, range!))
@@ -324,6 +615,7 @@ export function createProofreads({
     }
     doc.jobs.set(jobId, ready);
     for (const s of found) doc.suggestions.set(s.id, s);
+    readyInfo.set(jobId, { count: found.length, stale, failed });
     emit({
       type: "ready",
       job: ready,
@@ -465,11 +757,199 @@ export function createProofreads({
     return changes.length ? { docId, before, changes, after, applied } : null;
   }
 
+  /**
+   * Brings back a kept proofread of a document whose Markdown is now
+   * `markdown`. Its suggestions are carried over every change since, with
+   * the same checks as the writer's edits: those whose words aren't
+   * exactly there are dropped and counted. A running one goes on with the
+   * pieces not yet done, the text it asked about, and the requests already
+   * made counted, only if `resume` (this tab may), there is a key, the
+   * device is online, it hasn't gone on MOST_RESUMES times already, and the
+   * text of every piece left is as it was; else it ends with what it has,
+   * and says why for the parts not done. A record that can't be used is
+   * left to the caller.
+   */
+  async function restore(
+    record: KeptReady | KeptRunning,
+    markdown: string,
+    env: {
+      provider: AiProvider;
+      hasKey: boolean;
+      online: boolean;
+      resume: boolean;
+    },
+  ) {
+    if (findJob(record.id)) return;
+    const { docId } = record;
+    edited(docId, markdown);
+    let doc = docs.get(docId);
+    if (!doc) {
+      doc = { markdown, jobs: new Map(), suggestions: new Map() };
+      docs.set(docId, doc);
+    }
+    const changes = changesBetween(record.markdown, markdown);
+    const at = mapPos(changes, record.range.from, 1);
+    const range = record.whole
+      ? { from: 0, to: markdown.length }
+      : (mapGrowing(changes, record.range) ?? { from: at, to: at });
+    // Never two proofreads on the same text, as for a new one: one the
+    // writer started on it since the page opened stands, and this one is
+    // let go.
+    if (
+      [...doc.jobs.values()].some(
+        (j) => j.whole || record.whole || overlaps(j.range, range),
+      )
+    ) {
+      forget(docId);
+      void store?.remove(record.id).catch(() => {});
+      return;
+    }
+    const job: ProofreadJob = {
+      id: record.id,
+      docId,
+      whole: record.whole,
+      range,
+      status: record.kind === "ready" ? "ready" : "running",
+      pieces: record.kind === "ready" ? 0 : record.pieces,
+      piecesDone: record.kind === "ready" ? 0 : record.done.length,
+    };
+    kept.set(job.id, { docId, sign: "" });
+    if (record.kind === "ready") {
+      const protect = protectedRanges(markdown);
+      const taken = [...doc.suggestions.values()];
+      const found: Suggestion[] = [];
+      for (const s of record.suggestions) {
+        const placed = mapExact(changes, s);
+        if (
+          !placed ||
+          markdown.slice(placed.from, placed.to) !== s.original ||
+          edgesOf(markdown, placed) !== edgesOf(record.markdown, s) ||
+          changedNear(changes, s, markdown, placed) ||
+          !inside(placed, range) ||
+          isProtected(placed, protect) ||
+          [...taken, ...found].some((t) => overlaps(t, placed))
+        )
+          continue;
+        found.push({ ...s, ...placed, docId, jobId: job.id });
+      }
+      if (found.length) {
+        doc.jobs.set(job.id, job);
+        for (const s of found) doc.suggestions.set(s.id, s);
+        readyInfo.set(job.id, {
+          count: record.count,
+          stale: record.stale,
+          failed: record.failed,
+        });
+      }
+      forget(docId);
+      emit({
+        type: "restored",
+        job,
+        count: found.length,
+        dropped: record.suggestions.length - found.length,
+        stale: record.stale,
+        failed: record.failed,
+        extra: record.extra,
+      });
+      return;
+    }
+    const pieces = piecesOf(
+      record.markdown,
+      record.whole ? null : record.range,
+    );
+    const left = pieces
+      .map((piece, i) => ({ piece, i }))
+      .filter(({ i }) => !record.done.includes(i));
+    const unchanged = left.every(({ piece }) =>
+      piece.every((block) => {
+        const now = mapExact(changes, block);
+        return !!now && markdown.slice(now.from, now.to) === block.text;
+      }),
+    );
+    const failures = record.failures.map((f) => ({
+      from: f.from,
+      to: f.to,
+      error: new AiError(f.kind as AiError["kind"], f.message),
+    }));
+    const edits = record.edits;
+    const state: Running = {
+      controller: new AbortController(),
+      asked: record.markdown,
+      log: changes.length ? [changes] : [],
+      range: record.whole ? null : record.range,
+      pieces: pieces.length,
+      ...(record.provider ? { provider: record.provider } : {}),
+      before: { edits, failures, answered: record.answered },
+      done: new Set(record.done),
+      edits: [...edits],
+      failures: [...failures],
+      answered: record.answered,
+      requests: record.requests,
+      resumes: record.resumes,
+      kept: "kept",
+      writes: [],
+      uncounted: false,
+      closed: changes,
+    };
+    doc.jobs.set(job.id, job);
+    running.set(job.id, state);
+    readyInfo.delete(job.id);
+    emit({
+      type: "restored",
+      job,
+      count: 0,
+      dropped: 0,
+      stale: 0,
+      failed: null,
+      extra: null,
+    });
+    const stop = !left.length
+      ? null
+      : !env.hasKey
+        ? new AiError("no-key")
+        : !env.online
+          ? new AiError("offline", REFUSAL_TEXT.offline)
+          : !unchanged
+            ? new AiError("other", CHANGED_TEXT)
+            : !env.resume ||
+                !store ||
+                record.resumes >= MOST_RESUMES ||
+                record.requests >= maxRequests(pieces.length)
+              ? new AiError("other", STOPPED_TEXT)
+              : null;
+    const end = (error: AiError | null) =>
+      finish(job.id, {
+        edits: [],
+        failures: error
+          ? left.map(({ piece }) => ({
+              from: piece[0].from,
+              to: piece[piece.length - 1].to,
+              error,
+            }))
+          : [],
+        pieces: pieces.length,
+        answered: 0,
+      });
+    if (!left.length || stop) return end(stop);
+    // That it goes on is kept before anything is sent.
+    state.resumes++;
+    const saved = (await put(job, doc)) === "kept";
+    if (running.get(job.id) !== state) return;
+    if (!saved) return end(new AiError("other", STOPPED_TEXT));
+    launch(job, state, env.provider);
+  }
+
   return {
     check,
     start,
     cancel,
     edited,
+    restore,
+    /** Writes a ready job's record again (the screen's part changed). */
+    keep(jobId: string) {
+      const job = findJob(jobId);
+      if (job && job.status === "ready") void put(job, docs.get(job.docId)!);
+    },
     /** Applies one suggestion. `markdown` is the document now. */
     accept: (id: string, markdown: string) => {
       const s = findSuggestion(id);
@@ -550,7 +1030,6 @@ export function createProofreads({
   }
 }
 
-function counter() {
-  let n = 0;
-  return () => `proofread-${++n}`;
-}
+/** A proofread's pieces, as `proofread` makes them. */
+const piecesOf = (markdown: string, range: TextRange | null) =>
+  proofreadPieces(proofreadBlocks(markdown, range ?? undefined));

@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/react";
 import type { SourceHandle } from "../SourceEditor";
 import type { WritingDoc } from "../types";
+import { proofreadsKept } from "../platform/proofreadKept";
 
 type Screen = typeof import("./proofreadScreen");
 
@@ -56,6 +57,9 @@ const subscribe = (listener: () => void) => {
 export function setProofreadHost(next: ProofreadHost) {
   host = next;
   screen?.connect(next);
+  // Proofreads kept from before a reload come back at start. Their store
+  // is opened only once the writing is (proofreadScreen.tsx, restoreKept).
+  if (proofreadsKept()) prefetchProofreading();
 }
 
 /** Loading the rest failed (offline before it was kept for offline use,

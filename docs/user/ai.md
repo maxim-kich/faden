@@ -149,8 +149,34 @@ When the answer arrives:
 
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
-it. Its text from before is in History. Running proofreads and waiting suggestions aren't saved: reloading
-Faden drops them and leaves your text as it is.
+it. Its text from before is in History.
+
+## After a reload
+
+Reloading the page, or closing Faden and opening it again, keeps your
+proofreads:
+
+- **Waiting suggestions** come back in the text and the card, in every
+  file that had them, and the card's tally goes on where it was. Faden
+  checks each one against your text as it is now: a suggestion whose
+  words changed meanwhile (in another tab, on another device, by a
+  restore from History or, in the desktop app, in the file itself) goes
+  away and is counted as gone because the text changed. It is never
+  shown or made.
+- **A proofread in progress** goes on. The parts already answered aren't
+  sent again; the rest are, once each. It goes on only if your key is
+  still in Settings → AI, you are online, and the text of the parts left
+  is as it was. Otherwise it ends with what it found, and the note says
+  which parts weren't proofread and why. A proofread you cancelled stays
+  cancelled. However often the page reloads, a proofread never makes
+  more requests than it could have made in one go.
+- **Notes** about finished proofreads come back until you dismiss them.
+  Undo in a note doesn't survive a reload; the note then says the text
+  from before is in History.
+
+With Faden open in two tabs, each proofread belongs to the tab it runs
+or waits in, and the other tab doesn't show it. Once that tab is closed,
+the other tab takes it up the next time it loads.
 
 ## Reviewing suggestions
 
@@ -221,6 +247,9 @@ bottom of the screen, above the formatting bar, while its text is in view.
   OpenRouter, **Connect** sends only the key, and its list of models is
   asked without the key; an OpenAI-compatible provider's list is asked with
   its key.
+  A proofread you started that a reload cut short goes on when Faden opens
+  again, with the provider it started with, and sends only the parts not yet
+  proofread.
 - When you start a proofread, the text goes from this device straight to
   the provider in use. For a selection, the paragraphs it is in are sent;
   only the selected text is changed.
@@ -243,3 +272,12 @@ bottom of the screen, above the formatting bar, while its text is in view.
   encrypt keys keeps them as plain text, and Settings → AI says so. If the browser
   doesn't let Faden save a key, Settings → AI says so, and the key is kept
   until Faden closes.
+- While a proofread runs or its suggestions wait, this device also keeps
+  the suggested corrections with the words they replace, and a copy of
+  the file's text as it was proofread, so Faden can tell whether it
+  changed. They go when you decide the suggestions, cancel the proofread
+  or delete the file, and otherwise after 30 days in which Faden didn't
+  open them. A note about a finished proofread keeps only what it says
+  and where it is, until you dismiss it, and at most 30 days. None of
+  this is part of your writing, backups, exports or History, and the key
+  is never kept with it.

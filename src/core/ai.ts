@@ -63,6 +63,9 @@ export type AiModel = {
 export interface AiProvider {
   /** The provider's name as a writer reads it: who receives the text. */
   readonly name: string;
+  /** Its id in Settings → AI, when it has one: a kept proofread goes on
+   *  with the same provider after a reload. */
+  readonly id?: string;
   /** Asks the model. Fails with an AiError. */
   complete(request: AiRequest): Promise<AiReply>;
   /** Asks the provider whether the key is valid. Fails with an AiError. */

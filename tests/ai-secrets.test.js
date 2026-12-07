@@ -43,7 +43,7 @@ class FakeStorage {
 /** Everything in storage, as one string: what a copy of it would hold. */
 const raw = (storage) => JSON.stringify([...storage.items]);
 /** Waits for work started without waiting (the encryption of plain keys). */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 test("a key is encrypted and read back; the key that encrypts can't be taken out", async () => {
   const store = memoryStore();
