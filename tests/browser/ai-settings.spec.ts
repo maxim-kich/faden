@@ -513,9 +513,10 @@ test("a save this device refuses says so", async ({ page }) => {
   await page.addInitScript(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      // Only in this tab: the other one below (opened at #other) saves.
+      // Only in this tab (sessionStorage is a tab's own): the other one
+      // below saves.
       if (
-        location.hash !== "#other" &&
+        sessionStorage.getItem("refuse-ai-keys") === "1" &&
         (key === "faden.ai.key" || key === "faden.ai.secret.openrouter")
       )
         throw new DOMException(
@@ -526,6 +527,7 @@ test("a save this device refuses says so", async ({ page }) => {
     };
   });
   await start(page);
+  await page.evaluate(() => sessionStorage.setItem("refuse-ai-keys", "1"));
   const dialog = await openAi(page);
   const item = await openProvider(dialog, "OpenRouter");
   await typeKey(item, KEY);
@@ -553,7 +555,7 @@ test("a save this device refuses says so", async ({ page }) => {
   // Another tab saves a key of its own: that one is in use here now, and
   // nothing here is unsaved any more.
   const other = await page.context().newPage();
-  await other.goto("/#other");
+  await other.goto("/");
   await expect(other.locator(".tiptap")).toBeVisible();
   const there = await openAi(other);
   await typeKey(await openProvider(there, "OpenRouter"), `${KEY}-b`);

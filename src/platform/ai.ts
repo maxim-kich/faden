@@ -205,8 +205,22 @@ function listen() {
   addEventListener("storage", (event: StorageEvent) => {
     if (event.key === null) refused = {};
     else if (event.key.startsWith("faden.ai.")) {
-      const { [event.key]: _, ...rest } = refused;
-      refused = rest;
+      // A key another tab saved, under either name (encrypted or not),
+      // is that provider's key now: a refused save of it here no longer
+      // counts.
+      const id = event.key.startsWith(AI_SECRET_PREFIX)
+        ? event.key.slice(AI_SECRET_PREFIX.length)
+        : event.key === AI_KEY_KEY
+          ? "openrouter"
+          : event.key === AI_CUSTOM_KEY_KEY
+            ? "custom"
+            : event.key.startsWith(AI_KEY_PREFIX)
+              ? event.key.slice(AI_KEY_PREFIX.length)
+              : null;
+      const names = id ? [keyName(id), secretName(id)] : [event.key];
+      refused = Object.fromEntries(
+        Object.entries(refused).filter(([name]) => !names.includes(name)),
+      );
     } else return;
     changed();
   });
