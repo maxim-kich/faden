@@ -1,6 +1,7 @@
 # AI proofreading
 
-AI proofreading finds typos, spelling mistakes, and slips in punctuation and
+AI proofreading finds typos, spelling mistakes, small grammar slips (a
+missing article, say), and slips in punctuation and
 formatting. It doesn't rewrite your text. Settings → AI is where you set it
 up.
 
@@ -104,7 +105,7 @@ export stay as you wrote them until you accept.
   text reaches the box's buttons. Escape closes the box until the cursor
   leaves that suggestion.
 - **Beside the text**: a card lists every suggestion, one line each, as
-  `old → new` with its kind (spelling, typo, punctuation, formatting) and
+  `old → new` with its kind (spelling, typo, grammar, punctuation, formatting) and
   its own **Accept** and **Reject**. **Accept all** and **Reject all** are
   at the top. It says where you are ("Suggestion 3 of 7"); the arrows go
   to the previous and next one, and the text scrolls to it. The current
