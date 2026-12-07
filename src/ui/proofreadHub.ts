@@ -61,17 +61,9 @@ const subscribe = (listener: () => void) => {
 export function setProofreadHost(next: ProofreadHost) {
   host = next;
   screen?.connect(next);
-  // Proofreads kept from before a reload come back at start, once the
-  // writing is open, so their store isn't opened beside the writing's.
-  if (!proofreadsKept()) return;
-  let stop: (() => void) | null = null;
-  const ready = () => {
-    if (!next.loaded()) return false;
-    stop?.();
-    prefetchProofreading();
-    return true;
-  };
-  if (!ready()) stop = next.subscribeDocs(ready);
+  // Proofreads kept from before a reload come back at start. Their store
+  // is opened only once the writing is (proofreadScreen.tsx, restoreKept).
+  if (proofreadsKept()) prefetchProofreading();
 }
 
 /** Loading the rest failed (offline before it was kept for offline use,
