@@ -1568,14 +1568,102 @@ test("OpenRouter is asked not to think, and asked again without that when the mo
   assert.equal(sent.length, 1);
 });
 
-test("a paragraph too long for one reply says what the writer can do", async () => {
+test("a part too long for one reply says what helps", async () => {
   const { provider } = fakeProvider(() => {
     throw new AiError("cut-off");
   });
   const one = await P.proofread(provider, "One long paragraph with teh typo.");
   assert.equal(one.failures[0].error.kind, "cut-off");
-  assert.equal(one.failures[0].error.message, P.CUT_OFF_PARAGRAPH);
-  assert.match(P.CUT_OFF_PARAGRAPH, /Select part of it/);
+  assert.equal(one.failures[0].error.message, P.CUT_OFF_ADVICE);
+  // Selecting less of a block sends it whole all the same: the advice is
+  // to break it up, or to use another model.
+  assert.match(P.CUT_OFF_ADVICE, /shorter paragraphs/);
+  assert.match(P.CUT_OFF_ADVICE, /another model in Settings → AI/);
+  assert.doesNotMatch(P.CUT_OFF_ADVICE, /[Ss]elect/);
   const two = await P.proofread(provider, "One teh.\n\nTwo teh.\n\nThree teh.");
-  assert.equal(two.failures[0].error.message, P.CUT_OFF_PART);
+  assert.equal(two.failures[0].error.message, P.CUT_OFF_ADVICE);
+});
+
+test("a model that can't think, or must, proofreads all the same, with one request after the first", async () => {
+  const { openRouter } = await loadTs("core/openRouter.ts");
+  const reply = (status, body) => ({
+    status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  const ok = () =>
+    reply(200, {
+      model: "m",
+      choices: [
+        { message: { content: '{"edits":[]}' }, finish_reason: "stop" },
+      ],
+    });
+  const refused = (message, code) => () =>
+    reply(code, { error: { code, message } });
+  const noEndpoints = refused(
+    "No endpoints found that can handle the requested parameters. To learn more about provider routing, visit: https://openrouter.ai/docs/guides/routing/provider-selection",
+    404,
+  );
+  const mandatory = refused(
+    "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    400,
+  );
+  /** A provider whose requests answer in turn from `answers`. */
+  const provider = (answers, onSend = () => {}) => {
+    const sent = [];
+    const ai = openRouter({
+      http: async (url, init) => {
+        sent.push(JSON.parse(init.body));
+        onSend(sent.length);
+        return answers.shift()();
+      },
+      key: () => "k",
+      model: () => "m",
+    });
+    return { ai, sent };
+  };
+  const ask = (ai, extra = { reasoning: false }) =>
+    ai.complete({
+      messages: [{ role: "user", content: "x" }],
+      schema: P.PROOFREAD_SCHEMA,
+      ...extra,
+    });
+  for (const refusal of [noEndpoints, mandatory]) {
+    const { ai, sent } = provider([refusal, ok, ok]);
+    assert.deepEqual((await ask(ai)).data, { edits: [] });
+    assert.deepEqual(sent[0].reasoning, { enabled: false });
+    assert.equal(sent[1].reasoning, undefined);
+    // Remembered: the next request is made once, without the setting.
+    await ask(ai);
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].reasoning, undefined);
+  }
+  // The second request failing too: its own failure is what counts.
+  {
+    const { ai } = provider([
+      noEndpoints,
+      refused("Model is overloaded.", 503),
+    ]);
+    await assert.rejects(
+      ask(ai),
+      (e) => e.kind === "other" && /overloaded/.test(e.message),
+    );
+  }
+  // Cancelled between the two requests: stopped, nothing more is sent.
+  {
+    const controller = new AbortController();
+    const { ai, sent } = provider([noEndpoints, ok], () => controller.abort());
+    await assert.rejects(
+      ask(ai, { reasoning: false, signal: controller.signal }),
+      (e) => e.kind === "aborted",
+    );
+    assert.equal(sent.length, 1);
+  }
+  // Not asked to stop thinking: a refusal is just a refusal.
+  {
+    const { ai, sent } = provider([mandatory, ok]);
+    await assert.rejects(ask(ai, {}));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].reasoning, undefined);
+  }
 });
