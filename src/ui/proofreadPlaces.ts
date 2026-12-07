@@ -177,7 +177,8 @@ function makeMap(editor: Editor, markdown: string) {
       const found = locate(place.block, place.offset);
       if (!found) return null;
       const b = blocks[found.e];
-      return b.at[Math.min(found.offset, b.text.length)];
+      const k = Math.min(found.offset, b.text.length);
+      return side < 0 ? endOf(b, k) : b.at[k];
     },
   };
 }
@@ -271,8 +272,7 @@ function findPlain(
     const rest = b.text.slice(at.offset + words.length).split("\n")[0];
     if (LINE_START_SYNTAX.test(change.insert + rest)) return null;
   }
-  const from = b.at[at.offset];
-  const to = b.at[at.offset + words.length];
+  const { from, to } = stretch(b, at.offset, at.offset + words.length);
   const marks = marksOf(doc, from, to);
   if (from === undefined || to === undefined || !marks) return null;
   return {
@@ -281,6 +281,23 @@ function findPlain(
     insert: change.insert,
     marks: from === to ? undefined : marks,
   };
+}
+
+/**
+ * Where a stretch of a block's text is in the editor: from its first
+ * character to just after its last. The spaces before a line break (left
+ * out of `text`) are never in it, and an insertion at a line's end goes
+ * right after the word, before them.
+ */
+function stretch(b: EditorBlock, i: number, j: number) {
+  const to = endOf(b, j);
+  return { from: i === j ? to : b.at[i], to };
+}
+
+/** Just after a block's character `k - 1`, or at its start: the end of a
+ *  stretch that ends at `k`. */
+function endOf(b: EditorBlock, k: number) {
+  return k > 0 && b.text[k - 1] !== "\n" ? b.at[k - 1] + 1 : b.at[k];
 }
 
 /** The marks every character from `from` to `to` has, or null when they
@@ -316,8 +333,7 @@ function placePlain(
   const edit = map.places.plainEdit(change);
   const e = edit ? map.byReading.get(edit.block) : undefined;
   const b = e === undefined ? null : map.blocks[e];
-  const from = b?.at[edit?.from ?? 0];
-  const to = b?.at[edit?.to ?? 0];
+  const { from, to } = b && edit ? stretch(b, edit.from, edit.to) : {};
   const marks =
     edit && b && from !== undefined && to !== undefined
       ? marksOf(doc, from, to)

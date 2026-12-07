@@ -16,6 +16,8 @@ const SLIPS: Record<string, string> = {
   CEO: "the CEO",
   small: "a small",
   Idea: "idea",
+  toxic: "toxic.",
+  wief: "wife",
 };
 
 type Model = {
@@ -710,28 +712,20 @@ for (const edits of ["approve", "auto"])
  *  after a space or two, empty paragraphs, and a quote between them. */
 async function typeOwnersText(page: Page) {
   await editor(page).click();
-  await page.keyboard.type(
-    "I build JEV-judge to find out if my boss is toxic  ",
-  );
+  await page.keyboard.type("Is my boss toxic  ");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("A message from CEO of it.");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await page.keyboard.type(
-    '"Please! I want to be clear! No initiatives from you"',
-  );
+  await page.keyboard.type('"Please! No initiatives"');
   await page.getByRole("button", { name: "Quote" }).click();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Quote" }).click();
   await page.keyboard.press("Enter");
-  await page.keyboard.type(
-    "For the context: I did small personal presentation. ",
-  );
+  await page.keyboard.type("I did small talk about my wief ");
   await page.keyboard.press("Shift+Enter");
-  await page.keyboard.type(
-    " Everyone presents hobbies, job unrelated Idea, etc.",
-  );
+  await page.keyboard.type(" A job unrelated Idea, etc.");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Am I right?");
   await expect(editor(page).locator("blockquote")).toHaveCount(1);
@@ -748,11 +742,20 @@ for (const edits of ["approve", "auto"])
     await typeOwnersText(page);
     await pageButton(page).click();
     if (edits === "approve") {
-      await expect(item(page)).toContainText("3 suggestions");
+      await expect(item(page)).toContainText("5 suggestions");
       await item(page).getByRole("button", { name: "Accept all" }).click();
     }
-    await expect(item(page)).toHaveText("3 edits made.Undo");
+    await expect(item(page)).toHaveText("5 edits made.Undo");
+    await expect(editor(page)).toContainText("Is my boss toxic.");
     await expect(editor(page)).toContainText("from the CEO of");
-    await expect(editor(page)).toContainText("I did a small personal");
+    await expect(editor(page)).toContainText(
+      "I did a small talk about my wife",
+    );
     await expect(editor(page)).toContainText("job unrelated idea,");
+    // The full stop goes right after the word, before the spaces of the
+    // line break, which stay as they were.
+    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await expect(page.locator(".cm-content")).toContainText("toxic.  ");
+    await expect(page.locator(".cm-content")).not.toContainText("toxic .");
+    await expect(page.locator(".cm-content")).toContainText("my wife ");
   });

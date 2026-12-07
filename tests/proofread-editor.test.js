@@ -691,7 +691,7 @@ function ownersText({ before = "", after = "", empties = 1 } = {}) {
     },
     ...Array(empties).fill(E),
     lines(
-      "For the context: it was right after I did small personal presentation about my love for science, determinism, philosophy and personal story of meeting my wife.",
+      "For the context: it was right after I did small personal presentation about my love for science, determinism, philosophy and personal story of meeting my wief",
       "And not randomly, but it was part of the regular team building where everyone presents their hobbies, job unrelated Idea, private travels, etc.",
       "Am I right or am I right?",
       "Being a very dramatic person, I always struggle to understand if I'm overreacting and at the same time I randomly tend to underestimate toxicity from management.",
@@ -699,13 +699,19 @@ function ownersText({ before = "", after = "", empties = 1 } = {}) {
     ),
   ];
 }
-/** Its slips, as the proofread found them. */
-const ownersFixes = (md) => [
-  at(md, "CEO", "the CEO"),
-  at(md, "small", "a small"),
-  at(md, "Idea", "idea"),
-  at(md, "to to", "to"),
-];
+/** Its slips, as the proofread found them, and two at a line's end: a
+ *  missing full stop, and a misspelled last word. */
+const ownersFixes = (md) => {
+  const end = md.indexOf("toxic") + "toxic".length;
+  return [
+    { from: end, to: end, insert: "." },
+    at(md, "CEO", "the CEO"),
+    at(md, "small", "a small"),
+    ...(md.includes("wief") ? [at(md, "wief", "wife.")] : []),
+    at(md, "Idea", "idea"),
+    at(md, "to to", "to"),
+  ];
+};
 
 test("the owner's writing takes every fix in the visual editor, whatever spaces its line breaks have", async (t) => {
   const { open, placeableInEditor, plainPlaces, applyWithUndo } =
@@ -722,7 +728,7 @@ test("the owner's writing takes every fix in the visual editor, whatever spaces 
         const name = JSON.stringify({ before, after, empties });
         assert.deepEqual(
           placeableInEditor(editor, md, fixes),
-          [true, true, true, true],
+          fixes.map(() => true),
           name,
         );
         // Drawn on their words.
@@ -734,26 +740,24 @@ test("the owner's writing takes every fix in the visual editor, whatever spaces 
           ),
         );
         assert.ok(applyWithUndo(editor, md, fixes), name);
-        const text = editor.state.doc.textContent;
-        for (const words of [
-          "from the CEO of",
-          "I did a small personal",
-          "job unrelated idea,",
-          "always led to doubt.",
-        ])
-          assert.ok(text.includes(words), `${name}: ${words}`);
+        // Exactly the fixes, and nothing else: the spaces at the line
+        // breaks stay where they were.
+        let expected = md;
+        for (const f of [...fixes].sort((a, b) => b.from - a.from))
+          expected =
+            expected.slice(0, f.from) + f.insert + expected.slice(f.to);
+        assert.equal(markdownOf(editor).trimEnd(), expected.trimEnd(), name);
       }
   // With backslash line breaks, as the source view writes them.
   const md =
     'I build JEV-judge to find out if my boss is toxic\\\nI\'m getting a message from CEO of the company.\n\n> "Please! I want to be clear!"\n\nFor the context: I did small presentation.\\\nAnd job unrelated Idea, etc.\\\nAnd being a lead always led to to doubt.\n';
   const editor = open(md);
   const shown = markdownOf(editor);
-  assert.deepEqual(placeableInEditor(editor, shown, ownersFixes(shown)), [
-    true,
-    true,
-    true,
-    true,
-  ]);
+  const fixes = ownersFixes(shown);
+  assert.deepEqual(
+    placeableInEditor(editor, shown, fixes),
+    fixes.map(() => true),
+  );
 });
 
 test("in every short document built from alike paragraphs, a fix lands exactly where it belongs or isn't made", async (t) => {
@@ -802,6 +806,7 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
     Q: () => ({ type: "blockquote", content: [P(T(s))] }),
     Y: () => P(T(s), BR, T(" mehr")),
     B: () => P(T("Ich habe  "), BR, T(" das Hause gesehen.")),
+    K: () => P(T("Ich habe das Hause  "), BR, T("gesehen.")),
     D: () => P(T("Wir haben das Hause verkauft.")),
   };
   // What each kind reads as: a fix in a paragraph that reads like no other
@@ -819,8 +824,8 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
     sweep === "wide"
       ? Object.keys(shapes)
       : sweep === "deep"
-        ? [..."XLEWNCID"]
-        : [..."XNMEB"];
+        ? [..."XLEWNKID"]
+        : [..."XLWNMEBK"];
   const most = sweep === "deep" ? 4 : 3;
   const docs = [];
   const grow = (prefix) => {
@@ -973,9 +978,6 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
       const ok = set.filter((_, i) => placed[i]);
       if (!ok.length) continue;
       made++;
-      // In the suite, pairs are proven by their places (each as alone);
-      // by hand, also made, all at once and one by one.
-      if (set.length > 1 && !sweep) continue;
       // All at once, as Accept all: the very Markdown intended (so marks
       // such as the italic are right too), comments where they were, and
       // Undo brings back exactly what was there.
@@ -1034,4 +1036,42 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
   );
   assert.deepEqual(wrong.slice(0, 20), []);
   assert.ok(made > cases / 5, `${made} of ${cases}`);
+});
+
+test("a fix on the last word before a line break's spaces leaves the spaces where they are", async (t) => {
+  const { open, placeableInEditor, plainPlaces, applyWithUndo } =
+    await setup(t);
+  for (const space of [" ", "  ", "\t", " ", " "]) {
+    const doc = () =>
+      open("a", (json) => {
+        json.content = [
+          P(T(`Ich habe das eins zwei${space}`), BR, T("Haus gesehen.")),
+        ];
+        return json;
+      });
+    let editor = doc();
+    const md = markdownOf(editor);
+    const end = md.indexOf("zwei") + 4;
+    for (const [what, change] of [
+      ["an insertion after the word", { from: end, to: end, insert: "." }],
+      ["the word replaced", at(md, "zwei", "zwo")],
+      ["a word deleted", { from: end - 5, to: end, insert: "" }],
+    ]) {
+      editor = doc();
+      const name = `${JSON.stringify(space)}: ${what}`;
+      assert.deepEqual(placeableInEditor(editor, md, [change]), [true], name);
+      const place = plainPlaces(editor, md, [change])[0];
+      assert.equal(
+        editor.state.doc.textBetween(place.from, place.to),
+        md.slice(change.from, change.to),
+        name,
+      );
+      assert.ok(applyWithUndo(editor, md, [change]), name);
+      assert.equal(
+        markdownOf(editor),
+        md.slice(0, change.from) + change.insert + md.slice(change.to),
+        name,
+      );
+    }
+  }
 });
