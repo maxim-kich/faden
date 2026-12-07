@@ -7,11 +7,10 @@ import type { Editor } from "@tiptap/react";
 import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Step } from "@tiptap/pm/transform";
-import { alignBlocks, readingPlaces } from "../core/readingPlaces";
+import { readingPlaces } from "../core/readingPlaces";
 import { LINE_START_SYNTAX } from "../core/proofread";
 import type { TextChange, TextRange } from "../core/textChanges";
 import { OBJECT } from "../readingText";
-import { parseSourceBlocks } from "../sourceModel";
 
 /** A text block of the editor: its text as read, and the editor position
  *  of each of its characters (and of its end). */
@@ -82,10 +81,6 @@ const placesOf = (markdown: string) => {
   return cached.places;
 };
 
-/** What the Markdown reads as the start of a list item, heading or quote,
- *  and leaves out of the text. */
-const MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-+*]|#{1,6}|>)[ \t]+$/;
-
 // The same editor text and Markdown are asked about many times while a
 // proofread is drawn and made.
 let lastMap: {
@@ -94,7 +89,15 @@ let lastMap: {
   map: ReturnType<typeof makeMap>;
 } | null = null;
 
-/** The ways between the Markdown and the editor's positions now. */
+/**
+ * The ways between the Markdown and the editor's positions now. `markdown`
+ * is the Markdown the editor writes of its content (what a proofread in
+ * the visual editor works on): each top-level block's own Markdown is then
+ * found in it, in order, so which block a Markdown position belongs to is
+ * known exactly, with no reading of it to line up. Within a block, its
+ * paragraphs line up one to one where they read the same; elsewhere a fix
+ * is placed by its own words, made unique inside that block.
+ */
 export function editorMap(editor: Editor, markdown: string) {
   const doc = editor.state.doc;
   if (lastMap?.doc !== doc || lastMap.markdown !== markdown)
@@ -102,214 +105,182 @@ export function editorMap(editor: Editor, markdown: string) {
   return lastMap.map;
 }
 
-function makeMap(editor: Editor, markdown: string) {
-  const places = placesOf(markdown);
-  const blocks = editorBlocks(editor.state.doc);
-  const shown = blocks.map((b) => loose(b.text));
-  const read = places.texts.map(loose);
-  const lined = alignBlocks(
-    places.texts,
-    blocks.map((b) => b.text),
-  );
-  // When every block lines up, in order and one to one, order alone says
-  // which is which, repeated paragraphs too. Otherwise a block is only
-  // sure where its text can't be another's: it reads so in exactly one
-  // reading block and exactly one editor block.
-  const whole = blocks.length === read.length && lined.every((r, e) => r === e);
-  const count = (texts: string[]) => {
-    const n = new Map<string, number>();
-    for (const t of texts) n.set(t, (n.get(t) ?? 0) + 1);
-    return n;
-  };
-  const readCount = count(read);
-  const shownCount = count(shown);
-  const align = lined.map((r, e) =>
-    r >= 0 &&
-    (whole || (readCount.get(read[r]) === 1 && shownCount.get(shown[e]) === 1))
-      ? r
-      : -1,
-  );
-  // And in step: between it and the sure pairs before and after it, as
-  // many paragraphs with text are left over on each side. A pair the diff
-  // made by shifting one paragraph onto its neighbour's twin is never in
-  // step on both sides.
-  if (!whole)
-    for (let changed = true; changed;) {
-      changed = false;
-      const pairs: [number, number][] = [];
-      align.forEach((r, e) => {
-        if (r >= 0) pairs.push([r, e]);
-      });
-      const left = (from: [number, number], to: [number, number]) => {
-        let reads = 0;
-        let shows = 0;
-        for (let r = from[0] + 1; r < to[0]; r++) if (read[r].trim()) reads++;
-        for (let e = from[1] + 1; e < to[1]; e++) if (shown[e].trim()) shows++;
-        return reads === shows;
-      };
-      const ends: [[number, number], [number, number]] = [
-        [-1, -1],
-        [read.length, blocks.length],
-      ];
-      pairs.forEach((pair, q) => {
-        const before = q > 0 ? pairs[q - 1] : ends[0];
-        const after = q + 1 < pairs.length ? pairs[q + 1] : ends[1];
-        if (!left(before, pair) || !left(pair, after)) {
-          align[pair[1]] = -1;
-          changed = true;
-        }
-      });
-    }
-  const byReading = new Map<number, number>();
-  align.forEach((r, e) => {
-    if (r >= 0) byReading.set(r, e);
-  });
-  // A paragraph the editor shows with a line-start marker the Markdown
-  // reads as syntax ("1984. …" pasted, read as a list item): its reading
-  // text, unique on its side, must be exactly the editor block's text after
-  // that marker, in exactly one editor block, left over too.
-  const paired = new Map<number, { e: number; base: number }>();
-  if (!whole)
-    read.forEach((text, r) => {
-      if (byReading.has(r) || !text.trim() || readCount.get(text) !== 1) return;
-      const holders = shown.flatMap((t, e) =>
-        lined[e] < 0 &&
-        t.endsWith(text) &&
-        MARKER.test(t.slice(0, t.length - text.length))
-          ? [e]
-          : [],
-      );
-      if (holders.length === 1)
-        paired.set(r, {
-          e: holders[0],
-          base: shown[holders[0]].length - text.length,
-        });
+/** Where each top-level block's own Markdown is in `markdown`, in order,
+ *  with only white space (or the `&nbsp;` of an empty paragraph) between;
+ *  null when they can't all be found so. */
+function blockRanges(editor: Editor, markdown: string) {
+  const doc = editor.state.doc;
+  const ranges: { from: number; to: number }[] = [];
+  let at = 0;
+  for (let t = 0; t < doc.childCount; t++) {
+    const own = editor.markdown!.serialize({
+      type: "doc",
+      content: [doc.child(t).toJSON()],
     });
-  // Each paragraph's readable text, every run of white space of any kind
-  // as one space, with where each of its characters came from.
-  const loosen = (t: string) => {
-    let text = "";
-    const from: number[] = [];
-    const index: number[] = [];
-    let space = false;
+    const piece = own.replace(/^\n+|\n+$/g, "");
+    if (!piece) {
+      ranges.push({ from: at, to: at });
+      continue;
+    }
+    const found = markdown.indexOf(piece, at);
+    if (found < 0 || !/^(?:\s|&nbsp;)*$/.test(markdown.slice(at, found)))
+      return null;
+    ranges.push({ from: found, to: found + piece.length });
+    at = found + piece.length;
+  }
+  return /^(?:\s|&nbsp;)*$/.test(markdown.slice(at)) ? ranges : null;
+}
+
+/** Text with every run of white space of any kind as one space, and where
+ *  each of its characters came from. */
+function evenOut(parts: { key: number; text: string }[]) {
+  let text = "";
+  const from: { key: number; offset: number }[] = [];
+  const index = new Map<number, number[]>();
+  let space = true;
+  for (const { key, text: t } of parts) {
+    const own: number[] = [];
+    index.set(key, own);
     for (let offset = 0; offset <= t.length; offset++) {
-      if (offset === t.length) {
-        index.push(text.length);
-        break;
-      }
-      // A line break reads as an object character on one side and a
-      // newline on the other: both are white space here, as an image is.
-      const blank = /[\s\u00a0\u202f\u2028\u2029￼]/u.test(t[offset]);
+      // Each part ends in a space between it and the next.
+      const c = offset < t.length ? t[offset] : " ";
+      const blank = /[\s\u00a0\u202f\u2028\u2029￼]/u.test(c);
       if (blank && space) {
-        index.push(text.length - 1);
+        own.push(text.length - (offset < t.length ? 1 : 0));
         continue;
       }
-      index.push(text.length);
-      text += blank ? " " : t[offset];
-      from.push(offset);
+      own.push(text.length);
+      text += blank ? " " : c;
+      from.push({ key, offset });
       space = blank;
     }
-    return { text, from, index };
-  };
-  const evened = { read: new Map(), shown: new Map() } as {
-    read: Map<number, ReturnType<typeof loosen>>;
-    shown: Map<number, ReturnType<typeof loosen>>;
-  };
-  const readLoose = (r: number) => {
-    if (!evened.read.has(r)) evened.read.set(r, loosen(places.texts[r]));
-    return evened.read.get(r)!;
-  };
-  const shownLoose = (e: number) => {
-    if (!evened.shown.has(e)) evened.shown.set(e, loosen(blocks[e].text));
-    return evened.shown.get(e)!;
-  };
-  // Between two paragraphs that surely line up, those left over on each
-  // side are paired in order, when there are as many with text on each
-  // side. Built when first needed.
-  let gaps: Map<number, number> | null = null;
-  function pairGaps() {
-    const pairs = new Map<number, number>();
-    const sure = [...byReading.entries()].sort((x, y) => x[0] - y[0]);
-    for (let g = 0; g <= sure.length; g++) {
-      const [r0, e0] = g > 0 ? sure[g - 1] : [-1, -1];
-      const [r1, e1] = g < sure.length ? sure[g] : [read.length, blocks.length];
-      const rs: number[] = [];
-      const es: number[] = [];
-      for (let r = r0 + 1; r < r1; r++) if (read[r].trim()) rs.push(r);
-      for (let e = e0 + 1; e < e1; e++) if (shown[e].trim()) es.push(e);
-      if (rs.length === es.length) rs.forEach((r, q) => pairs.set(r, es[q]));
-    }
-    return pairs;
   }
-  const all = (text: string, part: string) => {
-    const at: number[] = [];
-    for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1))
-      at.push(i);
-    return at;
-  };
+  return { text, from, index };
+}
+
+const occurrences = (text: string, part: string) => {
+  let n = 0;
+  let at = -1;
+  for (let i = text.indexOf(part); i >= 0; i = text.indexOf(part, i + 1)) {
+    n++;
+    at = i;
+  }
+  return { n, at };
+};
+
+function makeMap(editor: Editor, markdown: string) {
+  const places = placesOf(markdown);
+  const doc = editor.state.doc;
+  const blocks = editorBlocks(doc);
+  const ranges = blockRanges(editor, markdown);
+  // The top-level block each editor paragraph is in, and each reading
+  // block's, by where its Markdown starts.
+  const topOf = blocks.map((b) => doc.resolve(b.pos).index(0));
+  const readTop = places.texts.map((_, r) => {
+    const at = places.toMarkdown({ block: r, offset: 0 });
+    if (!ranges || at === null) return -1;
+    return ranges.findIndex((x) => x.from <= at && at < x.to);
+  });
+  // Within one top-level block, its paragraphs one to one, in order, when
+  // there are as many on each side; sure where they read the same.
+  const align = blocks.map(() => -1);
+  const byReading = new Map<number, number>();
+  if (ranges)
+    for (let t = 0; t < doc.childCount; t++) {
+      const rs = readTop.flatMap((x, r) => (x === t ? [r] : []));
+      const es = topOf.flatMap((x, e) =>
+        x === t && blocks[e].text.trim() ? [e] : [],
+      );
+      if (rs.length !== es.length) continue;
+      rs.forEach((r, q) => {
+        if (comparable(blocks[es[q]].text) !== comparable(places.texts[r]))
+          return;
+        align[es[q]] = r;
+        byReading.set(r, es[q]);
+      });
+    }
+  // Each top-level block's text on both sides, evened out, built when
+  // first needed.
+  const evened = new Map<number, ReturnType<typeof both>>();
+  const both = (t: number) => ({
+    read: evenOut(
+      readTop.flatMap((x, r) =>
+        x === t ? [{ key: r, text: places.texts[r] }] : [],
+      ),
+    ),
+    shown: evenOut(
+      topOf.flatMap((x, e) =>
+        x === t ? [{ key: e, text: blocks[e].text }] : [],
+      ),
+    ),
+  });
   /** Why the last `find` found nothing, in a few words. */
   let missed = "";
   /**
    * Where reading block `r`'s stretch from `i` to `j` is in the editor,
-   * for a paragraph that doesn't line up exactly: only inside the editor
-   * paragraph it is paired with (surely, or in order between sure ones),
-   * found by the stretch with a little of its paragraph around it, white
-   * space evened out, occurring as often in both and taken at the
-   * same-numbered place. More of the paragraph is taken while the counts
-   * differ; null when they never agree.
+   * for a paragraph that doesn't read the same on both sides: inside its
+   * own top-level block only, by the stretch with as little of the text
+   * around it as makes it occur exactly once in that block on each side.
    */
   function find(r: number, i: number, j: number) {
     missed = "";
-    gaps ??= pairGaps();
-    const e = byReading.get(r) ?? paired.get(r)?.e ?? gaps.get(r);
-    if (e === undefined) {
-      missed =
-        "its paragraph can't be paired with one in the editor: the paragraphs around it differ in number";
+    const t = readTop[r];
+    if (t < 0) {
+      missed = ranges
+        ? "its place isn't in a block of the editor"
+        : "the editor's blocks can't be found in this Markdown";
       return null;
     }
-    const R = readLoose(r);
-    const S = shownLoose(e);
-    const ci = R.index[i];
-    const cj = R.index[j];
+    if (!evened.has(t)) evened.set(t, both(t));
+    const { read: R, shown: S } = evened.get(t)!;
+    const own = R.index.get(r)!;
+    const ci = own[i];
+    const cj = own[j];
     if (ci === undefined || cj === undefined) return null;
-    for (const reach of [16, 32, 64, Infinity]) {
+    for (const reach of [0, 8, 16, 32, 64, Infinity]) {
       const a = Math.max(0, ci - reach);
       const z = Math.min(R.text.length, cj + reach);
       const part = R.text.slice(a, z);
       if (!part.trim()) continue;
-      const inRead = all(R.text, part);
-      const inShown = all(S.text, part);
-      const k = inRead.indexOf(a);
-      missed = `in its paragraph, its words with ${part.length} characters around them occur ${inRead.length} ${inRead.length === 1 ? "time" : "times"} as the Markdown reads them and ${inShown.length} as the editor shows them`;
-      if (k >= 0 && inRead.length === inShown.length) {
-        const at = inShown[k] + (ci - a);
-        const offset = at < S.from.length ? S.from[at] : blocks[e].text.length;
-        return { e, offset };
+      const inRead = occurrences(R.text, part);
+      const inShown = occurrences(S.text, part);
+      missed = `in its block, its words with ${part.length - (cj - ci)} characters around them occur ${inRead.n} ${inRead.n === 1 ? "time" : "times"} as the Markdown reads them and ${inShown.n} as the editor shows them`;
+      if (inRead.n === 1 && inShown.n === 1) {
+        const at = inShown.at + (ci - a);
+        const here = S.from[at];
+        if (here && here.offset < blocks[here.key].text.length)
+          return { e: here.key, offset: here.offset };
+        const before = S.from[at - 1];
+        return before ? { e: before.key, offset: before.offset + 1 } : null;
       }
-      if (a === 0 && z === R.text.length) break;
+      if (inRead.n === 0 || inShown.n === 0 || (a === 0 && z === R.text.length))
+        break;
     }
     return null;
   }
-  /** Where reading block `r`'s character `k` is in the editor, or null
-   *  where that isn't sure. */
+  /** Where reading block `r`'s character `k` is in the editor, where its
+   *  paragraph reads the same on both sides. */
   function locate(r: number, k: number): { e: number; offset: number } | null {
     const e = byReading.get(r);
-    if (e !== undefined) return { e, offset: k };
-    const p = paired.get(r);
-    return p ? { e: p.e, offset: p.base + k } : null;
+    return e === undefined ? null : { e, offset: k };
   }
-
   return {
     places,
     blocks,
     align,
     byReading,
+    /** The Markdown range of each top-level block, or null when the
+     *  editor's blocks can't be found in this Markdown. */
+    ranges,
     locate,
     find,
-    /** The editor paragraph reading block `r` is paired with, if any. */
+    /** The editor paragraph reading block `r` is in or paired with. */
     pairOf: (r: number) => {
-      gaps ??= pairGaps();
-      return byReading.get(r) ?? paired.get(r)?.e ?? gaps.get(r);
+      const e = byReading.get(r);
+      if (e !== undefined) return e;
+      const t = readTop[r];
+      const first = topOf.findIndex((x) => x === t);
+      return t >= 0 && first >= 0 ? first : undefined;
     },
     /** Why the last `find` found nothing. */
     missed: () => missed,
@@ -594,9 +565,12 @@ function plan(
   changes: readonly TextChange[],
 ): { ops: Op[]; placed: boolean[] } | null {
   const map = editorMap(editor, markdown);
-  const source = parseSourceBlocks(markdown);
+  // The top-level block a change is in: by the table of where each block's
+  // own Markdown is.
   const blockOf = (c: TextChange) =>
-    source.findIndex((b) => b.pos <= c.from && c.to <= b.pos + b.size);
+    map.ranges?.findIndex(
+      (x) => x.from < x.to && x.from <= c.from && c.to <= x.to,
+    ) ?? -1;
   // Each change: typed in place, read anew with its block, or not placed.
   const plain = new Map<number, Op>();
   const reread = new Map<number, number[]>();
@@ -631,62 +605,34 @@ function plan(
     return found;
   };
   for (const [index, needs] of reread) {
-    const block = source[index];
+    const range = map.ranges![index];
     const read = () => {
-      // The editor's top-level nodes that show this block: found only as
-      // every other place is, through the paragraphs its reading is surely
-      // paired with (editorMap), never by what they look like.
-      const old = parse(block.text.trimEnd());
-      if (!old.length) return null;
-      const readHere = map.places.texts
-        .map((_, r) => r)
-        .filter((r) => {
-          const at = map.places.toMarkdown({ block: r, offset: 0 });
-          return at !== null && at >= block.pos && at < block.pos + block.size;
-        });
-      const located = readHere.map((r) => map.locate(r, 0)?.e);
-      if (!located.length || located.some((e) => e === undefined)) return null;
-      const tops = located.map((e) => doc.resolve(map.blocks[e!].pos).index(0));
-      const first = Math.min(...tops);
-      if (Math.max(...tops) - first + 1 !== old.length) return null;
-      // And every paragraph in those nodes is one of them: one to one.
-      let start = 0;
-      for (let i = 0; i < first; i++) start += doc.child(i).nodeSize;
-      let end = start;
-      for (let i = 0; i < old.length; i++) end += doc.child(first + i).nodeSize;
-      const paired = new Set(located);
-      if (
-        map.blocks.some(
-          (b, e) =>
-            b.pos >= start && b.pos < end && b.text.trim() && !paired.has(e),
-        )
-      )
+      // Its own top-level block, from the table, read anew: only where its
+      // Markdown, read alone, gives back exactly what the editor shows.
+      const shown = doc.child(index);
+      const old = parse(markdown.slice(range.from, range.to));
+      // Read anew, the block would lose its comments' marks, and the
+      // comments their place: such a change is left out.
+      if (old.length !== 1 || hasComment(shown) || !same(shown, old[0]))
         return null;
       let from = 0;
-      for (let i = 0; i < first; i++) from += doc.child(i).nodeSize;
-      let to = from;
-      for (let i = 0; i < old.length; i++) {
-        const shown = doc.child(first + i);
-        // Read anew, the block would lose its comments' marks, and the
-        // comments their place: such a change is left out.
-        if (hasComment(shown) || !same(shown, old[i])) return null;
-        to += shown.nodeSize;
-      }
+      for (let i = 0; i < index; i++) from += doc.child(i).nodeSize;
+      const to = from + shown.nodeSize;
       // Every change in the block, plain ones too, goes in its new text.
       const inside = changes
         .map((c, i) => ({ c, i }))
         .filter(({ c }) => blockOf(c) === index);
-      let text = block.text;
+      let text = markdown.slice(range.from, range.to);
       for (const { c } of [...inside].reverse())
         text =
-          text.slice(0, c.from - block.pos) +
+          text.slice(0, c.from - range.from) +
           c.insert +
-          text.slice(c.to - block.pos);
-      const made = parse(text.trimEnd());
+          text.slice(c.to - range.from);
+      const made = parse(text);
       if (!made.length) return null;
       // The first block keeps its id, so what refers to it still finds it.
-      const firstId = doc.child(first).attrs.id;
-      if (firstId && made[0].type === doc.child(first).type)
+      const firstId = shown.attrs.id;
+      if (firstId && made[0].type === shown.type)
         made[0] = made[0].type.create(
           { ...made[0].attrs, id: firstId },
           made[0].content,

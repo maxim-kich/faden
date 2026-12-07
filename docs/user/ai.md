@@ -133,11 +133,6 @@ switch away from wait there: a dot in the file panel marks the file, and
 the review is back when you open it. On a phone, the card sits at the
 bottom of the screen, above the formatting bar, while its text is in view.
 
-The first edit you make in the visual editor to a file that came from
-elsewhere (with `*` for lists or `_` for italic, say) writes the file in
-Faden's own Markdown. Suggestions right beside what that changes no longer
-fit and are dropped; the card says how many.
-
 ## What is sent where
 
 - Nothing is sent until you start a proofread. **Check key** sends only the
