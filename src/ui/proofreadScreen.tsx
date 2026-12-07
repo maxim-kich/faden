@@ -631,14 +631,25 @@ function begin(docId: string, markdown: string, range: TextRange | null) {
 
 /** Starts a proofread of the selection or the whole open page. With no
  *  key, sends nothing and opens Settings → AI instead. */
-export function startProofread({ whole }: { whole: boolean }) {
+export function startProofread({
+  whole,
+  docId,
+}: {
+  whole: boolean;
+  /** The file the button was used in. This code may arrive after the
+   *  writer has switched to another file: then a whole page is still that
+   *  file's, and a selection, which is gone, starts nothing. */
+  docId?: string;
+}) {
   if (!host) return;
   if (!aiState().key) {
     host.openAiSettings();
     return;
   }
-  const docId = host.openId();
-  const doc = host.docs().find((d) => d.id === docId);
+  const open = host.openId();
+  const id = docId ?? open;
+  if (!whole && id !== open) return;
+  const doc = host.docs().find((d) => d.id === id);
   if (!doc) return;
   const view = host.view();
   const range = whole

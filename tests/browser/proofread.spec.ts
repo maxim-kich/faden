@@ -10,6 +10,7 @@ const SLIPS: Record<string, string> = {
   teh: "the",
   wierd: "weird",
   adress: "address",
+  ошибкка: "ошибка",
 };
 
 /** Formatting slips the model finds as they are written, and fixes. */
@@ -71,6 +72,7 @@ async function fakeModel(page: Page): Promise<Model> {
           ]
         : []),
       ...Object.entries(SLIPS)
+        // Whole words, in any alphabet.
         .filter(([wrong]) =>
           new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "u").test(text),
         )
@@ -541,6 +543,7 @@ test("a file in another form changed while closed: the item points to History, w
   await importFile(page);
   const release = model.hold();
   await pageButton(page).click();
+  await expect(item(page)).toHaveText("AI proofread in progress");
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   release();
   await expect(
@@ -612,6 +615,22 @@ test("suggestions left out because the text changed while the proofread ran are 
     "1 edit made. 1 suggestion was left out because the text changed while the proofread ran.",
   );
   await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
+test("a paragraph that ends with a typed space takes its fixes, in Russian too", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  // A space before Enter stays in the editor, though the Markdown leaves
+  // it out of what the paragraph reads.
+  await editor(page).click();
+  await page.keyboard.type("Я хочу приехать, тут ошибкка. ");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Второй абзац.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("1 edit made.");
+  await expect(editor(page)).toContainText("тут ошибка.");
 });
 
 // The review in Approve mode: the diff in the text, the popover at a
@@ -1186,4 +1205,41 @@ test("when the source view's diff can't be loaded, the card says so, and it is t
   await entry(page, "recieve").getByRole("button", { name: "Reject" }).click();
   await expect(page.locator(".cm-content .proofread-del")).toHaveCount(2);
   await expect(card(page)).not.toContainText("can’t be shown");
+});
+
+test("in paragraphs that start or end with a space, the review lines up with the text in both views", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // A space before Enter, and one at the start of the next paragraph, stay
+  // in the editor, though what the Markdown reads leaves them out.
+  await editor(page).click();
+  await page.keyboard.type("I recieve teh letter. ");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(" A wierd day.");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(card(page)).not.toContainText("Not shown in the text");
+  for (const word of ["recieve", "teh", "wierd"])
+    await expect(going(page, word)).toBeVisible();
+  await expect(coming(page)).toHaveText(["receive", "the", "weird"]);
+
+  await going(page, "teh").hover();
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  await expect.poll(() => written(page)).toContain("I recieve the letter.");
+  await going(page, "recieve").hover();
+  await popover(page).getByRole("button", { name: "Reject" }).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  await expect(going(page, "wierd")).toBeVisible();
+
+  // The source view draws the last one at the same words.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await expect(source.locator(".proofread-del")).toHaveText(["wierd"]);
+  await expect(source.locator(".proofread-ins")).toHaveText(["weird"]);
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("2 accepted, 1 rejected.");
+  await expect(source).toContainText("A weird day.");
+  await expect(source).toContainText("I recieve the letter.");
 });

@@ -142,6 +142,7 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["monday", "Monday"],
       [" the", ""],
       ["cold.My", "cold. My"],
+      ["to", "too"],
       ["early ,", "early, "],
       ["didnt", "didn't"],
       ["gude", "guide"],
@@ -154,7 +155,7 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["wunderbar ", "wunderbar"],
       ["Stunden,", "Stunden, "],
       ["gedultig", "geduldig"],
-      [" das", ""],
+      ["das ", ""],
     ],
     french: [
       ["budjet", "budget"],
@@ -164,7 +165,30 @@ test("the model's real answers become exact edits, in each sample's language", a
     russian: [
       ["дачу.Погода", "дачу. Погода"],
       ["хорошая ", "хорошая"],
+      ["все", "всем"],
     ],
+    russianPage: [
+      ["заброшеным", "заброшенным"],
+      ["динозавров.Библиотекарь", "динозавров. Библиотекарь"],
+      ["писателями ", "писателями"],
+      ["друг-", "друг "],
+      ["казалось", "казалось,"],
+      ["тумана ", "тумана"],
+      ["яблоками.Хозяйка", "яблоками. Хозяйка"],
+      ["расказывала", "рассказывала"],
+      ["учиников", "учеников"],
+      ["казатся", "казаться"],
+      ["заболела ", "заболела"],
+    ],
+    ukrainian: [
+      ["грушу.Сусід", "грушу. Сусід"],
+      ["вечора ", "вечора"],
+    ],
+    chinese: [
+      ["开新", "开心"],
+      ["问提", "问题"],
+    ],
+    japanese: [["また", "ました"]],
     clean: [],
   };
   for (const [name, pairs] of Object.entries(expected)) {
@@ -369,7 +393,7 @@ test("pieces run a few at a time, and one failing keeps the others' edits", asyn
       edits: sent(request).map((b) => edit(b.n, "teh", "the")),
     };
   });
-  assert.equal(P.PIECE_CHARS, 6000);
+  assert.equal(P.PIECE_SIZE, 6000);
   // About 1,100 characters: one piece.
   const one = await P.proofread(provider, md);
   assert.equal(one.pieces, 1);
@@ -1507,4 +1531,191 @@ test("a finished proofread's item says what was made, what was left out and why,
     noticeText(n({ left: 1 }), false),
     "No edits made. 1 suggestion couldn’t be made here.",
   );
+});
+
+// --- Text that isn't in the Latin alphabet ---
+
+test("text is measured close to its tokens, so other alphabets get room", () => {
+  assert.equal(P.textSize("Hello, Müller!"), 14);
+  assert.equal(P.textSize("Привет"), 12);
+  assert.equal(P.textSize("Привіт"), 12);
+  assert.equal(P.textSize("你好"), 6);
+  assert.equal(P.textSize("こんにちは"), 15);
+  assert.equal(P.textSize("😀"), 2);
+  // A Russian page goes in more pieces than an English one as long.
+  const para = (text) =>
+    Array.from({ length: 30 }, (_, i) => ({
+      from: i * 200,
+      to: i * 200 + text.length,
+      text,
+    }));
+  const en = "x".repeat(180);
+  const ru = "ж".repeat(180);
+  const zh = "字".repeat(180);
+  assert.equal(P.proofreadPieces(para(en)).length, 1);
+  assert.equal(P.proofreadPieces(para(ru)).length, 2);
+  assert.equal(P.proofreadPieces(para(zh)).length, 3);
+  // Room for the reply grows with the size, up to a limit.
+  assert.equal(P.replyTokens([{ from: 0, to: 0, text: "" }]), 4000);
+  assert.equal(
+    P.replyTokens([{ from: 0, to: 1000, text: ru.repeat(5) }]),
+    4000 + 2 * 1800,
+  );
+  assert.equal(P.replyTokens(para(en)), 4000 + 2 * 5400);
+  assert.equal(P.replyTokens(para(ru)), 16000);
+});
+
+test("a proofread asks the model not to think first", async () => {
+  const { provider, asked } = fakeProvider(() => ({ edits: [] }));
+  await P.proofread(provider, "Teh text.");
+  assert.equal(asked[0].reasoning, false);
+});
+
+test("OpenRouter is asked not to think, and asked again without that when the model must", async () => {
+  const { openRouter } = await loadTs("core/openRouter.ts");
+  const sent = [];
+  const reply = (status, body) => ({
+    status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  const ok = reply(200, {
+    model: "m",
+    choices: [{ message: { content: '{"edits":[]}' }, finish_reason: "stop" }],
+  });
+  const ask = (answers) =>
+    openRouter({
+      http: async (url, init) => {
+        sent.push(JSON.parse(init.body));
+        return answers.shift();
+      },
+      key: () => "k",
+      model: () => "m",
+    }).complete({
+      messages: [{ role: "user", content: "x" }],
+      schema: P.PROOFREAD_SCHEMA,
+      reasoning: false,
+    });
+  await ask([ok]);
+  assert.deepEqual(sent[0].reasoning, { enabled: false });
+  sent.length = 0;
+  const mandatory = reply(400, {
+    error: {
+      code: 400,
+      message:
+        "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    },
+  });
+  const answer = await ask([mandatory, ok]);
+  assert.deepEqual(answer.data, { edits: [] });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].reasoning, undefined);
+  // Any other refusal is not asked again.
+  sent.length = 0;
+  await assert.rejects(
+    ask([reply(400, { error: { code: 400, message: "Bad request." } })]),
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("a part too long for one reply says what helps", async () => {
+  const { provider } = fakeProvider(() => {
+    throw new AiError("cut-off");
+  });
+  const one = await P.proofread(provider, "One long paragraph with teh typo.");
+  assert.equal(one.failures[0].error.kind, "cut-off");
+  assert.equal(one.failures[0].error.message, P.CUT_OFF_ADVICE);
+  // Selecting less of a block sends it whole all the same: the advice is
+  // to break it up, or to use another model.
+  assert.match(P.CUT_OFF_ADVICE, /shorter parts/);
+  // "Paragraphs" would be wrong for a long table or list.
+  assert.doesNotMatch(P.CUT_OFF_ADVICE, /paragraph/);
+  assert.match(P.CUT_OFF_ADVICE, /another model in Settings → AI/);
+  assert.doesNotMatch(P.CUT_OFF_ADVICE, /[Ss]elect/);
+  const two = await P.proofread(provider, "One teh.\n\nTwo teh.\n\nThree teh.");
+  assert.equal(two.failures[0].error.message, P.CUT_OFF_ADVICE);
+});
+
+test("a model that can't think, or must, proofreads all the same, with one request after the first", async () => {
+  const { openRouter } = await loadTs("core/openRouter.ts");
+  const reply = (status, body) => ({
+    status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  const ok = () =>
+    reply(200, {
+      model: "m",
+      choices: [
+        { message: { content: '{"edits":[]}' }, finish_reason: "stop" },
+      ],
+    });
+  const refused = (message, code) => () =>
+    reply(code, { error: { code, message } });
+  const noEndpoints = refused(
+    "No endpoints found that can handle the requested parameters. To learn more about provider routing, visit: https://openrouter.ai/docs/guides/routing/provider-selection",
+    404,
+  );
+  const mandatory = refused(
+    "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    400,
+  );
+  /** A provider whose requests answer in turn from `answers`. */
+  const provider = (answers, onSend = () => {}) => {
+    const sent = [];
+    const ai = openRouter({
+      http: async (url, init) => {
+        sent.push(JSON.parse(init.body));
+        onSend(sent.length);
+        return answers.shift()();
+      },
+      key: () => "k",
+      model: () => "m",
+    });
+    return { ai, sent };
+  };
+  const ask = (ai, extra = { reasoning: false }) =>
+    ai.complete({
+      messages: [{ role: "user", content: "x" }],
+      schema: P.PROOFREAD_SCHEMA,
+      ...extra,
+    });
+  for (const refusal of [noEndpoints, mandatory]) {
+    const { ai, sent } = provider([refusal, ok, ok]);
+    assert.deepEqual((await ask(ai)).data, { edits: [] });
+    assert.deepEqual(sent[0].reasoning, { enabled: false });
+    assert.equal(sent[1].reasoning, undefined);
+    // Remembered: the next request is made once, without the setting.
+    await ask(ai);
+    assert.equal(sent.length, 3);
+    assert.equal(sent[2].reasoning, undefined);
+  }
+  // The second request failing too: its own failure is what counts.
+  {
+    const { ai } = provider([
+      noEndpoints,
+      refused("Model is overloaded.", 503),
+    ]);
+    await assert.rejects(
+      ask(ai),
+      (e) => e.kind === "other" && /overloaded/.test(e.message),
+    );
+  }
+  // Cancelled between the two requests: stopped, nothing more is sent.
+  {
+    const controller = new AbortController();
+    const { ai, sent } = provider([noEndpoints, ok], () => controller.abort());
+    await assert.rejects(
+      ask(ai, { reasoning: false, signal: controller.signal }),
+      (e) => e.kind === "aborted",
+    );
+    assert.equal(sent.length, 1);
+  }
+  // Not asked to stop thinking: a refusal is just a refusal.
+  {
+    const { ai, sent } = provider([mandatory, ok]);
+    await assert.rejects(ask(ai, {}));
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].reasoning, undefined);
+  }
 });

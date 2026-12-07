@@ -104,37 +104,71 @@ export function openRouter({
     return body;
   };
 
+  // Models that refused to be asked not to think, while this provider
+  // lives: they aren't asked again, so each request is made once.
+  const mustThink = new Set<string>();
+
   return {
     name: NAME,
-    async complete({ messages, schema, signal, maxTokens }: AiRequest) {
+    async complete({
+      messages,
+      schema,
+      signal,
+      maxTokens,
+      reasoning,
+    }: AiRequest) {
       const asked = model();
-      const body = await send("/chat/completions", {
-        method: "POST",
-        signal,
-        body: JSON.stringify({
-          model: asked,
-          messages,
-          ...(maxTokens ? { max_tokens: maxTokens } : {}),
-          ...(schema
-            ? {
-                response_format: {
-                  type: "json_schema",
-                  json_schema: {
-                    name: schema.name,
-                    strict: true,
-                    schema: schema.schema,
+      const request = (think: boolean) =>
+        send("/chat/completions", {
+          method: "POST",
+          signal,
+          body: JSON.stringify({
+            model: asked,
+            messages,
+            ...(maxTokens ? { max_tokens: maxTokens } : {}),
+            ...(think ? {} : { reasoning: { enabled: false } }),
+            ...(schema
+              ? {
+                  response_format: {
+                    type: "json_schema",
+                    json_schema: {
+                      name: schema.name,
+                      strict: true,
+                      schema: schema.schema,
+                    },
                   },
-                },
-              }
-            : {}),
-          provider: {
-            // Only providers that don't keep or train on what they are sent.
-            data_collection: "deny",
-            // Only providers that can follow the schema.
-            ...(schema ? { require_parameters: true } : {}),
-          },
-        }),
-      });
+                }
+              : {}),
+            provider: {
+              // Only providers that don't keep or train on what they are sent.
+              data_collection: "deny",
+              // Only providers that can follow the schema.
+              ...(schema ? { require_parameters: true } : {}),
+            },
+          }),
+        });
+      let body: unknown;
+      const askNotToThink = reasoning === false && !mustThink.has(asked);
+      try {
+        body = await request(!askNotToThink);
+      } catch (e) {
+        // Some models always think and refuse to be asked not to; models
+        // that can't think have no provider for the setting at all. Either
+        // way: ask again without it, and don't ask this model again.
+        if (
+          askNotToThink &&
+          e instanceof AiError &&
+          e.kind === "other" &&
+          ((/reasoning/i.test(e.message) &&
+            /mandatory|cannot be disabled|required/i.test(e.message)) ||
+            /no endpoints found that can handle the requested parameters/i.test(
+              e.message,
+            ))
+        ) {
+          mustThink.add(asked);
+          body = await request(true);
+        } else throw e;
+      }
       const reply = body as {
         model?: unknown;
         choices?: {

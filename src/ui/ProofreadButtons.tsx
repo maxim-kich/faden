@@ -47,7 +47,7 @@ export function ProofreadTool({
       onPointerEnter={prefetch}
       onFocus={prefetch}
       onClick={() => {
-        if (!reason) start(true);
+        if (!reason) start(true, docId);
       }}
     >
       <SpellCheck size={16} />

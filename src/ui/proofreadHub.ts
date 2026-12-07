@@ -91,9 +91,9 @@ export const loadFailed = () => failed;
 
 /** Starts a proofread of the selection or the whole open page. A failed
  *  load is said by the button (loadFailed), never thrown away. */
-export const startProofreading = (whole: boolean) =>
+export const startProofreading = (whole: boolean, docId?: string) =>
   void loadProofreading().then(
-    (screen) => screen.startProofread({ whole }),
+    (screen) => screen.startProofread({ whole, docId }),
     () => {},
   );
 /** Fetches the rest before the click, so the proofread starts at once. */
