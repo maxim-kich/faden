@@ -232,8 +232,9 @@ export function createProofreads({
   const docs = new Map<string, Doc>();
   const running = new Map<string, Running>();
   const listeners = new Set<(event: ProofreadEvent) => void>();
-  /** Each kept job's document and what was last written for it. */
-  const kept = new Map<string, { docId: string; sign: string }>();
+  /** Each kept job's document, and what was last written for it: its
+   *  suggestions or progress, and the text it followed. */
+  const kept = new Map<string, { docId: string; sign: string; text: string }>();
   let version = 0;
   const emit = (event: ProofreadEvent) => {
     version++;
@@ -267,7 +268,10 @@ export function createProofreads({
       return {
         ...base,
         kind: "running",
-        markdown: state.asked,
+        // The text it follows now, which a reload must find; what it
+        // sent, which its answers and pieces are places in.
+        markdown: doc.markdown,
+        asked: state.asked,
         form: formOf(job.docId),
         range: state.range ?? { from: 0, to: state.asked.length },
         pieces: state.pieces,
@@ -320,7 +324,11 @@ export function createProofreads({
    *  that fails is let be: the proofread goes on in memory. */
   function put(job: ProofreadJob, doc: Doc): Promise<WriteEnd> {
     if (!store) return Promise.resolve("refused");
-    kept.set(job.id, { docId: job.docId, sign: signOf(job, doc) });
+    kept.set(job.id, {
+      docId: job.docId,
+      sign: signOf(job, doc),
+      text: doc.markdown,
+    });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const end = Promise.race([
       store.put(job.id, recordOf(job, doc)).then(
@@ -341,7 +349,13 @@ export function createProofreads({
     const doc = docs.get(docId);
     for (const job of doc?.jobs.values() ?? []) {
       if (running.get(job.id)?.kept === "unkept") continue;
-      if (kept.get(job.id)?.sign !== signOf(job, doc!)) void put(job, doc!);
+      // Written again whenever its suggestions or the text it follows
+      // change, the places with the text they are in: a reload finds the
+      // text as it is now. The store writes only the latest of those
+      // waiting, so typing doesn't queue a write per key.
+      const was = kept.get(job.id);
+      if (was?.sign !== signOf(job, doc!) || was.text !== doc!.markdown)
+        void put(job, doc!);
     }
     for (const [id, k] of kept)
       if (k.docId === docId && !doc?.jobs.has(id)) {
@@ -775,14 +789,21 @@ export function createProofreads({
       doc = { markdown, jobs: new Map(), suggestions: new Map() };
       docs.set(docId, doc);
     }
-    // Every place before the text's very end is where it was.
+    // Every place before the text's very end is where it was. A running
+    // proofread's range is in the text it sent: it is carried to the text
+    // it followed, as while the page was open.
     const textEnd = keptTextEnd(markdown);
+    const sent =
+      record.kind === "running" ? changesBetween(record.asked, markdown) : [];
+    const at = mapPos(sent, record.range.from, 1);
     const range = record.whole
       ? { from: 0, to: markdown.length }
-      : {
-          from: Math.min(record.range.from, markdown.length),
-          to: Math.min(record.range.to, markdown.length),
-        };
+      : record.kind === "running"
+        ? (mapGrowing(sent, record.range) ?? { from: at, to: at })
+        : {
+            from: Math.min(record.range.from, markdown.length),
+            to: Math.min(record.range.to, markdown.length),
+          };
     // Never two proofreads on the same text, as for a new one: one the
     // writer started on it since the page opened stands, and this one is
     // let go.
@@ -804,7 +825,7 @@ export function createProofreads({
       pieces: record.kind === "ready" ? 0 : record.pieces,
       piecesDone: record.kind === "ready" ? 0 : record.done.length,
     };
-    kept.set(job.id, { docId, sign: "" });
+    kept.set(job.id, { docId, sign: "", text: "" });
     if (record.kind === "ready") {
       const protect = protectedRanges(markdown);
       const taken = [...doc.suggestions.values()];
@@ -841,10 +862,7 @@ export function createProofreads({
       });
       return;
     }
-    const pieces = piecesOf(
-      record.markdown,
-      record.whole ? null : record.range,
-    );
+    const pieces = piecesOf(record.asked, record.whole ? null : record.range);
     const left = pieces
       .map((piece, i) => ({ piece, i }))
       .filter(({ i }) => !record.done.includes(i));
@@ -856,12 +874,9 @@ export function createProofreads({
     const edits = record.edits;
     const state: Running = {
       controller: new AbortController(),
-      asked: record.markdown,
-      // Only the line breaks and spaces at the very end may differ.
-      log:
-        record.markdown === markdown
-          ? []
-          : [changesBetween(record.markdown, markdown)],
+      asked: record.asked,
+      // Every change since it sent its text, as while the page was open.
+      log: sent.length ? [sent] : [],
       range: record.whole ? null : record.range,
       pieces: pieces.length,
       before: { edits, failures, answered: record.answered },

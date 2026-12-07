@@ -553,9 +553,41 @@ test("the device's store makes the writes to a record in the order they were ask
   void chained.store.put("e", record).catch(() => {});
   await chained.store.remove("e");
   assert.equal(records.map.has("e"), false);
-  // Without locks, writes still go in order.
-  const plain = S.keptStore(fakeRecords(), undefined, () => {});
-  assert.equal(await plain.hold("d"), "none");
+  // Without Web Locks nothing is kept, and nothing is read back.
+  const plainRecords = fakeRecords();
+  plainRecords.map.set("d", record);
+  const plain = S.keptStore(plainRecords, undefined, () => {});
+  await assert.rejects(plain.store.put("x", record));
+  assert.equal(plainRecords.map.has("x"), false);
+  assert.deepEqual(await plain.all(), []);
+  assert.equal(await plain.hold("d"), "taken");
+});
+
+test("a record written again and again is written once per turn, the latest each time, never after its removal", async () => {
+  const records = fakeRecords();
+  let sets = 0;
+  const counted = {
+    ...records,
+    set: (id, value) => {
+      sets++;
+      return records.set(id, value);
+    },
+  };
+  const kept = S.keptStore(counted, fakeLocks(), () => {});
+  const writes = [1, 2, 3, 4, 5].map((n) =>
+    kept.store.put("a", { v: 1, id: "a", n }),
+  );
+  await Promise.all(writes);
+  assert.deepEqual(records.map.get("a"), { v: 1, id: "a", n: 5 });
+  assert.ok(sets <= 2, `${sets} writes`);
+  // A write asked for after a removal comes after it.
+  void kept.store.put("a", { v: 1, id: "a", n: 6 });
+  void kept.store.remove("a");
+  await kept.store.put("a", { v: 1, id: "a", n: 7 });
+  assert.deepEqual(records.map.get("a"), { v: 1, id: "a", n: 7 });
+  void kept.store.put("a", { v: 1, id: "a", n: 8 });
+  await kept.store.remove("a");
+  assert.equal(records.map.has("a"), false);
 });
 
 test("a suggestion accepted before its record was written again isn't brought back", async () => {
@@ -895,26 +927,11 @@ test("a grammar suggestion is kept and comes back like any other", async () => {
   );
 });
 
-test("a record kept before pieces were read twice keeps the most it was allowed then", async () => {
+test("a running record that doesn't say the most requests it may make is dropped", async () => {
   const { kept } = await reloadedMidway();
+  assert.ok(K.readKept(structuredClone(kept), Date.now()));
   const { most: _, ...before } = kept;
-  const record = K.readKept(structuredClone(before), Date.now());
-  assert.equal(record.most, 3 * 6);
-  // At 6 a piece used up, it doesn't go on, though 7 a piece would let it.
-  assert.ok(P.maxRequests(3) > 18);
-  const after = engine(memoryStore());
-  const { provider, asked } = fakeProvider(fixTeh);
-  await after.proofreads.restore(
-    { ...record, requests: 18 },
-    long,
-    env(provider),
-  );
-  await settle();
-  assert.equal(asked.length, 0);
-  assert.equal(
-    after.events.find((e) => e.type === "ready").failed.message,
-    J.STOPPED_TEXT,
-  );
+  assert.equal(K.readKept(structuredClone(before), Date.now()), null);
 });
 
 test("a reload between a piece's two readings keeps the first and doesn't send the second", async () => {
@@ -978,13 +995,19 @@ test("records of the format before this one are dropped, notes too", async () =>
     id: "n",
     docId: "doc",
     savedAt: now,
-    length: md.length,
+    markdown: md,
+    form: "stored",
     whole: true,
     range: { from: 0, to: md.length },
     notice: { kind: "clean", message: "" },
   };
   assert.ok(K.readKept(notice, now));
   assert.equal(K.readKept({ ...notice, writtenFrom: "x" }, now), null);
+  // One rule for every kind: a note without its form or text is dropped.
+  const { form: _f, ...noticeNoForm } = notice;
+  assert.equal(K.readKept(noticeNoForm, now), null);
+  const { markdown: _m, ...noticeNoText } = notice;
+  assert.equal(K.readKept({ ...noticeNoText, length: md.length }, now), null);
 });
 
 test("a tab takes a record up from what is stored once it holds its lock, never from what it read before", async () => {
@@ -1019,4 +1042,90 @@ test("a tab takes a record up from what is stored once it holds its lock, never 
     owned: "held",
     record: { v: 1, id: "q", requests: 6 },
   });
+});
+
+test("the record follows the text: an edit elsewhere before a reload keeps the suggestions", async () => {
+  const md = "One teh cat.\n\nAll is well here.";
+  const { proofreads, store, job } = await readyProofread(md);
+  // The writer edits another paragraph, the file is saved, the page reloads.
+  const edited = "One teh cat.\n\nAll is very well here, and more.";
+  proofreads.edited("doc", edited);
+  await settle();
+  const record = K.readKept(store.map.get(job.id), Date.now());
+  assert.equal(record.markdown, edited);
+  const after = engine(store);
+  await after.proofreads.restore(
+    record,
+    edited,
+    env(fakeProvider(fixTeh).provider),
+  );
+  const [s] = after.proofreads.suggestions("doc");
+  assert.equal(edited.slice(s.from, s.to), "teh");
+  // Typing into the suggestion's words drops it from the record too.
+  const typed = "One tehh cat.\n\nAll is very well here, and more.";
+  after.proofreads.edited("doc", typed);
+  await settle();
+  assert.equal(store.map.size, 0);
+});
+
+test("accepting one of two suggestions leaves the other kept on the new text", async () => {
+  const md = "One teh cat.\n\nTwo teh dogs.";
+  const { proofreads, store, job } = await readyProofread(md);
+  const [first] = proofreads.suggestions("doc");
+  const made = proofreads.accept(first.id, md).after;
+  await settle();
+  const record = K.readKept(store.map.get(job.id), Date.now());
+  assert.equal(record.markdown, made);
+  assert.equal(record.suggestions.length, 1);
+  assert.equal(
+    made.slice(record.suggestions[0].from, record.suggestions[0].to),
+    "teh",
+  );
+  const after = engine(store);
+  await after.proofreads.restore(
+    record,
+    made,
+    env(fakeProvider(fixTeh).provider),
+  );
+  assert.equal(
+    after.proofreads.acceptAll("doc", made).after,
+    "One the cat.\n\nTwo the dogs.",
+  );
+});
+
+test("a running proofread edited outside its selection before a reload goes on", async () => {
+  const md = "Alpha teh start.\n\nBeta stays as it is.";
+  const store = memoryStore();
+  const first = engine(store);
+  const { provider } = fakeProvider((_, signal) => hang(signal));
+  const range = { from: 0, to: "Alpha teh start.".length };
+  const { job } = first.proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  // Typing in the other paragraph; then the page goes.
+  const edited = "Alpha teh start.\n\nBeta stays as it is, mostly.";
+  first.proofreads.edited("doc", edited);
+  await settle();
+  const kept = structuredClone(store.map.get(job.id));
+  assert.equal(kept.markdown, edited);
+  assert.equal(kept.asked, md);
+  first.proofreads.cancel(job.id);
+  await settle();
+  const after = engine(memoryStore());
+  const again = fakeProvider(fixTeh);
+  await after.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    edited,
+    env(again.provider),
+  );
+  await settle();
+  assert.ok(again.asked.length > 0);
+  const [s] = after.proofreads.suggestions("doc");
+  assert.equal(edited.slice(s.from, s.to), "teh");
 });

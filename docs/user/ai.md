@@ -90,12 +90,15 @@ proofreads:
   or, in the desktop app, in the file itself), they don't come back.
 - **A proofread in progress** goes on, on the same condition. The parts
   already answered aren't sent again; the rest are sent as in any
-  proofread. It goes on only if your key is still in Settings → AI and
-  you are online. Otherwise it ends with what it found, and the note says
-  which parts weren't proofread and why. A proofread you cancelled stays
-  cancelled. However often the page reloads, a proofread never makes
-  more requests than it could have made in one go.
-- **Notes** about finished proofreads come back until you dismiss them.
+  proofread. It goes on only if your key is still in Settings → AI, you
+  are online, and the model it was started with (and, where you set one,
+  the provider and its address) is still the one in Settings → AI.
+  Otherwise it ends with what it found, and the note says which parts
+  weren't proofread and why. A proofread you cancelled stays cancelled.
+  However often the page reloads, a proofread never makes more requests
+  than it could have made in one go.
+- **Notes** about finished proofreads come back until you dismiss them,
+  on the same condition.
   Undo in a note doesn't survive a reload; the note then says the text
   from before is in History.
 - In a file that isn't in Faden's own form yet, a proofread comes back
@@ -105,7 +108,9 @@ proofreads:
 
 With Faden open in two tabs, each proofread belongs to the tab it runs
 or waits in, and the other tab doesn't show it. Once that tab is closed,
-the other tab takes it up the next time it loads.
+the other tab takes it up the next time it loads. A browser too old to
+tell its tabs apart this way (without Web Locks) keeps nothing: there a
+reload drops proofreads.
 
 ## Reviewing suggestions
 
@@ -186,12 +191,11 @@ bottom of the screen, above the formatting bar, while its text is in view.
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
-- While a proofread runs or its suggestions wait, this device also keeps
-  the suggested corrections with the words they replace, and a copy of
-  the file's text as it was proofread, so Faden can tell whether it
-  changed. They go when you decide the suggestions, cancel the proofread
-  or delete the file, and otherwise after 30 days in which Faden didn't
-  open them. A note about a finished proofread keeps only what it says
-  and where it is, until you dismiss it, and at most 30 days. None of
-  this is part of your writing, backups, exports or History, and the key
-  is never kept with it.
+- While a proofread runs, its suggestions wait, or its note is shown,
+  this device also keeps the suggested corrections with the words they
+  replace, the note, and a copy of the file's text as you last left it,
+  so Faden can tell whether it changed. They go when you decide the
+  suggestions, cancel the proofread, dismiss the note or delete the
+  file, and otherwise after 30 days in which Faden didn't open them. None
+  of this is part of your writing, backups, exports or History, and the
+  key is never kept with it.

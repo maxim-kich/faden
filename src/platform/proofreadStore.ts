@@ -32,7 +32,7 @@ export type KeptRecords = {
 /** What the store needs of Web Locks. */
 export type KeptLocks = Pick<LockManager, "request">;
 
-export type HoldResult = "held" | "taken" | "none";
+export type HoldResult = "held" | "taken";
 
 /**
  * The store over `records`, with `locks` (none: this browser has no Web
@@ -63,7 +63,7 @@ export function keptStore(
   /** Takes the lock now, in the chain. */
   function take(id: string): Promise<HoldResult> {
     if (held.has(id)) return Promise.resolve("held");
-    if (!locks) return Promise.resolve("none");
+    if (!locks) return Promise.resolve("taken");
     return new Promise((resolve) => {
       locks
         .request(`faden-proofread-${id}`, { ifAvailable: true }, (lock) => {
@@ -74,7 +74,7 @@ export function keptStore(
             resolve("held");
           });
         })
-        .catch(() => resolve("none"));
+        .catch(() => resolve("taken"));
     });
   }
   function release(id: string) {
@@ -92,24 +92,50 @@ export function keptStore(
       flag(false);
   }
 
+  /** Each record's write not yet started: a newer one takes its place,
+   *  so a record written again with every keystroke is written once per
+   *  turn of its chain, the latest state each time. */
+  const waiting = new Map<
+    string,
+    { record: KeptRecord; done: Promise<void> | null }
+  >();
+
   const store: ProofreadStore = {
     put(id: string, record: KeptRecord) {
+      // Without Web Locks no tab can be sure a record is its own alone:
+      // nothing is kept, and nothing comes back.
+      if (!locks)
+        return Promise.reject(new Error("This browser can't keep proofreads."));
+      const queued = waiting.get(id);
+      if (queued?.done) {
+        queued.record = record;
+        return queued.done;
+      }
+      const entry: { record: KeptRecord; done: Promise<void> | null } = {
+        record,
+        done: null,
+      };
+      waiting.set(id, entry);
       writes++;
       writing++;
       flag(true);
-      return inOrder(id, async () => {
+      entry.done = inOrder(id, async () => {
+        if (waiting.get(id) === entry) waiting.delete(id);
         try {
           // Another tab's: never written over.
           if ((await take(id)) === "taken") return;
-          await records.set(id, record);
+          await records.set(id, entry.record);
           // Again, in case another tab cleared it while this one wrote.
           flag(true);
         } finally {
           writing--;
         }
       });
+      return entry.done;
     },
     remove(id: string) {
+      // A write asked for after this one comes after it.
+      waiting.delete(id);
       return inOrder(id, async () => {
         try {
           await records.del(id);
@@ -123,11 +149,8 @@ export function keptStore(
 
   return {
     store,
-    /**
-     * Takes the record's lock if no tab has it. "held": this tab has it
-     * now; "taken": another tab does; "none": this browser has no locks,
-     * so no tab can be sure it is the only one.
-     */
+    /** Takes the record's lock if no tab has it. "held": this tab has it
+     *  now; "taken": another tab does (or this browser has no locks). */
     hold: (id: string) => inOrder(id, () => take(id)),
     /**
      * Takes the record's lock (`hold`) and, unless another tab has it,
@@ -146,6 +169,7 @@ export function keptStore(
     /** Everything kept, as stored: read with readKept. Nothing if the
      *  database can't be read. */
     async all(): Promise<[string, unknown][]> {
+      if (!locks) return [];
       try {
         return await records.entries();
       } catch {

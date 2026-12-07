@@ -3208,7 +3208,7 @@ test("deleting a file deletes what was kept of its proofreads", async ({
   await expect.poll(() => kept(page)).toEqual([]);
 });
 
-test("a note comes back at its place only while the file is as long as it was; otherwise beside the whole file", async ({
+test("a note comes back at its place on the very text it was kept for, and not on any other", async ({
   page,
 }) => {
   await fakeModel(page);
@@ -3226,7 +3226,7 @@ test("a note comes back at its place only while the file is as long as it was; o
   const line = page.locator(".proofread-line.notice");
   const height = () => line.evaluate((l) => l.getBoundingClientRect().height);
 
-  // The same length: beside its own paragraph only.
+  // The same text: beside its own paragraph only.
   await page.reload();
   await expect(item(page)).toContainText("2 edits made");
   await expect(line).toHaveCount(1);
@@ -3237,8 +3237,8 @@ test("a note comes back at its place only while the file is as long as it was; o
     .evaluate((p) => p.getBoundingClientRect().height);
   expect(own).toBeLessThan(paragraph * 1.5);
 
-  // As if the file had been changed while closed: its length differs, so
-  // where its text went can't be told, and it is beside the whole file.
+  // As if the file had been changed while closed: the note doesn't come
+  // back on another text.
   await page.evaluate(
     () =>
       new Promise<void>((resolve, reject) => {
@@ -3252,7 +3252,7 @@ test("a note comes back at its place only while the file is as long as it was; o
             const t2 = open.result.transaction("proofreads", "readwrite");
             const s2 = t2.objectStore("proofreads");
             all.result.forEach((r: any, i: number) =>
-              s2.put({ ...r, length: r.length + 1 }, keys.result[i]),
+              s2.put({ ...r, markdown: `${r.markdown} More.` }, keys.result[i]),
             );
             t2.oncomplete = () => {
               open.result.close();
@@ -3265,8 +3265,9 @@ test("a note comes back at its place only while the file is as long as it was; o
       }),
   );
   await page.reload();
-  await expect(item(page)).toContainText("2 edits made");
-  await expect.poll(height).toBeGreaterThan(own * 1.5);
+  await expect(editor(page)).toContainText("I receive the letter.");
+  await expect(item(page)).toHaveCount(0);
+  await expect.poll(() => kept(page)).toEqual([]);
 });
 
 test("a file in another form, unchanged, gets its suggestions back after a reload, in the form the editor writes", async ({
