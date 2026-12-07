@@ -299,8 +299,9 @@
       var(--destructive) 1.3px,
       transparent 1.6px
     );
-    background-size: 0.5em 100%;
+    background-size: 100% 100%;
     background-position: center;
+    background-repeat: no-repeat;
   }
   .proofread-ins.space {
     text-decoration: none;

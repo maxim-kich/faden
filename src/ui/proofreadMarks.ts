@@ -25,13 +25,27 @@ export type DiffMark = {
 /** Characters that change nothing you can see. */
 export const INVISIBLE = /[\s\u200b-\u200d\u2060\ufeff]/g;
 
-/** Text with each space as a mid dot, each line break as ↵ and each other
- *  invisible character as ◦, so a change in them can be seen. */
+/** Text with a sign for each character you can't see, a different one for
+ *  each kind, so a change in them can be seen: · a space, ° a non-breaking
+ *  space, → a tab, ↵ a line break, ◦ any other. */
 export const withSigns = (text: string) =>
   text
     .replace(/\r?\n/g, "↵")
-    .replace(/[ \t\u00a0]/g, "·")
+    .replace(/ /g, "·")
+    .replace(/\u00a0/g, "°")
+    .replace(/\t/g, "→")
     .replace(INVISIBLE, "◦");
+
+/** The stretches a suggestion's original is marked in: one, or for a
+ *  change of spaces one per character. */
+export function pieces(m: DiffMark): [number, number][] {
+  if (m.to <= m.from) return [];
+  if (!m.space) return [[m.from, m.to]];
+  return Array.from({ length: m.to - m.from }, (_, i) => [
+    m.from + i,
+    m.from + i + 1,
+  ]);
+}
 
 /** What stands for the replacement: spaces alone would be invisible. */
 export const shownText = (text: string, space = false) =>
@@ -85,11 +99,12 @@ export function showDiff(
       /* Not a paragraph any more. */
     }
   for (const m of marks) {
-    if (m.to > m.from)
+    // Spaces that go: one mark, and so one dot, for each.
+    for (const [from, to] of pieces(m))
       decorations.push(
         Decoration.inline(
-          m.from,
-          m.to,
+          from,
+          to,
           {
             class: `proofread-del ${m.space ? "space" : ""} ${m.state}`,
             "data-suggestion": m.id,

@@ -73,19 +73,30 @@ async function fakeModel(page: Page): Promise<Model> {
             },
           ]
         : []),
-      // A change of spaces only.
-      ...(text.includes("is  fine")
+      // A non-breaking space for an ordinary one.
+      ...(text.includes("so\u00a0fine")
         ? [
             {
               block: i + 1,
-              original: "is  fine",
-              replacement: "is fine",
-              context: "is  fine",
+              original: "so\u00a0fine",
+              replacement: "so fine",
+              context: "so\u00a0fine",
               kind: "punctuation",
-              reason: "Double space.",
+              reason: "Ordinary space.",
             },
           ]
         : []),
+      // A change of spaces only.
+      ...[/is {2,}fine/.exec(text)?.[0]]
+        .filter((wrong) => wrong !== undefined)
+        .map((wrong) => ({
+          block: i + 1,
+          original: wrong,
+          replacement: "is fine",
+          context: wrong,
+          kind: "punctuation",
+          reason: "Double space.",
+        })),
       ...Object.entries(SLIPS)
         // Whole words, in any alphabet.
         .filter(([wrong]) =>
@@ -1017,9 +1028,9 @@ test("the review works from the keyboard alone", async ({ page }) => {
     .poll(() => written(page))
     .toBe("I receive teh letter.A weird day.");
   // The focus stays in the card, on the next suggestion's Accept.
-  await expect.poll(focused).toBe("Accept");
+  await expect.poll(focused).toMatch(/^Accept: /);
   await page.keyboard.press("Tab");
-  expect(await focused()).toBe("Reject");
+  expect(await focused()).toMatch(/^Reject: /);
   await page.keyboard.press("Enter");
   await expect(card(page)).toHaveCount(0);
   await expect(item(page)).toContainText("2 accepted, 1 rejected");
@@ -1041,11 +1052,16 @@ test("a formatting suggestion is accepted in the visual editor", async ({
   await expect(card(page)).toContainText("Suggestion 1 of 1");
   await expect(card(page)).toContainText("Formatting");
   await expect(card(page)).toContainText("The bold isn’t closed.");
-  // The editor shows the stray `*` as a character, so its place in the
-  // text can't be confirmed: the card has it, and says so.
-  await expect(card(page)).toContainText("Not shown in the text");
+  // The editor shows the stray `*` as a character, so it isn't drawn; the
+  // card has it, and says truly that Accept still makes it.
+  await expect(card(page)).toContainText(
+    "Not shown in the text here, but Accept still makes it.",
+  );
   await expect(coming(page)).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await card(page)
+    .getByRole("button", { name: /^Accept:/ })
+    .first()
+    .click();
   await expect(editor(page).locator("strong")).toHaveText("watering plan");
   await expect(editor(page)).toHaveText("Check the watering plan today.");
 });
@@ -1078,7 +1094,7 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   // The first edit writes the file in the editor's own Markdown form, so
   // suggestions near what it rewrote no longer fit, and the card says so.
   await expect(item(page)).toContainText(
-    "1 accepted. 2 suggestions went away because their words changed.",
+    "1 accepted. 2 suggestions went away because the text changed.",
   );
 });
 
@@ -1126,7 +1142,10 @@ test("a suggestion whose place the editor can't confirm is in the card only, nev
   await expect(card(page)).toContainText("Suggestion 1 of 1");
   await expect(card(page)).toContainText("Not shown in the text");
   await expect(page.locator(".proofread-del, .proofread-ins")).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await card(page)
+    .getByRole("button", { name: /^Accept:/ })
+    .first()
+    .click();
   // Accept changes only the suggestion's own paragraph, or nothing.
   await expect(editor(page)).toContainText("for spring");
   await expect(editor(page).locator("p").nth(2)).toContainText(
@@ -1169,7 +1188,7 @@ test.describe("with comments", () => {
     // The fix comes as two suggestions: "bold" → "**bold", "me" → "me**".
     await expect(card(page)).toContainText("Suggestion 1 of 2");
     await card(page)
-      .getByRole("button", { name: "Accept", exact: true })
+      .getByRole("button", { name: /^Accept:/ })
       .first()
       .click();
     await expect(card(page)).toContainText(
@@ -1180,6 +1199,27 @@ test.describe("with comments", () => {
     await card(page).getByRole("button", { name: "Accept all" }).click();
     await expect(page.locator(".cm-content")).toContainText("**bold me**");
     await expect(item(page)).toContainText("2 accepted.");
+  });
+
+  test("a fix Accept can't make in the visual editor isn't drawn as one it can, and says so", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I saw teh letter.");
+    // A comment over part of the word: its marks differ inside the word.
+    await select(page, "eh");
+    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await field.fill("Hm.");
+    await field.press("ControlOrMeta+Enter");
+    await expect(field).toHaveCount(0);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("Suggestion 1 of 1");
+    await expect(card(page)).toContainText(
+      "Can’t be made in the visual editor here; you can accept it in the Markdown source view.",
+    );
+    await expect(page.locator(".tiptap .proofread-del")).toHaveCount(0);
   });
 
   test("when nothing could be placed and nothing was decided, the closing line says nothing changed and what to do", async ({
@@ -1263,7 +1303,7 @@ test("when the last suggestion goes because the text changed, the tally still cl
   await page.keyboard.type("x");
   await expect(card(page)).toHaveCount(0);
   await expect(item(page)).toContainText(
-    "1 accepted, 1 rejected. 1 suggestion went away because its words changed.",
+    "1 accepted, 1 rejected. 1 suggestion went away because the text changed.",
   );
 });
 
@@ -1435,7 +1475,10 @@ test("a change of spaces only shows a sign for each space, in the card and in th
   await expect(page.locator(".cm-content .proofread-del.space")).toHaveText(
     " ",
   );
-  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await card(page)
+    .getByRole("button", { name: /^Accept:/ })
+    .first()
+    .click();
   await expect(page.locator(".cm-content")).toHaveText("All is fine here.");
 });
 
@@ -1521,4 +1564,83 @@ test("in pasted text the review draws what Accept makes: hover, click and accept
   expect(
     ((await written(page)) ?? "").split("1984. Год, когда карова ушла.").length,
   ).toBe(4);
+});
+
+test("each kind of space has its own sign in the card, and each space that goes its own dot in the text", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(page, "All is   fine here.\n\nIt is so\u00a0fine.\n");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  const items = card(page).locator("li");
+  await expect(items.nth(0).locator("del")).toHaveText("is···");
+  await expect(items.nth(0).locator("ins")).toHaveText("is·");
+  await expect(items.nth(1).locator("del")).toHaveText("so°");
+  await expect(items.nth(1).locator("ins")).toHaveText("so·");
+  // Two spaces go: two dots.
+  const id = await items.nth(0).getAttribute("data-id");
+  await expect(
+    page.locator(`.tiptap .proofread-del.space[data-suggestion="${id}"]`),
+  ).toHaveCount(2);
+  await expect(
+    items.nth(0).getByRole("button", { name: "Accept: is··· → is·" }),
+  ).toHaveCount(1);
+});
+
+test("going up a long list keeps the current item in view, also when pointing at the text", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  const lines = Array.from(
+    { length: 25 },
+    (_, i) => `Line ${i + 1} has teh slip.`,
+  ).join("\n\n");
+  await writeMarkdown(page, `${lines}\n`);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 25");
+  const list = card(page).locator(".proofread-review-list");
+  const inList = () =>
+    list.evaluate((ul) => {
+      const li = ul.querySelector<HTMLElement>("li.current")!;
+      const a = ul.getBoundingClientRect();
+      const b = li.getBoundingClientRect();
+      return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+    });
+  const next = card(page).getByRole("button", { name: "Next suggestion" });
+  const previous = card(page).getByRole("button", {
+    name: "Previous suggestion",
+  });
+  // Straight to the 15th, then up one at a time.
+  await card(page)
+    .locator("li")
+    .nth(14)
+    .locator(".proofread-review-change")
+    .click();
+  await expect(card(page)).toContainText("Suggestion 15 of 25");
+  await expect.poll(inList).toBe(true);
+  for (let i = 15; i > 5; i--) {
+    await previous.click();
+    await expect(card(page)).toContainText(`Suggestion ${i - 1} of 25`);
+    await expect.poll(inList).toBe(true);
+  }
+  // Pointing at an earlier one in the text brings its item into view.
+  const items = card(page).locator("li");
+  await items.nth(22).locator(".proofread-review-change").click();
+  await expect(card(page)).toContainText("Suggestion 23 of 25");
+  const id = await items.nth(1).getAttribute("data-id");
+  await page.locator(`.tiptap .proofread-del[data-suggestion="${id}"]`).hover();
+  await expect(items.nth(1)).toHaveClass(/marked/);
+  await expect
+    .poll(() =>
+      list.evaluate((ul) => {
+        const li = ul.querySelector<HTMLElement>("li.marked")!;
+        const a = ul.getBoundingClientRect();
+        const b = li.getBoundingClientRect();
+        return b.top >= a.top - 1 && b.bottom <= a.bottom + 1;
+      }),
+    )
+    .toBe(true);
 });

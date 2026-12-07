@@ -18,7 +18,12 @@ import {
   proofreads,
   type ProofreadNotice,
 } from "./proofreadScreen";
-import { blockElement, editorMap, plainPlaces } from "./proofreadPlaces";
+import {
+  blockElement,
+  editorMap,
+  placeableInEditor,
+  plainPlaces,
+} from "./proofreadPlaces";
 import {
   diffAt,
   diffCount,
@@ -140,8 +145,8 @@ function tally(r: {
     if (!stale)
       return `${found}, but ${one ? "it" : "they"} couldn’t be placed exactly in your text, so nothing was changed. ${again}`;
     if (!left)
-      return `${found}, but the words ${one ? "it was" : "they were"} for changed before you decided, so nothing was changed.`;
-    return `${found}: ${left} couldn’t be placed exactly in your text, and the words of ${stale} changed before you decided, so nothing was changed. ${again}`;
+      return `${found}, but the text changed before you decided, so ${one ? "it" : "they"} went away and nothing was changed.`;
+    return `${found}: ${left} couldn’t be placed exactly in your text, and ${stale} went away because the text changed, so nothing was changed. ${again}`;
   }
   const said = [
     `${[accepted && `${accepted} accepted`, rejected && `${rejected} rejected`]
@@ -154,7 +159,7 @@ function tally(r: {
     );
   if (stale)
     said.push(
-      `${plural(stale, "suggestion", "suggestions")} went away because ${stale === 1 ? "its" : "their"} words changed.`,
+      `${plural(stale, "suggestion", "suggestions")} went away because the text changed.`,
     );
   if (!accepted) said.push("Your text wasn’t changed.");
   return said.join(" ");
@@ -568,9 +573,14 @@ export function ReviewCard({
     const ul = listRef.current;
     const li = ul?.querySelector<HTMLElement>(`[data-id="${shownId}"]`);
     if (!ul || !li) return;
-    if (li.offsetTop < ul.scrollTop) ul.scrollTop = li.offsetTop;
-    else if (li.offsetTop + li.offsetHeight > ul.scrollTop + ul.clientHeight)
-      ul.scrollTop = li.offsetTop + li.offsetHeight - ul.clientHeight;
+    // Measured from the list's own top, not the card's.
+    const top =
+      li.getBoundingClientRect().top -
+      ul.getBoundingClientRect().top +
+      ul.scrollTop;
+    if (top < ul.scrollTop) ul.scrollTop = top;
+    else if (top + li.offsetHeight > ul.scrollTop + ul.clientHeight)
+      ul.scrollTop = top + li.offsetHeight - ul.clientHeight;
   }, [shownId, list.length]);
 
   return (
@@ -674,7 +684,7 @@ export function ReviewCard({
                 </small>
               </Act>
               <Act
-                label="Accept"
+                label={`Accept: ${said(s)}`}
                 act="accept"
                 decides
                 className="proofread-icon accept"
@@ -685,7 +695,7 @@ export function ReviewCard({
                 <Check size={14} />
               </Act>
               <Act
-                label="Reject"
+                label={`Reject: ${said(s)}`}
                 act="reject"
                 decides
                 className="proofread-icon"
@@ -701,10 +711,9 @@ export function ReviewCard({
                   {s.reason}
                 </small>
               )}
-              {notInText.has(s.id) && (
+              {placing.get(s.id) && (
                 <small className="proofread-review-why">
-                  Not shown in the text: Faden can’t tell exactly where it goes
-                  in its paragraph. Click it to go to the paragraph.
+                  {placingText(placing.get(s.id)!)}
                 </small>
               )}
             </li>
@@ -810,13 +819,76 @@ function marksOf(
   return { marks, behind };
 }
 
+/**
+ * For the visual editor: the suggestions that aren't drawn, or that Accept
+ * can't make here (asked of the code that makes them), and whether their
+ * paragraph is known. The source view shows and makes every one.
+ */
+function placingOf(
+  view: ProofreadView,
+  docId: string,
+  markdown: string,
+  marks: readonly DiffMark[],
+) {
+  const out = new Map<string, Placing>();
+  if (view.kind !== "visual" || view.editor.isDestroyed) return out;
+  const list = proofreads.suggestions(docId);
+  if (!list.length) return out;
+  const made =
+    placeableInEditor(
+      view.editor,
+      markdown,
+      list.map((s) => ({ from: s.from, to: s.to, insert: s.replacement })),
+    ) ?? list.map(() => true);
+  let map: ReturnType<typeof editorMap> | null = null;
+  list.forEach((s, i) => {
+    const drawn = marks.some((m) => m.id === s.id);
+    if (drawn && made[i]) return;
+    map ??= editorMap(view.editor, markdown);
+    out.set(s.id, {
+      drawn: drawn && made[i],
+      made: made[i],
+      paragraph: !!paragraphOf(map, s),
+    });
+  });
+  return out;
+}
+
 type SourceMarks = typeof import("./proofreadSourceMarks");
 let sourceMarks: SourceMarks | null = null;
 /** The source view's diff couldn't be loaded (offline, say); it is tried
  *  again with the next change of the suggestions. */
 let sourceFailed = false;
-/** The open document's suggestions that aren't drawn in the text. */
-let notInText = new Set<string>();
+/**
+ * The open document's suggestions that the visual editor can't show or
+ * make as they are, and why; those not in it are drawn and Accept makes
+ * them.
+ */
+type Placing = {
+  /** Drawn in the text. */
+  drawn: boolean;
+  /** Accept can make it in this view. */
+  made: boolean;
+  /** Its paragraph is known, to go to. */
+  paragraph: boolean;
+};
+let placing = new Map<string, Placing>();
+const notInText = {
+  has: (id: string) => !!placing.get(id) && !placing.get(id)!.drawn,
+};
+
+function placingText(p: Placing) {
+  const go = p.paragraph ? " Click it to go to its paragraph." : "";
+  if (p.made)
+    return `Not shown in the text here, but Accept still makes it.${go}`;
+  return `Can’t be made in the visual editor here; you can accept it in the Markdown source view.${go}`;
+}
+
+/** A suggestion in words, for a button's name: “this → This”. */
+const said = (s: Suggestion) =>
+  spacesOnly(s)
+    ? `${withSigns(s.original)} → ${withSigns(s.replacement)}`
+    : `${asRead(s).original} → ${asRead(s).replacement}`;
 
 /**
  * The open document's suggestions in the text: the diff, and a popover at
@@ -873,22 +945,21 @@ export function ReviewMarks({
     const lost =
       view.kind === "visual" && diffCount(view.editor) !== drawnCount.current;
     if (what === drawn.current && !lost) return;
-    const { marks, behind } = marksOf(view, docId, markdown);
+    const built = marksOf(view, docId, markdown);
+    const { behind } = built;
+    let { marks } = built;
     // Not caught up with the text yet: built again in a moment.
     drawn.current = behind ? "" : what;
     if (!behind) retries.current = 0;
     else if (retries.current++ < 20) requestAnimationFrame(() => notify());
-    const missing = new Set(
-      behind
-        ? []
-        : proofreads
-            .suggestions(docId)
-            .filter((s) => !marks.some((m) => m.id === s.id))
-            .map((s) => s.id),
-    );
-    if ([...missing].join() !== [...notInText].join()) {
-      notInText = missing;
-      requestAnimationFrame(() => notify());
+    if (!behind) {
+      const now = placingOf(view, docId, markdown, marks);
+      // One Accept would refuse is not drawn as if it could be made.
+      marks = marks.filter((m) => now.get(m.id)?.made !== false);
+      if (JSON.stringify([...now]) !== JSON.stringify([...placing])) {
+        placing = now;
+        requestAnimationFrame(() => notify());
+      }
     }
     if (view.kind === "visual")
       drawnCount.current = showDiff(view.editor, marks, flash);

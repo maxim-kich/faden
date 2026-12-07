@@ -9,7 +9,7 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { insertedElement, type DiffMark } from "./proofreadMarks";
+import { insertedElement, pieces, type DiffMark } from "./proofreadMarks";
 
 class Inserted extends WidgetType {
   constructor(readonly mark: DiffMark) {
@@ -37,12 +37,12 @@ function build(marks: readonly DiffMark[], size: number): DecorationSet {
   const ranges = [];
   for (const m of marks) {
     if (m.to > size) continue;
-    if (m.to > m.from)
+    for (const [from, to] of pieces(m))
       ranges.push(
         Decoration.mark({
           class: `proofread-del ${m.space ? "space" : ""} ${m.state}`,
           attributes: { "data-suggestion": m.id },
-        }).range(m.from, m.to),
+        }).range(from, to),
       );
     if (m.replacement)
       ranges.push(
