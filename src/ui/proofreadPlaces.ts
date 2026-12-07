@@ -34,21 +34,34 @@ function editorBlocks(doc: PMNode): EditorBlock[] {
       }
     });
     at.push(pos + 1 + node.content.size);
-    // Spaces at a paragraph's start or end (a space typed before Enter,
-    // text pasted with them) stay in the editor but aren't in what the
-    // Markdown reads: left out here, so the block still lines up with its
-    // reading text. The positions of the rest are unchanged.
-    // The same as the reading drops: spaces and tabs before a line, any
-    // white space (a non-breaking space too) after it.
-    const lead = text.length - text.replace(/^[ \t]+/, "").length;
-    const kept = text.slice(lead).replace(/[^\S\n]+$/u, "");
-    if (kept.length !== text.length && !node.type.spec.code) {
-      blocks.push({
-        pos,
-        node,
-        text: kept,
-        at: at.slice(lead, lead + kept.length + 1),
-      });
+    if (node.type.spec.code) {
+      blocks.push({ pos, node, text, at });
+      return false;
+    }
+    // Spaces at the start or end of a line (a space typed before Enter or
+    // Shift+Enter, text pasted with them, the two spaces of a line break)
+    // stay in the editor but aren't in what the Markdown reads, which drops
+    // spaces and tabs before a line and any white space after it. Left out
+    // here as there, so the block lines up with its reading text; the
+    // positions of the rest are unchanged.
+    const drop = new Uint8Array(text.length);
+    for (let start = 0, i = 0; i <= text.length; i++) {
+      if (i < text.length && text[i] !== "\n") continue;
+      let a = start;
+      while (a < i && (text[a] === " " || text[a] === "\t")) drop[a++] = 1;
+      for (let z = i - 1; z >= a && /[^\S\n]/u.test(text[z]); z--) drop[z] = 1;
+      start = i + 1;
+    }
+    if (drop.includes(1)) {
+      let kept = "";
+      const keptAt: number[] = [];
+      for (let i = 0; i < text.length; i++)
+        if (!drop[i]) {
+          kept += text[i];
+          keptAt.push(at[i]);
+        }
+      keptAt.push(keptAt.length ? keptAt[keptAt.length - 1] + 1 : pos + 1);
+      blocks.push({ pos, node, text: kept, at: keptAt });
       return false;
     }
     blocks.push({ pos, node, text, at });

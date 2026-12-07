@@ -13,6 +13,9 @@ const SLIPS: Record<string, string> = {
   ошибкка: "ошибка",
   карова: "корова",
   сабака: "собака",
+  CEO: "the CEO",
+  small: "a small",
+  Idea: "idea",
 };
 
 type Model = {
@@ -701,4 +704,55 @@ for (const edits of ["approve", "auto"])
     await expect(editor(page)).not.toContainText("карова");
     await expect(editor(page)).not.toContainText("сабака");
     await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+  });
+
+/** The owner's writing as they typed it: lines joined with Shift+Enter
+ *  after a space or two, empty paragraphs, and a quote between them. */
+async function typeOwnersText(page: Page) {
+  await editor(page).click();
+  await page.keyboard.type(
+    "I build JEV-judge to find out if my boss is toxic  ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("A message from CEO of it.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    '"Please! I want to be clear! No initiatives from you"',
+  );
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    "For the context: I did small personal presentation. ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type(
+    " Everyone presents hobbies, job unrelated Idea, etc.",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Am I right?");
+  await expect(editor(page).locator("blockquote")).toHaveCount(1);
+}
+
+for (const edits of ["approve", "auto"])
+  test(`the owner's writing, with spaces at its line breaks and a quote, takes every fix (${edits})`, async ({
+    page,
+  }) => {
+    // Typing it takes a while.
+    test.slow();
+    await fakeModel(page);
+    await start(page, { edits });
+    await typeOwnersText(page);
+    await pageButton(page).click();
+    if (edits === "approve") {
+      await expect(item(page)).toContainText("3 suggestions");
+      await item(page).getByRole("button", { name: "Accept all" }).click();
+    }
+    await expect(item(page)).toHaveText("3 edits made.Undo");
+    await expect(editor(page)).toContainText("from the CEO of");
+    await expect(editor(page)).toContainText("I did a small personal");
+    await expect(editor(page)).toContainText("job unrelated idea,");
   });
