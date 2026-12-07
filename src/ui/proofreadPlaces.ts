@@ -158,6 +158,19 @@ function evenOut(parts: { key: number; text: string }[]) {
   return { text, from, index };
 }
 
+/** The index of the range (sorted, apart) that holds `at`, or -1. */
+function rangeAt(ranges: readonly { from: number; to: number }[], at: number) {
+  let lo = 0;
+  let hi = ranges.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranges[mid].to <= at) lo = mid + 1;
+    else if (ranges[mid].from > at) hi = mid - 1;
+    else return mid;
+  }
+  return -1;
+}
+
 const occurrences = (text: string, part: string) => {
   let n = 0;
   let at = -1;
@@ -178,19 +191,21 @@ function makeMap(editor: Editor, markdown: string) {
   const topOf = blocks.map((b) => doc.resolve(b.pos).index(0));
   const readTop = places.texts.map((_, r) => {
     const at = places.toMarkdown({ block: r, offset: 0 });
-    if (!ranges || at === null) return -1;
-    return ranges.findIndex((x) => x.from <= at && at < x.to);
+    return ranges && at !== null ? rangeAt(ranges, at) : -1;
   });
+  // Each top-level block's reading blocks and editor paragraphs.
+  const readIn = Array.from({ length: doc.childCount }, () => [] as number[]);
+  const shownIn = Array.from({ length: doc.childCount }, () => [] as number[]);
+  readTop.forEach((t, r) => t >= 0 && readIn[t].push(r));
+  topOf.forEach((t, e) => shownIn[t].push(e));
   // Within one top-level block, its paragraphs one to one, in order, when
   // there are as many on each side; sure where they read the same.
   const align = blocks.map(() => -1);
   const byReading = new Map<number, number>();
   if (ranges)
     for (let t = 0; t < doc.childCount; t++) {
-      const rs = readTop.flatMap((x, r) => (x === t ? [r] : []));
-      const es = topOf.flatMap((x, e) =>
-        x === t && blocks[e].text.trim() ? [e] : [],
-      );
+      const rs = readIn[t];
+      const es = shownIn[t].filter((e) => blocks[e].text.trim());
       if (rs.length !== es.length) continue;
       rs.forEach((r, q) => {
         if (comparable(blocks[es[q]].text) !== comparable(places.texts[r]))
@@ -203,16 +218,8 @@ function makeMap(editor: Editor, markdown: string) {
   // first needed.
   const evened = new Map<number, ReturnType<typeof both>>();
   const both = (t: number) => ({
-    read: evenOut(
-      readTop.flatMap((x, r) =>
-        x === t ? [{ key: r, text: places.texts[r] }] : [],
-      ),
-    ),
-    shown: evenOut(
-      topOf.flatMap((x, e) =>
-        x === t ? [{ key: e, text: blocks[e].text }] : [],
-      ),
-    ),
+    read: evenOut(readIn[t].map((r) => ({ key: r, text: places.texts[r] }))),
+    shown: evenOut(shownIn[t].map((e) => ({ key: e, text: blocks[e].text }))),
   });
   /** Why the last `find` found nothing, in a few words. */
   let missed = "";
@@ -311,10 +318,6 @@ function makeMap(editor: Editor, markdown: string) {
     },
   };
 }
-
-/** Text with every kind of space as a plain one, character for character:
- *  what reads the same whatever space the editor or the Markdown has. */
-const loose = (text: string) => text.replace(/[\s\u00a0\u202f￼]/gu, " ");
 
 const UNREAD =
   "Its words aren't read as text from the Markdown (a footnote definition, HTML, code or an address), so their place in the editor isn't known.";

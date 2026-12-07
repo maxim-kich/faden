@@ -549,6 +549,100 @@ test("a file in another form changed while closed: the item points to History, w
   await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
 });
 
+/** Opens `text` as a file from outside Faden. */
+async function openFile(page: Page, text: string, title = "Letter") {
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: `${title}.md`,
+    mimeType: "text/markdown",
+    buffer: Buffer.from(text),
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue(title);
+}
+
+/** Stored with "* " bullets, which the visual editor writes as "- ". */
+const BULLETS = "* one item\n* two items\n\nSome text with teh typo.\n";
+
+/** Where the proofread's line is drawn, against the paragraph it covers. */
+async function lineBeside(page: Page, paragraph: ReturnType<Page["locator"]>) {
+  const line = await page.locator(".proofread-line").boundingBox();
+  const text = await paragraph.boundingBox();
+  return line && text && Math.abs(line.y - text.y) < text.height;
+}
+
+test("suggestions made in the visual editor stay through a switch to the source view, in a file stored in another form", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await openFile(page, BULLETS);
+  await select(page, "Some text with teh typo.");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  // Nothing is stored before the writer accepts.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await expect(source).toContainText("* one item");
+  await expect(item(page)).toContainText("1 suggestion");
+  expect(
+    await lineBeside(page, source.locator(".cm-line", { hasText: "teh" })),
+  ).toBe(true);
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("1 edit made");
+  await expect(source).toContainText("Some text with the typo.");
+  await expect(source).toContainText("* one item");
+});
+
+test("suggestions made in the source view stay through a switch to the visual editor, drawn beside their text", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await openFile(page, BULLETS);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content")).toContainText("* one item");
+  await select(page, "Some text with teh typo.");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  const paragraph = editor(page).locator("p").last();
+  await expect(page.locator(".proofread-line")).toHaveCount(1);
+  expect(await lineBeside(page, paragraph)).toBe(true);
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("1 edit made");
+  await expect(paragraph).toHaveText("Some text with the typo.");
+  await expect(editor(page).locator("li")).toHaveText([
+    "one item",
+    "two items",
+  ]);
+});
+
+test("Try again proofreads the same text in a file whose title is underlined", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await openFile(
+    page,
+    "Title\n=====\n\nFirst para.\n\nSecond para with teh typo.\n",
+  );
+  await select(page, "Second para with teh typo.");
+  model.fail(402);
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText(
+    "The OpenRouter account is out of credit.",
+  );
+  model.fail(null);
+  await item(page).getByRole("button", { name: "Try again" }).click();
+  await expect(item(page)).toContainText("1 edit made");
+  expect(model.asked.at(-1)).toEqual(["Second para with teh typo."]);
+  await expect(editor(page).locator("p").last()).toHaveText(
+    "Second para with the typo.",
+  );
+});
+
 test("when proofreading can't be loaded, the page stays and the buttons say so or wait", async ({
   page,
 }) => {

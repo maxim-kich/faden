@@ -371,11 +371,17 @@ export function createProofreads({
    * suggestion, or while closed. Running jobs and waiting suggestions move
    * with the text; a suggestion whose original words changed is dropped.
    * Call it with every new version of a document that has proofreads.
+   * `compare` finds the changes when the new version isn't an edit of the
+   * old, such as the same text written in another form.
    */
-  function edited(docId: string, markdown: string) {
+  function edited(
+    docId: string,
+    markdown: string,
+    compare: (before: string, after: string) => TextChange[] = changesBetween,
+  ) {
     const doc = docs.get(docId);
     if (!doc || doc.markdown === markdown) return;
-    move(doc, changesBetween(doc.markdown, markdown), markdown);
+    move(doc, compare(doc.markdown, markdown), markdown);
     forget(docId);
     emit({ type: "changed", docId });
   }

@@ -1429,3 +1429,44 @@ test("one paragraph that the Markdown splits differently costs no fix anywhere",
     }
   }
 });
+
+test("a switch between the stored form and the editor's keeps every suggestion whose own words are the same", async (t) => {
+  const { open } = await setup(t);
+  const { fineChanges } = await load("core/fineChanges.ts");
+  const { applyChanges, mapExact } = await load("core/textChanges.ts");
+  const word = /\p{L}+/gu;
+  // Carries each word of `from` over to `to`, as the engine carries a
+  // suggestion: lost once a change touches it.
+  const kept = (from, to) => {
+    const changes = fineChanges(from, to);
+    assert.equal(applyChanges(from, changes), to);
+    return [...from.matchAll(word)].filter((m) => {
+      const range = mapExact(changes, {
+        from: m.index,
+        to: m.index + m[0].length,
+      });
+      return range && to.slice(range.from, range.to) === m[0];
+    }).length;
+  };
+  const stored = {
+    bullets: Array.from(
+      { length: 40 },
+      (_, i) => `* item number ${i} has words`,
+    ).join("\n"),
+    setext: "Title of it\n===========\n\nSome __bold words__ and more.\n\n"
+      .repeat(3)
+      .trim(),
+    italic: Array.from(
+      { length: 300 },
+      (_, i) => `Paragraph ${i} has _one italic_ word in it.`,
+    ).join("\n\n"),
+    breaks: "A line ends here  \nand goes on  \nto the end.",
+  };
+  for (const [name, markdown] of Object.entries(stored)) {
+    const written = markdownOf(open(markdown));
+    if (name !== "breaks") assert.notEqual(written, markdown, name);
+    const words = [...markdown.matchAll(word)].length;
+    assert.equal(kept(markdown, written), words, `${name}, to the editor's`);
+    assert.equal(kept(written, markdown), words, `${name}, to the stored`);
+  }
+});
