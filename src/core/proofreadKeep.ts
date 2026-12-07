@@ -37,6 +37,11 @@ type Base = {
   markdown: string;
   whole: boolean;
   range: TextRange;
+  /** When `markdown` is the visual editor's writing of a file kept in
+   *  another form (opened from elsewhere, not yet edited): the stored
+   *  text's fingerprint. While the file's text still has it, nothing
+   *  changed, and `markdown` is what the editor writes of it again. */
+  writtenFrom?: string;
 };
 
 /** A proofread whose suggestions wait for the writer. */
@@ -116,7 +121,8 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
     typeof docId !== "string" ||
     typeof savedAt !== "number" ||
     !(now - savedAt < KEPT_DAYS * 24 * 60 * 60 * 1000) ||
-    typeof whole !== "boolean"
+    typeof whole !== "boolean" ||
+    !(raw.writtenFrom === undefined || typeof raw.writtenFrom === "string")
   )
     return null;
   if (raw.kind === "notice")

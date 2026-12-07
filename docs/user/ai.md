@@ -30,9 +30,14 @@ Open Settings → AI.
   selection, below the comment button if comments are on. Click it.
 - **The whole page**: click the proofread button in the formatting bar at
   the bottom.
+- **From the keyboard**: Ctrl+Alt+P (⌘⌥P on a Mac) proofreads the
+  selected text, or the whole page when nothing is selected, in the visual
+  editor and in the Markdown source. Settings → Keybindings can change it.
 
-The buttons say on hover who receives the text. Without a key, they open
-Settings → AI instead and send nothing.
+Settings → AI says which service receives the text. Without a key, the
+buttons and the shortcut open Settings → AI instead and send nothing. A
+proofread that can't start says why: on hover over a button, and beside the
+text for the shortcut.
 
 While a proofread runs, a line at the right side of its text and a soft
 moving shade over its paragraphs show what is being proofread, and a note
@@ -95,8 +100,9 @@ the other tab takes it up the next time it loads.
 ## Reviewing suggestions
 
 With **Approve**, each suggestion is shown in your text without changing
-it: the words it would take out are struck through, and the words it
-would put in follow, underlined. Your text, what you copy, and what you
+it: only the letters that change are marked, those it would take out
+struck through and those it would put in underlined, right where they go.
+A space is shown with a small sign. Your text, what you copy, and what you
 export stay as you wrote them until you accept.
 
 - **In the text**: point at a suggestion, or put the cursor in it, and a
@@ -105,31 +111,34 @@ export stay as you wrote them until you accept.
   text reaches the box's buttons. Escape closes the box until the cursor
   leaves that suggestion.
 - **Beside the text**: a card lists every suggestion, one line each, as
-  `old → new` with its kind (spelling, typo, grammar, punctuation, formatting) and
-  its own **Accept** and **Reject**. **Accept all** and **Reject all** are
-  at the top. It says where you are ("Suggestion 3 of 7"); the arrows go
-  to the previous and next one, and the text scrolls to it. The current
-  one shows why it is suggested. Pointing at a suggestion in the card
-  marks it in the text, and pointing at one in the text marks it in the
-  card. Click one to go to it in the text. A long list scrolls inside the
-  card.
+  its changed letters with a coloured dot for its kind (spelling, typo,
+  grammar, punctuation, formatting; pointing at the dot names it). It
+  says where you are ("3 of 7"); the arrows go to the previous and next
+  one, and the text scrolls to it. The current one opens: its kind in
+  words, why it is suggested, and **Accept** and **Reject**. Click another
+  to open it and go to it in the text. Pointing at a suggestion in the
+  card marks it in the text, and pointing at one in the text marks it in
+  the card. The card stays in view while you scroll, its list scrolling
+  inside it, with **Accept all** and **Reject all** always at its foot.
+- **From the keyboard**: Tab reaches the card; the up and down arrows go
+  between its suggestions, Enter opens one, and Escape goes back to your
+  text.
+- **Hide for now** (–) folds the card to a small tab that says how many
+  suggestions wait; the marks stay in the text. Click the tab to open the
+  card again. Reloading Faden drops the suggestions, as before.
 - **When the visual editor can't make some**: where Faden can't be sure
   of a suggestion's place in the visual editor (a stray `*` makes the
-  paragraph read differently, say, or the same paragraph appears twice),
-  it isn't drawn in the text and the card says so. One such suggestion
-  has a short line of its own; when there are several, the card says how
-  many once, above the list, marks each with "source view only", and
-  offers **Open in Markdown source**, where every suggestion can be made
-  and the review stays open. Clicking such a suggestion goes to its
-  paragraph and marks it for a moment.
-- **Spaces**: a suggestion that only changes spaces shows a dot for each
-  space, in the card and in the text, and says "Only spaces change."
+  paragraph read differently, say), it isn't drawn in the text and its
+  dot in the card is hollow. The foot says how many can only be made in
+  the Markdown source, with **Open** to go there; the review stays open,
+  and every suggestion can be made there. When none can be made here, the
+  foot offers **Open in Markdown source** and **Reject all** only. **Why?**
+  shows what Faden found, in text you can copy; it stays on your device.
+- **Spaces**: a suggestion that only changes spaces shows a sign for each
+  space, and says "Only spaces change."
 - **Accept** makes that one edit. One Undo in the editor takes it back; the
   suggestion doesn't come back. **Reject** drops it and leaves your text
-  as it is. An edit that can't be made exactly in the visual editor (a
-  formatting fix in a passage with a comment, say) isn't made; the card
-  says so, and the suggestion waits for you to accept it in the Markdown
-  source view.
+  as it is.
 - **Accept all** makes every suggestion still waiting at once, and one
   Undo takes them all back. In the visual editor it leaves out any edit
   that can't be made there exactly, and the closing line says how many.
@@ -148,12 +157,7 @@ wait on some text, it can't be proofread again; the buttons say why.
 They work the same in the Markdown source view. Suggestions in a file you
 switch away from wait there: a dot in the file panel marks the file, and
 the review is back when you open it. On a phone, the card sits at the
-bottom of the screen while its text is in view.
-
-The first edit you make in the visual editor to a file that came from
-elsewhere (with `*` for lists or `_` for italic, say) writes the file in
-Faden's own Markdown. Suggestions right beside what that changes no longer
-fit and are dropped; the card says how many.
+bottom of the screen, above the formatting bar, while its text is in view.
 
 ## What is sent where
 

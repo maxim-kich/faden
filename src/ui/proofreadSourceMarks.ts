@@ -9,22 +9,24 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
-import { insertedElement, pieces, type DiffMark } from "./proofreadMarks";
+import { insertedElement, layout, type DiffMark } from "./proofreadMarks";
 
 class Inserted extends WidgetType {
-  constructor(readonly mark: DiffMark) {
+  constructor(
+    readonly mark: DiffMark,
+    readonly text: string,
+  ) {
     super();
   }
   eq(other: Inserted) {
     return (
       other.mark.id === this.mark.id &&
       other.mark.state === this.mark.state &&
-      other.mark.replacement === this.mark.replacement &&
-      other.mark.space === this.mark.space
+      other.text === this.text
     );
   }
   toDOM() {
-    return insertedElement(this.mark);
+    return insertedElement(this.mark, this.text);
   }
   ignoreEvent() {
     return false;
@@ -37,17 +39,35 @@ function build(marks: readonly DiffMark[], size: number): DecorationSet {
   const ranges = [];
   for (const m of marks) {
     if (m.to > size) continue;
-    for (const [from, to] of pieces(m))
+    // The whole of it, to point at and to mark as current.
+    if (m.to > m.from)
       ranges.push(
         Decoration.mark({
-          class: `proofread-del ${m.space ? "space" : ""} ${m.state}`,
-          attributes: { "data-suggestion": m.id },
-        }).range(from, to),
+          class: `proofread-mark ${m.state}`,
+          attributes: {
+            "data-suggestion": m.id,
+            "data-reads": m.replacement,
+            "data-original": m.original,
+          },
+        }).range(m.from, m.to),
       );
-    if (m.replacement)
-      ranges.push(
-        Decoration.widget({ widget: new Inserted(m), side: 1 }).range(m.to),
-      );
+    // Only the letters that change.
+    let n = 0;
+    for (const part of layout(m))
+      if (part.kind === "del")
+        ranges.push(
+          Decoration.mark({
+            class: `proofread-del${part.blank ? " space" : ""}`,
+            attributes: { "data-suggestion": m.id },
+          }).range(part.from, part.to),
+        );
+      else
+        ranges.push(
+          Decoration.widget({
+            widget: new Inserted(m, part.text),
+            side: 1 + n++,
+          }).range(part.at),
+        );
   }
   return Decoration.set(ranges, true);
 }

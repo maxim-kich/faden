@@ -155,6 +155,7 @@ import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
   setProofreadHost,
+  startProofreading,
   useProofreadingLoaded,
   type ProofreadView,
 } from "./ui/proofreadHub";
@@ -1551,6 +1552,7 @@ export default function App() {
           "replaceAll",
           "find",
           "focusMode",
+          "proofread",
         ] as const
       ).find((id) => isCommand(event, id));
       if (!command) return;
@@ -1558,7 +1560,7 @@ export default function App() {
       // A previewed version is read only; editing shortcuts wait for it.
       if (
         actions.current.previewing &&
-        ["link", "replace", "replaceAll", "find"].includes(command)
+        ["link", "replace", "replaceAll", "find", "proofread"].includes(command)
       )
         return;
       if (command === "goBack") actions.current.goBack();
@@ -1571,6 +1573,7 @@ export default function App() {
       else if (command === "replaceAll") actions.current.openProjectReplace();
       else if (command === "find") actions.current.openFind();
       else if (command === "focusMode") setFocus((v) => !v);
+      else if (command === "proofread") startProofreading();
     };
     window.addEventListener("keydown", before, true);
     document.addEventListener("keydown", handler);

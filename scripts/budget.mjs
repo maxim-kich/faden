@@ -25,8 +25,14 @@ import { parseArgs } from "node:util";
 // one does. Raised in December 2026 to 407.6 kB for AI proofreading's
 // buttons: the formatting bar's button, what loads the button beside a
 // selection, and the file panel's mark are always shown (1.4 kB); the
-// engine and the rest of its screen load on first use.
-export const BUDGET = { js: 407.6, css: 18.5 };
+// engine and the rest of its screen load on first use. Raised in December
+// 2026 to 407.7 kB so that no shortcut takes a character typed with AltGr
+// (on Windows AltGr arrives as Ctrl+Alt): every shortcut is matched from
+// the start, so the check has to be there too. Raised in December 2026 to
+// 407.8 kB, as the owner agreed on 2026-12-07, for the check at start
+// whether any proofread is kept from before a reload: only then does the
+// rest of proofreading load at start to bring it back.
+export const BUDGET = { js: 407.8, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

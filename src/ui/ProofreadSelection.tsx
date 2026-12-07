@@ -1,18 +1,18 @@
 // The proofread button beside selected text. Loaded with the writer's first
 // selection (App.tsx), the proofreading screen on first use (proofreadHub.ts).
 import { useEffect, useRef, useState } from "react";
-import { SpellCheck } from "lucide-react";
 import { roomForBar } from "../phoneBars";
 import { cn } from "@/lib/utils";
 import {
   OFFLINE,
-  PROVIDER,
   prefetchProofreading as prefetch,
   startProofreading as start,
   useOnline,
   useProofreading,
   type ProofreadView,
 } from "./proofreadHub";
+import { useShortcutLabel, withShortcut } from "../useKeybindings";
+import { ProofreadIcon } from "./ProofreadButtons";
 import "./proofread.css";
 
 const PHONE = "(max-width: 759px), (pointer: coarse)";
@@ -127,8 +127,8 @@ export default function ProofreadSelection({
         ? screen.selectionRefusal(docId, markdown, view, online)
         : null;
   const beside = besideComment && view?.kind === "visual";
-  const title =
-    reason ?? `Proofread selection with AI: sends it to ${PROVIDER}`;
+  const shortcut = useShortcutLabel("proofread");
+  const title = reason ?? withShortcut("Proofread", shortcut);
   return (
     <>
       <span ref={probe} hidden />
@@ -142,7 +142,7 @@ export default function ProofreadSelection({
             beside && "beside",
           )}
           style={{ top: at.top }}
-          aria-label="Proofread selection with AI"
+          aria-label="Proofread the selection"
           aria-description={reason ?? undefined}
           aria-disabled={reason ? true : undefined}
           title={title}
@@ -155,7 +155,7 @@ export default function ProofreadSelection({
             start(false, docId);
           }}
         >
-          <SpellCheck size={at.phone ? 18 : 15} />
+          <ProofreadIcon size={at.phone ? 18 : 15} aria-hidden />
         </button>
       )}
     </>

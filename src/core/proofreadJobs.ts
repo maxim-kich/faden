@@ -234,6 +234,7 @@ export function createProofreads({
   newId = uid,
   store,
   extra = () => null,
+  writtenFrom = () => undefined,
   now = Date.now,
   keepWait = KEEP_WAIT_MS,
 }: {
@@ -244,6 +245,9 @@ export function createProofreads({
   store?: ProofreadStore;
   /** What the screen keeps with a ready proofread. */
   extra?: (jobId: string) => unknown;
+  /** The stored text's fingerprint, when `markdown` is the visual
+   *  editor's writing of a document stored in another form. */
+  writtenFrom?: (docId: string, markdown: string) => string | undefined;
   now?: () => number;
   /** How long a write to `store` may take before it counts as failed. */
   keepWait?: number;
@@ -287,6 +291,7 @@ export function createProofreads({
         ...base,
         kind: "running",
         markdown: state.asked,
+        writtenFrom: writtenFrom(job.docId, state.asked),
         range: state.range ?? { from: 0, to: state.asked.length },
         pieces: state.pieces,
         done: [...state.done],
@@ -306,6 +311,7 @@ export function createProofreads({
       ...base,
       kind: "ready",
       markdown: doc.markdown,
+      writtenFrom: writtenFrom(job.docId, doc.markdown),
       range: job.range,
       suggestions: [...doc.suggestions.values()]
         .filter((s) => s.jobId === job.id)
