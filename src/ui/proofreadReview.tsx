@@ -14,6 +14,7 @@ import {
   apply,
   focusWriting,
   notify,
+  openSourceView,
   partFailure,
   proofreads,
   type ProofreadNotice,
@@ -561,6 +562,12 @@ export function ReviewCard({
   const at = current ? list.indexOf(current) : -1;
   const r = reviews.get(job.id);
   const part = partFailure(job.id);
+  // Those Accept can't make in this view. Several are said once, above the
+  // list, with the way to the view that makes them; one among many on its
+  // own line.
+  const blocked = list.filter((s) => placing.get(s.id)?.made === false);
+  const none = list.length > 0 && blocked.length === list.length;
+  const together = none || blocked.length > 1;
   const stale = r?.readyStale ?? 0;
   const step = (delta: number) => {
     if (!list.length) return;
@@ -616,10 +623,25 @@ export function ReviewCard({
           <ChevronDown size={15} />
         </Act>
       </div>
+      {together && (
+        <div className="proofread-review-blocked" role="note">
+          <span>
+            {none
+              ? "None of these can be made in this view."
+              : `${blocked.length} of ${list.length} can’t be made in this view.`}
+          </span>
+          <Act
+            className={cn("proofread-action", none && "primary")}
+            onClick={openSourceView}
+          >
+            Open in Markdown source
+          </Act>
+        </div>
+      )}
       <div className="proofread-actions">
         <Act
           decides
-          className="proofread-action primary"
+          className={cn("proofread-action", !none && "primary")}
           onClick={() => {
             keepFocus(card.current, "none", () => acceptAll(job));
           }}
@@ -713,11 +735,20 @@ export function ReviewCard({
                   {s.reason}
                 </small>
               )}
-              {placing.get(s.id) && (
-                <small className="proofread-review-why">
-                  {placingText(placing.get(s.id)!)}
-                </small>
-              )}
+              {placing.get(s.id) &&
+                (together && !placing.get(s.id)!.made ? (
+                  <small
+                    className="proofread-review-flag"
+                    title={BLOCKED_TIP}
+                    aria-label={BLOCKED_TIP}
+                  >
+                    source view only
+                  </small>
+                ) : (
+                  <small className="proofread-review-why">
+                    {placingText(placing.get(s.id)!)}
+                  </small>
+                ))}
             </li>
           );
         })}
@@ -901,11 +932,13 @@ const notInText = {
   has: (id: string) => !!placing.get(id) && !placing.get(id)!.drawn,
 };
 
+const BLOCKED_TIP =
+  "Can’t be made in the visual editor here. Accept it in the Markdown source view.";
+
+/** One item's short line about where it can be made. */
 function placingText(p: Placing) {
-  const go = p.paragraph ? " Click it to go to its paragraph." : "";
-  if (p.made)
-    return `Not shown in the text here, but Accept still makes it.${go}`;
-  return `Can’t be made in the visual editor here; you can accept it in the Markdown source view.${go}`;
+  if (p.made) return "Not shown in the text; Accept still makes it.";
+  return "Can’t be made here; accept it in the source view.";
 }
 
 /** A suggestion in words, for a button's name: “this → This”. */

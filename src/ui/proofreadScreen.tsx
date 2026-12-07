@@ -672,6 +672,9 @@ export const running = (docId: string) => proofreads.running(docId);
 export const finished = (docId: string) =>
   unseen.has(docId) ||
   (host?.openId() !== docId && proofreads.suggestions(docId).length > 0);
+/** Switches the open file to the Markdown source view, where every fix
+ *  can be made; a review stays open there. */
+export const openSourceView = () => host?.openSource();
 /** What to say about a ready proofread some of whose parts failed. */
 export const partFailure = (jobId: string) => partFailures.get(jobId);
 
