@@ -202,7 +202,9 @@ function sync() {
   if (open && unseen.delete(open)) dirty = true;
   if (releaseUndos()) dirty = true;
   if (dirty) notify();
-  if (!restoring && host.loaded()) {
+  // Once the writing is loaded: it always has a file then, and none
+  // before. (A workspace with no file has nothing kept to bring back.)
+  if (!restoring && docs.length) {
     restoring = true;
     void restoreKept();
   }

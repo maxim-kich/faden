@@ -27,8 +27,6 @@ export type ProofreadHost = {
   /** Calls `changed` on every change of the documents, however it comes. */
   subscribeDocs(changed: () => void): () => void;
   openId(): string | null;
-  /** Whether the writing is loaded: what was kept is brought back then. */
-  loaded(): boolean;
   /** The open document's editor, once it is ready. */
   view(): ProofreadView | null;
   /** Sets a closed document's Markdown to `after`, as an edit of the

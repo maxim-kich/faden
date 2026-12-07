@@ -8,8 +8,8 @@ export const PROOFREADS_KEPT_KEY = "faden.proofreads.kept";
 
 export function proofreadsKept() {
   try {
-    return localStorage.getItem(PROOFREADS_KEPT_KEY) !== null;
+    return !!localStorage.getItem(PROOFREADS_KEPT_KEY);
   } catch {
-    return false;
+    // Unreadable storage: proofreading loads when first used.
   }
 }

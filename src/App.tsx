@@ -1276,7 +1276,6 @@ export default function App() {
       docs: () => latest.current?.docs ?? [],
       subscribeDocs: (changed) => session.subscribe(changed),
       openId: () => latest.current?.activeId ?? null,
-      loaded: () => !!latest.current,
       view: () => proofreadApp.current.view,
       applyClosed: (id, before, after) => {
         if (latest.current?.docs.find((d) => d.id === id)?.markdown !== before)
