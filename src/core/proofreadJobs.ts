@@ -1,0 +1,529 @@
+// Running proofreads and the suggestions they leave, per document, and the
+// rules between them: never two proofreads on the same text, nothing beside
+// a whole-page one, never a new set of suggestions on text whose last set
+// still waits. Everything follows the writer's edits (textChanges.ts), and
+// a suggestion whose original words were edited is dropped, never applied.
+//
+// Held in memory only: a reload drops running proofreads and waiting
+// suggestions and leaves the text as it is. Nothing here is saved.
+import { AiError, aiErrorText, type AiEdits, type AiProvider } from "./ai";
+import {
+  proofread as proofreadText,
+  proofreadBlocks,
+  wholeWords,
+  type ProofreadEdit,
+  type ProofreadResult,
+} from "./proofread";
+import {
+  applyChanges,
+  changesBetween,
+  mapExact,
+  mapGrowing,
+  mapPos,
+  overlaps,
+  type TextChange,
+  type TextRange,
+} from "./textChanges";
+
+export type ProofreadJob = {
+  id: string;
+  docId: string;
+  /** The whole document, rather than a selection. */
+  whole: boolean;
+  /** The text it covers, in the document's Markdown now. */
+  range: TextRange;
+  /** Running: asked and waiting for the answer. Ready: its suggestions
+   *  wait for the writer. A job with neither is gone. */
+  status: "running" | "ready";
+  /** Requests it makes, and how many have answered or failed. */
+  pieces: number;
+  piecesDone: number;
+};
+
+export type Suggestion = ProofreadEdit & {
+  id: string;
+  docId: string;
+  jobId: string;
+};
+
+/** Why a proofread can't start, in words the screen shows. */
+export type ProofreadRefusal = {
+  kind: "busy" | "waiting" | "no-key" | "offline" | "empty";
+  reason: string;
+};
+
+export const REFUSAL_TEXT: Record<ProofreadRefusal["kind"], string> = {
+  busy: "A proofread is in progress.",
+  waiting: "Suggestions from a proofread here are waiting for your decision.",
+  "no-key": aiErrorText("no-key"),
+  offline: "Proofreading needs an internet connection.",
+  empty: "There is nothing here to proofread.",
+};
+
+/** Text changes for the screen to make as one undoable step. */
+export type ProofreadApply = {
+  docId: string;
+  /** The Markdown the changes are for. */
+  before: string;
+  /** Sorted, not overlapping, positions in `before`. */
+  changes: TextChange[];
+  /** `before` with the changes made. */
+  after: string;
+  /** The suggestions they come from, in text order. */
+  applied: Suggestion[];
+};
+
+export type ProofreadEvent =
+  | { type: "started"; job: ProofreadJob }
+  /** Suggestions arrived. `auto`: Settings → AI said Auto as they
+   *  arrived, so the screen applies them now with
+   *  `acceptAll(docId, markdown, job.id)`. */
+  | {
+      type: "ready";
+      job: ProofreadJob;
+      count: number;
+      auto: boolean;
+      failed: PartFailure | null;
+    }
+  /** Finished with nothing to suggest (or all of it went stale). */
+  | { type: "done"; job: ProofreadJob; failed: PartFailure | null }
+  /** Every request failed. */
+  | { type: "failed"; job: ProofreadJob; message: string; kind: string }
+  | { type: "cancelled"; job: ProofreadJob }
+  /** Suggestions were accepted, rejected or went stale; ranges moved. */
+  | { type: "changed"; docId: string };
+
+/** Some parts of a proofread failed; the others' suggestions stand. */
+export type PartFailure = { parts: number; message: string };
+
+type Doc = {
+  markdown: string;
+  jobs: Map<string, ProofreadJob>;
+  suggestions: Map<string, Suggestion>;
+};
+// Whether the character at `at` belongs to a word.
+const wordAt = (text: string, at: number) =>
+  at >= 0 && at < text.length && /[\p{L}\p{N}\p{M}'’]/u.test(text[at]);
+
+/** How a suggestion's edges meet the text around it: whether a word goes
+ *  on past each end. "Teh" typed on into "Tehh" is no longer the word the
+ *  suggestion was for, though "Teh" is still there. */
+const edgesOf = (text: string, s: TextRange) =>
+  `${wordAt(text, s.from - 1) ? 1 : 0}${wordAt(text, s.to) ? 1 : 0}`;
+
+type Running = {
+  controller: AbortController;
+  /** The Markdown as it was asked about. */
+  asked: string;
+  /** Every change since, to bring its answer up to date. */
+  log: TextChange[][];
+};
+
+export type Proofreads = ReturnType<typeof createProofreads>;
+
+/**
+ * The proofreads of every document. One per app. `edits` reads Settings →
+ * AI's Approve or Auto at the moment an answer arrives. `run` asks the
+ * model (proofread.ts by default; a test passes a fake).
+ */
+export function createProofreads({
+  edits = () => "approve",
+  run = proofreadText,
+  newId = counter(),
+}: {
+  edits?: () => AiEdits;
+  run?: typeof proofreadText;
+  newId?: () => string;
+} = {}) {
+  const docs = new Map<string, Doc>();
+  const running = new Map<string, Running>();
+  const listeners = new Set<(event: ProofreadEvent) => void>();
+  let version = 0;
+  const emit = (event: ProofreadEvent) => {
+    version++;
+    for (const listener of [...listeners]) listener(event);
+  };
+  const forget = (docId: string) => {
+    const doc = docs.get(docId);
+    if (doc && !doc.jobs.size && !doc.suggestions.size) docs.delete(docId);
+  };
+
+  /** Why a proofread of `range` (null: the whole document) can't start
+   *  now, or null when it can. Changes nothing, so a screen may ask it
+   *  while drawing; `markdown` is the document now, whose edits `edited`
+   *  has had. */
+  function check(
+    docId: string,
+    markdown: string,
+    range: TextRange | null,
+    env: { hasKey: boolean; online: boolean },
+  ): ProofreadRefusal | null {
+    const refuse = (kind: ProofreadRefusal["kind"]) => ({
+      kind,
+      reason: REFUSAL_TEXT[kind],
+    });
+    const doc = docs.get(docId);
+    if (doc) {
+      const jobs = [...doc.jobs.values()];
+      const hits = (job: ProofreadJob) =>
+        !range || job.whole || overlaps(job.range, range);
+      if (jobs.some((j) => j.status === "running" && hits(j)))
+        return refuse("busy");
+      if (jobs.some((j) => j.status === "ready" && hits(j)))
+        return refuse("waiting");
+    }
+    if (!env.hasKey) return refuse("no-key");
+    if (!env.online) return refuse("offline");
+    if (!proofreadBlocks(markdown, range ?? undefined).length)
+      return refuse("empty");
+    return null;
+  }
+
+  /**
+   * Starts a proofread of `range` of the document (null: all of it), or
+   * says why it can't. The answer comes as a "ready", "done" or "failed"
+   * event; the job follows the writer's edits meanwhile, as long as the
+   * screen reports them with `edited`.
+   */
+  function start({
+    docId,
+    markdown,
+    range,
+    provider,
+    hasKey,
+    online,
+  }: {
+    docId: string;
+    markdown: string;
+    range: TextRange | null;
+    provider: AiProvider;
+    hasKey: boolean;
+    online: boolean;
+  }):
+    { ok: true; job: ProofreadJob } | { ok: false; refusal: ProofreadRefusal } {
+    edited(docId, markdown);
+    if (range) range = wholeWords(markdown, range);
+    const refusal = check(docId, markdown, range, { hasKey, online });
+    if (refusal) return { ok: false, refusal };
+    let doc = docs.get(docId);
+    if (!doc) {
+      doc = { markdown, jobs: new Map(), suggestions: new Map() };
+      docs.set(docId, doc);
+    }
+    const asked = range ?? { from: 0, to: markdown.length };
+    const job: ProofreadJob = {
+      id: newId(),
+      docId,
+      whole: !range,
+      range: asked,
+      status: "running",
+      pieces: 0,
+      piecesDone: 0,
+    };
+    doc.jobs.set(job.id, job);
+    const state: Running = {
+      controller: new AbortController(),
+      asked: markdown,
+      log: [],
+    };
+    running.set(job.id, state);
+    emit({ type: "started", job });
+    run(provider, markdown, {
+      range: range ?? undefined,
+      signal: state.controller.signal,
+      onPiece: (done, of) => {
+        if (!running.has(job.id)) return;
+        update(job, { piecesDone: done, pieces: of });
+        emit({ type: "changed", docId });
+      },
+    }).then(
+      (result) => finish(job.id, result),
+      (error: unknown) => fail(job.id, error),
+    );
+    return { ok: true, job: doc.jobs.get(job.id)! };
+  }
+
+  /** Jobs are replaced, never changed, so a screen can compare them. */
+  function update(job: ProofreadJob, change: Partial<ProofreadJob>) {
+    const doc = docs.get(job.docId);
+    const now = doc?.jobs.get(job.id);
+    if (!doc || !now) return;
+    doc.jobs.set(job.id, { ...now, ...change });
+  }
+
+  function finish(jobId: string, result: ProofreadResult) {
+    const state = running.get(jobId);
+    if (!state) return;
+    running.delete(jobId);
+    const job = findJob(jobId);
+    if (!job) return;
+    const doc = docs.get(job.docId)!;
+    const failed: PartFailure | null = result.failures.length
+      ? {
+          parts: result.failures.length,
+          message: result.failures[0].error.message,
+        }
+      : null;
+    if (!result.answered && result.failures.length) {
+      doc.jobs.delete(jobId);
+      forget(job.docId);
+      const error = result.failures[0].error;
+      emit({ type: "failed", job, message: error.message, kind: error.kind });
+      return;
+    }
+    // The answer is about the text as it was asked: carry each edit over
+    // every change since, and keep it only if its words are untouched.
+    const waiting = [...doc.suggestions.values()];
+    const found: Suggestion[] = [];
+    for (const edit of result.edits) {
+      let range: TextRange | null = edit;
+      for (const changes of state.log) {
+        range = mapExact(changes, range);
+        if (!range) break;
+      }
+      if (
+        !range ||
+        doc.markdown.slice(range.from, range.to) !== edit.original ||
+        edgesOf(doc.markdown, range) !== edgesOf(state.asked, edit) ||
+        waiting.some((s) => overlaps(s, range!))
+      )
+        continue;
+      found.push({ ...edit, ...range, id: newId(), docId: job.docId, jobId });
+    }
+    const ready = {
+      ...job,
+      status: "ready" as const,
+      piecesDone: result.pieces,
+    };
+    if (!found.length) {
+      doc.jobs.delete(jobId);
+      forget(job.docId);
+      emit({ type: "done", job: ready, failed });
+      return;
+    }
+    doc.jobs.set(jobId, ready);
+    for (const s of found) doc.suggestions.set(s.id, s);
+    emit({
+      type: "ready",
+      job: ready,
+      count: found.length,
+      auto: edits() === "auto",
+      failed,
+    });
+  }
+
+  function fail(jobId: string, error: unknown) {
+    if (!running.delete(jobId)) return;
+    const job = findJob(jobId);
+    if (!job) return;
+    docs.get(job.docId)!.jobs.delete(jobId);
+    forget(job.docId);
+    const e = error instanceof AiError ? error : new AiError("other");
+    emit({ type: "failed", job, message: e.message, kind: e.kind });
+  }
+
+  /** Stops a running proofread. Its requests are aborted; nothing of it
+   *  stays. */
+  function cancel(jobId: string) {
+    const state = running.get(jobId);
+    const job = findJob(jobId);
+    if (!state || !job) return false;
+    running.delete(jobId);
+    state.controller.abort();
+    docs.get(job.docId)!.jobs.delete(jobId);
+    forget(job.docId);
+    emit({ type: "cancelled", job });
+    return true;
+  }
+
+  function findJob(jobId: string) {
+    for (const doc of docs.values()) {
+      const job = doc.jobs.get(jobId);
+      if (job) return job;
+    }
+    return null;
+  }
+
+  /**
+   * The document's Markdown changed: by the writer, by an accepted
+   * suggestion, or while closed. Running jobs and waiting suggestions move
+   * with the text; a suggestion whose original words changed is dropped.
+   * Call it with every new version of a document that has proofreads.
+   */
+  function edited(docId: string, markdown: string) {
+    const doc = docs.get(docId);
+    if (!doc || doc.markdown === markdown) return;
+    const keep = [
+      ...doc.suggestions.values(),
+      ...[...doc.jobs.values()].map((j) => j.range),
+    ];
+    move(doc, changesBetween(doc.markdown, markdown, keep), markdown);
+    forget(docId);
+    emit({ type: "changed", docId });
+  }
+
+  /** Carries jobs and suggestions over `changes`, which make `markdown`
+   *  of the document's text. A suggestion whose words or edges changed is
+   *  dropped. */
+  function move(doc: Doc, changes: TextChange[], markdown: string) {
+    const before = doc.markdown;
+    doc.markdown = markdown;
+    for (const job of doc.jobs.values()) {
+      running.get(job.id)?.log.push(changes);
+      // A whole-page proofread keeps covering the whole page; a selection's
+      // grows and shrinks with the text, down to an empty place.
+      const at = mapPos(changes, job.range.from, 1);
+      const range = job.whole
+        ? { from: 0, to: markdown.length }
+        : (mapGrowing(changes, job.range) ?? { from: at, to: at });
+      update(job, { range });
+    }
+    for (const s of doc.suggestions.values()) {
+      const range = mapExact(changes, s);
+      if (
+        range &&
+        markdown.slice(range.from, range.to) === s.original &&
+        edgesOf(markdown, range) === edgesOf(before, s)
+      )
+        doc.suggestions.set(s.id, { ...s, ...range });
+      else doc.suggestions.delete(s.id);
+    }
+    settle(doc);
+  }
+
+  /** Ends ready jobs that have no suggestions left. */
+  function settle(doc: Doc) {
+    const open = new Set([...doc.suggestions.values()].map((s) => s.jobId));
+    for (const job of doc.jobs.values())
+      if (job.status === "ready" && !open.has(job.id)) doc.jobs.delete(job.id);
+  }
+
+  /**
+   * The text changes that apply `ids`, against `markdown` (the document
+   * now), and those suggestions gone. Any that went stale are dropped.
+   * Null when none could be applied.
+   */
+  function applyIds(
+    docId: string,
+    markdown: string,
+    pick: (s: Suggestion) => boolean,
+  ): ProofreadApply | null {
+    const doc = docs.get(docId);
+    if (!doc) return null;
+    edited(docId, markdown);
+    const chosen = [...doc.suggestions.values()]
+      .filter(pick)
+      .sort((a, b) => a.from - b.from);
+    if (!chosen.length) return null;
+    const applied: Suggestion[] = [];
+    const changes: TextChange[] = [];
+    for (const s of chosen) {
+      doc.suggestions.delete(s.id);
+      const last = changes[changes.length - 1];
+      if (
+        doc.markdown.slice(s.from, s.to) !== s.original ||
+        (last && last.to > s.from)
+      )
+        continue;
+      changes.push({ from: s.from, to: s.to, insert: s.replacement });
+      applied.push(s);
+    }
+    const before = doc.markdown;
+    const after = applyChanges(before, changes);
+    // The rest move now, so a second accept before the screen reports the
+    // new text lands right.
+    move(doc, changes, after);
+    forget(docId);
+    emit({ type: "changed", docId });
+    return changes.length ? { docId, before, changes, after, applied } : null;
+  }
+
+  return {
+    check,
+    start,
+    cancel,
+    edited,
+    /** Applies one suggestion. `markdown` is the document now. */
+    accept: (id: string, markdown: string) => {
+      const s = findSuggestion(id);
+      return s ? applyIds(s.docId, markdown, (x) => x.id === id) : null;
+    },
+    /** Drops one suggestion. */
+    reject(id: string) {
+      const s = findSuggestion(id);
+      if (!s) return false;
+      const doc = docs.get(s.docId)!;
+      doc.suggestions.delete(id);
+      settle(doc);
+      forget(s.docId);
+      emit({ type: "changed", docId: s.docId });
+      return true;
+    },
+    /** Applies every waiting suggestion of the document, or of one job.
+     *  Auto edits call this as soon as a job is ready. */
+    acceptAll: (docId: string, markdown: string, jobId?: string) =>
+      applyIds(docId, markdown, (s) => !jobId || s.jobId === jobId),
+    /** Drops every waiting suggestion of the document, or of one job. */
+    rejectAll(docId: string, jobId?: string) {
+      const doc = docs.get(docId);
+      if (!doc) return 0;
+      let n = 0;
+      for (const s of doc.suggestions.values())
+        if (!jobId || s.jobId === jobId) {
+          doc.suggestions.delete(s.id);
+          n++;
+        }
+      settle(doc);
+      forget(docId);
+      if (n) emit({ type: "changed", docId });
+      return n;
+    },
+    /** The document's proofreads, running and ready, in text order. */
+    jobs: (docId: string): ProofreadJob[] =>
+      [...(docs.get(docId)?.jobs.values() ?? [])].sort(
+        (a, b) => a.range.from - b.range.from,
+      ),
+    /** The document's waiting suggestions, in text order. */
+    suggestions: (docId: string): Suggestion[] =>
+      [...(docs.get(docId)?.suggestions.values() ?? [])].sort(
+        (a, b) => a.from - b.from,
+      ),
+    /** Whether a proofread runs in the document (for the left panel). */
+    running: (docId: string) =>
+      [...(docs.get(docId)?.jobs.values() ?? [])].some(
+        (j) => j.status === "running",
+      ),
+    /** Documents with a running proofread. */
+    runningDocs: () =>
+      new Set(
+        [...docs.entries()]
+          .filter(([, d]) =>
+            [...d.jobs.values()].some((j) => j.status === "running"),
+          )
+          .map(([id]) => id),
+      ),
+    /** Documents with proofreads or suggestions: report their edits. */
+    tracked: () => new Set(docs.keys()),
+    /** Changes with every event, for useSyncExternalStore. */
+    version: () => version,
+    subscribe(listener: (event: ProofreadEvent) => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+
+  function findSuggestion(id: string) {
+    for (const doc of docs.values()) {
+      const s = doc.suggestions.get(id);
+      if (s) return s;
+    }
+    return null;
+  }
+}
+
+function counter() {
+  let n = 0;
+  return () => `proofread-${++n}`;
+}

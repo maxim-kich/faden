@@ -240,6 +240,13 @@ export default [
     /^src\/core\/(ai|openRouter)\.ts$|^src\/platform\/ai\.ts$/,
     ["ai-settings", "settings"],
   ],
+  // Proofreading below the screen: the request, the rules for running
+  // proofreads and their suggestions, and how places follow edits. Nothing
+  // in the app loads them yet; the change that does gives them its specs.
+  [
+    /^src\/core\/(proofread|proofreadJobs|readingPlaces|textChanges)\.ts$/,
+    NONE,
+  ],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
