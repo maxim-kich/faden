@@ -2132,22 +2132,18 @@ test.describe("with a comment open beside it", () => {
     page.getByRole("button", { name: /^Show the \d+ suggestions$/ });
   const opened = (page: Page) =>
     page.locator(".comment-margin > .comment-card:not(.leaving)");
-  /** The review is folded to its tab, and the tab is clear of the open
-   *  comment card. */
-  async function folded(page: Page) {
+  const anchor = (page: Page, words: string) =>
+    page.locator(".tiptap .comment-anchor", { hasText: words });
+  /** The review is out of the way: no card and no tab; its marks stay. */
+  async function aside(page: Page) {
+    await expect(opened(page)).toHaveCount(1);
     await expect(card(page)).toHaveCount(0);
-    await expect(tab(page)).toBeInViewport();
-    await expect
-      .poll(async () => {
-        const a = (await tab(page).boundingBox())!;
-        const b = (await opened(page).boundingBox())!;
-        return a.y >= b.y + b.height || b.y >= a.y + a.height;
-      })
-      .toBe(true);
+    await expect(tab(page)).toHaveCount(0);
+    await expect.poll(() => drawn(page)).not.toHaveLength(0);
   }
 
   for (const height of [900, 420])
-    test(`a comment opened by shortcut or by click folds the review to its tab, which comes back open when the comment closes (${height}px)`, async ({
+    test(`a comment opened by shortcut, by click, or straight after another keeps the review away until it closes (${height}px)`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 1400, height });
@@ -2156,29 +2152,37 @@ test.describe("with a comment open beside it", () => {
       await writeMarkdown(page, `${lines(12)}\n`);
       await pageButton(page).click();
       await expect(card(page)).toContainText("1 of 12 suggestions");
-      // A new comment, by its shortcut.
+      // A new comment, by its shortcut; in the short window, a long one.
       const field = await newComment(page, "Line 1 has");
       await expect(field).toBeFocused();
-      await folded(page);
-      await field.fill("Noted.");
+      await aside(page);
+      await field.fill(
+        height > 500
+          ? "First."
+          : Array.from({ length: 30 }, () => "A long thought.").join(" "),
+      );
       await field.press("ControlOrMeta+Enter");
       await expect(field).toHaveCount(0);
-      // Sent, the comment's card stays open until the writer goes on in
-      // another paragraph.
-      await folded(page);
+      // Sent, its card stays open until the writer goes on elsewhere.
+      await aside(page);
       await editor(page).locator("p", { hasText: "Line 2 has" }).click();
       await expect(opened(page)).toHaveCount(0);
       await expect(card(page)).toContainText("of 12 suggestions");
-      // An existing one, by a click on its passage.
-      await page.locator(".tiptap .comment-anchor").click();
-      await expect(opened(page)).toHaveCount(1);
-      await folded(page);
+      await addComment(page, "Line 3 has", "Third.");
+      // An existing one by a click, then straight to another.
+      await anchor(page, "Line 1 has").click();
+      await aside(page);
+      await anchor(page, "Line 3 has").click();
+      await expect(
+        page.getByRole("article", { name: "Comment: Third." }),
+      ).toBeVisible();
+      await aside(page);
       await page.keyboard.press("Escape");
       await expect(opened(page)).toHaveCount(0);
       await expect(card(page)).toContainText("of 12 suggestions");
     });
 
-  test("a review the writer hid stays hidden past a comment; reopened from its tab, it shows over the comment", async ({
+  test("a review the writer hid comes back hidden once a comment closes", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1400, height: 700 });
@@ -2190,25 +2194,12 @@ test.describe("with a comment open beside it", () => {
     await card(page).getByRole("button", { name: "Hide for now" }).click();
     await expect(tab(page)).toBeVisible();
     await addComment(page, "Line 1 has", "Noted.");
-    await page.locator(".tiptap .comment-anchor").click();
-    await expect(opened(page)).toHaveCount(1);
-    await folded(page);
+    await anchor(page, "Line 1 has").click();
+    await aside(page);
     await page.keyboard.press("Escape");
     await expect(opened(page)).toHaveCount(0);
     await expect(tab(page)).toBeVisible();
     await expect(card(page)).toHaveCount(0);
-    // Opened again while a comment is open: the review shows, over it.
-    await tab(page).click();
-    await expect(card(page)).toContainText("1 of 6 suggestions");
-    await page.locator(".tiptap .comment-anchor").click();
-    await expect(opened(page)).toHaveCount(1);
-    await folded(page);
-    await tab(page).click();
-    await expect(card(page)).toContainText("1 of 6 suggestions");
-    await expect(opened(page)).toHaveCount(1);
-    await page.keyboard.press("Escape");
-    await expect(opened(page)).toHaveCount(0);
-    await expect(card(page)).toContainText("1 of 6 suggestions");
   });
 });
 
@@ -2441,7 +2432,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
-    // Opened, it folds the review to its tab while the writer deletes it.
+    // Opened, it keeps the review away while the writer deletes it.
     await page.locator(".tiptap .comment-anchor").click();
     const note = page.getByRole("article", { name: "Comment: Noted." });
     await note

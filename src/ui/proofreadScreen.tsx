@@ -1077,10 +1077,6 @@ export function ProofreadLayer({
         const end = scroller.getBoundingClientRect().bottom;
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
-      // The open comment card in the same column, if any.
-      const comment = el.parentElement
-        ?.querySelector(".comment-margin > .comment-card:not(.leaving)")
-        ?.getBoundingClientRect();
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
@@ -1109,28 +1105,13 @@ export function ProofreadLayer({
                   ),
                 )
               : bottom + 6;
-        let at = Math.max(wanted, below + 8);
-        // A review folded to its tab keeps out from under the open
-        // comment card: just above it, or below it when there is no room
-        // above in view.
-        if (
-          places.wide &&
-          comment &&
-          item.classList.contains("folded") &&
-          at < comment.bottom - origin &&
-          at + height > comment.top - origin
-        )
-          at =
-            comment.top - origin - height - 8 >= viewTop
-              ? comment.top - origin - height - 8
-              : comment.bottom - origin + 8;
+        const at = Math.max(wanted, below + 8);
         item.style.top = `${at}px`;
         below = at + height;
       }
     };
     position();
-    // A comment card opened or closed folds the review or brings it back;
-    // one that moves takes the tab with it.
+    // A comment card opened or closed hides the review or brings it back.
     const article = el.parentElement!;
     let margin: Element | null = null;
     const comments = () => {
@@ -1140,11 +1121,10 @@ export function ProofreadLayer({
           subtree: true,
           childList: true,
           attributes: true,
-          attributeFilter: ["style", "class"],
+          attributeFilter: ["class"],
         });
       margin = now;
       commentCardOpen(!!now?.querySelector(".comment-card:not(.leaving)"));
-      position();
     };
     const moved = new MutationObserver(comments);
     moved.observe(article, { childList: true });

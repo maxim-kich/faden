@@ -70,8 +70,6 @@ type Review = {
   note: string;
   /** Folded to a tab for now by the writer; the marks stay in the text. */
   hidden: boolean;
-  /** Opened from its tab while a comment card is open: shown over it. */
-  over: boolean;
 };
 const reviews = new Map<string, Review>();
 const idsOf = (job: { docId: string; id: string }) =>
@@ -99,7 +97,6 @@ const reviewOf = (job: ProofreadJob, stale = 0) => {
       problem: "",
       note: "",
       hidden: false,
-      over: false,
     };
     reviews.set(job.id, r);
   }
@@ -108,22 +105,21 @@ const reviewOf = (job: ProofreadJob, stale = 0) => {
 
 /** Folds a review to its tab, or opens it again. */
 function hide(job: ProofreadJob) {
-  Object.assign(reviewOf(job), { hidden: true, over: false });
+  reviewOf(job).hidden = true;
   notify();
 }
 function show(job: ProofreadJob) {
-  Object.assign(reviewOf(job), { hidden: false, over: commentOpen });
+  reviewOf(job).hidden = false;
   notify();
 }
 
-/** A comment card is open in the margin: every review is folded to its
- *  tab meanwhile, apart from one the writer opens again from it. When the
- *  comment closes, each review is as the writer left it. */
+/** A comment card is open in the margin: the reviews step aside, their
+ *  marks staying in the text, and come back as the writer left them once
+ *  it closes. */
 let commentOpen = false;
 export function commentCardOpen(open: boolean) {
   if (open === commentOpen) return;
   commentOpen = open;
-  if (!open) for (const r of reviews.values()) r.over = false;
   notify();
 }
 
@@ -792,7 +788,6 @@ export function ReviewCard({
     walkTo(job, list[(at + delta + list.length) % list.length]);
   };
 
-  const folded = !!r && (r.hidden || (commentOpen && !r.over));
   // The row the text points at, or the current one, stays in view in the
   // list.
   const shownId =
@@ -809,9 +804,10 @@ export function ReviewCard({
     if (top < ul.scrollTop) ul.scrollTop = top;
     else if (top + li.offsetHeight > ul.scrollTop + ul.clientHeight)
       ul.scrollTop = top + li.offsetHeight - ul.clientHeight;
-  }, [shownId, list.length, folded]);
+  }, [shownId, list.length, r?.hidden, commentOpen]);
 
-  if (folded)
+  if (commentOpen) return null;
+  if (r?.hidden)
     return (
       <div
         ref={(el) => {
