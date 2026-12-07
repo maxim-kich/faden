@@ -678,7 +678,7 @@ export const RETRIES = 2;
 /** Why a part still didn't fit after it was split, and what helps: a
  *  block is always sent whole, so selecting less of it doesn't. */
 export const CUT_OFF_ADVICE =
-  "Part of this text is too long to proofread in one go. Break it into shorter paragraphs, or choose another model in Settings → AI.";
+  "Part of this text is too long to proofread in one go. Choose another model in Settings → AI, or break it into shorter parts.";
 /** The most requests one proofread of `pieces` pieces may make. */
 export const maxRequests = (pieces: number) => pieces * 2 * (1 + RETRIES);
 /** Edits inside `within` (all of them without one). */

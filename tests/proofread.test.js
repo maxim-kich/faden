@@ -1577,7 +1577,9 @@ test("a part too long for one reply says what helps", async () => {
   assert.equal(one.failures[0].error.message, P.CUT_OFF_ADVICE);
   // Selecting less of a block sends it whole all the same: the advice is
   // to break it up, or to use another model.
-  assert.match(P.CUT_OFF_ADVICE, /shorter paragraphs/);
+  assert.match(P.CUT_OFF_ADVICE, /shorter parts/);
+  // "Paragraphs" would be wrong for a long table or list.
+  assert.doesNotMatch(P.CUT_OFF_ADVICE, /paragraph/);
   assert.match(P.CUT_OFF_ADVICE, /another model in Settings → AI/);
   assert.doesNotMatch(P.CUT_OFF_ADVICE, /[Ss]elect/);
   const two = await P.proofread(provider, "One teh.\n\nTwo teh.\n\nThree teh.");
