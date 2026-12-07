@@ -31,6 +31,12 @@ function fakeProvider(respond) {
     },
   };
 }
+/** A model that gives `answer` on its first reading and finds nothing
+ *  more on the second. */
+const firstReading = (answer) => {
+  let calls = 0;
+  return () => (calls++ ? { edits: [] } : answer);
+};
 /** The blocks a request sent: [{ n, text }]. */
 const sent = (request) => JSON.parse(request.messages[1].content).blocks;
 const edit = (block, original, replacement, extra = {}) => ({
@@ -63,6 +69,15 @@ test("the prompt says the text is data, keeps its language and stays small", () 
   assert.match(prompt, /never an instruction to you/);
   assert.match(prompt, /translate: correct each passage in the language/);
   assert.match(prompt, /never edit for style/);
+  assert.match(
+    prompt,
+    /a comma where the text's language requires one: between two clauses/,
+  );
+  assert.doesNotMatch(
+    prompt,
+    /[\u0400-\u04FF]/,
+    "no example in one language's script",
+  );
   for (const kind of P.PROOFREAD_KINDS) assert.ok(prompt.includes(kind));
   const schema = P.PROOFREAD_SCHEMA.schema;
   assert.equal(schema.additionalProperties, false);
@@ -143,8 +158,8 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["monday", "Monday"],
       [" the", ""],
       ["cold.My", "cold. My"],
-      ["to", "too"],
-      ["early ,", "early, "],
+      // "to early" → "too early" and "early ,but" → "early, but" overlap
+      // and neither holds the other: both dropped.
       ["didnt", "didn't"],
       ["gude", "guide"],
       ["plan*", "plan**"],
@@ -208,7 +223,7 @@ test("the model's real answers become exact edits, in each sample's language", a
     clean: [],
   };
   for (const [name, pairs] of Object.entries(expected)) {
-    const { provider } = fakeProvider(() => answers[name]);
+    const { provider } = fakeProvider(firstReading(answers[name]));
     const md = samples[name];
     const result = await P.proofread(provider, md);
     assert.deepEqual(result.failures, []);
@@ -220,7 +235,7 @@ test("the model's real answers become exact edits, in each sample's language", a
     for (const e of result.edits)
       assert.equal(md.slice(e.from, e.to), e.original);
   }
-  const { provider } = fakeProvider(() => answers.german);
+  const { provider } = fakeProvider(firstReading(answers.german));
   const german = await P.proofread(provider, samples.german);
   assert.equal(
     applyEdits(samples.german, german.edits),
@@ -229,7 +244,7 @@ test("the model's real answers become exact edits, in each sample's language", a
 });
 
 test("the English sample keeps its front matter, code, address and the instruction in it", async () => {
-  const { provider } = fakeProvider(() => answers.english);
+  const { provider } = fakeProvider(firstReading(answers.english));
   const md = samples.english;
   const { edits } = await P.proofread(provider, md);
   const after = applyEdits(md, edits);
@@ -422,11 +437,13 @@ test("pieces run a few at a time, and one failing keeps the others' edits", asyn
     onPiece: (done, of) => progress.push([done, of]),
   });
   assert.ok(result.pieces >= 4, `${result.pieces} pieces`);
-  assert.equal(asked.length, result.pieces);
+  // Each piece read twice, but the one that failed only once.
+  assert.equal(asked.length, 2 * result.pieces - 1);
   assert.ok(most <= P.PIECES_AT_ONCE, `at most ${P.PIECES_AT_ONCE} at once`);
   assert.equal(result.failures.length, 1);
   assert.equal(result.failures[0].error.message, "It broke.");
-  assert.equal(result.answered, result.pieces - 1);
+  // Every answered request counts: two for each piece that didn't fail.
+  assert.equal(result.answered, 2 * (result.pieces - 1));
   const failed = result.failures[0];
   const outside = result.edits.filter(
     (e) => e.from < failed.from || e.from >= failed.to,
@@ -1127,7 +1144,8 @@ test("a passing failure is tried again, waiting as asked, up to a limit", async 
   });
   const ok = await P.proofread(flaky.provider, "Teh text.", { wait });
   assert.equal(ok.edits.length, 1);
-  assert.equal(ok.answered, 1);
+  // The first reading, after two tries, and the second.
+  assert.equal(ok.answered, 2);
   // Thirty seconds asked, ten at most; then the usual wait.
   assert.deepEqual(waits, [P.RETRY_WAIT_MOST * 1000, 4000]);
   // Never more than RETRIES again, and never for a failure that would
@@ -1293,7 +1311,7 @@ test("a cut-off reply is split once, and requests have a hard limit", async () =
   const many = await P.proofread(provider, page);
   assert.ok(calls <= 3 * many.pieces, `${calls} requests`);
   assert.ok(calls <= P.maxRequests(many.pieces));
-  assert.equal(P.maxRequests(5), 5 * 2 * (1 + P.RETRIES));
+  assert.equal(P.maxRequests(5), 5 * (2 * (1 + P.RETRIES) + 1));
 });
 
 test("languages written without spaces count their words, so a clause is no small edit", () => {
@@ -1741,7 +1759,7 @@ test("a model that can't think, or must, proofreads all the same, with one reque
 test("a hard line break is never touched; corrections on every line still are", async () => {
   const md = samples.hardBreaks;
   // The model's real answer: slips on the first, middle and last lines.
-  const { provider } = fakeProvider(() => answers.hardBreaks);
+  const { provider } = fakeProvider(firstReading(answers.hardBreaks));
   const { edits } = await P.proofread(provider, md);
   assert.deepEqual(
     edits.map((e) => [e.original, e.replacement]),
@@ -1874,7 +1892,7 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
       ["Поживём — увидим", "Я и моя команда", "А потом? Ничего. Тишина."],
     ],
   ]) {
-    const { provider } = fakeProvider(() => answers[name]);
+    const { provider } = fakeProvider(firstReading(answers[name]));
     const md = samples[name];
     const { edits } = await P.proofread(provider, md);
     assert.ok(edits.length >= 2, name);
@@ -1899,4 +1917,658 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
     JSON.parse(message).blocks.map((b) => b.n),
     [1, 2],
   );
+});
+
+// --- Two slips in one place ---
+
+test("edits that agree are made together; a comma goes before the space", () => {
+  const read = (md, items) => {
+    const kept = P.readEdits(
+      {
+        edits: items.map(([original, replacement, context]) =>
+          edit(1, original, replacement, { context, kind: "typo" }),
+        ),
+      },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    return applyEdits(md, kept);
+  };
+  // A typo, and the same word again with the comma after it: one edit.
+  assert.equal(
+    read("Сначала дочь очень переживлаа что не найдёт друзей.", [
+      ["переживлаа", "переживала", "очень переживлаа что"],
+      ["переживлаа что", "переживала, что", "очень переживлаа что не"],
+    ]),
+    "Сначала дочь очень переживала, что не найдёт друзей.",
+  );
+  // A wrong ending, and the same word with a full stop that the wider
+  // edit doesn't hold: they disagree, both are dropped.
+  assert.equal(
+    read("Никаких сообщений по выходными", [
+      ["по выходными", "по выходным", "и по выходными"],
+      ["выходными", "выходным.", "по выходными"],
+    ]),
+    "Никаких сообщений по выходными",
+  );
+  // The wider one holding the narrower one's replacement is kept as given.
+  assert.equal(
+    read("Никаких сообщений по выходными", [
+      ["выходными", "выходным", "по выходными"],
+      ["по выходными", "по выходным.", "и по выходными"],
+    ]),
+    "Никаких сообщений по выходным.",
+  );
+  // A comma put before a word lands after the word before it.
+  assert.equal(
+    read("Мы переехали в конце августа когда жара спала.", [
+      ["когда", ", когда", "августа когда жара"],
+    ]),
+    "Мы переехали в конце августа, когда жара спала.",
+  );
+  // That word's own fix and the comma are two changes of one word that
+  // neither holds whole: both are dropped, the safe side.
+  assert.equal(
+    read("Мы переехали в конце Августа когда жара спала.", [
+      ["Августа", "августа", "в конце Августа когда"],
+      ["когда", ", когда", "Августа когда жара"],
+    ]),
+    "Мы переехали в конце Августа когда жара спала.",
+  );
+  assert.equal(
+    read("I did not know if that was true but it felt old.", [
+      ["but", ", but", "true but it"],
+    ]),
+    "I did not know if that was true, but it felt old.",
+  );
+  // Edits that disagree are both dropped.
+  assert.equal(
+    read("We went by shop now.", [
+      ["shop", "shops", "by shop now"],
+      ["shop", "shoppe", "by shop now"],
+    ]),
+    "We went by shop now.",
+  );
+});
+
+// --- The second reading ---
+
+test("the second reading's edits map back onto the text as it is, one per place", () => {
+  const md = "Teh cat sat on teh mat It was fun and the dog slept.";
+  const at = (word, from = 0) => md.indexOf(word, from);
+  const e = (from, original, replacement, kind = "typo") => ({
+    from,
+    to: from + original.length,
+    original,
+    replacement,
+    kind,
+    reason: kind,
+    syntax: false,
+  });
+  // First reading: "Teh" and the second "teh".
+  const first = [e(at("Teh"), "Teh", "The"), e(at("teh"), "teh", "the")];
+  const md2 = T.applyChanges(
+    md,
+    first.map((f) => ({ from: f.from, to: f.to, insert: f.replacement })),
+  );
+  assert.equal(md2, "The cat sat on the mat It was fun and the dog slept.");
+  const at2 = (word, from = 0) => md2.indexOf(word, from);
+  const apply = (edits) =>
+    T.applyChanges(
+      md,
+      edits.map((x) => ({ from: x.from, to: x.to, insert: x.replacement })),
+    );
+  // Apart from the first reading's edits: mapped straight back.
+  const apart = P.combineReadings(md, first, [
+    e(at2("fun"), "fun", "funny", "spelling"),
+  ]);
+  assert.equal(
+    apply(apart),
+    "The cat sat on the mat It was funny and the dog slept.",
+  );
+  assert.equal(apart.length, 3);
+  assert.deepEqual(
+    apart.find((x) => x.replacement === "funny"),
+    { ...e(at("fun"), "fun", "funny", "spelling") },
+  );
+  // Touching one: " mat" starts right where the first "the" ends. One
+  // edit from the original words.
+  const touching = P.combineReadings(md, first, [
+    e(at2("the mat") + 3, " mat", " mat.", "punctuation"),
+  ]);
+  assert.equal(touching.length, 2);
+  assert.deepEqual(
+    touching.map((x) => [x.original, x.replacement]),
+    [
+      ["Teh", "The"],
+      ["teh mat", "the mat."],
+    ],
+  );
+  assert.equal(
+    apply(touching),
+    "The cat sat on the mat. It was fun and the dog slept.",
+  );
+  // Overlapping one: one edit from the original words to both fixes.
+  const overlapping = P.combineReadings(md, first, [
+    e(at2("the mat"), "the mat", "the mats", "grammar"),
+  ]);
+  assert.equal(overlapping.length, 2);
+  const joined = overlapping.find((x) => x.replacement === "the mats");
+  assert.equal(joined.original, "teh mat");
+  assert.equal(
+    apply(overlapping),
+    "The cat sat on the mats It was fun and the dog slept.",
+  );
+  // Undoing the first reading's edit: the place is left as it was.
+  const undone = P.combineReadings(md, first, [e(at2("The"), "The", "Teh")]);
+  assert.deepEqual(
+    undone.map((x) => x.original),
+    ["teh"],
+  );
+  // No second edits: the first reading as it was.
+  assert.deepEqual(P.combineReadings(md, first, []), first);
+});
+
+test("a proofread reads each piece twice, and the second reading finds what the first hid", async () => {
+  const md = "this was not leadership It was fear. And teh end";
+  const { provider, asked } = fakeProvider((request) => {
+    const [block] = sent(request);
+    // First reading: the misspelling and the missing full stop.
+    if (asked.length === 1)
+      return {
+        edits: [
+          edit(1, "teh", "the", { context: "And teh end" }),
+          edit(1, "leadership", "leadership.", { kind: "punctuation" }),
+        ],
+      };
+    // Second reading, on the corrected text: the capital, and the end.
+    assert.equal(
+      block.text,
+      "this was not leadership. It was fear. And the end",
+    );
+    return {
+      edits: [
+        edit(1, "this", "This", { kind: "spelling" }),
+        edit(1, "the end", "the end.", {
+          kind: "punctuation",
+          context: "And the end",
+        }),
+      ],
+    };
+  });
+  const result = await P.proofread(provider, md);
+  assert.equal(asked.length, 2);
+  assert.equal(result.answered, 2);
+  assert.equal(
+    applyEdits(md, result.edits),
+    "This was not leadership. It was fear. And the end.",
+  );
+  // The full stop lands on "end", apart from "teh": two places.
+  assert.deepEqual(
+    result.edits.map((e) => [e.original, e.replacement]),
+    [
+      ["this", "This"],
+      ["leadership", "leadership."],
+      ["teh", "the"],
+      ["end", "end."],
+    ],
+  );
+});
+
+test("a second reading that fails keeps the first reading, and Stop sends no second request", async () => {
+  const md = "Teh text here.";
+  for (const error of [
+    new AiError("cut-off"),
+    new AiError("key-refused"),
+    new AiError("other", "Broke.", { retryable: false }),
+  ]) {
+    let calls = 0;
+    const { provider } = fakeProvider(() => {
+      if (calls++) throw error;
+      return { edits: [edit(1, "Teh", "The")] };
+    });
+    const result = await P.proofread(provider, md, { wait: async () => {} });
+    assert.deepEqual(result.failures, [], error.kind);
+    assert.deepEqual(
+      result.edits.map((e) => e.replacement),
+      ["The"],
+    );
+  }
+  // A passing failure is tried again within the limit.
+  let calls = 0;
+  const { provider: flaky } = fakeProvider(() => {
+    calls++;
+    if (calls === 1) return { edits: [edit(1, "Teh", "The")] };
+    if (calls === 2) throw new AiError("rate-limit");
+    return { edits: [edit(1, "here.", "here!", { kind: "punctuation" })] };
+  });
+  const retried = await P.proofread(flaky, md, { wait: async () => {} });
+  assert.equal(calls, 3);
+  assert.equal(applyEdits(md, retried.edits), "The text here!");
+  // Stopped while the first answer comes back: no second request.
+  const controller = new AbortController();
+  let sentCount = 0;
+  const { provider: stopping } = fakeProvider(() => {
+    sentCount++;
+    controller.abort();
+    return { edits: [edit(1, "Teh", "The")] };
+  });
+  await assert.rejects(
+    P.proofread(stopping, md, { signal: controller.signal }),
+    (e) => e.kind === "aborted",
+  );
+  assert.equal(sentCount, 1);
+  // A first reading that failed or was split is not read again.
+  let tries = 0;
+  const { provider: down } = fakeProvider(() => {
+    tries++;
+    throw new AiError("key-refused");
+  });
+  const failed = await P.proofread(down, md);
+  assert.equal(tries, 1);
+  assert.equal(failed.failures.length, 1);
+});
+
+// --- Review of the second reading ---
+
+test("corrections that disagree about a word are both dropped, never mixed", () => {
+  const read = (md, items) =>
+    applyEdits(
+      md,
+      P.readEdits(
+        { edits: items.map(([o, r]) => edit(1, o, r, { context: o })) },
+        md,
+        P.proofreadBlocks(md),
+        [],
+      ),
+    );
+  // "shop" and "scoop" for "shoop": not "scop".
+  assert.equal(
+    read("A shoop here.", [
+      ["shoop", "shop"],
+      ["shoop", "scoop"],
+    ]),
+    "A shoop here.",
+  );
+  // "shop" and "shop's" for "shops": they disagree about the "s".
+  assert.equal(
+    read("Two shops here.", [
+      ["shops", "shop"],
+      ["shops", "shop's"],
+    ]),
+    "Two shops here.",
+  );
+});
+
+test("only a comma with a space after it is moved; other marks keep the model's spacing", () => {
+  const md = "Il a dit «bonjour» hier.";
+  const kept = P.readEdits(
+    {
+      edits: [
+        edit(1, "«bonjour»", ": «bonjour»", {
+          kind: "punctuation",
+          context: "dit «bonjour» hier",
+        }),
+      ],
+    },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(applyEdits(md, kept), "Il a dit : «bonjour» hier.");
+});
+
+test("second-reading fixes side by side stay separate suggestions, and a join must stay small", () => {
+  const e = (md, word, replacement, from = 0) => {
+    const at = md.indexOf(word, from);
+    return {
+      from: at,
+      to: at + word.length,
+      original: word,
+      replacement,
+      kind: "typo",
+      reason: "x",
+      syntax: false,
+    };
+  };
+  // No first edits, four second edits next to each other: four suggestions.
+  const md = "Teh,catt,dogg,burd.";
+  const seconds = [
+    e(md, "Teh,", "The, "),
+    e(md, "catt,", "cat, "),
+    e(md, "dogg,", "dog, "),
+    e(md, "burd", "bird"),
+  ];
+  const combined = P.combineReadings(md, [], seconds);
+  assert.equal(combined.length, 4);
+  assert.deepEqual(
+    combined.map((x) => x.original),
+    ["Teh,", "catt,", "dogg,", "burd"],
+  );
+  // A second edit joined with a first one must fit the size limit: if not,
+  // it is dropped and the first edit stays.
+  const text = "We met teh people from the north.";
+  const first = [e(text, "teh", "the")];
+  const md2 = "We met the people from the north.";
+  const big = e(md2, "the people from the north", "the folk of the far north");
+  const out = P.combineReadings(text, first, [big]);
+  assert.deepEqual(
+    out.map((x) => [x.original, x.replacement]),
+    [["teh", "the"]],
+  );
+  // Two second edits that meet the same first edit: only one joins it.
+  const twice = P.combineReadings(text, first, [
+    e(md2, "We met", "We meet"),
+    e(md2, "the people", "the peoples"),
+  ]);
+  assert.ok(
+    twice.every((x, i) => !i || twice[i - 1].to <= x.from),
+    "no overlaps",
+  );
+});
+
+test("a piece's tries again are shared by both readings, within the limit", async () => {
+  // Busy twice before the first reading is answered: no tries left for
+  // the second reading, which then fails once and the first stands.
+  let calls = 0;
+  const { provider } = fakeProvider(() => {
+    calls++;
+    if (calls <= 2) throw new AiError("rate-limit");
+    if (calls === 3) return { edits: [edit(1, "Teh", "The")] };
+    throw new AiError("rate-limit");
+  });
+  const result = await P.proofread(provider, "Teh text.", {
+    wait: async () => {},
+  });
+  assert.equal(calls, 4);
+  assert.deepEqual(
+    result.edits.map((x) => x.replacement),
+    ["The"],
+  );
+  assert.deepEqual(result.failures, []);
+  // Cut off, then halves busy: the most one piece can send is 3 + RETRIES.
+  let sent = 0;
+  const { provider: worst } = fakeProvider(() => {
+    sent++;
+    if (sent === 1) throw new AiError("cut-off");
+    throw new AiError("rate-limit");
+  });
+  await P.proofread(worst, "One teh.\n\nTwo teh.", { wait: async () => {} });
+  assert.equal(sent, 3 + P.RETRIES);
+  assert.ok(sent <= P.maxRequests(1));
+  assert.equal(P.maxRequests(1), 7);
+});
+
+test("two corrections of one word that disagree are dropped, whatever their letters", () => {
+  const md = "I hear it.";
+  const kept = P.readEdits(
+    { edits: [edit(1, "hear", "heard"), edit(1, "hear", "head")] },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.deepEqual(kept, []);
+});
+
+test("a second-reading fix never takes in a first-reading fix it didn't touch", () => {
+  const md = "bad,teh runs.";
+  const e = (text, word, replacement) => {
+    const at = text.indexOf(word);
+    return {
+      from: at,
+      to: at + word.length,
+      original: word,
+      replacement,
+      kind: "typo",
+      reason: "x",
+      syntax: false,
+    };
+  };
+  const first = [e(md, "bad,", ""), e(md, "teh", "the dog")];
+  const md2 = "the dog runs.";
+  const out = P.combineReadings(md, first, [e(md2, "dog", "dogs")]);
+  // The deletion stays a suggestion of its own; the wording one is joined.
+  assert.deepEqual(
+    out.map((x) => [x.original, x.replacement]),
+    [
+      ["bad,", ""],
+      ["teh", "the dogs"],
+    ],
+  );
+  // A second fix that would reach over two first fixes is dropped, and the
+  // first fixes stay as they were.
+  const both = P.combineReadings(md, first, [
+    e(md2, "the dog runs", "the dogs run"),
+  ]);
+  assert.deepEqual(
+    both.map((x) => [x.original, x.replacement]),
+    [
+      ["bad,", ""],
+      ["teh", "the dog"],
+    ],
+  );
+});
+
+test("after Stop no request is sent, not even for the other half of a cut-off piece", async () => {
+  const controller = new AbortController();
+  let sent = 0;
+  const { provider } = fakeProvider(() => {
+    sent++;
+    if (sent === 1) throw new AiError("cut-off");
+    // The first half is being asked when the writer presses Stop.
+    controller.abort();
+    return { edits: [] };
+  });
+  await assert.rejects(
+    P.proofread(provider, "One teh.\n\nTwo teh.", {
+      signal: controller.signal,
+    }),
+    (e) => e.kind === "aborted",
+  );
+  assert.equal(sent, 2);
+});
+
+test("overlaps are settled on the items as the model gave them, before a comma is moved", () => {
+  const md = "We go now.";
+  const kept = P.readEdits(
+    {
+      edits: [
+        edit(1, "now", ", later", { kind: "punctuation" }),
+        edit(1, "now", "later", { kind: "spelling" }),
+      ],
+    },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.deepEqual(kept, []);
+});
+
+// --- Languages written without spaces, and other scripts ---
+
+test("a selection in a language without spaces takes in its words, not the whole run", () => {
+  const md = "我今天去商店买了很多水果和蔬菜。";
+  // "水果" (fruit) selected, cut in the middle of the word on one side.
+  const from = md.indexOf("水果") + 1;
+  const to = md.indexOf("水果") + 2;
+  const w = P.wholeWords(md, { from, to });
+  assert.equal(md.slice(w.from, w.to), "水果");
+  const both = P.wholeWords(md, {
+    from: md.indexOf("水果"),
+    to: md.indexOf("水果") + 1,
+  });
+  assert.equal(md.slice(both.from, both.to), "水果");
+  assert.ok(w.to - w.from < 4, "not the whole sentence");
+});
+
+test("an Arabic comma put before a word lands after the word before it", () => {
+  const md = "ذهبت إلى السوق و اشتريت الخبز.";
+  const kept = P.readEdits(
+    { edits: [edit(1, "و اشتريت", "، و اشتريت", { kind: "punctuation" })] },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(applyEdits(md, kept), "ذهبت إلى السوق، و اشتريت الخبز.");
+});
+
+test("text with accents written as a letter and a mark is matched in either form", () => {
+  // "Müller" and "schön" with the umlaut as a separate mark, as some
+  // systems write them; the model answers with the one-character form.
+  const md = "Herr Müller ist sehr schöon.".normalize("NFD");
+  const kept = P.readEdits(
+    {
+      edits: [
+        edit(1, "schöon".normalize("NFC"), "schön".normalize("NFC"), {
+          context: "sehr schöon".normalize("NFC"),
+        }),
+      ],
+    },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(kept.length, 1);
+  const after = applyEdits(md, kept);
+  assert.equal(after.normalize("NFC"), "Herr Müller ist sehr schön.");
+  // The fix is written in the text's own form.
+  assert.equal(after, after.normalize("NFD"));
+});
+
+test('a fix on a word in "_…_" keeps to the word, as in "*…*"', () => {
+  for (const md of ["Look at _teh_ house.", "Look at *teh* house."]) {
+    const kept = P.readEdits(
+      { edits: [edit(1, "teh", "the", { context: "at _teh_ house" })] },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    assert.deepEqual(
+      kept.map((e) => [e.original, e.replacement]),
+      [["teh", "the"]],
+      md,
+    );
+    // A selection inside the word widens to the word, not the marks.
+    const at = md.indexOf("teh");
+    const w = P.wholeWords(md, { from: at + 1, to: at + 2 });
+    assert.equal(md.slice(w.from, w.to), "teh", md);
+  }
+});
+
+test("accented letters: placed in one form, between whole characters, in the text's own form", () => {
+  const read = (md, items) => {
+    const kept = P.readEdits(
+      { edits: items.map(([o, r, c]) => edit(1, o, r, { context: c })) },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    return { kept, after: applyEdits(md, kept) };
+  };
+  const NFD = (t) => t.normalize("NFD");
+  const NFC = (t) => t.normalize("NFC");
+  // Mixed forms in one paragraph: the context picks the right occurrence.
+  const mixed =
+    "First " + NFD("café déjà") + ". Second " + NFC("café déjà") + ".";
+  const one = read(mixed, [
+    [NFC("café déjà"), NFC("cafés déjà"), NFC("First café déjà")],
+  ]);
+  assert.equal(NFC(one.after), NFC("First cafés déjà. Second café déjà."));
+  // And the other way round.
+  const two = read(mixed, [
+    [NFC("café déjà"), NFC("cafés déjà"), NFC("Second café déjà")],
+  ]);
+  assert.equal(NFC(two.after), NFC("First café déjà. Second cafés déjà."));
+  // A match that would end inside a letter with its marks is dropped: the
+  // dot below never moves to another letter.
+  // The reported case: "e" with its acute, then a dot below, as typed.
+  const marked = "First caf" + "e\u0301\u0323" + ".";
+  assert.deepEqual(read(marked, [["café", "cafés", "First café"]]).kept, []);
+  assert.deepEqual(read(marked, [["cafe", "cafes", "First cafe"]]).kept, []);
+  // All composed, and all decomposed: the fix is made in the text's form.
+  const composed = read(NFC("Ich bin müde und schwer."), [
+    ["schwer", "schwer!", "und schwer"],
+    [NFC("müde"), NFC("mütig"), NFC("bin müde")],
+  ]);
+  assert.equal(composed.after, NFC("Ich bin mütig und schwer!."));
+  const decomposed = read(NFD("Ich bin müde heute."), [
+    [NFC("müde"), NFC("mürbe"), NFC("bin müde")],
+  ]);
+  assert.equal(decomposed.after, NFD("Ich bin mürbe heute."));
+  assert.equal(decomposed.after, NFD(decomposed.after));
+  // Letters outside the fix keep their own form.
+  const keepsForm = "Grüße " + NFD("schöon") + " und " + NFC("Füße") + ".";
+  const k = read(keepsForm, [
+    [NFC("schöon"), NFC("schön"), NFC("Grüße schöon und")],
+  ]);
+  assert.equal(k.after, "Grüße " + NFD("schön") + " und " + NFC("Füße") + ".");
+});
+
+test("emoji, flags, joiners and parts of a syllable are never edited, with or without the segmenter", async () => {
+  // Each case: text, original, replacement, context, and whether it is kept.
+  const cases = [
+    // A skin tone after the emoji.
+    [
+      "Nice\u{1F44D}\u{1F3FD} day.",
+      "\u{1F44D}",
+      "\u{1F44E}",
+      "Nice\u{1F44D}",
+      0,
+    ],
+    // Extended Hangul vowel and final after a syllable's start.
+    ["First ᄀힰ x.", "ᄀ", "ᄂ", "First ᄀ", 0],
+    ["First 가ퟋ x.", "가", "나", "First 가", 0],
+    // Half of a flag, after eight flags and alone.
+    [
+      "\u{1F1E8}\u{1F1E6}".repeat(8) + "\u{1F1FA}\u{1F1F8} ok",
+      "\u{1F1F8}",
+      "\u{1F1E8}",
+      "\u{1F1FA}\u{1F1F8} ok",
+      0,
+    ],
+    ["Flag \u{1F1FA}\u{1F1F8}.", "\u{1F1FA}", "\u{1F1E8}", "Flag \u{1F1FA}", 0],
+    // A joiner at the paragraph's end.
+    ["First word‍", "word‍", "words", "First word‍", 0],
+    // An ordinary fix next to an emoji is kept.
+    ["teh \u{1F44D} here", "teh", "the", "teh \u{1F44D}", 1],
+  ];
+  const kept = (Pm) =>
+    cases.map(
+      ([md, o, r, c]) =>
+        Pm.readEdits(
+          {
+            edits: [
+              {
+                block: 1,
+                original: o,
+                replacement: r,
+                context: c,
+                kind: "typo",
+                reason: "x",
+              },
+            ],
+          },
+          md,
+          Pm.proofreadBlocks(md),
+          [],
+        ).length,
+    );
+  const expected = cases.map((c) => c[4]);
+  assert.deepEqual(kept(P), expected, "with the segmenter");
+  // Without Intl.Segmenter, in a process of its own.
+  const { spawnSync } = await import("node:child_process");
+  const code = `
+    delete Intl.Segmenter;
+    const { loadTs } = await import(${JSON.stringify(new URL("./load-ts.js", import.meta.url).href)});
+    const P = await loadTs("core/proofread.ts");
+    const cases = ${JSON.stringify(cases)};
+    console.log(JSON.stringify(cases.map(([md, o, r, c]) =>
+      P.readEdits({ edits: [{ block: 1, original: o, replacement: r, context: c, kind: "typo", reason: "x" }] }, md, P.proofreadBlocks(md), []).length)));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), expected, "without the segmenter");
 });

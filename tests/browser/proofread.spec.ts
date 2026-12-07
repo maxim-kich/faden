@@ -41,6 +41,9 @@ type Model = {
   never(match: ((blocks: string[]) => boolean) | null): void;
   /** Lets the requests never answered go, once their page is gone. */
   abandon(): Promise<void>;
+  /** From now on, only this slip, in the first line that holds `line`
+   *  (or the slip), with that line as its context. */
+  only(wrong: string, line?: string): void;
 };
 
 async function fakeModel(page: Page): Promise<Model> {
@@ -49,6 +52,8 @@ async function fakeModel(page: Page): Promise<Model> {
   let failing: number | null = null;
   let never: ((blocks: string[]) => boolean) | null = null;
   const unanswered: Route[] = [];
+  let only: string | null = null;
+  let onlyLine: string | null = null;
   const cors = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Authorization, Content-Type, X-Title",
@@ -76,100 +81,127 @@ async function fakeModel(page: Page): Promise<Model> {
           body: JSON.stringify({ error: { code: failing, message: "No." } }),
         })
         .catch(() => {});
-    const edits = blocks.flatMap((text, i) => [
-      // A formatting slip, for edits of Markdown syntax.
-      ...(text.includes("bold me")
-        ? [
-            {
+    const firstLine = (text: string) =>
+      text.split("\n").find((line) => line.includes(onlyLine ?? only!));
+    const edits = only
+      ? blocks.flatMap((text, i) => {
+          const line = firstLine(text);
+          return line && !line.includes(SLIPS[only!])
+            ? [
+                {
+                  block: i + 1,
+                  original: only,
+                  replacement: SLIPS[only!],
+                  context: line,
+                  kind: "spelling",
+                  reason: "Misspelled word.",
+                },
+              ]
+            : [];
+        })
+      : blocks.flatMap((text, i) => [
+          // A formatting slip, for edits of Markdown syntax.
+          ...(text.includes("bold me") && !text.includes("**bold me**")
+            ? [
+                {
+                  block: i + 1,
+                  original: "bold me",
+                  replacement: "**bold me**",
+                  context: "bold me",
+                  kind: "formatting",
+                  reason: "Missing bold.",
+                },
+              ]
+            : []),
+          // A heading mark at a line's start: one change of syntax.
+          ...(text.startsWith("Heading line")
+            ? [
+                {
+                  block: i + 1,
+                  original: "Heading",
+                  replacement: "# Heading",
+                  context: "Heading line",
+                  kind: "formatting",
+                  reason: "A heading.",
+                },
+              ]
+            : []),
+          // A tab for a space.
+          ...(text.includes("as\tfine")
+            ? [
+                {
+                  block: i + 1,
+                  original: "as\tfine",
+                  replacement: "as fine",
+                  context: "as\tfine",
+                  kind: "punctuation",
+                  reason: "A space, not a tab.",
+                },
+              ]
+            : []),
+          // A non-breaking space for an ordinary one.
+          ...(text.includes("so\u00a0fine")
+            ? [
+                {
+                  block: i + 1,
+                  original: "so\u00a0fine",
+                  replacement: "so fine",
+                  context: "so\u00a0fine",
+                  kind: "punctuation",
+                  reason: "Ordinary space.",
+                },
+              ]
+            : []),
+          // A change of spaces only.
+          ...[/is {2,}fine/.exec(text)?.[0]]
+            .filter((wrong) => wrong !== undefined)
+            .map((wrong) => ({
               block: i + 1,
-              original: "bold me",
-              replacement: "**bold me**",
-              context: "bold me",
-              kind: "formatting",
-              reason: "Missing bold.",
-            },
-          ]
-        : []),
-      // A heading mark at a line's start: one change of syntax.
-      ...(text.startsWith("Heading line")
-        ? [
-            {
-              block: i + 1,
-              original: "Heading",
-              replacement: "# Heading",
-              context: "Heading line",
-              kind: "formatting",
-              reason: "A heading.",
-            },
-          ]
-        : []),
-      // A tab for a space.
-      ...(text.includes("as\tfine")
-        ? [
-            {
-              block: i + 1,
-              original: "as\tfine",
-              replacement: "as fine",
-              context: "as\tfine",
+              original: wrong,
+              replacement: "is fine",
+              context: wrong,
               kind: "punctuation",
-              reason: "A space, not a tab.",
-            },
-          ]
-        : []),
-      // A non-breaking space for an ordinary one.
-      ...(text.includes("so\u00a0fine")
-        ? [
-            {
+              reason: "Double space.",
+            })),
+          ...Object.entries(SLIPS)
+            // Whole words, in any alphabet, not already fixed: the second
+            // reading sees the first's fixes made.
+            .filter(([wrong, right]) =>
+              [
+                ...text.matchAll(
+                  new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "gu"),
+                ),
+              ].some((m) => {
+                const at = m.index - right.indexOf(wrong);
+                return text.slice(at, at + right.length) !== right;
+              }),
+            )
+            .map(([wrong, right]) => ({
               block: i + 1,
-              original: "so\u00a0fine",
-              replacement: "so fine",
-              context: "so\u00a0fine",
-              kind: "punctuation",
-              reason: "Ordinary space.",
-            },
-          ]
-        : []),
-      // A change of spaces only.
-      ...[/is {2,}fine/.exec(text)?.[0]]
-        .filter((wrong) => wrong !== undefined)
-        .map((wrong) => ({
-          block: i + 1,
-          original: wrong,
-          replacement: "is fine",
-          context: wrong,
-          kind: "punctuation",
-          reason: "Double space.",
-        })),
-      ...Object.entries(SLIPS)
-        // Whole words, in any alphabet.
-        .filter(([wrong]) =>
-          new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "u").test(text),
-        )
-        .map(([wrong, right]) => ({
-          block: i + 1,
-          original: wrong,
-          replacement: right,
-          context: wrong,
-          ...(GRAMMAR.has(wrong)
-            ? { kind: "grammar", reason: "Missing article." }
-            : { kind: "spelling", reason: "Misspelled word." }),
-        })),
-      ...Object.entries(FORMATTING)
-        .filter(
-          ([wrong]) =>
-            text.includes(wrong) &&
-            !text.includes(`${wrong}*`) &&
-            !text.includes(`\\${wrong}`),
-        )
-        .map(([wrong, right]) => ({
-          block: i + 1,
-          original: wrong,
-          replacement: right,
-          context: wrong,
-          kind: "formatting",
-          reason: "The bold isn’t closed.",
-        })),
-    ]);
+              original: wrong,
+              replacement: right,
+              context: wrong,
+              ...(GRAMMAR.has(wrong)
+                ? { kind: "grammar", reason: "Missing article." }
+                : { kind: "spelling", reason: "Misspelled word." }),
+            })),
+          // Not when fixed already: a fix ends in `*` the slip doesn't.
+          ...Object.entries(FORMATTING)
+            .filter(
+              ([wrong]) =>
+                text.includes(wrong) &&
+                !text.includes(`${wrong}*`) &&
+                !text.includes(`\\${wrong}`),
+            )
+            .map(([wrong, right]) => ({
+              block: i + 1,
+              original: wrong,
+              replacement: right,
+              context: wrong,
+              kind: "formatting",
+              reason: "The bold isn’t closed.",
+            })),
+        ]);
     await route
       .fulfill({
         status: 200,
@@ -205,6 +237,10 @@ async function fakeModel(page: Page): Promise<Model> {
     async abandon() {
       for (const route of unanswered.splice(0))
         await route.abort().catch(() => {});
+    },
+    only(wrong, line) {
+      only = wrong;
+      onlyLine = line ?? null;
     },
   };
 }
@@ -252,26 +288,30 @@ const kept = (page: Page) =>
       }),
   );
 
-/** Selects the first place `text` is written, in the visual editor or the
- *  source view, as a writer's drag would. */
-async function select(page: Page, text: string) {
-  await page.evaluate((text) => {
-    const root = document.querySelector(".tiptap, .cm-content")!;
-    (root as HTMLElement).focus();
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      const at = (n as Text).data.indexOf(text);
-      if (at < 0) continue;
-      const range = document.createRange();
-      range.setStart(n, at);
-      range.setEnd(n, at + text.length);
-      const selection = getSelection()!;
-      selection.removeAllRanges();
-      selection.addRange(range);
-      return;
-    }
-    throw new Error(`“${text}” isn’t on the page`);
-  }, text);
+/** Selects the first place `text` is written (or the one after `skip`
+ *  others), in the visual editor or the source view, as a writer's drag
+ *  would. */
+async function select(page: Page, text: string, skip = 0) {
+  await page.evaluate(
+    ([text, skip]) => {
+      const root = document.querySelector(".tiptap, .cm-content")!;
+      (root as HTMLElement).focus();
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const at = (n as Text).data.indexOf(text);
+        if (at < 0 || skip-- > 0) continue;
+        const range = document.createRange();
+        range.setStart(n, at);
+        range.setEnd(n, at + text.length);
+        const selection = getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      throw new Error(`“${text}” isn’t on the page`);
+    },
+    [text, skip] as const,
+  );
 }
 
 const selectionButton = (page: Page) =>
@@ -357,9 +397,8 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   await expect(await tooltipOf(page, pageButton(page))).toHaveText(HOVER);
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 of 3 suggestions");
-  await expect
-    .poll(() => model.asked)
-    .toEqual([["I recieve teh letter.", "A wierd day."]]);
+  // The first of its two readings.
+  expect(model.asked[0]).toEqual(["I recieve teh letter.", "A wierd day."]);
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
   await item(page).getByRole("button", { name: "Reject all" }).click();
@@ -657,7 +696,7 @@ test("a file in another form: Undo in the item works in the editor that made the
   await expect(editor(page).locator("em")).toHaveText("letter");
 });
 
-test("a file in another form changed while closed: the item points to History, with no Undo", async ({
+test("a proofread of a file in another form ends when the file is closed, and makes nothing", async ({
   page,
 }) => {
   const model = await fakeModel(page);
@@ -668,15 +707,238 @@ test("a file in another form changed while closed: the item points to History, w
   await expect(item(page)).toHaveText("Proofreading");
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   release();
+  await page.getByRole("button", { name: "Letter", exact: true }).click();
+  await expect(item(page)).toContainText(ENDED);
+  await expect(editor(page)).toContainText("I recieve teh letter.");
+  await expect(editor(page)).toContainText("one wierd item");
+  expect(model.asked).toHaveLength(1);
+});
+
+/** Opens `text` as a file from outside Faden. */
+async function openFile(page: Page, text: string, title = "Letter") {
+  await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+    name: `${title}.md`,
+    mimeType: "text/markdown",
+    buffer: Buffer.from(text),
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue(title);
+}
+
+async function toSource(page: Page) {
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+}
+async function toVisual(page: Page) {
+  await page
+    .getByRole("button", { name: "Visual editor", exact: true })
+    .click();
+  await expect(editor(page)).toBeVisible();
+}
+
+const ENDED = "The proofread ended because the view changed.";
+const again = (page: Page) =>
+  item(page).getByRole("button", { name: "Proofread again" });
+
+test("a proofread in the source view of a file in another form ends at a switch, so a deleted item can't pass its fix to its twin", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  model.only("teh", "Second");
+  await start(page);
+  await openFile(page, "1) First: teh\n1) Second: teh\n\nEnd.\n");
+  await toSource(page);
+  await select(page, "Second: teh");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  await toVisual(page);
+  await expect(item(page)).toHaveText(`${ENDED} Proofread again`);
+  await expect(page.locator(".proofread-line")).toHaveCount(0);
+  // The second item deleted, then back: nothing left to accept.
+  await editor(page).locator("li").last().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Shift+Home");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await expect(editor(page).locator("li")).toHaveText(["First: teh"]);
+  await toSource(page);
+  await expect(
+    item(page).getByRole("button", { name: "Accept all" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".cm-content")).toContainText("First: teh");
+  // A new proofread starts at once, here.
+  model.only("teh");
+  await again(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+});
+
+test("a proofread kept through a switch of a file in Faden's form ends when an edit there makes the forms differ", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("2 suggestions");
+  await toSource(page);
+  await expect(item(page)).toContainText("2 suggestions");
+  // "_" for emphasis, which the visual editor writes as "*".
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n\n_Yours_");
+  await expect(item(page)).toContainText("2 suggestions");
+  await toVisual(page);
+  await expect(item(page)).toContainText(ENDED);
+  await expect(editor(page)).toContainText("I recieve teh letter.");
+  await again(page).click();
+  await expect(item(page)).toContainText("2 suggestions");
+});
+
+test("a failed proofread of a file in another form is gone after a switch, with no Try again on the other text", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page);
+  await openFile(page, "Title\n=====\n\nSome text with teh typo.\n");
+  await select(page, "Some text with teh typo.");
+  const release = model.hold();
+  model.fail(402);
+  await selectionButton(page).click();
+  await expect(item(page)).toHaveText("Proofreading");
+  await toSource(page);
+  await expect(item(page)).toContainText(ENDED);
+  release();
+  await expect(item(page)).toHaveCount(1);
+  await expect(item(page)).toContainText(ENDED);
+  await expect(
+    item(page).getByRole("button", { name: "Try again" }),
+  ).toHaveCount(0);
+  await expect(page.locator(".cm-content")).toContainText("Title=====");
+  expect(model.asked).toHaveLength(1);
+});
+
+test("an Auto proofread of a file in another form makes nothing after a switch, also once the file can only be shown as source", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await openFile(page, "* one item\n\nSome text with teh typo.\n");
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("Proofreading");
+  await toSource(page);
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n<div>raw</div>\n");
+  release();
+  await expect(item(page)).toContainText(ENDED);
+  await expect(page.locator(".cm-content")).toContainText(
+    "Some text with teh typo.",
+  );
+  expect(model.asked).toHaveLength(1);
+  await again(page).click();
+  await expect(item(page)).toContainText("1 edit made");
+  await expect(page.locator(".cm-content")).toContainText(
+    "Some text with the typo.",
+  );
+  await expect(page.locator(".cm-content")).toContainText("* one item");
+});
+
+const SETEXT = "Title\n=====\n\nSome text with teh typo.\n";
+
+test("renaming another file keeps the open file's waiting suggestions", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await openFile(page, SETEXT);
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("1 suggestion");
+  await page
+    .getByRole("button", { name: "File actions: Untitled", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click();
+  await page.getByRole("dialog").getByRole("textbox").fill("Other");
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "File actions: Other", exact: true }),
+  ).toBeVisible();
+  await expect(item(page)).toContainText("1 suggestion");
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("1 accepted.");
+  await expect(editor(page).locator("p")).toHaveText(
+    "Some text with the typo.",
+  );
+});
+
+test("an Auto answer that arrives after another file is opened changes nothing in a file in another form", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await openFile(page, SETEXT);
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("Proofreading");
+  await openFile(page, "Another file.\n", "Second");
+  release();
   await expect(
     page.getByRole("img", { name: "AI proofread finished" }),
   ).toHaveCount(1);
+  expect(
+    (await savedWorkspace(page)).docs.find((d: any) => d.title === "Letter")
+      .markdown,
+  ).toBe(SETEXT);
   await page.getByRole("button", { name: "Letter", exact: true }).click();
-  await expect(editor(page)).toContainText("I receive the letter.");
-  await expect(item(page)).toContainText(
-    "3 edits made while this file was closed. The text from before is in History.",
+  await expect(item(page)).toContainText(ENDED);
+  await expect(editor(page).locator("p")).toHaveText(
+    "Some text with teh typo.",
   );
-  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+});
+
+test("in a file whose two forms are the same, suggestions are shown and accepted in both views", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("2 suggestions");
+  await toSource(page);
+  await expect(item(page)).toContainText("2 suggestions");
+  await expect(page.locator(".proofread-line")).toHaveCount(1);
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("2 accepted.");
+  await expect(page.locator(".cm-content")).toHaveText("I receive the letter.");
+});
+
+test("Try again proofreads the same text in a file whose title is underlined", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await openFile(
+    page,
+    "Title\n=====\n\nFirst para.\n\nSecond para with teh typo.\n",
+  );
+  await select(page, "Second para with teh typo.");
+  model.fail(402);
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText(
+    "The OpenRouter account is out of credit.",
+  );
+  model.fail(null);
+  await item(page).getByRole("button", { name: "Try again" }).click();
+  await expect(item(page)).toContainText("1 edit made");
+  // Each time the same paragraph, read twice once it works.
+  expect(model.asked.flat().map((t) => t.slice(0, 16))).toEqual(
+    Array(model.asked.length).fill("Second para with"),
+  );
+  await expect(editor(page).locator("p").last()).toHaveText(
+    "Second para with the typo.",
+  );
 });
 
 test("when proofreading can't be loaded, the page stays and the buttons say so or wait", async ({
@@ -780,7 +1042,8 @@ test("a whole-page proofread runs in the file it was started in, even when its c
   await expect(
     page.getByRole("img", { name: "AI proofread finished" }),
   ).toHaveCount(1);
-  await expect.poll(() => model.asked).toEqual([["I recieve teh letter."]]);
+  await expect.poll(() => model.asked[0]).toEqual(["I recieve teh letter."]);
+  expect(model.asked.flat()).not.toContain("A wierd day.");
   await expect(editor(page)).toHaveText("A wierd day.");
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   await expect(editor(page)).toHaveText("I receive the letter.");
@@ -1655,7 +1918,9 @@ test("a change of spaces only shows a sign for each space, in the card and in th
 }) => {
   await fakeModel(page);
   await start(page);
-  await writeMarkdown(page, "All is  fine here.\n");
+  // Ending without a line break, as the visual editor writes it: the two
+  // forms are the same, so the proofread goes on in the source view.
+  await writeMarkdown(page, "All is  fine here.");
   await pageButton(page).click();
   await expect(card(page)).toContainText("1 of 1 suggestions");
   const only = card(page).locator("li").first();
@@ -1962,7 +2227,9 @@ test("the shortcut proofreads the selection, or else the whole page, in both vie
   await select(page, "A wierd day.");
   await page.keyboard.press(SHORTCUT);
   await expect(card(page)).toContainText("1 of 1 suggestions");
-  expect(model.asked).toEqual([["A wierd day."]]);
+  // The first of its two readings.
+  expect(model.asked[0]).toEqual(["A wierd day."]);
+  const sent = model.asked.length;
   // That text is waiting: the shortcut on it again is refused, and says why
   // beside the text. (Its paragraph, as a whole: the drawn suggestion
   // splits its words in the page.)
@@ -1976,7 +2243,7 @@ test("the shortcut proofreads the selection, or else the whole page, in both vie
   await expect(
     item(page).filter({ hasText: "waiting for your decision" }),
   ).toHaveCount(1);
-  expect(model.asked).toHaveLength(1);
+  expect(model.asked).toHaveLength(sent);
   await card(page).getByRole("button", { name: "Reject all" }).click();
   await item(page).getByRole("button", { name: "Dismiss" }).first().click();
 
@@ -1986,7 +2253,7 @@ test("the shortcut proofreads the selection, or else the whole page, in both vie
   await source.click();
   await page.keyboard.press(SHORTCUT);
   await expect(card(page)).toContainText("1 of 3 suggestions");
-  expect(model.asked.at(-1)).toEqual(["I recieve teh letter.", "A wierd day."]);
+  expect(model.asked[sent]).toEqual(["I recieve teh letter.", "A wierd day."]);
 });
 
 test("with no key the shortcut opens Settings → AI and sends nothing", async ({
@@ -2184,22 +2451,18 @@ test.describe("with a comment open beside it", () => {
     page.getByRole("button", { name: /^Show the \d+ suggestions$/ });
   const opened = (page: Page) =>
     page.locator(".comment-margin > .comment-card:not(.leaving)");
-  /** The review is folded to its tab, and the tab is clear of the open
-   *  comment card. */
-  async function folded(page: Page) {
+  const anchor = (page: Page, words: string) =>
+    page.locator(".tiptap .comment-anchor", { hasText: words });
+  /** The review is out of the way: no card and no tab; its marks stay. */
+  async function aside(page: Page) {
+    await expect(opened(page)).toHaveCount(1);
     await expect(card(page)).toHaveCount(0);
-    await expect(tab(page)).toBeInViewport();
-    await expect
-      .poll(async () => {
-        const a = (await tab(page).boundingBox())!;
-        const b = (await opened(page).boundingBox())!;
-        return a.y >= b.y + b.height || b.y >= a.y + a.height;
-      })
-      .toBe(true);
+    await expect(tab(page)).toHaveCount(0);
+    await expect.poll(() => drawn(page)).not.toHaveLength(0);
   }
 
   for (const height of [900, 420])
-    test(`a comment opened by shortcut or by click folds the review to its tab, which comes back open when the comment closes (${height}px)`, async ({
+    test(`a comment opened by shortcut, by click, or straight after another keeps the review away until it closes (${height}px)`, async ({
       page,
     }) => {
       await page.setViewportSize({ width: 1400, height });
@@ -2208,29 +2471,69 @@ test.describe("with a comment open beside it", () => {
       await writeMarkdown(page, `${lines(12)}\n`);
       await pageButton(page).click();
       await expect(card(page)).toContainText("1 of 12 suggestions");
-      // A new comment, by its shortcut.
+      // A new comment, by its shortcut; in the short window, a long one.
       const field = await newComment(page, "Line 1 has");
       await expect(field).toBeFocused();
-      await folded(page);
-      await field.fill("Noted.");
+      await aside(page);
+      await field.fill(
+        height > 500
+          ? "First."
+          : Array.from({ length: 30 }, () => "A long thought.").join(" "),
+      );
       await field.press("ControlOrMeta+Enter");
       await expect(field).toHaveCount(0);
-      // Sent, the comment's card stays open until the writer goes on in
-      // another paragraph.
-      await folded(page);
+      // Sent, its card stays open until the writer goes on elsewhere.
+      await aside(page);
       await editor(page).locator("p", { hasText: "Line 2 has" }).click();
       await expect(opened(page)).toHaveCount(0);
       await expect(card(page)).toContainText("of 12 suggestions");
-      // An existing one, by a click on its passage.
-      await page.locator(".tiptap .comment-anchor").click();
-      await expect(opened(page)).toHaveCount(1);
-      await folded(page);
+      await addComment(page, "Line 3 has", "Third.");
+      // An existing one by a click, then straight to another.
+      await anchor(page, "Line 1 has").click();
+      await aside(page);
+      await anchor(page, "Line 3 has").click();
+      await expect(
+        page.getByRole("article", { name: "Comment: Third." }),
+      ).toBeVisible();
+      await aside(page);
       await page.keyboard.press("Escape");
       await expect(opened(page)).toHaveCount(0);
       await expect(card(page)).toContainText("of 12 suggestions");
     });
 
-  test("a review the writer hid stays hidden past a comment; reopened from its tab, it shows over the comment", async ({
+  test("while a comment is open, the popover in the text still accepts and rejects, and the result waits for the comment to close", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await fakeModel(page);
+    await start(page);
+    await writeMarkdown(
+      page,
+      "I recieve teh letter.\n\nA quiet line to remark on.\n",
+    );
+    await addComment(page, "quiet line", "Noted.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await anchor(page, "quiet line").click();
+    await aside(page);
+    await going(page, "teh").hover();
+    await popover(page).getByRole("button", { name: "Accept" }).click();
+    await expect(going(page, "teh")).toHaveCount(0);
+    expect(await written(page)).toContain("I recieve the letter.");
+    await expect(opened(page)).toHaveCount(1);
+    await expect(card(page)).toHaveCount(0);
+    await going(page, "recieve").hover();
+    await popover(page).getByRole("button", { name: "Reject" }).click();
+    await expect(going(page, "recieve")).toHaveCount(0);
+    // The review is over; its result doesn't lie over the open comment.
+    await expect(opened(page)).toHaveCount(1);
+    await expect(item(page)).toHaveCount(0);
+    await editor(page).locator("p").first().click();
+    await expect(opened(page)).toHaveCount(0);
+    await expect(item(page)).toContainText("1 accepted, 1 rejected.");
+  });
+
+  test("a review the writer hid comes back hidden once a comment closes", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1400, height: 700 });
@@ -2242,25 +2545,12 @@ test.describe("with a comment open beside it", () => {
     await card(page).getByRole("button", { name: "Hide for now" }).click();
     await expect(tab(page)).toBeVisible();
     await addComment(page, "Line 1 has", "Noted.");
-    await page.locator(".tiptap .comment-anchor").click();
-    await expect(opened(page)).toHaveCount(1);
-    await folded(page);
+    await anchor(page, "Line 1 has").click();
+    await aside(page);
     await page.keyboard.press("Escape");
     await expect(opened(page)).toHaveCount(0);
     await expect(tab(page)).toBeVisible();
     await expect(card(page)).toHaveCount(0);
-    // Opened again while a comment is open: the review shows, over it.
-    await tab(page).click();
-    await expect(card(page)).toContainText("1 of 6 suggestions");
-    await page.locator(".tiptap .comment-anchor").click();
-    await expect(opened(page)).toHaveCount(1);
-    await folded(page);
-    await tab(page).click();
-    await expect(card(page)).toContainText("1 of 6 suggestions");
-    await expect(opened(page)).toHaveCount(1);
-    await page.keyboard.press("Escape");
-    await expect(opened(page)).toHaveCount(0);
-    await expect(card(page)).toContainText("1 of 6 suggestions");
   });
 });
 
@@ -2318,7 +2608,9 @@ test.describe("with suggestions the visual editor can't make", () => {
   }) => {
     await fakeModel(page);
     await start(page);
-    await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.\n`);
+    // Written as the visual editor writes it, so the source view goes on
+    // with the same proofread.
+    await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.`);
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 4 suggestions");
     await expect(card(page)).toContainText(
@@ -2493,7 +2785,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
-    // Opened, it folds the review to its tab while the writer deletes it.
+    // Opened, it keeps the review away while the writer deletes it.
     await page.locator(".tiptap .comment-anchor").click();
     const note = page.getByRole("article", { name: "Comment: Noted." });
     await note
@@ -2658,11 +2950,12 @@ test("a proofread reloaded midway asks only the parts not yet answered, shows it
     await page.keyboard.insertText(paragraph);
   }
   await saved(page, LONG.join("\n\n"));
-  // Alpha is answered; Beta and Gamma are still out when the page goes.
+  // Alpha is answered, in both its readings; Beta and Gamma are still out
+  // when the page goes.
   model.never((blocks) => !blocks[0].startsWith("Alpha"));
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 of 3 parts");
-  expect(model.asked.length).toBe(3);
+  await expect.poll(() => model.asked.length).toBe(4);
   await expect
     .poll(async () => (await kept(page)).map((r) => [r.kind, r.done]))
     .toEqual([["running", [0]]]);
@@ -2678,15 +2971,21 @@ test("a proofread reloaded midway asks only the parts not yet answered, shows it
   await expect(
     page.getByRole("img", { name: "AI proofread in progress" }),
   ).toHaveCount(1);
-  await expect.poll(() => model.asked.length).toBe(5);
-  // Only the two parts not answered, once each.
-  expect(model.asked.slice(3).map((blocks) => blocks[0].slice(0, 5))).toEqual([
-    "Beta ",
-    "Gamma",
-  ]);
+  await expect.poll(() => model.asked.length).toBe(6);
+  // Only the two parts not answered, their first readings.
+  expect(
+    model.asked
+      .slice(4)
+      .map((blocks) => blocks[0].slice(0, 5))
+      .sort(),
+  ).toEqual(["Beta ", "Gamma"]);
   release();
   await expect(card(page)).toContainText("1 of 3 suggestions");
-  expect(model.asked.length).toBe(5);
+  // And their second readings; Alpha is never asked again.
+  expect(model.asked.length).toBe(8);
+  expect(
+    model.asked.slice(4).filter((blocks) => blocks[0].startsWith("Alpha")),
+  ).toEqual([]);
   await expect.poll(() => shown(page)).toBe(3);
 });
 
@@ -2732,7 +3031,8 @@ test("text changed in another tab while suggestions waited: only the suggestions
   await expect(item(page)).toContainText(
     "2 rejected. 1 suggestion went away because the text changed.",
   );
-  expect(model.asked.length).toBe(1);
+  // The proofread's two readings, nothing after the reload.
+  expect(model.asked.length).toBe(2);
 });
 
 test("two tabs: a proofread running in one never runs in the other, which takes it up once the first is gone", async ({
@@ -2796,7 +3096,11 @@ test("two tabs: a proofread running in one never runs in the other, which takes 
   await expect(other.locator(".proofread-review")).toContainText(
     "1 of 2 suggestions",
   );
-  expect(otherModel.asked).toEqual([["I recieve teh letter."]]);
+  // Its two readings: the second with the first one's fixes made.
+  expect(otherModel.asked).toEqual([
+    ["I recieve teh letter."],
+    ["I receive the letter."],
+  ]);
 });
 
 test("a reload right after Accept all shows the edits made or the suggestions waiting, never both", async ({
@@ -3015,4 +3319,28 @@ test.describe("kept across a reload, with suggestions the visual editor can't ma
       "Please **bold me** now",
     );
   });
+});
+
+test("a proofread a change of view ended leaves nothing kept, and nothing comes back after a reload", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await importFile(page);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("1 of 3 suggestions");
+  await expect.poll(async () => (await kept(page)).length).toBe(1);
+  // The file isn't in Faden's own form yet: the source view ends it.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(item(page)).toContainText(
+    "The proofread ended because the view changed.",
+  );
+  // Neither the proofread nor its ending note is kept.
+  await expect.poll(() => kept(page)).toEqual([]);
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Letter");
+  await expect(item(page)).toHaveCount(0);
+  await expect(card(page)).toHaveCount(0);
 });

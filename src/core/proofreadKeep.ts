@@ -37,16 +37,18 @@ type Base = {
   markdown: string;
   whole: boolean;
   range: TextRange;
-  /** When `markdown` is the visual editor's writing of a file kept in
-   *  another form (opened from elsewhere, not yet edited): the stored
-   *  text's fingerprint. While the file's text still has it, nothing
-   *  changed, and `markdown` is what the editor writes of it again. */
-  writtenFrom?: string;
 };
+
+/** Which text a proofread followed: the visual editor's writing of the
+ *  file, or the stored text (the source view, or the file closed). The
+ *  two differ for a file from elsewhere not yet rewritten; a record is
+ *  never carried from one to the other. */
+export type KeptForm = "editor" | "stored";
 
 /** A proofread whose suggestions wait for the writer. */
 export type KeptReady = Base & {
   kind: "ready";
+  form: KeptForm;
   suggestions: (ProofreadEdit & { id: string })[];
   count: number;
   stale: number;
@@ -58,6 +60,11 @@ export type KeptReady = Base & {
 /** A proofread still running: `markdown` is the text it asks about. */
 export type KeptRunning = Base & {
   kind: "running";
+  form: KeptForm;
+  /** The most requests it may make, as allowed when it started (6 a
+   *  piece in a record kept before pieces were read twice, which has
+   *  none). */
+  most: number;
   pieces: number;
   /** The pieces done, answered or failed, by their place in the list. */
   done: number[];
@@ -121,15 +128,18 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
     typeof docId !== "string" ||
     typeof savedAt !== "number" ||
     !(now - savedAt < KEPT_DAYS * 24 * 60 * 60 * 1000) ||
-    typeof whole !== "boolean" ||
-    !(raw.writtenFrom === undefined || typeof raw.writtenFrom === "string")
+    typeof whole !== "boolean"
   )
     return null;
   if (raw.kind === "notice")
     return isCount(raw.length) && isRange(range, raw.length)
       ? (raw as KeptNotice)
       : null;
-  if (typeof markdown !== "string" || !isRange(range, markdown.length))
+  if (
+    typeof markdown !== "string" ||
+    !isRange(range, markdown.length) ||
+    (raw.form !== "editor" && raw.form !== "stored")
+  )
     return null;
   if (raw.kind === "ready") {
     const { suggestions, count, stale, failed } = raw;
@@ -152,7 +162,11 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
   }
   if (raw.kind === "running") {
     const { pieces, done, edits, failures, answered, requests, resumes } = raw;
+    // Kept before a piece was read twice, it was allowed 6 requests a
+    // piece: never more after a reload.
+    if (raw.most === undefined && isCount(pieces)) raw.most = pieces * 6;
     if (
+      !isCount(raw.most) ||
       !isCount(pieces) ||
       !Array.isArray(done) ||
       !done.every((i) => isCount(i) && i < pieces) ||

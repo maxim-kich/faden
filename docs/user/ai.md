@@ -70,6 +70,13 @@ A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
 it. Its text from before is in History.
 
+In a file that isn't in Faden's own form yet, such as one just opened from
+elsewhere, switching between the visual editor and the Markdown source ends
+its proofreads and drops their suggestions, and nothing more is made; a note
+says so, with **Proofread again**. Opening another file does the same to a
+proofread from the visual editor, and so does the file becoming one that only
+the Markdown source can show.
+
 ## After a reload
 
 Reloading the page, or closing Faden and opening it again, keeps your
@@ -92,6 +99,10 @@ proofreads:
 - **Notes** about finished proofreads come back until you dismiss them.
   Undo in a note doesn't survive a reload; the note then says the text
   from before is in History.
+- In a file that isn't in Faden's own form yet, a proofread comes back
+  only if the file opens in the same view as before (the visual editor
+  or the Markdown source); in the other view it is gone, as switching
+  views would have ended it.
 
 With Faden open in two tabs, each proofread belongs to the tab it runs
 or waits in, and the other tab doesn't show it. Once that tab is closed,
@@ -126,9 +137,8 @@ export stay as you wrote them until you accept.
 - **Hide for now** (–) folds the card to a small tab that says how many
   suggestions wait; the marks stay in the text. Click the tab to open the
   card again. Reloading Faden drops the suggestions, as before.
-- **Beside a comment**: while a comment is open next to your text, the
-  card folds to its tab, and comes back as you left it once the comment
-  closes. Click the tab to open the card over the comment.
+- **Beside a comment**: while a comment is open, the review steps aside
+  and returns when you close the comment.
 - **When the visual editor can't make some**: where Faden can't be sure
   of a suggestion's place in the visual editor (a stray `*` makes the
   paragraph read differently, say), it isn't drawn in the text and its
