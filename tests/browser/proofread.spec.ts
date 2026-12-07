@@ -2372,3 +2372,96 @@ test("deleting a file deletes what was kept of its proofreads", async ({
   ).toHaveCount(0);
   await expect.poll(() => kept(page)).toEqual([]);
 });
+
+test("after a reload, a review none of whose suggestions can be made in the visual editor says so again, with Accept all off", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nThe teh day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect
+    .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
+    .toEqual([3]);
+  await page.reload();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(card(page)).toContainText(
+    "None of these can be made in this view.",
+  );
+  const acceptAll = card(page).getByRole("button", { name: "Accept all" });
+  await expect(acceptAll).toHaveAttribute("aria-disabled", "true");
+  await expect(
+    card(page).getByRole("button", { name: "Open in Markdown source" }),
+  ).toHaveClass(/primary/);
+  // In the source view they can be made, and are.
+  await card(page)
+    .getByRole("button", { name: "Open in Markdown source" })
+    .click();
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("3 accepted.");
+});
+
+test("a note comes back at its place only while the file is as long as it was; otherwise beside the whole file", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("All is well in this first line.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("I recieve teh letter.");
+  await select(page, "I recieve teh letter.");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("2 edits made");
+  await saved(page, "All is well in this first line.\n\nI receive the letter.");
+  await expect
+    .poll(async () => (await kept(page)).map((r) => r.kind))
+    .toEqual(["notice"]);
+  const line = page.locator(".proofread-line.notice");
+  const height = () => line.evaluate((l) => l.getBoundingClientRect().height);
+
+  // The same length: beside its own paragraph only.
+  await page.reload();
+  await expect(item(page)).toContainText("2 edits made");
+  await expect(line).toHaveCount(1);
+  const own = await height();
+  const paragraph = await page
+    .locator(".tiptap p")
+    .nth(1)
+    .evaluate((p) => p.getBoundingClientRect().height);
+  expect(own).toBeLessThan(paragraph * 1.5);
+
+  // As if the file had been changed while closed: its length differs, so
+  // where its text went can't be told, and it is beside the whole file.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("faden-proofreads");
+        open.onsuccess = () => {
+          const tx = open.result.transaction("proofreads", "readwrite");
+          const store = tx.objectStore("proofreads");
+          const all = store.getAll();
+          const keys = store.getAllKeys();
+          tx.oncomplete = () => {
+            const t2 = open.result.transaction("proofreads", "readwrite");
+            const s2 = t2.objectStore("proofreads");
+            all.result.forEach((r: any, i: number) =>
+              s2.put({ ...r, length: r.length + 1 }, keys.result[i]),
+            );
+            t2.oncomplete = () => {
+              open.result.close();
+              resolve();
+            };
+            t2.onerror = () => reject(t2.error);
+          };
+        };
+        open.onerror = () => reject(open.error);
+      }),
+  );
+  await page.reload();
+  await expect(item(page)).toContainText("2 edits made");
+  await expect.poll(height).toBeGreaterThan(own * 1.5);
+});

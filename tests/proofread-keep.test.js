@@ -694,6 +694,8 @@ test("an unchanged reload brings back every suggestion, also those that take cha
     ["Hello,", "Hello"],
     ["great!!", "great!"],
     ["things::", "things:"],
+    ["text, ,", "text,"],
+    ["pm.", "pm"],
   ];
   const md = pairs
     .map(([wrong]) => `It is ${wrong} So it goes on here.`)
@@ -724,7 +726,7 @@ test("an unchanged reload brings back every suggestion, also those that take cha
   });
   await settle();
   const count = proofreads.suggestions("doc").length;
-  assert.equal(count, 4);
+  assert.equal(count, pairs.length);
   const after = engine(memoryStore());
   await after.proofreads.restore(
     K.readKept(store.map.get(job.id), Date.now()),
@@ -732,8 +734,51 @@ test("an unchanged reload brings back every suggestion, also those that take cha
     env(provider),
   );
   const restored = after.events.find((e) => e.type === "restored");
-  assert.equal(restored.count, 4);
+  assert.equal(restored.count, pairs.length);
   assert.equal(restored.dropped, 0);
+
+  // Those that add, once made while the page was closed, don't come back.
+  for (const [before, original, replacement, now] of [
+    ["Say ab here.", "ab", "ab ab", "Say ab ab here."],
+    ["Say Hello world.", "Hello", "Hello,", "Say Hello, world."],
+  ]) {
+    const from = before.indexOf(original);
+    const record = {
+      v: K.KEPT_VERSION,
+      kind: "ready",
+      id: `made-${original}`,
+      docId: "made",
+      savedAt: Date.now(),
+      markdown: before,
+      whole: true,
+      range: { from: 0, to: before.length },
+      suggestions: [
+        {
+          id: "s",
+          from,
+          to: from + original.length,
+          original,
+          replacement,
+          kind: "punctuation",
+          reason: "Test.",
+          syntax: false,
+        },
+      ],
+      count: 1,
+      stale: 0,
+      failed: null,
+      extra: null,
+    };
+    const made = engine(memoryStore());
+    await made.proofreads.restore(
+      K.readKept(record, Date.now()),
+      now,
+      env(provider),
+    );
+    const back = made.events.find((e) => e.type === "restored");
+    assert.equal(back.count, 0, replacement);
+    assert.equal(back.dropped, 1, replacement);
+  }
 });
 
 test("a kept proofread doesn't come back over one the writer started on the same text since", async () => {
@@ -766,4 +811,60 @@ test("a kept proofread doesn't come back over one the writer started on the same
   await settle();
   assert.equal(store.map.has(job.id), false, "its record is let go");
   after.proofreads.cancel(started.job.id);
+});
+
+test("a grammar suggestion is kept and comes back like any other", async () => {
+  const md = "She go to school.\n\nOne teh cat.";
+  const store = memoryStore();
+  const { proofreads } = engine(store);
+  const { provider } = fakeProvider((blocks) => ({
+    edits: blocks.flatMap((b) =>
+      b.text.includes("She go")
+        ? [
+            {
+              block: b.n,
+              original: "go",
+              replacement: "goes",
+              context: "She go to",
+              kind: "grammar",
+              reason: "The verb agrees with “she”.",
+            },
+          ]
+        : fixTeh([b]).edits.map((e) => ({ ...e, block: b.n })),
+    ),
+  }));
+  const { job } = proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  const record = K.readKept(store.map.get(job.id), Date.now());
+  assert.deepEqual(
+    record.suggestions.map((s) => s.kind),
+    ["grammar", "spelling"],
+  );
+  const after = engine(memoryStore());
+  await after.proofreads.restore(record, md, env(provider));
+  assert.deepEqual(
+    after.proofreads.suggestions("doc").map((s) => [s.kind, s.replacement]),
+    [
+      ["grammar", "goes"],
+      ["spelling", "the"],
+    ],
+  );
+  // A kind this version doesn't know: the record isn't used.
+  assert.equal(
+    K.readKept(
+      {
+        ...store.map.get(job.id),
+        suggestions: [{ ...record.suggestions[0], kind: "style" }],
+      },
+      Date.now(),
+    ),
+    null,
+  );
 });
