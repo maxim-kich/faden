@@ -10,11 +10,13 @@ import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
 
-export type ProofreadKind = "spelling" | "typo" | "punctuation" | "formatting";
+export type ProofreadKind =
+  "spelling" | "typo" | "punctuation" | "grammar" | "formatting";
 export const PROOFREAD_KINDS: readonly ProofreadKind[] = [
   "spelling",
   "typo",
   "punctuation",
+  "grammar",
   "formatting",
 ];
 
@@ -278,11 +280,12 @@ Report only these mistakes:
 - spelling: a misspelled word, or a missing capital letter the language requires.
 - typo: a slip of the keyboard, such as a doubled, missing or swapped letter, or a doubled word ("the the").
 - punctuation: a missing, wrong or doubled punctuation mark, a missing or wrong space around one, or a doubled space between words.
+- grammar: a plain grammar slip, in any language: a missing or doubled article or small word, a verb that doesn't agree with its subject, a wrong case or ending. Leave alone what could be deliberate.
 - formatting: a Markdown slip, such as unbalanced emphasis markers (**word*) or a heading without a space after its #.
 
 Never:
 - rewrite, rephrase, reorder or shorten anything, or change the meaning, tone, style or word choice;
-- change grammar that is a matter of style, regional spellings used consistently, names, made-up words or deliberate informal writing;
+- change grammar that is a matter of style or could be read as deliberate, regional spellings used consistently, names, made-up words or deliberate informal writing;
 - translate: correct each passage in the language it is written in, by that language's rules;
 - touch code, text in backticks, link or image addresses, HTML, or Markdown syntax that is not a slip;
 - touch line breaks or the spaces or backslash at the end of a line: they are deliberate, never mistakes.
@@ -292,10 +295,10 @@ For each mistake give:
 - original: the exact text to replace, copied character for character from the block: the shortest stretch that holds the whole mistake, at least one whole word. Include every wrong character, such as the space before a misplaced comma. For a missing mark, the word before it.
 - replacement: what replaces original. Change only the mistake; everything else in original stays as it is.
 - context: original with a few words before and after it, copied exactly from the block, so it can be found.
-- kind: spelling, typo, punctuation or formatting.
+- kind: spelling, typo, punctuation, grammar or formatting. A missing article is grammar, not spelling.
 - reason: why, in at most eight plain words, in English.
 
-One mistake per item. If a block has no mistakes, report nothing for it. If there are no mistakes at all, return an empty list.`;
+Headings are blocks like any other: check them and go on to the next block. Read every block to the end before you answer, and report the mistakes of all of them. One mistake per item. Never report text that is already correct: a block without mistakes gets no item. If there are no mistakes at all, return an empty list.`;
 
 export const PROOFREAD_SCHEMA: AiSchema = {
   name: "proofread",
@@ -332,11 +335,14 @@ export const PROOFREAD_SCHEMA: AiSchema = {
 };
 
 /** What is sent for one piece: JSON, so no text can end the list early
- *  and pass for something said outside it. */
+ *  and pass for something said outside it; laid out over lines, which
+ *  keeps the model from stopping after a heading with nothing to fix. */
 export function proofreadMessage(blocks: readonly ProofreadBlock[]) {
-  return JSON.stringify({
-    blocks: blocks.map((b, i) => ({ n: i + 1, text: b.text })),
-  });
+  return JSON.stringify(
+    { blocks: blocks.map((b, i) => ({ n: i + 1, text: b.text })) },
+    null,
+    1,
+  );
 }
 
 /** Room for the reply: plenty for a page full of mistakes, and for a

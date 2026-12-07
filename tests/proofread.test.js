@@ -70,6 +70,7 @@ test("the prompt says the text is data, keeps its language and stays small", () 
     "spelling",
     "typo",
     "punctuation",
+    "grammar",
     "formatting",
   ]);
 });
@@ -189,6 +190,21 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["问提", "问题"],
     ],
     japanese: [["また", "ました"]],
+    grammarEnglish: [
+      ["CEO", "the CEO"],
+      ["want", "wants"],
+      ["small", "a small"],
+      ["were", "was"],
+    ],
+    grammarRussian: [
+      ["хотят", "хочет"],
+      ["прочитали", "прочитал"],
+      ["погода", "погоде"],
+    ],
+    grammarRussian2: [
+      ["работа", "работе"],
+      ["ходит", "ходят"],
+    ],
     clean: [],
   };
   for (const [name, pairs] of Object.entries(expected)) {
@@ -1827,4 +1843,51 @@ test("every kind of space at a line's end or before a table cell's end is kept, 
   assert.deepEqual(P.protectedRanges("a" + " ".repeat(50000) + "\nb"), [
     { from: 1, to: 50001 },
   ]);
+});
+
+test("plain grammar slips are their own kind, and deliberate style stays", async () => {
+  assert.ok(P.PROOFREAD_KINDS.includes("grammar"));
+  assert.match(
+    P.PROOFREAD_SYSTEM,
+    /- grammar: a plain grammar slip, in any language/,
+  );
+  assert.match(
+    P.PROOFREAD_SYSTEM,
+    /A missing article is grammar, not spelling/,
+  );
+  for (const [name, kept] of [
+    [
+      "grammarEnglish",
+      ["Gonna wait", "Me and my team", "And then? Nothing. Silence."],
+    ],
+    [
+      "grammarRussian",
+      ["Поживём — увидим", "Я и моя команда", "А потом? Ничего. Тишина."],
+    ],
+  ]) {
+    const { provider } = fakeProvider(() => answers[name]);
+    const md = samples[name];
+    const { edits } = await P.proofread(provider, md);
+    assert.ok(edits.length >= 2, name);
+    assert.ok(
+      edits.every((e) => e.kind === "grammar"),
+      name,
+    );
+    const after = applyEdits(md, edits);
+    for (const phrase of kept)
+      assert.ok(after.includes(phrase), `${name}: ${phrase}`);
+  }
+  // A document that starts with a heading that has nothing to fix: the
+  // prompt tells the model to go on, and the message has one block per
+  // line, which kept the model from stopping there.
+  assert.match(P.PROOFREAD_SYSTEM, /Headings are blocks like any other/);
+  const message = P.proofreadMessage([
+    { from: 0, to: 9, text: "# Monday" },
+    { from: 10, to: 20, text: "She want." },
+  ]);
+  assert.ok(message.split("\n").length > 4);
+  assert.deepEqual(
+    JSON.parse(message).blocks.map((b) => b.n),
+    [1, 2],
+  );
 });
