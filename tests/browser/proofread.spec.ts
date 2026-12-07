@@ -3045,7 +3045,7 @@ test("a proofread reloaded midway asks only the parts not yet answered, shows it
   await expect.poll(() => shown(page)).toBe(3);
 });
 
-test("text changed in another tab while suggestions waited: only the suggestions whose words changed go", async ({
+test("text changed in another tab while suggestions waited: none of them comes back", async ({
   page,
   context,
 }) => {
@@ -3079,14 +3079,11 @@ test("text changed in another tab while suggestions waited: only the suggestions
 
   await page.reload();
   await expect(editor(page)).toContainText("A weird day.");
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  await expect(going(page, "recieve")).toBeVisible();
-  await expect(going(page, "teh")).toBeVisible();
-  await expect(going(page, "wierd")).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Reject all" }).click();
-  await expect(item(page)).toContainText(
-    "2 rejected. 1 suggestion went away because the text changed.",
-  );
+  // The text isn't the one they were kept for: they are gone, and so is
+  // what was kept of them.
+  await expect.poll(() => kept(page)).toEqual([]);
+  await expect(card(page)).toHaveCount(0);
+  expect(await shown(page)).toBe(0);
   // The proofread's two readings, nothing after the reload.
   expect(model.asked.length).toBe(2);
 });

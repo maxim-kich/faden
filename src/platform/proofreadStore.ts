@@ -22,6 +22,7 @@ export const PROOFREADS_STORE = "proofreads";
 
 /** What the store needs of a database. */
 export type KeptRecords = {
+  get(id: string): Promise<unknown>;
   set(id: string, value: unknown): Promise<void>;
   del(id: string): Promise<void>;
   count(): Promise<number>;
@@ -128,6 +129,20 @@ export function keptStore(
      * so no tab can be sure it is the only one.
      */
     hold: (id: string) => inOrder(id, () => take(id)),
+    /**
+     * Takes the record's lock (`hold`) and, unless another tab has it,
+     * reads the record as stored at that moment: what a tab brings back is
+     * decided from this alone, never from what it read before it held the
+     * lock (the tab that had it may have removed it, or sent more
+     * requests, meanwhile). `record` is undefined when it is gone.
+     */
+    claim: (id: string) =>
+      inOrder(id, async () => {
+        const owned = await take(id);
+        if (owned === "taken") return { owned } as const;
+        const record: unknown = await records.get(id).catch(() => undefined);
+        return { owned, record };
+      }),
     /** Everything kept, as stored: read with readKept. Nothing if the
      *  database can't be read. */
     async all(): Promise<[string, unknown][]> {
@@ -163,6 +178,7 @@ const done = <T>(request: IDBRequest<T> | IDBTransaction) =>
     }
   });
 const idb: KeptRecords = {
+  get: (id) => use("readonly", (s) => done(s.get(id))),
   set: (id, value) =>
     use("readwrite", (s) => {
       s.put(value, id);
@@ -200,5 +216,6 @@ const device = keptStore(
 );
 export const proofreadStore = device.store;
 export const hold = device.hold;
+export const claimKept = device.claim;
 export const keptProofreads = device.all;
 export const discardKept = device.discard;

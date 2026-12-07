@@ -44,8 +44,8 @@ import {
 import { uid } from "../id";
 import { aiProvider, aiState } from "../platform/ai";
 import {
+  claimKept,
   discardKept,
-  hold,
   keptProofreads,
   proofreadStore,
 } from "../platform/proofreadStore";
@@ -330,36 +330,34 @@ let restoring = false;
  * whose document is gone, is discarded; the writer isn't told.
  */
 async function restoreKept() {
-  const now = Date.now();
   const unusable: string[] = [];
-  const taken: KeptRecord[] = [];
-  for (const [key, raw] of await keptProofreads()) {
-    const record = readKept(raw, now);
-    if (!record || record.id !== key) {
-      unusable.push(key);
-      continue;
-    }
-    if (!host?.docs().some((d) => d.id === record.docId)) {
-      // A record that another tab holds may be of a file this tab hasn't
-      // loaded yet; it stays.
-      if ((await hold(record.id)) !== "taken") unusable.push(key);
-      continue;
-    }
-    const owned = await hold(record.id);
-    if (owned === "taken") taken.push(record);
-    else bringBack(record, owned);
-  }
-  void discardKept(unusable);
+  const taken: string[] = [];
+  /** Takes a record's lock and brings back what it holds at that moment;
+   *  what was read before holding it is never used. */
+  const claimOne = async (id: string) => {
+    const claimed = await claimKept(id);
+    if (claimed.owned === "taken") return false;
+    if (claimed.record === undefined) return true;
+    const record = readKept(claimed.record, Date.now());
+    if (!record || record.id !== id) unusable.push(id);
+    else if (!host?.docs().some((d) => d.id === record.docId))
+      unusable.push(id);
+    else bringBack(record, claimed.owned);
+    return true;
+  };
+  // Only the keys: each record is read again once its lock is held. One
+  // another tab holds stays that tab's.
+  for (const [key] of await keptProofreads())
+    if (!(await claimOne(key))) taken.push(key);
+  void discardKept(unusable.splice(0));
   sync();
   notify();
   // Right after a reload, the page before may not have let its holds go
   // yet: asked once more, a moment later.
   if (!taken.length) return;
   await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
-  for (const record of taken) {
-    const owned = await hold(record.id);
-    if (owned !== "taken") bringBack(record, owned);
-  }
+  for (const id of taken) await claimOne(id);
+  void discardKept(unusable);
   sync();
   notify();
 }
@@ -379,14 +377,11 @@ function bringBack(record: KeptRecord, owned: "held" | "none") {
 }
 
 /**
- * Brings back the kept records whose file's text is sure now, by the rule
- * proofreads follow a change of view by (`follow`): a record comes back
- * onto the text in the form it was made in (the editor's writing, or the
- * stored text), carried over any change since with the engine's own
- * checks. In the other form it comes back only onto the same text (up to
- * the line breaks and spaces at its very end, `sameText`); a file from
- * elsewhere shown in the other form drops it, as a change of view would
- * end it.
+ * Brings back the kept records whose file's text is sure now (the open
+ * file's editor is made), and only onto the very text each was kept for,
+ * up to the line breaks and spaces at its very end (`sameText`, as for a
+ * change of view). Any other text drops it: a file changed meanwhile, or
+ * from elsewhere and shown in the other form.
  */
 function bringWaiting() {
   for (const w of [...waitingKept]) {
@@ -402,7 +397,8 @@ function bringWaiting() {
       restoreNotice(record, now.text);
       continue;
     }
-    if (record.form !== now.form && !sameText(record.markdown, now.text)) {
+    // Only onto the very text it was kept for; the engine checks again.
+    if (!sameText(record.markdown, now.text)) {
       void discardKept([record.id]);
       continue;
     }
