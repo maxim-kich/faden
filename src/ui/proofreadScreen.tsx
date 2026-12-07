@@ -14,7 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { History, RotateCcw, Settings, Undo2, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   createProofreads,
   REFUSAL_TEXT,
@@ -52,7 +52,7 @@ import {
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
-import { ProofreadIcon } from "./ProofreadButtons";
+import { createLucideIcon } from "lucide-react";
 import "./proofread.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
@@ -629,7 +629,9 @@ export function startProofread({
   whole,
   docId,
 }: {
-  whole: boolean;
+  /** Left out (the shortcut): the selection if there is one, else the
+   *  whole page. */
+  whole?: boolean;
   /** The file the button was used in. This code may arrive after the
    *  writer has switched to another file: then a whole page is still that
    *  file's, and a selection, which is gone, starts nothing. */
@@ -649,22 +651,59 @@ export function startProofread({
   const range = whole
     ? null
     : selectionOf(view?.docId === doc.id ? view : null, doc.markdown);
-  if (!whole && !range) return;
+  if (whole === false && !range) return;
   begin(doc.id, doc.markdown, range);
 }
 
-/** The shortcut: the selection, or else the whole open page, with the
- *  buttons' rules (no key opens Settings → AI; a refusal is said beside
- *  the text). */
-export function startProofreadFromKeys() {
-  if (!host) return;
-  if (!aiState().key) {
-    host.openAiSettings();
-    return;
-  }
-  const doc = host.docs().find((d) => d.id === host!.openId());
-  if (!doc) return;
-  begin(doc.id, doc.markdown, selectionOf(host.view(), doc.markdown));
+/** Proofreading's icon while a proofread runs: the wavy mark draws in,
+ *  then the tick (proofread.css). The still one is ProofreadButtons.tsx's
+ *  ProofreadIcon. */
+export const RunningIcon = createLucideIcon("proofread-running", [
+  ["path", { d: "M3 5.5h18", key: "l" }],
+  [
+    "path",
+    {
+      d: "M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0",
+      pathLength: "1",
+      className: "proofread-wave",
+      key: "w",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "m14 15.5 2.75 2.75 5-5.5",
+      pathLength: "1",
+      className: "proofread-tick",
+      key: "t",
+    },
+  ],
+]);
+
+/** A file's mark in the file panel: a moving icon while a proofread runs
+ *  in it, a dot when one ended while it wasn't open. */
+export function TreeMark({ docId }: { docId: string }) {
+  if (running(docId))
+    return (
+      <span
+        className="tree-proofread running"
+        role="img"
+        aria-label="AI proofread in progress"
+        title="AI proofread in progress"
+      >
+        <RunningIcon size={13} />
+      </span>
+    );
+  if (finished(docId))
+    return (
+      <span
+        className="tree-proofread finished"
+        role="img"
+        aria-label="AI proofread finished"
+        title="AI proofread finished"
+      />
+    );
+  return null;
 }
 
 /** Whether a proofread runs in the document (the file panel). */
@@ -969,6 +1008,8 @@ export function ProofreadLayer({
       const origin = el.getBoundingClientRect().top;
       const viewTop = scroller.getBoundingClientRect().top - origin + 12;
       let below = -Infinity;
+      // How tall a card may be: the view, less room above and below it.
+      el.style.setProperty("--proofread-view", `${scroller.clientHeight}px`);
       // The bottom of the view for a review card at the text's edge: above
       // the floating formatting bar, where that covers the text. Looked up
       // only when such a card is placed.
@@ -991,8 +1032,12 @@ export function ProofreadLayer({
         const bottom = p ? p.bottom : 0;
         // At the text's edge a card goes below its text, not over it; a
         // review there stays at the bottom of the view while its text is.
+        // A review card is kept in view once its text is reached, however
+        // far the page scrolls, with its list scrolling inside it.
         const wanted = places.wide
-          ? Math.max(top, Math.min(viewTop, bottom - height))
+          ? item.classList.contains("review")
+            ? Math.max(top, viewTop)
+            : Math.max(top, Math.min(viewTop, bottom - height))
           : item.classList.contains("round")
             ? Math.max(top, Math.min(viewTop, bottom - height))
             : item.classList.contains("review")
@@ -1084,9 +1129,9 @@ function Item({
 }) {
   const { job, notice } = entry;
   if (job?.status === "running") {
-    const progress =
-      job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : "";
-    const text = `AI proofread in progress${progress}`;
+    const text = `Proofreading${
+      job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : ""
+    }`;
     // At the text's edge there is room only for its icon, until tapped.
     if (compact && !opened)
       return (
@@ -1098,14 +1143,22 @@ function Item({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => open(true)}
           >
-            <ProofreadIcon size={16} running className="proofread-spin" />
+            <RunningIcon size={16} className="proofread-spin" />
           </button>
         </div>
       );
     return (
       <div ref={ref} className="proofread-item running" role="status">
-        <ProofreadIcon size={14} running className="proofread-spin" />
-        <span className="proofread-text">{text}</span>
+        <span className="proofread-text">
+          <RunningIcon size={14} className="proofread-spin" />
+          <span>Proofreading</span>
+          {job.pieces > 1 && (
+            <small>
+              {job.piecesDone} of {job.pieces}
+              <span className="sr-only"> parts</span>
+            </small>
+          )}
+        </span>
         <ItemButton
           label="Cancel proofread"
           onClick={thenWriting(() => {
@@ -1115,6 +1168,18 @@ function Item({
         >
           <X size={14} />
         </ItemButton>
+        <span
+          className={cn("proofread-bar", job.pieces <= 1 && "waiting")}
+          aria-hidden
+        >
+          <span
+            style={
+              job.pieces > 1
+                ? { width: `${(100 * job.piecesDone) / job.pieces}%` }
+                : undefined
+            }
+          />
+        </span>
       </div>
     );
   }
@@ -1132,60 +1197,54 @@ function Item({
       role={notice.kind === "failed" ? "alert" : "status"}
     >
       <span className="proofread-text">
-        {text}
-        {(notice.kind === "applied" || notice.kind === "clean") &&
-          notice.message && <small>{notice.message}</small>}
-      </span>
-      <div className="proofread-actions">
+        {text}{" "}
         {canUndo && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => undo(notice))}
           >
-            <Undo2 size={13} aria-hidden />
             Undo
           </button>
         )}
         {notice.count > 0 && !canUndo && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onClick={() => host?.openHistory()}
           >
-            <History size={13} aria-hidden />
             History
           </button>
         )}
         {notice.action === "again" && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => retry(notice))}
           >
-            <RotateCcw size={13} aria-hidden />
             Try again
           </button>
         )}
         {notice.action === "settings" && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onClick={() => host?.openAiSettings()}
           >
-            <Settings size={13} aria-hidden />
             Settings → AI
           </button>
         )}
-        <ItemButton
-          label="Dismiss"
-          onClick={thenWriting(() => dismiss(notice.id))}
-        >
-          <X size={14} />
-        </ItemButton>
-      </div>
+        {(notice.kind === "applied" || notice.kind === "clean") &&
+          notice.message && <small>{notice.message}</small>}
+      </span>
+      <ItemButton
+        label="Dismiss"
+        onClick={thenWriting(() => dismiss(notice.id))}
+      >
+        <X size={14} />
+      </ItemButton>
     </div>
   );
 }

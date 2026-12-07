@@ -91,18 +91,13 @@ export function loadProofreading(): Promise<Screen> {
 /** Whether the last try to load the rest failed. */
 export const loadFailed = () => failed;
 
-/** Starts a proofread of the selection or the whole open page. A failed
- *  load is said by the button (loadFailed), never thrown away. */
-export const startProofreading = (whole: boolean, docId?: string) =>
+/** Starts a proofread of the selection or the whole open page; with
+ *  `whole` left out (the shortcut), the selection if there is one, else
+ *  the page. A failed load is said by the button (loadFailed), never
+ *  thrown away. */
+export const startProofreading = (whole?: boolean, docId?: string) =>
   void loadProofreading().then(
     (screen) => screen.startProofread({ whole, docId }),
-    () => {},
-  );
-/** The shortcut: proofreads the selection, or else the whole open page,
- *  as the buttons would. */
-export const proofreadFromKeys = () =>
-  void loadProofreading().then(
-    (screen) => screen.startProofreadFromKeys(),
     () => {},
   );
 /** Fetches the rest before the click, so the proofread starts at once. */

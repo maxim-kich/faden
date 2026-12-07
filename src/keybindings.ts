@@ -133,7 +133,7 @@ export const COMMANDS: CommandInfo[] = [
     id: "proofread",
     label: "Proofread",
     group: "Writing",
-    description: "The selected text, or else the whole page, with AI.",
+    description: "The selection, or else the page.",
     // Free in browsers and in the editor on a Mac, Windows and Linux;
     // ⌘⇧P opens a private window in Firefox, ⌘P prints.
     defaults: same("mod+alt+p"),

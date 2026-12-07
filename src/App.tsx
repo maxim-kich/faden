@@ -154,8 +154,8 @@ import { FileTree } from "./ui/FileTree";
 import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
-  proofreadFromKeys,
   setProofreadHost,
+  startProofreading,
   useProofreadingLoaded,
   type ProofreadView,
 } from "./ui/proofreadHub";
@@ -1573,7 +1573,7 @@ export default function App() {
       else if (command === "replaceAll") actions.current.openProjectReplace();
       else if (command === "find") actions.current.openFind();
       else if (command === "focusMode") setFocus((v) => !v);
-      else if (command === "proofread") proofreadFromKeys();
+      else if (command === "proofread") startProofreading();
     };
     window.addEventListener("keydown", before, true);
     document.addEventListener("keydown", handler);

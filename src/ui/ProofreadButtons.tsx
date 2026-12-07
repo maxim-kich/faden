@@ -11,47 +11,21 @@ import {
   useOnline,
   useProofreading,
 } from "./proofreadHub";
+import { createLucideIcon } from "lucide-react";
 import { Tool } from "./Tool";
 
-/** Proofreading's icon: a line of text, a wavy slip mark and a tick. While
- *  a proofread runs (`running`), the mark draws in, then the tick
- *  (proofread.css). Drawn on the app's 24-unit grid. */
-export function ProofreadIcon({
-  size,
-  running,
-  className,
-}: {
-  size: number;
-  running?: boolean;
-  className?: string;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-      className={running ? `proofread-running ${className ?? ""}` : className}
-    >
-      <path d="M3 5.5h18" />
-      <path
-        className="proofread-wave"
-        pathLength={1}
-        d="M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0"
-      />
-      <path
-        className="proofread-tick"
-        pathLength={1}
-        d="m14 15.5 2.75 2.75 5-5.5"
-      />
-    </svg>
-  );
-}
+/** Proofreading's icon: a line of text, a wavy slip mark and a tick,
+ *  drawn on the app's 24-unit grid. Its moving form, for a proofread that
+ *  runs, is proofreadScreen.tsx's RunningIcon. */
+export const ProofreadIcon = createLucideIcon("proofread", [
+  [
+    "path",
+    {
+      d: "M3 5.5h18M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0M14 15.5l2.75 2.75 5-5.5",
+      key: "p",
+    },
+  ],
+]);
 import { useShortcutLabel, withShortcut } from "../useKeybindings";
 
 /**
@@ -90,37 +64,16 @@ export function ProofreadTool({
         if (!reason) start(true, docId);
       }}
     >
-      <ProofreadIcon size={16} />
+      <ProofreadIcon size={16} aria-hidden />
     </Tool>
   );
 }
 
-/** A file's mark in the file panel: a moving icon while a proofread runs
- *  in it, a dot when one ended while it wasn't open. */
+/** A file's mark in the file panel, drawn by the proofreading screen once
+ *  it is loaded (there is nothing to mark before). */
 export function ProofreadMark({ docId }: { docId: string }) {
   const screen = useProofreading();
-  if (!screen) return null;
-  if (screen.running(docId))
-    return (
-      <span
-        className="tree-proofread running"
-        role="img"
-        aria-label="AI proofread in progress"
-        title="AI proofread in progress"
-      >
-        <ProofreadIcon size={13} running />
-      </span>
-    );
-  if (screen.finished(docId))
-    return (
-      <span
-        className="tree-proofread finished"
-        role="img"
-        aria-label="AI proofread finished"
-        title="AI proofread finished"
-      />
-    );
-  return null;
+  return screen ? <screen.TreeMark docId={docId} /> : null;
 }
 
 type Selection = typeof import("./ProofreadSelection").default;

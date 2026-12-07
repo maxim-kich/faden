@@ -155,7 +155,7 @@ export default function ProofreadSelection({
             start(false, docId);
           }}
         >
-          <ProofreadIcon size={at.phone ? 18 : 15} />
+          <ProofreadIcon size={at.phone ? 18 : 15} aria-hidden />
         </button>
       )}
     </>

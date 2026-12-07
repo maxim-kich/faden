@@ -7,7 +7,7 @@
 // accepted suggestion that is undone doesn't come back: its text is the
 // writer's again. Loaded with the proofreading screen.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronUp, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Minus, X } from "lucide-react";
 import type { ProofreadJob, Suggestion } from "../core/proofreadJobs";
 import {
   addNotice,
@@ -19,6 +19,7 @@ import {
   proofreads,
   type ProofreadNotice,
 } from "./proofreadScreen";
+import { ProofreadIcon } from "./ProofreadButtons";
 import {
   blockElement,
   editorMap,
@@ -31,6 +32,7 @@ import {
   diffCount,
   hideDiff,
   INVISIBLE,
+  partsOf,
   showDiff,
   withSigns,
   type DiffMark,
@@ -64,6 +66,8 @@ type Review = {
   problem: string;
   /** What to say about the last decision, if anything. */
   note: string;
+  /** Folded to a tab for now; the marks stay in the text. */
+  hidden: boolean;
 };
 const reviews = new Map<string, Review>();
 const idsOf = (job: { docId: string; id: string }) =>
@@ -90,11 +94,22 @@ const reviewOf = (job: ProofreadJob, stale = 0) => {
       kept: false,
       problem: "",
       note: "",
+      hidden: false,
     };
     reviews.set(job.id, r);
   }
   return r;
 };
+
+/** Folds a review to its tab, or opens it again. */
+function hide(job: ProofreadJob) {
+  reviewOf(job).hidden = true;
+  notify();
+}
+function show(job: ProofreadJob) {
+  reviewOf(job).hidden = false;
+  notify();
+}
 
 /** A proofread's suggestions arrived in Approve mode: its review starts,
  *  counting those already left out because the text changed. */
@@ -590,38 +605,61 @@ function Why({ list }: { list: readonly Suggestion[] }) {
   );
 }
 
-/** `original → replacement`, as the card lists it. */
-function Change({ s: suggestion }: { s: Suggestion }) {
-  if (spacesOnly(suggestion))
-    return (
-      <>
-        <span aria-hidden>
-          <del className="space">{withSigns(suggestion.original)}</del>
-          {" → "}
-          <ins className="space">{withSigns(suggestion.replacement)}</ins>
-        </span>
-        <span className="sr-only">{spacesInWords(suggestion)}</span>
-      </>
-    );
-  const s = asRead(suggestion);
+/** A kind's name, and its class for the coloured dot. */
+const kindOf = (s: Suggestion) => ({
+  word: KIND[s.kind] ?? s.kind,
+  dot: `k-${s.kind}`,
+});
+
+/** Text for the card: a drawn sign for each space, a written one for each
+ *  other character you can't see. */
+function signed(text: string) {
+  return [...text].map((c, i) =>
+    c === " " ? (
+      <span key={i} className="proofread-sp" role="img" aria-label="space" />
+    ) : /[\s\u200b-\u200d\u2060\ufeff]/.test(c) ? (
+      withSigns(c)
+    ) : (
+      c
+    ),
+  );
+}
+
+/** The suggestion as only its changed letters, as the text shows it. The
+ *  whole change in words is beside it for screen readers. */
+function Letters({ s }: { s: Suggestion }) {
+  const read = spacesOnly(s)
+    ? { original: s.original, replacement: s.replacement, syntax: false }
+    : asRead(s);
+  const parts = partsOf(read.original, read.replacement);
   return (
     <>
-      {s.original ? <del>{s.original}</del> : null}
-      <span aria-hidden> → </span>
-      <span className="sr-only"> to </span>
-      {s.replacement.trim() ? (
-        <ins>{s.replacement}</ins>
-      ) : (
-        <ins className="blank">{s.replacement ? "space" : "nothing"}</ins>
-      )}
+      <span className={cn("proofread-word", read.syntax && "mono")} aria-hidden>
+        {parts.map((p, i) =>
+          p.kind === "same" ? (
+            <span key={i}>{p.text}</span>
+          ) : p.kind === "del" ? (
+            <del key={i}>{signed(p.text)}</del>
+          ) : (
+            <ins key={i}>{signed(p.text)}</ins>
+          ),
+        )}
+      </span>
+      <span className="sr-only">{said(s)}</span>
     </>
   );
 }
 
+/** A suggestion that waits: the change's place in the visual editor. */
+const blockedOf = (s: Suggestion) => placing.get(s.id)?.made === false;
+
 /**
- * The card beside a ready proofread's text in Approve mode: where the
- * review is ("3 of 7"), previous and next, each suggestion with Accept and
- * Reject, and Accept all and Reject all.
+ * The card beside a ready proofread's text in Approve mode, kept in view
+ * while the page scrolls: where the review is ("3 of 7"), previous and
+ * next, and Hide. Each suggestion is a row of its changed letters and a
+ * dot for its kind; the current one opens with its kind in words, its
+ * reason, and Accept and Reject. Accept all and Reject all stay at the
+ * foot. Hidden, it folds to a tab that says how many wait.
  */
 export function ReviewCard({
   job,
@@ -637,22 +675,18 @@ export function ReviewCard({
   const at = current ? list.indexOf(current) : -1;
   const r = reviews.get(job.id);
   const part = partFailure(job.id);
-  // Those Accept can't make in this view. Several are said once, above the
-  // list, with the way to the view that makes them; one among many on its
-  // own line.
-  const blocked = list.filter((s) => placing.get(s.id)?.made === false);
+  const blocked = list.filter(blockedOf);
   // The explanation open: one suggestion's, or all of them ("all").
   const [why, setWhy] = useState<string | null>(null);
   const none = list.length > 0 && blocked.length === list.length;
-  const together = none || blocked.length > 1;
   const stale = r?.readyStale ?? 0;
   const step = (delta: number) => {
     if (!list.length) return;
     walkTo(job, list[(at + delta + list.length) % list.length]);
   };
 
-  // The entry the text points at, or the current one, stays in view in
-  // the list.
+  // The row the text points at, or the current one, stays in view in the
+  // list.
   const shownId =
     (hovered && list.some((s) => s.id === hovered) && hovered) || current?.id;
   useEffect(() => {
@@ -667,7 +701,41 @@ export function ReviewCard({
     if (top < ul.scrollTop) ul.scrollTop = top;
     else if (top + li.offsetHeight > ul.scrollTop + ul.clientHeight)
       ul.scrollTop = top + li.offsetHeight - ul.clientHeight;
-  }, [shownId, list.length]);
+  }, [shownId, list.length, r?.hidden]);
+
+  if (r?.hidden)
+    return (
+      <div
+        ref={(el) => {
+          card.current = el;
+          itemRef(el);
+        }}
+        className="proofread-item review folded"
+        data-job={job.id}
+      >
+        <button
+          type="button"
+          className="proofread-tab"
+          aria-label={`Show the ${plural(list.length, "suggestion", "suggestions")}`}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const had = card.current?.contains(document.activeElement);
+            show(job);
+            if (had)
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>(
+                    `.proofread-review[data-job="${job.id}"]`,
+                  )
+                  ?.focus(),
+              );
+          }}
+        >
+          <ProofreadIcon size={14} />
+          <span>{plural(list.length, "suggestion", "suggestions")}</span>
+        </button>
+      </div>
+    );
 
   return (
     <div
@@ -682,103 +750,89 @@ export function ReviewCard({
       tabIndex={-1}
     >
       <div className="proofread-review-head">
-        <span className="proofread-text" aria-live="polite">
-          Suggestion {at + 1} of {list.length}
+        <span className="proofread-review-count" aria-live="polite">
+          {at + 1} of {list.length}
+          <span className="sr-only"> suggestions</span>
         </span>
         <Act
           label="Previous suggestion"
           className="proofread-icon"
           onClick={() => step(-1)}
         >
-          <ChevronUp size={15} />
+          <ChevronLeft size={15} />
         </Act>
         <Act
           label="Next suggestion"
           className="proofread-icon"
           onClick={() => step(1)}
         >
-          <ChevronDown size={15} />
+          <ChevronRight size={15} />
+        </Act>
+        <span className="proofread-review-sep" aria-hidden />
+        <Act
+          label="Hide for now"
+          className="proofread-icon"
+          onClick={() => {
+            const had = card.current?.contains(document.activeElement);
+            hide(job);
+            if (had)
+              requestAnimationFrame(() =>
+                document
+                  .querySelector<HTMLElement>(
+                    `.proofread-item.folded[data-job="${job.id}"] button`,
+                  )
+                  ?.focus(),
+              );
+          }}
+        >
+          <Minus size={15} />
         </Act>
       </div>
-      {together && (
-        <div className="proofread-review-blocked" role="note">
-          <span>
-            {none
-              ? list.length === 1
-                ? "This one can’t be made in this view."
-                : "None of these can be made in this view."
-              : `${blocked.length} of ${list.length} can’t be made in this view.`}
-          </span>
-          <Act
-            className={cn("proofread-action", none && "primary")}
-            onClick={openSourceView}
-          >
-            Open in Markdown source
-          </Act>
-          <WhyButton
-            open={why === "all"}
-            toggle={() => setWhy(why === "all" ? null : "all")}
-          />
+      {(part ||
+        stale > 0 ||
+        r?.problem ||
+        r?.note ||
+        (sourceFailed && shown?.view.kind === "source")) && (
+        <div className="proofread-review-notes">
+          {part && <small className="proofread-review-note">{part}</small>}
+          {stale > 0 && (
+            <small className="proofread-review-note">
+              {plural(stale, "suggestion was", "suggestions were")} left out
+              because the text changed while the proofread ran.
+            </small>
+          )}
+          {sourceFailed && shown?.view.kind === "source" && (
+            <small className="proofread-review-note">
+              The suggestions can’t be shown in the text here. They are all in
+              the list below.
+            </small>
+          )}
+          {r?.problem && (
+            <small className="proofread-review-note problem" role="alert">
+              {r.problem}
+            </small>
+          )}
+          {r?.note && (
+            <small className="proofread-review-note" role="status">
+              {r.note}
+            </small>
+          )}
         </div>
-      )}
-      {together && why === "all" && <Why list={blocked} />}
-      <div className="proofread-actions">
-        <Act
-          decides
-          className={cn("proofread-action", !none && "primary")}
-          unavailable={
-            none
-              ? "Nothing here can be made in this view. Open the Markdown source to accept them there."
-              : undefined
-          }
-          onClick={() => {
-            keepFocus(card.current, "none", () => acceptAll(job));
-          }}
-        >
-          Accept all
-        </Act>
-        <Act
-          decides
-          className="proofread-action"
-          onClick={() => {
-            keepFocus(card.current, "none", () => rejectAll(job));
-          }}
-        >
-          Reject all
-        </Act>
-      </div>
-      {part && <small className="proofread-review-note">{part}</small>}
-      {stale > 0 && (
-        <small className="proofread-review-note">
-          {stale === 1 ? "1 suggestion was" : `${stale} suggestions were`} left
-          out because the text changed while the proofread ran.
-        </small>
-      )}
-      {sourceFailed && shown?.view.kind === "source" && (
-        <small className="proofread-review-note">
-          The suggestions can’t be shown in the text here. They are all in the
-          list below.
-        </small>
-      )}
-      {r?.problem && (
-        <small className="proofread-review-note problem" role="alert">
-          {r.problem}
-        </small>
-      )}
-      {r?.note && (
-        <small className="proofread-review-note" role="status">
-          {r.note}
-        </small>
       )}
       <ul ref={listRef} className="proofread-review-list">
         {list.map((s) => {
           const isCurrent = s.id === current?.id;
+          const kind = kindOf(s);
+          const stuck = blockedOf(s);
+          const p = placing.get(s.id);
           return (
             <li
               key={s.id}
               data-id={s.id}
               className={cn(
+                "proofread-row",
                 isCurrent && "current",
+                stuck && "blk",
                 (hovered === s.id || caret === s.id) && "marked",
               )}
               onPointerEnter={() => set("pointed", s.id)}
@@ -786,70 +840,168 @@ export function ReviewCard({
               onFocus={() => set("pointed", s.id)}
               onBlur={() => set("pointed", null)}
             >
-              <Act
-                className="proofread-review-change"
-                onClick={() => walkTo(job, s)}
-              >
-                <Change s={s} />
-                <small className="proofread-review-kind">
-                  {" "}
-                  {KIND[s.kind] ?? s.kind}
-                </small>
-              </Act>
-              <Act
-                label={`Accept: ${said(s)}${
-                  placing.get(s.id)?.made === false
-                    ? " (can’t be made in this view)"
-                    : ""
-                }`}
-                act="accept"
-                decides
-                className="proofread-icon accept"
-                onClick={() => {
-                  keepFocus(card.current, "accept", () => accept(s));
-                }}
-              >
-                <Check size={14} />
-              </Act>
-              <Act
-                label={`Reject: ${said(s)}`}
-                act="reject"
-                decides
-                className="proofread-icon"
-                onClick={() => {
-                  keepFocus(card.current, "reject", () => reject(s));
-                }}
-              >
-                <X size={14} />
-              </Act>
-              {isCurrent && (
-                <small className="proofread-review-why">
-                  {spacesOnly(s) && "Only spaces change. "}
-                  {s.reason}
-                </small>
+              {isCurrent ? (
+                <>
+                  <span className="proofread-kindline">
+                    <span className={cn("proofread-dot", kind.dot)} />
+                    {kind.word}
+                  </span>
+                  <Act
+                    label={`${kind.word}: ${said(s)}${
+                      stuck ? " (can’t be made in this view)" : ""
+                    }`}
+                    className="proofread-row-main"
+                    onClick={() => walkTo(job, s)}
+                  >
+                    <Letters s={s} />
+                  </Act>
+                  <span className="proofread-review-why">
+                    {spacesOnly(s) && "Only spaces change. "}
+                    {s.reason}
+                  </span>
+                  {stuck && (
+                    <span className="proofread-srcnote">
+                      Only in the Markdown source
+                      <span className="sr-only">: {BLOCKED_TIP}</span>{" "}
+                      <WhyButton
+                        open={why === s.id}
+                        toggle={() => setWhy(why === s.id ? null : s.id)}
+                      />
+                    </span>
+                  )}
+                  {p && !stuck && (
+                    <span className="proofread-review-why">
+                      {placingText(p)}
+                    </span>
+                  )}
+                  {why === s.id && <Why list={[s]} />}
+                  <div className="proofread-decide">
+                    <Act
+                      label={`Accept: ${said(s)}${
+                        stuck ? " (can’t be made in this view)" : ""
+                      }`}
+                      act="accept"
+                      decides
+                      unavailable={stuck ? BLOCKED_TIP : undefined}
+                      className="proofread-action primary"
+                      onClick={() => {
+                        keepFocus(card.current, "accept", () => accept(s));
+                      }}
+                    >
+                      <Check size={13} aria-hidden />
+                      Accept
+                    </Act>
+                    <Act
+                      label={`Reject: ${said(s)}`}
+                      act="reject"
+                      decides
+                      className="proofread-action"
+                      onClick={() => {
+                        keepFocus(card.current, "reject", () => reject(s));
+                      }}
+                    >
+                      <X size={13} aria-hidden />
+                      Reject
+                    </Act>
+                  </div>
+                </>
+              ) : (
+                <Act
+                  label={`${kind.word}: ${said(s)}${
+                    stuck ? " (can’t be made in this view)" : ""
+                  }`}
+                  className="proofread-row-main"
+                  onClick={() => walkTo(job, s)}
+                >
+                  <span
+                    className={cn("proofread-dot", kind.dot)}
+                    title={kind.word}
+                  />
+                  <Letters s={s} />
+                  <ChevronRight
+                    size={14}
+                    className="proofread-go"
+                    aria-hidden
+                  />
+                </Act>
               )}
-              {placing.get(s.id) &&
-                (together && !placing.get(s.id)!.made ? (
-                  <small className="proofread-review-flag" title={BLOCKED_TIP}>
-                    source view only
-                    <span className="sr-only">: {BLOCKED_TIP}</span>
-                  </small>
-                ) : (
-                  <small className="proofread-review-why">
-                    {placingText(placing.get(s.id)!)}
-                  </small>
-                ))}
-              {placing.get(s.id)?.made === false && (
-                <WhyButton
-                  open={why === s.id}
-                  toggle={() => setWhy(why === s.id ? null : s.id)}
-                />
-              )}
-              {why === s.id && <Why list={[s]} />}
             </li>
           );
         })}
       </ul>
+      {why === "all" && <Why list={blocked} />}
+      <div className="proofread-review-foot">
+        {blocked.length > 0 && !none && (
+          <div className="proofread-review-fnote">
+            <span>
+              {blocked.length} can only be made in the Markdown source.
+            </span>
+            <button
+              type="button"
+              className="proofread-link"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={openSourceView}
+            >
+              Open
+            </button>
+            <WhyButton
+              open={why === "all"}
+              toggle={() => setWhy(why === "all" ? null : "all")}
+            />
+          </div>
+        )}
+        {none ? (
+          <>
+            <div className="proofread-review-fnote">
+              <span>
+                {list.length === 1
+                  ? "This one can’t be made in this view."
+                  : "None of these can be made in this view."}
+              </span>
+              <WhyButton
+                open={why === "all"}
+                toggle={() => setWhy(why === "all" ? null : "all")}
+              />
+            </div>
+            <Act
+              className="proofread-action primary wide"
+              onClick={openSourceView}
+            >
+              Open in Markdown source
+            </Act>
+            <Act
+              decides
+              className="proofread-action quiet wide"
+              onClick={() => {
+                keepFocus(card.current, "none", () => rejectAll(job));
+              }}
+            >
+              Reject all
+            </Act>
+          </>
+        ) : (
+          <div className="proofread-review-frow">
+            <Act
+              decides
+              className="proofread-action"
+              onClick={() => {
+                keepFocus(card.current, "none", () => acceptAll(job));
+              }}
+            >
+              Accept all
+            </Act>
+            <Act
+              decides
+              className="proofread-action"
+              onClick={() => {
+                keepFocus(card.current, "none", () => rejectAll(job));
+              }}
+            >
+              Reject all
+            </Act>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -885,33 +1037,21 @@ function marksOf(
       (pointed === s.id || hovered === s.id) && "pointed",
     );
   const mark = (s: Suggestion, from: number, to: number): DiffMark => {
-    const base = {
+    const read =
+      view.kind === "source"
+        ? { original: s.original, replacement: s.replacement, syntax: s.syntax }
+        : asRead(s);
+    const shown =
+      view.kind === "source"
+        ? markdown.slice(from, to)
+        : view.editor.state.doc.textBetween(from, to, "\n", "￼");
+    return {
       id: s.id,
       from,
       to,
-      ...(view.kind === "source"
-        ? { replacement: s.replacement, syntax: s.syntax }
-        : asRead(s)),
+      ...read,
       state: stateOf(s),
-    };
-    if (!spacesOnly(s)) return base;
-    // Only the spaces that change are marked, each with a sign.
-    const { start, end } = sharedEnds(s.original, s.replacement);
-    const cut = { from: from + start, to: to - end };
-    const read =
-      view.kind === "source"
-        ? markdown.slice(s.from + start, s.to - end)
-        : view.editor.state.doc.textBetween(cut.from, cut.to, "\n", "￼");
-    if (
-      cut.to < cut.from ||
-      read !== s.original.slice(start, s.original.length - end)
-    )
-      return { ...base, space: true, replacement: s.replacement };
-    return {
-      ...base,
-      ...cut,
-      space: true,
-      replacement: s.replacement.slice(start, s.replacement.length - end),
+      exact: shown === read.original,
     };
   };
   if (view.kind === "source")
