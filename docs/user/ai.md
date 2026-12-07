@@ -167,11 +167,12 @@ fit and are dropped; the card says how many.
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
-- While a proofread runs, its suggestions wait, or its note is shown, this
-  device also keeps the suggested corrections with the words they replace,
-  and a copy of the file's text as it was proofread, so Faden can tell
-  whether it changed. They aren't part of your writing, backups, exports
-  or History, and the key is never kept with them. They go when you
-  decide the suggestions, dismiss the note, cancel the proofread or
-  delete the file, and otherwise after 30 days in which Faden didn't open
-  them.
+- While a proofread runs or its suggestions wait, this device also keeps
+  the suggested corrections with the words they replace, and a copy of
+  the file's text as it was proofread, so Faden can tell whether it
+  changed. They go when you decide the suggestions, cancel the proofread
+  or delete the file, and otherwise after 30 days in which Faden didn't
+  open them. A note about a finished proofread keeps only what it says
+  and where it is, until you dismiss it, and at most 30 days. None of
+  this is part of your writing, backups, exports or History, and the key
+  is never kept with it.

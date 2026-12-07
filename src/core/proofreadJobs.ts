@@ -136,6 +136,34 @@ export type ProofreadEvent =
 export const STOPPED_TEXT =
   "Proofreading stopped when Faden was reloaded, and couldn’t go on.";
 export const CHANGED_TEXT = "The text changed while proofreading was stopped.";
+/** Why a proofread stopped when its count of requests couldn't be kept. */
+export const UNCOUNTED_TEXT =
+  "Proofreading stopped because Faden couldn’t save its progress on this device.";
+/** How long a write to the store may take before it counts as failed. */
+export const KEEP_WAIT_MS = 5000;
+
+/**
+ * Whether a kept suggestion can't be trusted after the page was closed:
+ * a change reached it or borders it (what changed while closed is
+ * unknown, so even "," typed right after "Hello" may be the suggestion
+ * already made), or the text at its place already reads as its
+ * replacement.
+ */
+function changedNear(
+  changes: readonly TextChange[],
+  s: TextRange & { original: string; replacement: string },
+  markdown: string,
+  placed: TextRange,
+) {
+  if (changes.some((c) => c.from <= s.to && c.to >= s.from)) return true;
+  const r = s.replacement;
+  return (
+    r !== s.original &&
+    r.length > 0 &&
+    (markdown.startsWith(r, placed.from) ||
+      markdown.slice(0, placed.to).endsWith(r))
+  );
+}
 
 /** Some parts of a proofread failed; the others' suggestions stand. */
 export type PartFailure = { parts: number; message: string };
@@ -177,6 +205,13 @@ type Running = {
   answered: number;
   requests: number;
   resumes: number;
+  /** Whether its record is kept: unknown until the first write before a
+   *  request answers; "unkept" when this device can't keep it at all. */
+  kept: "unknown" | "kept" | "unkept";
+  /** A count of requests couldn't be kept: no more are sent. */
+  uncounted: boolean;
+  /** What changed while the page was closed, after a reload. */
+  closed: TextChange[];
 };
 
 export type Proofreads = ReturnType<typeof createProofreads>;
@@ -193,6 +228,7 @@ export function createProofreads({
   store,
   extra = () => null,
   now = Date.now,
+  keepWait = KEEP_WAIT_MS,
 }: {
   edits?: () => AiEdits;
   run?: typeof proofreadText;
@@ -202,6 +238,8 @@ export function createProofreads({
   /** What the screen keeps with a ready proofread. */
   extra?: (jobId: string) => unknown;
   now?: () => number;
+  /** How long a write to `store` may take before it counts as failed. */
+  keepWait?: number;
 } = {}) {
   const docs = new Map<string, Doc>();
   const running = new Map<string, Running>();
@@ -279,13 +317,20 @@ export function createProofreads({
 
   /** Writes a job's record now. A store that fails is let be: the
    *  proofread goes on in memory. */
-  function put(job: ProofreadJob, doc: Doc) {
+  function put(job: ProofreadJob, doc: Doc): Promise<boolean> {
     if (!store) return Promise.resolve(false);
     kept.set(job.id, { docId: job.docId, sign: signOf(job, doc) });
-    return store.put(job.id, recordOf(job, doc)).then(
-      () => true,
-      () => false,
-    );
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      store.put(job.id, recordOf(job, doc)).then(
+        () => true,
+        () => false,
+      ),
+      // A store that never answers counts as one that failed.
+      new Promise<boolean>((resolve) => {
+        timer = setTimeout(() => resolve(false), keepWait);
+      }),
+    ]).finally(() => clearTimeout(timer));
   }
 
   /** Brings the document's records in line with its jobs. */
@@ -293,6 +338,7 @@ export function createProofreads({
     if (!store) return;
     const doc = docs.get(docId);
     for (const job of doc?.jobs.values() ?? []) {
+      if (running.get(job.id)?.kept === "unkept") continue;
       if (kept.get(job.id)?.sign !== signOf(job, doc!)) void put(job, doc!);
     }
     for (const [id, k] of kept)
@@ -395,6 +441,9 @@ export function createProofreads({
       answered: 0,
       requests: 0,
       resumes: 0,
+      kept: "unknown",
+      uncounted: false,
+      closed: [],
     };
     running.set(job.id, state);
     emit({ type: "started", job });
@@ -425,9 +474,35 @@ export function createProofreads({
       // again and again can't make more than one proofread's worth.
       beforeRequest: async (made: number) => {
         state.requests = made;
+        if (state.uncounted) throw new AiError("other", UNCOUNTED_TEXT);
         const now = doc()?.jobs.get(job.id);
-        if (store && now && running.get(job.id) === state)
-          await put(now, doc()!);
+        if (
+          !store ||
+          !now ||
+          running.get(job.id) !== state ||
+          state.kept === "unkept"
+        )
+          return;
+        const saved = await put(now, doc()!);
+        // Another request's write may have settled it meanwhile.
+        if (running.get(job.id)?.kept === "unkept") return;
+        if (saved) {
+          state.kept = "kept";
+          return;
+        }
+        // Nothing of it was ever kept (no storage here, as in a private
+        // window): it runs as it would without a store, and nothing of it
+        // can go on after a reload. A write that comes late is removed.
+        if (state.kept === "unknown") {
+          state.kept = "unkept";
+          kept.delete(job.id);
+          void store.remove(job.id).catch(() => {});
+          return;
+        }
+        // Kept before, but this count isn't: a reload could send more than
+        // the most, so nothing more is sent.
+        state.uncounted = true;
+        throw new AiError("other", UNCOUNTED_TEXT);
       },
     }).then(
       (result) => finish(job.id, result),
@@ -489,6 +564,8 @@ export function createProofreads({
         !range ||
         doc.markdown.slice(range.from, range.to) !== edit.original ||
         edgesOf(doc.markdown, range) !== edgesOf(state.asked, edit) ||
+        (state.closed.length &&
+          changedNear(state.closed, edit, doc.markdown, range)) ||
         !inside(range, job.range) ||
         isProtected(range, protect) ||
         waiting.some((s) => overlaps(s, range!))
@@ -708,6 +785,7 @@ export function createProofreads({
           !placed ||
           markdown.slice(placed.from, placed.to) !== s.original ||
           edgesOf(markdown, placed) !== edgesOf(record.markdown, s) ||
+          changedNear(changes, s, markdown, placed) ||
           !inside(placed, range) ||
           isProtected(placed, protect) ||
           [...taken, ...found].some((t) => overlaps(t, placed))
@@ -768,6 +846,9 @@ export function createProofreads({
       answered: record.answered,
       requests: record.requests,
       resumes: record.resumes,
+      kept: "kept",
+      uncounted: false,
+      closed: changes,
     };
     doc.jobs.set(job.id, job);
     running.set(job.id, state);

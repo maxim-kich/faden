@@ -8,7 +8,11 @@
 // first to read it back after a reload. Another tab leaves it alone, so
 // a proofread never goes on in two tabs, and suggestions decided in one
 // tab are never shown in another.
-import { createStore } from "idb-keyval";
+//
+// Order: everything done to one record (taking its lock, writing it,
+// removing it, letting the lock go) runs in one chain, in the order it was
+// asked for. A write asked for before a removal never lands after it.
+import { createStore, type UseStore } from "idb-keyval";
 import type { KeptRecord, ProofreadStore } from "../core/proofreadKeep";
 import { PROOFREADS_KEPT_KEY } from "./proofreadKept";
 
@@ -16,10 +20,136 @@ import { PROOFREADS_KEPT_KEY } from "./proofreadKept";
 export const PROOFREADS_DATABASE = "faden-proofreads";
 export const PROOFREADS_STORE = "proofreads";
 
-const db = createStore(PROOFREADS_DATABASE, PROOFREADS_STORE);
+/** What the store needs of a database. */
+export type KeptRecords = {
+  set(id: string, value: unknown): Promise<void>;
+  del(id: string): Promise<void>;
+  count(): Promise<number>;
+  entries(): Promise<[string, unknown][]>;
+};
 
-// Only idb-keyval's createStore, which the app loads at start anyway: its
-// other helpers would join the code every start loads.
+/** What the store needs of Web Locks. */
+export type KeptLocks = Pick<LockManager, "request">;
+
+export type HoldResult = "held" | "taken" | "none";
+
+/**
+ * The store over `records`, with `locks` (none: this browser has no Web
+ * Locks) and `flag`, which marks whether anything may be kept.
+ */
+export function keptStore(
+  records: KeptRecords,
+  locks: KeptLocks | undefined,
+  flag: (on: boolean) => void,
+) {
+  /** Locks this tab holds, each with how to let it go. */
+  const held = new Map<string, () => void>();
+  /** Each record's chain: the last thing asked of it. */
+  const chains = new Map<string, Promise<unknown>>();
+  /** Runs `step` after everything asked of record `id` before it. */
+  function inOrder<T>(id: string, step: () => Promise<T>): Promise<T> {
+    const result = (chains.get(id) ?? Promise.resolve()).then(step, step);
+    const tail = result.catch(() => {});
+    chains.set(id, tail);
+    void tail.then(() => {
+      if (chains.get(id) === tail) chains.delete(id);
+    });
+    return result;
+  }
+
+  /** Takes the lock now, in the chain. */
+  function take(id: string): Promise<HoldResult> {
+    if (held.has(id)) return Promise.resolve("held");
+    if (!locks) return Promise.resolve("none");
+    return new Promise((resolve) => {
+      locks
+        .request(`faden-proofread-${id}`, { ifAvailable: true }, (lock) => {
+          if (!lock) return resolve("taken");
+          // Held until the record goes, or the tab closes.
+          return new Promise<void>((release) => {
+            held.set(id, release);
+            resolve("held");
+          });
+        })
+        .catch(() => resolve("none"));
+    });
+  }
+  function release(id: string) {
+    held.get(id)?.();
+    held.delete(id);
+  }
+
+  /** Writes started in this tab, and those under way: the flag stays
+   *  while any is, or when one started while the store was counted. */
+  let writes = 0;
+  let writing = 0;
+  async function settle() {
+    const before = writes;
+    if (!writing && !(await records.count()) && !writing && writes === before)
+      flag(false);
+  }
+
+  const store: ProofreadStore = {
+    put(id: string, record: KeptRecord) {
+      writes++;
+      writing++;
+      flag(true);
+      return inOrder(id, async () => {
+        try {
+          // Another tab's: never written over.
+          if ((await take(id)) === "taken") return;
+          await records.set(id, record);
+          // Again, in case another tab cleared it while this one wrote.
+          flag(true);
+        } finally {
+          writing--;
+        }
+      });
+    },
+    remove(id: string) {
+      return inOrder(id, async () => {
+        try {
+          await records.del(id);
+        } finally {
+          release(id);
+        }
+        await settle();
+      });
+    },
+  };
+
+  return {
+    store,
+    /**
+     * Takes the record's lock if no tab has it. "held": this tab has it
+     * now; "taken": another tab does; "none": this browser has no locks,
+     * so no tab can be sure it is the only one.
+     */
+    hold: (id: string) => inOrder(id, () => take(id)),
+    /** Everything kept, as stored: read with readKept. Nothing if the
+     *  database can't be read. */
+    async all(): Promise<[string, unknown][]> {
+      try {
+        return await records.entries();
+      } catch {
+        return [];
+      }
+    },
+    /** Removes records that can't be used, or whose document is gone.
+     *  Best effort: tried again at the next start. */
+    discard: (ids: readonly string[]) =>
+      Promise.all(ids.map((id) => store.remove(id).catch(() => {}))).then(
+        () => {},
+      ),
+  };
+}
+
+// The device's: IndexedDB through idb-keyval's createStore only, which the
+// app loads at start anyway (its other helpers would join the code every
+// start loads), opened when first used.
+let db: UseStore | null = null;
+const use: UseStore = (mode, callback) =>
+  (db ??= createStore(PROOFREADS_DATABASE, PROOFREADS_STORE))(mode, callback);
 const done = <T>(request: IDBRequest<T> | IDBTransaction) =>
   new Promise<T>((resolve, reject) => {
     if (request instanceof IDBTransaction) {
@@ -30,67 +160,27 @@ const done = <T>(request: IDBRequest<T> | IDBTransaction) =>
       request.onerror = () => reject(request.error);
     }
   });
-const set = (id: string, value: unknown) =>
-  db("readwrite", (s) => {
-    s.put(value, id);
-    return done(s.transaction);
-  });
-const del = (id: string) =>
-  db("readwrite", (s) => {
-    s.delete(id);
-    return done(s.transaction);
-  });
-const count = () => db("readonly", (s) => done(s.count()));
-async function entries(): Promise<[string, unknown][]> {
-  return db("readonly", async (s) => {
-    const [ids, values] = await Promise.all([
-      done(s.getAllKeys()),
-      done(s.getAll()),
-    ]);
-    return ids.map((id, i): [string, unknown] => [String(id), values[i]]);
-  });
-}
-
-/** Locks this tab holds, each with how to let it go. */
-const held = new Map<string, () => void>();
-
-/**
- * Takes the record's lock if no tab has it. "held": this tab has it now;
- * "taken": another tab does; "none": this browser has no locks, so no tab
- * can be sure it is the only one.
- */
-export function hold(id: string): Promise<"held" | "taken" | "none"> {
-  if (held.has(id)) return Promise.resolve("held");
-  const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
-  if (!locks) return Promise.resolve("none");
-  // One request at a time per record: a second would find this tab's own.
-  let asking = asked.get(id);
-  if (!asking) {
-    asking = new Promise((resolve) => {
-      locks
-        .request(`faden-proofread-${id}`, { ifAvailable: true }, (lock) => {
-          asked.delete(id);
-          if (!lock) return resolve("taken");
-          resolve("held");
-          // Held until the record goes, or the tab closes.
-          return new Promise<void>((release) => held.set(id, release));
-        })
-        .catch(() => {
-          asked.delete(id);
-          resolve("none");
-        });
-    });
-    asked.set(id, asking);
-  }
-  return asking;
-}
-/** Requests for a lock not yet answered. */
-const asked = new Map<string, Promise<"held" | "taken" | "none">>();
-
-function release(id: string) {
-  held.get(id)?.();
-  held.delete(id);
-}
+const idb: KeptRecords = {
+  set: (id, value) =>
+    use("readwrite", (s) => {
+      s.put(value, id);
+      return done(s.transaction);
+    }),
+  del: (id) =>
+    use("readwrite", (s) => {
+      s.delete(id);
+      return done(s.transaction);
+    }),
+  count: () => use("readonly", (s) => done(s.count())),
+  entries: () =>
+    use("readonly", async (s) => {
+      const [ids, values] = await Promise.all([
+        done(s.getAllKeys()),
+        done(s.getAll()),
+      ]);
+      return ids.map((id, i): [string, unknown] => [String(id), values[i]]);
+    }),
+};
 
 function flag(on: boolean) {
   try {
@@ -101,58 +191,12 @@ function flag(on: boolean) {
   }
 }
 
-/** Writes started in this tab, and those under way: the flag stays while
- *  any is, or when one started while the store was counted. */
-let writes = 0;
-let writing = 0;
-
-/** Clears the flag once nothing is kept. */
-async function settle() {
-  const before = writes;
-  if (!writing && !(await count()) && !writing && writes === before)
-    flag(false);
-}
-
-export const proofreadStore: ProofreadStore = {
-  async put(id: string, record: KeptRecord) {
-    writes++;
-    writing++;
-    flag(true);
-    try {
-      // Another tab's: never written over.
-      if ((await hold(id)) === "taken") return;
-      await set(id, record);
-    } finally {
-      writing--;
-    }
-  },
-  async remove(id: string) {
-    await del(id);
-    release(id);
-    await settle();
-  },
-};
-
-/** Everything kept, as stored: read with readKept. Nothing if the
- *  database can't be read. */
-export async function keptProofreads(): Promise<[string, unknown][]> {
-  try {
-    return await entries();
-  } catch {
-    return [];
-  }
-}
-
-/** Removes kept records that can't be used, or whose document is gone.
- *  Best effort. */
-export async function discardKept(ids: readonly string[]) {
-  try {
-    for (const id of ids) {
-      await del(id);
-      release(id);
-    }
-    await settle();
-  } catch {
-    // Tried again at the next start.
-  }
-}
+const device = keptStore(
+  idb,
+  typeof navigator === "undefined" ? undefined : navigator.locks,
+  flag,
+);
+export const proofreadStore = device.store;
+export const hold = device.hold;
+export const keptProofreads = device.all;
+export const discardKept = device.discard;

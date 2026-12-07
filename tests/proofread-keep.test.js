@@ -438,3 +438,201 @@ test("the screen's part of a ready proofread is kept with it", async () => {
   await settle();
   assert.deepEqual(store.map.get(job.id).extra, { accepted: 3 });
 });
+
+// --- After review: order, things already made, counts that can't be kept ---
+
+const S = await loadTs("platform/proofreadStore.ts");
+
+/** A database that applies each write in the order it is asked for, a
+ *  moment later, as IndexedDB does. */
+function fakeRecords() {
+  const map = new Map();
+  const later = (step) =>
+    new Promise((resolve) => setTimeout(() => resolve(step()), 0));
+  return {
+    map,
+    set: (id, value) => later(() => void map.set(id, value)),
+    del: (id) => later(() => void map.delete(id)),
+    count: () => later(() => map.size),
+    entries: () => later(() => [...map.entries()]),
+  };
+}
+/** Web Locks that answer a moment later. */
+function fakeLocks() {
+  const held = new Set();
+  return {
+    held,
+    request(name, options, callback) {
+      return new Promise((resolve) =>
+        setTimeout(() => {
+          if (held.has(name)) return resolve(callback(null));
+          held.add(name);
+          Promise.resolve(callback({ name })).then(() => {
+            held.delete(name);
+            resolve();
+          });
+        }, 0),
+      );
+    },
+  };
+}
+
+test("the device's store makes the writes to a record in the order they were asked for", async () => {
+  const records = fakeRecords();
+  const locks = fakeLocks();
+  const flags = [];
+  const kept = S.keptStore(records, locks, (on) => flags.push(on));
+  const record = { v: 1, id: "a" };
+  // Written, then at once written again and removed: as Accept all does
+  // after leaving out a suggestion it couldn't place.
+  void kept.store.put("a", record);
+  void kept.store.put("a", { ...record, again: true });
+  await kept.store.remove("a");
+  await settle();
+  assert.equal(records.map.size, 0);
+  assert.equal(locks.held.size, 0, "its hold is let go");
+  assert.equal(flags.at(-1), false, "nothing is kept");
+  // Removed before its first write had its lock: the same.
+  void kept.store.put("b", record);
+  await kept.store.remove("b");
+  await settle();
+  assert.equal(records.map.size, 0);
+  assert.equal(locks.held.size, 0);
+  // Another tab's record is never written over.
+  locks.held.add("faden-proofread-c");
+  await kept.store.put("c", record);
+  assert.equal(records.map.has("c"), false);
+  assert.equal(await kept.hold("c"), "taken");
+  // Without locks, writes still go in order.
+  const plain = S.keptStore(fakeRecords(), undefined, () => {});
+  assert.equal(await plain.hold("d"), "none");
+});
+
+test("a kept suggestion that a change reaches or borders, or that is already made, isn't brought back", async () => {
+  // "Hello" → "Hello,": accepting it adds "," right after the words it
+  // was for, which are the same as before.
+  const md = "Hello world, and more words here.";
+  const store = memoryStore();
+  const { proofreads } = engine(store);
+  const { provider } = fakeProvider(() => ({
+    edits: [
+      {
+        block: 1,
+        original: "Hello",
+        replacement: "Hello,",
+        context: "Hello",
+        kind: "punctuation",
+        reason: "Missing comma.",
+      },
+    ],
+  }));
+  const { job } = proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  const before = K.readKept(structuredClone(store.map.get(job.id)), Date.now());
+  assert.equal(before.suggestions.length, 1);
+  const [s] = proofreads.suggestions("doc");
+  // Accepted, and the page went before its record was written again.
+  const made = proofreads.accept(s.id, md).after;
+  assert.equal(made, "Hello, world, and more words here.");
+  const after = engine(memoryStore());
+  await after.proofreads.restore(before, made, env(provider));
+  const restored = after.events.find((e) => e.type === "restored");
+  assert.equal(restored.count, 0);
+  assert.equal(restored.dropped, 1);
+  // The same where the text already reads as the replacement, with no
+  // change at all.
+  const again = engine(memoryStore());
+  await again.proofreads.restore(
+    { ...before, markdown: "Hello, world" },
+    "Hello, world",
+    env(provider),
+  );
+  assert.equal(again.events.find((e) => e.type === "restored").count, 0);
+});
+
+test("a count of requests that can't be kept stops the proofread; with no storage at all it runs unkept", async () => {
+  // Kept at first, then the store fails: no more requests are sent. Four
+  // parts, three asked at once; the store fails once they are out.
+  const four = ["Alpha", "Beta", "Gamma", "Delta"]
+    .map((name) => `${name} teh start. ${"word ".repeat(1400)}end.`)
+    .join("\n\n");
+  const failing = memoryStore();
+  let broken = false;
+  const store = {
+    ...failing,
+    put: async (id, record) => {
+      if (broken) throw new Error("full");
+      return failing.put(id, record);
+    },
+  };
+  const first = engine(store);
+  const { provider, asked } = fakeProvider(async (blocks) => {
+    await settle();
+    broken = true;
+    return fixTeh(blocks);
+  });
+  first.proofreads.start({
+    docId: "doc",
+    markdown: four,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  await settle();
+  assert.equal(asked.length, 3);
+  const ready = first.events.find((e) => e.type === "ready");
+  assert.deepEqual(ready.failed, { parts: 1, message: J.UNCOUNTED_TEXT });
+  assert.equal(ready.count, 3);
+
+  // No storage at all (a private window, say): it runs as before.
+  const none = J.createProofreads({
+    store: {
+      put: async () => Promise.reject(new Error("none")),
+      remove: async () => {},
+    },
+  });
+  const events = [];
+  none.subscribe((e) => events.push(e));
+  const all = fakeProvider(fixTeh);
+  none.start({
+    docId: "doc",
+    markdown: long,
+    range: null,
+    provider: all.provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  assert.equal(all.asked.length, 3);
+  assert.equal(events.find((e) => e.type === "ready").count, 3);
+
+  // A store that never answers holds no request for longer than its wait.
+  const stuck = J.createProofreads({
+    store: { put: () => new Promise(() => {}), remove: async () => {} },
+    keepWait: 20,
+  });
+  const stuckEvents = [];
+  stuck.subscribe((e) => stuckEvents.push(e));
+  const slow = fakeProvider(fixTeh);
+  stuck.start({
+    docId: "doc",
+    markdown: long,
+    range: null,
+    provider: slow.provider,
+    hasKey: true,
+    online: true,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  await settle();
+  assert.equal(slow.asked.length, 3);
+  assert.equal(stuckEvents.find((e) => e.type === "ready").count, 3);
+});

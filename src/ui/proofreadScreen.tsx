@@ -42,7 +42,12 @@ import {
   type TextRange,
 } from "../core/textChanges";
 import type { AiErrorKind } from "../core/ai";
-import { KEPT_VERSION, readKept, type KeptNotice } from "../core/proofreadKeep";
+import {
+  KEPT_VERSION,
+  readKept,
+  type KeptNotice,
+  type KeptRecord,
+} from "../core/proofreadKeep";
 import { uid } from "../id";
 import { aiProvider, aiState } from "../platform/ai";
 import {
@@ -215,36 +220,54 @@ let restoring = false;
 async function restoreKept() {
   const now = Date.now();
   const unusable: string[] = [];
-  const records = [];
+  const taken: KeptRecord[] = [];
   for (const [key, raw] of await keptProofreads()) {
     const record = readKept(raw, now);
     if (!record || record.id !== key) {
       unusable.push(key);
       continue;
     }
-    const held = await hold(record.id);
-    if (held === "taken") continue;
     if (!host?.docs().some((d) => d.id === record.docId)) {
-      unusable.push(key);
+      // A record that another tab holds may be of a file this tab hasn't
+      // loaded yet; it stays.
+      if ((await hold(record.id)) !== "taken") unusable.push(key);
       continue;
     }
-    records.push({ record, held });
+    const held = await hold(record.id);
+    if (held === "taken") taken.push(record);
+    else bringBack(record, held);
   }
   void discardKept(unusable);
-  for (const { record, held } of records) {
-    const markdown = host?.docs().find((d) => d.id === record.docId)?.markdown;
-    if (markdown === undefined) continue;
-    if (record.kind === "notice") restoreNotice(record, markdown);
-    else
-      void proofreads.restore(record, markdown, {
-        provider: aiProvider(),
-        hasKey: !!aiState().key,
-        online: navigator.onLine,
-        resume: held === "held",
-      });
+  sync();
+  notify();
+  // Right after a reload, the page before may not have let its holds go
+  // yet: asked once more, a moment later.
+  if (!taken.length) return;
+  await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
+  for (const record of taken) {
+    const held = await hold(record.id);
+    if (held !== "taken") bringBack(record, held);
   }
   sync();
   notify();
+}
+/** How long after the first try a kept proofread another tab held is
+ *  asked for again. */
+const ASK_AGAIN_MS = 1500;
+
+/** One kept record, back in this tab, which holds it (or, with no locks
+ *  in this browser, can't). */
+function bringBack(record: KeptRecord, held: "held" | "none") {
+  const markdown = host?.docs().find((d) => d.id === record.docId)?.markdown;
+  if (markdown === undefined) return;
+  if (record.kind === "notice") restoreNotice(record, markdown);
+  else
+    void proofreads.restore(record, markdown, {
+      provider: aiProvider(),
+      hasKey: !!aiState().key,
+      online: navigator.onLine,
+      resume: held === "held",
+    });
 }
 
 const NOTICE_KINDS: ProofreadNotice["kind"][] = [
@@ -268,14 +291,15 @@ function restoreNotice(record: KeptNotice, markdown: string) {
     void discardKept([record.id]);
     return;
   }
-  const changes = changesBetween(record.markdown, markdown);
-  const at = mapPos(changes, record.range.from, 1);
+  // Only its place was kept: where the text is as long as it was, the
+  // item is where it was; elsewhere, as near to that as the text allows.
+  const to = Math.min(record.range.to, markdown.length);
   notices.set(record.id, {
     id: record.id,
     docId: record.docId,
     range: record.whole
       ? { from: 0, to: markdown.length }
-      : (mapGrowing(changes, record.range) ?? { from: at, to: at }),
+      : { from: Math.min(record.range.from, to), to },
     whole: record.whole,
     kind: n.kind as ProofreadNotice["kind"],
     count: count(n.count),
@@ -304,7 +328,7 @@ function keepNotice(n: ProofreadNotice) {
       id,
       docId,
       savedAt: Date.now(),
-      markdown,
+      length: markdown.length,
       whole,
       range: { from: Math.min(n.range.from, to), to },
       notice,

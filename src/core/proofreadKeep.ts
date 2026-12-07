@@ -65,8 +65,14 @@ export type KeptRunning = Base & {
   resumes: number;
 };
 
-/** A closing item beside the text (the screen's). */
-export type KeptNotice = Base & { kind: "notice"; notice: unknown };
+/** A closing item beside the text (the screen's). Only its place is
+ *  kept, not the text: `length` is the document's length then, and the
+ *  place is kept as it was only while the length is the same. */
+export type KeptNotice = Omit<Base, "markdown"> & {
+  kind: "notice";
+  length: number;
+  notice: unknown;
+};
 
 export type KeptRecord = KeptReady | KeptRunning | KeptNotice;
 
@@ -76,18 +82,18 @@ const isCount = (x: unknown): x is number =>
   typeof x === "number" && Number.isInteger(x) && x >= 0;
 const isRange = (
   x: unknown,
-  text: string,
+  length: number,
 ): x is TextRange & Record<string, unknown> =>
   isObject(x) &&
   isCount(x.from) &&
   isCount(x.to) &&
   x.from <= x.to &&
-  x.to <= text.length;
+  x.to <= length;
 const isEdit = (
   x: unknown,
   text: string,
 ): x is ProofreadEdit & Record<string, unknown> =>
-  isRange(x, text) &&
+  isRange(x, text.length) &&
   typeof x.original === "string" &&
   text.slice(x.from, x.to) === x.original &&
   typeof x.replacement === "string" &&
@@ -109,12 +115,15 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
     typeof docId !== "string" ||
     typeof savedAt !== "number" ||
     !(now - savedAt < KEPT_DAYS * 24 * 60 * 60 * 1000) ||
-    typeof markdown !== "string" ||
-    typeof whole !== "boolean" ||
-    !isRange(range, markdown)
+    typeof whole !== "boolean"
   )
     return null;
-  if (raw.kind === "notice") return raw as KeptNotice;
+  if (raw.kind === "notice")
+    return isCount(raw.length) && isRange(range, raw.length)
+      ? (raw as KeptNotice)
+      : null;
+  if (typeof markdown !== "string" || !isRange(range, markdown.length))
+    return null;
   if (raw.kind === "ready") {
     const { suggestions, count, stale, failed } = raw;
     if (
@@ -145,7 +154,7 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
       !Array.isArray(failures) ||
       !failures.every(
         (f) =>
-          isRange(f, markdown) &&
+          isRange(f, markdown.length) &&
           typeof f.kind === "string" &&
           typeof f.message === "string",
       ) ||

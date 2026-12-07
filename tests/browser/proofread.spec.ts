@@ -2181,3 +2181,77 @@ test("two tabs: a proofread running in one never runs in the other, which takes 
   );
   expect(otherModel.asked).toEqual([["I recieve teh letter."]]);
 });
+
+test("Accept all that leaves out what it can't make keeps nothing of the review but its closing line", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nA wierd day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText("2 accepted.");
+  await expect
+    .poll(async () => (await kept(page)).map((r) => r.kind))
+    .toEqual(["notice"]);
+  await page.reload();
+  await expect(item(page)).toContainText("2 accepted.");
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.locator(".proofread-del")).toHaveCount(0);
+});
+
+test("a reload right after Accept all shows the edits made or the suggestions waiting, never both", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await saved(page, "I recieve teh letter.\n\nA wierd day.");
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await page.reload();
+  await expect(editor(page)).toBeVisible();
+  // Whichever reached the device first: never a suggestion for words
+  // already changed.
+  await expect
+    .poll(async () => {
+      const text = await written(page);
+      const shown = await page.locator(".proofread-del").count();
+      if (text === "I receive the letter.A weird day." && !shown) return "made";
+      if (text === ORIGINAL && shown === 3) return "waiting";
+      return `${text} with ${shown} shown`;
+    })
+    .toMatch(/^(made|waiting)$/);
+});
+
+test("deleting a file deletes what was kept of its proofreads", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Second");
+  await threeSlips(page);
+  await expect
+    .poll(async () => (await kept(page)).map((r) => r.kind))
+    .toEqual(["ready"]);
+  await page
+    .getByRole("button", { name: "File actions: Second", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Second", exact: true }),
+  ).toHaveCount(0);
+  await expect.poll(() => kept(page)).toEqual([]);
+});
