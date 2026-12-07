@@ -131,9 +131,15 @@ function follow(docId: string, text: string) {
   held.set(docId, form);
 }
 
+/** The place of each proofread whose suggestions were last accepted, in
+ *  the text they were accepted on, for its item. */
+const acceptedAt = new Map<string, TextRange>();
+
 /** Accepts a document's waiting suggestions on `text`, the document now. */
 function acceptAll(docId: string, text: string, jobId: string) {
   follow(docId, text);
+  const job = proofreads.jobs(docId).find((j) => j.id === jobId);
+  if (job) acceptedAt.set(jobId, job.range);
   return proofreads.acceptAll(docId, text, jobId);
 }
 
@@ -526,17 +532,23 @@ async function applyJob(job: ProofreadJob) {
   const result = await apply(job.docId, job.id);
   partFailures.delete(job.id);
   readyCounts.delete(job.id);
+  // Its place now: the text may have moved to another view's form while
+  // the edits waited for the editor.
+  const now = proofreads.jobs(job.docId).find((j) => j.id === job.id);
+  const at = acceptedAt.get(job.id) ?? now?.range ?? job.range;
+  acceptedAt.delete(job.id);
   if (!result.ok) {
     proofreads.rejectAll(job.docId, job.id);
-    addNotice(job, {
-      kind: "failed",
-      message: result.message,
-      action: "again",
-    });
+    addNotice(
+      { ...job, range: now?.range ?? job.range },
+      {
+        kind: "failed",
+        message: result.message,
+        action: "again",
+      },
+    );
   } else {
-    const range = job.whole
-      ? job.range
-      : (mapGrowing(result.changes, job.range) ?? job.range);
+    const range = job.whole ? at : (mapGrowing(result.changes, at) ?? at);
     addNotice(
       { ...job, range },
       {
@@ -833,6 +845,22 @@ const MEASURE_MS = 150;
  * items sit in the margin, as comment cards do; where there is no room
  * for them (phones, narrow windows), at the text's right edge.
  */
+/** What the layer draws for a document: its proofreads and items. */
+const entriesOf = (docId: string): Entry[] => [
+  ...proofreads.jobs(docId).map((job) => ({
+    key: job.id,
+    range: job.range,
+    whole: job.whole,
+    job,
+  })),
+  ...noticesOf(docId).map((notice) => ({
+    key: notice.id,
+    range: notice.range,
+    whole: notice.whole,
+    notice,
+  })),
+];
+
 export function ProofreadLayer({
   docId,
   markdown: stored,
@@ -848,20 +876,7 @@ export function ProofreadLayer({
   const markdown = proofreadText(docId) ?? stored;
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
-  const entries: Entry[] = [
-    ...proofreads.jobs(docId).map((job) => ({
-      key: job.id,
-      range: job.range,
-      whole: job.whole,
-      job,
-    })),
-    ...noticesOf(docId).map((notice) => ({
-      key: notice.id,
-      range: notice.range,
-      whole: notice.whole,
-      notice,
-    })),
-  ];
+  const entries = entriesOf(docId);
   const [places, setPlaces] = useState<{
     wide: boolean;
     at: Record<string, Place | null>;
@@ -885,7 +900,11 @@ export function ProofreadLayer({
     const scroller = el?.closest<HTMLElement>(".document-scroll");
     const article = el?.parentElement;
     if (!el || !scroller || !article) return;
-    const { entries, markdown, view } = latest.current;
+    // Read now, not from the last drawing: a switch of view has just
+    // brought every range to the new view's text.
+    const { view } = latest.current;
+    const entries = entriesOf(docId);
+    const markdown = proofreadText(docId) ?? latest.current.markdown;
     measured.current = { markdown, at: performance.now() };
     const style = getComputedStyle(article);
     const gutter = parseFloat(style.paddingRight) || 0;
@@ -935,15 +954,15 @@ export function ProofreadLayer({
       wait,
     );
   };
-  // A proofread or an item came or went, or the editor changed: at once.
-  useLayoutEffect(measure, [keys, view]);
-  // Another editor: Undo that belonged to the one before is let go.
-  useEffect(() => {
-    // The view decides which text the proofreads follow (the source view
-    // shows the stored text).
+  // Another editor: the ranges move to the text it shows (the view decides
+  // which text the proofreads follow), before they are measured below, and
+  // Undo that belonged to the one before is let go.
+  useLayoutEffect(() => {
     sync();
     if (releaseUndos()) notify();
   }, [view]);
+  // A proofread or an item came or went, or the editor changed: at once.
+  useLayoutEffect(measure, [keys, view]);
   // The text changed.
   useLayoutEffect(() => {
     const before = measured.current.markdown;

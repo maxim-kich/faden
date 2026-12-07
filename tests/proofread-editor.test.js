@@ -1461,6 +1461,10 @@ test("a switch between the stored form and the editor's keeps every suggestion w
       (_, i) => `Paragraph ${i} has _one italic_ word in it.`,
     ).join("\n\n"),
     breaks: "A line ends here  \nand goes on  \nto the end.",
+    emphasis: "Some text.\n\n_teh_ typo after the short word.",
+    table: "| a | b |\n|---|---|\n| _teh_ typo after the short word. | x |",
+    quoted: "> * _teh_ typo after the short word.\n>   more\n> * two",
+    numbered: "Title\n=====\n\n1) one\n2) _teh_ word\n\nEnd.",
   };
   for (const [name, markdown] of Object.entries(stored)) {
     const written = markdownOf(open(markdown));
@@ -1468,5 +1472,61 @@ test("a switch between the stored form and the editor's keeps every suggestion w
     const words = [...markdown.matchAll(word)].length;
     assert.equal(kept(markdown, written), words, `${name}, to the editor's`);
     assert.equal(kept(written, markdown), words, `${name}, to the stored`);
+  }
+});
+
+test("the comparison of two forms gives back the other text exactly, with the fewest changed characters", async () => {
+  const { fineChanges } = await load("core/fineChanges.ts");
+  const { applyChanges } = await load("core/textChanges.ts");
+  // The fewest changed characters, by the textbook table.
+  const fewest = (a, b) => {
+    let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+    for (let i = 1; i <= a.length; i++) {
+      const next = [i];
+      for (let j = 1; j <= b.length; j++)
+        next[j] =
+          a[i - 1] === b[j - 1]
+            ? row[j - 1]
+            : 1 + Math.min(row[j], next[j - 1]);
+      row = next;
+    }
+    return row[b.length];
+  };
+  // As the browser's editor writes it, with an empty line more between
+  // blocks: each "teh" stays untouched, both ways.
+  const stored =
+    "_teh_ typo after the short word.\n\n| a | b |\n|---|---|\n| _teh_ typo after the short word. | x |\n\n> * _teh_ typo after the short word.\n> * two\n";
+  const written =
+    "*teh* typo after the short word.\n\n\n| a                                | b   |\n| -------------------------------- | --- |\n| *teh* typo after the short word. | x   |\n\n\n> - *teh* typo after the short word.\n> - two\n\n";
+  for (const [a, b] of [
+    [stored, written],
+    [written, stored],
+  ]) {
+    const changes = fineChanges(a, b);
+    assert.equal(applyChanges(a, changes), b);
+    for (const m of a.matchAll(/teh/g))
+      assert.ok(
+        !changes.some((c) => c.from < m.index + 3 && c.to > m.index),
+        JSON.stringify(changes),
+      );
+  }
+  let seed = 7;
+  const random = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const piece = () =>
+    Array.from({ length: random(12) }, () => "ab_*\n -#x"[random(10)]).join("");
+  for (let n = 0; n < 3000; n++) {
+    const a = piece() + piece();
+    const b = piece() + a.slice(random(a.length + 1)) + piece();
+    const changes = fineChanges(a, b);
+    assert.equal(applyChanges(a, changes), b, JSON.stringify([a, b]));
+    const cost = changes.reduce(
+      (n, c) => n + c.to - c.from + c.insert.length,
+      0,
+    );
+    // Exact within a line; lines are compared first, so across lines it
+    // may cost more, never less.
+    if (!a.includes("\n") && !b.includes("\n"))
+      assert.equal(cost, fewest(a, b), JSON.stringify([a, b]));
+    else assert.ok(cost >= fewest(a, b));
   }
 });

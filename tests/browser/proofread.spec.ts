@@ -626,6 +626,95 @@ test("suggestions made in the source view stay through a switch to the visual ed
   ]);
 });
 
+/** A slip inside "_…_", in a paragraph, a table and a list in a quote:
+ *  the editor writes each "_" as "*". */
+const EMPHASIS = [
+  "_teh_ typo after the short word.",
+  "",
+  "| a | b |",
+  "|---|---|",
+  "| _teh_ typo after the short word. | x |",
+  "",
+  "> * _teh_ typo after the short word.",
+  "> * two",
+  "",
+].join("\n");
+/** Forms that differ in length above the selection, and a paragraph after
+ *  it that a stale place would land in. */
+const SHIFTED = `Title\n${"=".repeat(60)}\n\n1) one\n2) two\n\nSome text with teh typo.\n\nA wierd day after it.\n`;
+
+async function toSource(page: Page) {
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+}
+async function toVisual(page: Page) {
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await expect(editor(page)).toBeVisible();
+}
+
+for (const fromSource of [false, true]) {
+  const [first, second] = fromSource
+    ? ["the source view", "the visual editor"]
+    : ["the visual editor", "the source view"];
+
+  test(`a slip inside emphasis stays a suggestion from ${first} to ${second}`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await openFile(page, EMPHASIS);
+    if (fromSource) await toSource(page);
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("suggestions");
+    // As many as the model found, whatever the view.
+    const found = (await item(page).textContent())!.match(/(\d+) sugg/)![1];
+    expect(Number(found)).toBeGreaterThan(1);
+    await (fromSource ? toVisual(page) : toSource(page));
+    await expect(item(page)).toContainText(`${found} suggestions`);
+    await item(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText(`${found} edits made`);
+    if (!fromSource) await toVisual(page);
+    await expect(editor(page).locator("em", { hasText: "the" })).toHaveCount(
+      Number(found),
+    );
+  });
+
+  test(`a selection's line stays beside its paragraph from ${first} to ${second}, with forms of other lengths above it`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await openFile(page, SHIFTED);
+    if (fromSource) await toSource(page);
+    await select(page, "Some text with teh typo.");
+    await selectionButton(page).click();
+    await expect(item(page)).toContainText("1 suggestion");
+    await (fromSource ? toVisual(page) : toSource(page));
+    await expect(item(page)).toContainText("1 suggestion");
+    const paragraph = fromSource
+      ? editor(page).locator("p", { hasText: "Some text" })
+      : page.locator(".cm-line", { hasText: "Some text" });
+    await expect
+      .poll(async () => {
+        const line = await page.locator(".proofread-line").boundingBox();
+        const text = await paragraph.boundingBox();
+        return (
+          !!line &&
+          !!text &&
+          // Within the paragraph, and over most of it.
+          line.y >= text.y - 2 &&
+          line.y + line.height <= text.y + text.height + 2 &&
+          line.height > text.height / 2
+        );
+      })
+      .toBe(true);
+    await item(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText("1 edit made");
+    await expect(paragraph).toHaveText("Some text with the typo.");
+    await expect(page.getByText("A wierd day after it.")).toBeVisible();
+  });
+}
+
 test("Try again proofreads the same text in a file whose title is underlined", async ({
   page,
 }) => {

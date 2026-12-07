@@ -523,9 +523,18 @@ const TOKENS =
 /** Tokens without Intl.Segmenter: each Han, Kana, Hangul or Thai
  *  character alone. */
 export const plainTokens = (text: string): string[] => text.match(TOKENS) ?? [];
+/** A segment without the "_" at its ends: the segmenter joins "_" to the
+ *  word beside it, but in Markdown "_" around a word is emphasis, as "*"
+ *  is, so "_teh_" and "*teh*" hold the same word. */
+const apart = (segment: string) => {
+  const [, head, core, tail] = /^(_*)(.*?)(_*)$/su.exec(segment)!;
+  return core && (head || tail)
+    ? [head, core, tail].filter(Boolean)
+    : [segment];
+};
 export const tokens = (text: string): string[] =>
   SEGMENTER
-    ? Array.from(SEGMENTER.segment(text), (s) => s.segment)
+    ? Array.from(SEGMENTER.segment(text), (s) => s.segment).flatMap(apart)
     : plainTokens(text);
 const isWord = (token: string) => WORD.test(token);
 const wordCount = (text: string) => tokens(text).filter(isWord).length;
