@@ -301,12 +301,20 @@ function endOf(b: EditorBlock, k: number) {
 }
 
 /** The marks every character from `from` to `to` has, or null when they
- *  differ. An empty stretch has none to keep. */
+ *  differ. At a single place (an insertion), the marks on both sides of
+ *  it, or null when they differ: at the edge of bold, italic or a link it
+ *  can't be told which side the new words belong to. */
 function marksOf(
   doc: PMNode,
   from: number,
   to: number,
 ): readonly Mark[] | null {
+  if (from === to) {
+    const $at = doc.resolve(from);
+    const before = $at.nodeBefore?.isInline ? $at.nodeBefore.marks : Mark.none;
+    const after = $at.nodeAfter?.isInline ? $at.nodeAfter.marks : Mark.none;
+    return Mark.sameSet(before, after) ? before : null;
+  }
   let marks: readonly Mark[] | undefined;
   let same = true;
   doc.nodesBetween(from, to, (node) => {

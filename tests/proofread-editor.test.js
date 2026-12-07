@@ -815,17 +815,19 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
   // Formatting fixes read the paragraph anew, which can't keep a comment,
   // a pasted "1984. " or spaces the Markdown drops: those are left out.
   const formatsAnew = new Set([..."XAIHQD"]);
-  // In the test suite, the kinds most alike and 2–3 paragraphs: a few
-  // seconds. By hand, PROOFREAD_SWEEP=wide tries every kind, and
-  // PROOFREAD_SWEEP=deep eight kinds up to 4 paragraphs (run each alone,
-  // with node --max-old-space-size=1024).
+  // In the test suite, 2–3 paragraphs of the kinds that have caught faults:
+  // twins that differ by a trailing space, a pasted "1984.", spaces around
+  // a line break and right after a word before one, an empty paragraph, a
+  // comment. By hand, PROOFREAD_SWEEP=wide tries every kind and
+  // PROOFREAD_SWEEP=deep eight kinds up to 4 paragraphs; run each alone,
+  // with node --max-old-space-size=1024, and PROOFREAD_SHARD=k/n to split.
   const sweep = process.env.PROOFREAD_SWEEP;
   const names =
     sweep === "wide"
       ? Object.keys(shapes)
       : sweep === "deep"
         ? [..."XLEWNKID"]
-        : [..."XLWNMEBK"];
+        : [..."XNLBEMK"];
   const most = sweep === "deep" ? 4 : 3;
   const docs = [];
   const grow = (prefix) => {
@@ -1071,6 +1073,28 @@ test("a fix on the last word before a line break's spaces leaves the spaces wher
         markdownOf(editor),
         md.slice(0, change.from) + change.insert + md.slice(change.to),
         name,
+      );
+    }
+  }
+});
+
+test("an insertion at the edge of bold, italic or a link is made exactly or not at all", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  for (const file of ["a **wor** b", "a *wor* b", "a [wor](https://e.com) b"]) {
+    for (const inside of [true, false]) {
+      const editor = open(file);
+      const md = markdownOf(editor);
+      // Right after "wor": inside the mark's syntax, or after it closes.
+      const end = md.indexOf("wor") + 3;
+      const at_ = inside ? end : md.indexOf(" b");
+      const change = { from: at_, to: at_, insert: "d" };
+      const placed = placeableInEditor(editor, md, [change])[0];
+      if (!placed) continue;
+      assert.ok(applyWithUndo(editor, md, [change]), file);
+      assert.equal(
+        markdownOf(editor).trimEnd(),
+        (md.slice(0, at_) + "d" + md.slice(at_)).trimEnd(),
+        `${file}, ${inside ? "inside" : "after"}`,
       );
     }
   }
