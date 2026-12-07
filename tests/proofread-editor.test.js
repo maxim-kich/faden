@@ -450,25 +450,43 @@ test("in a paragraph the editor shows a little differently, plain fixes are plac
   ]);
 });
 
-test("a block that doesn't line up costs only its own fixes, and words that could be in two places are left out", async (t) => {
-  const { open, placeableInEditor } = await setup(t);
-  const same = {
+test("blocks that don't line up are paired in order, and words that could be in two of them are left out", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  const para = (text) => ({
     type: "paragraph",
-    content: [{ type: "text", text: "1984. Карова ушла." }],
-  };
-  const editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
-    json.content[1] = same;
-    json.content[2] = structuredClone(same);
+    content: [{ type: "text", text }],
+  });
+  // Two pasted paragraphs the Markdown reads as one list: in order, each
+  // fix goes to its own paragraph.
+  let editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
+    json.content[1] = para("1984. Карова ушла.");
+    json.content[2] = para("1985. Карова ушла.");
     return json;
   });
-  const md = markdownOf(editor);
+  let md = markdownOf(editor);
+  const second = at(md, "Карова", "Корова", 1);
+  assert.deepEqual(placeableInEditor(editor, md, [second]), [true]);
+  assert.ok(applyWithUndo(editor, md, [second]));
+  const texts = [];
+  editor.state.doc.forEach((node) => texts.push(node.textContent));
+  assert.deepEqual(texts.slice(1, 3), [
+    "1984. Карова ушла.",
+    "1985. Корова ушла.",
+  ]);
+
+  // One reading block left over against two editor blocks that both hold
+  // its words: unsure, left out; the others stand.
+  editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
+    json.content[1] = para("1984. Карова ушла.");
+    json.content[2] = para("А потом: Карова ушла.");
+    return json;
+  });
+  md = "Один сабака.\n\n1. Карова ушла.\n\nТри сабака.";
   const changes = [
     at(md, "сабака", "собака"),
     at(md, "Карова", "Корова"),
     at(md, "сабака", "собака", 1),
   ];
-  // Two paragraphs read alike and neither lines up: unsure which is meant,
-  // so left out; the others stand.
   assert.deepEqual(placeableInEditor(editor, md, changes), [true, false, true]);
 });
 
@@ -523,5 +541,120 @@ test("paragraphs with line breaks in them take fixes on every line, but never a 
     assert.ok(applyWithUndo(editor, md, changes), name);
     assert.match(editor.state.doc.textContent, /This is just fun!/);
     assert.match(editor.state.doc.textContent, /worst taste/);
+  }
+});
+
+// The cases a review found: a fix must never land in another paragraph, or
+// at another place in its own, and one unsure fix never costs the others.
+const T = (text) => ({ type: "text", text });
+const BR = { type: "hardBreak" };
+const P = (...content) => ({ type: "paragraph", content });
+const textsOf = (editor) => {
+  const texts = [];
+  editor.state.doc.forEach((node) => texts.push(node.textContent));
+  return texts;
+};
+
+test("a space typed after a line break never sends a fix to another paragraph or another place", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  for (const second of [
+    P(T("Er sagte das gestern"), BR, T(" nicht")),
+    P(T("1985. Er sagte das gestern nicht.")),
+  ]) {
+    const editor = open("a\n\nb", (json) => {
+      json.content = [P(T("Er sagte das"), BR, T(" gestern")), second];
+      return json;
+    });
+    const md = markdownOf(editor);
+    const before = textsOf(editor);
+    const first = at(md, "das", "dass");
+    const placed = placeableInEditor(editor, md, [first]);
+    if (placed[0]) {
+      assert.ok(applyWithUndo(editor, md, [first]));
+      assert.equal(textsOf(editor)[1], before[1], "the other paragraph");
+      assert.match(textsOf(editor)[0], /Er sagte dass/);
+    }
+    // With the other paragraph's own fix too: whatever is placed lands in
+    // its own paragraph, and an unsure one never costs the other.
+    const fresh = open("a\n\nb", (json) => {
+      json.content = [P(T("Er sagte das"), BR, T(" gestern")), second];
+      return json;
+    });
+    const both = [first, at(md, "das", "dass", 1)];
+    const placedBoth = placeableInEditor(fresh, md, both);
+    assert.notDeepEqual(placedBoth, null);
+    const made = both.filter((_, i) => placedBoth[i]);
+    if (made.length) assert.ok(applyWithUndo(fresh, md, made));
+    const after = textsOf(fresh);
+    assert.equal(/dass/.test(after[0]), placedBoth[0], "first paragraph");
+    assert.equal(/dass/.test(after[1]), placedBoth[1], "second paragraph");
+    assert.ok(!/dass.*dass/.test(after[0]) && !/dass.*dass/.test(after[1]));
+  }
+  // In one paragraph: the first "das" never lands on the second.
+  const one = open("a", (json) => {
+    json.content = [
+      P(T("Er sagte das"), BR, T(" gestern. Dann: Er sagte das gestern. Ende")),
+    ];
+    return json;
+  });
+  const md = markdownOf(one);
+  const change = at(md, "das", "dass");
+  if (placeableInEditor(one, md, [change])[0]) {
+    assert.ok(applyWithUndo(one, md, [change]));
+    assert.match(textsOf(one)[0], /^Er sagte dass/);
+    assert.match(textsOf(one)[0], /Er sagte das gestern\. Ende$/);
+  }
+});
+
+test("a paragraph that reads like a list never takes the next paragraph's place", async (t) => {
+  const { open, placeableInEditor, applyWithUndo, editorMap } = await setup(t);
+  for (const content of [
+    [P(T("1984. teh cat")), P(T("teh cat"))],
+    [
+      P(T("q")),
+      P(T("1984. I saw teh cat today.")),
+      P(T("I saw teh cat today.")),
+      P(T("r")),
+    ],
+  ]) {
+    const editor = open("a", (json) => {
+      json.content = content;
+      return json;
+    });
+    const md = markdownOf(editor);
+    const listed = content.findIndex((p) =>
+      p.content[0].text.startsWith("1984."),
+    );
+    const fix = at(md, "teh", "the");
+    // Drawn, if at all, in its own paragraph.
+    const map = editorMap(editor, md);
+    const from = map.pos(fix.from, 1);
+    if (from !== null)
+      assert.equal(editor.state.doc.resolve(from).index(0), listed);
+    if (placeableInEditor(editor, md, [fix])[0]) {
+      assert.ok(applyWithUndo(editor, md, [fix]));
+      const texts = textsOf(editor);
+      assert.match(texts[listed], /the cat/);
+      assert.match(texts[listed + 1], /teh cat/);
+    }
+  }
+});
+
+test("a fix that would start a line with list or heading syntax never leaves a paragraph the file reads otherwise", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  for (const insert of ["1. Cat", "- Cat", "+ Cat", "2) Cat", "# Cat"]) {
+    const editor = open("q\n\ncat sat here\n\nr");
+    const md = markdownOf(editor);
+    const fix = at(md, "cat", insert);
+    if (!placeableInEditor(editor, md, [fix])[0]) continue;
+    assert.ok(applyWithUndo(editor, md, [fix]), insert);
+    // What the editor shows is what the saved text reads.
+    const saved = markdownOf(editor);
+    const reread = open(saved);
+    assert.deepEqual(
+      reread.getJSON().content.map((n) => n.type),
+      editor.getJSON().content.map((n) => n.type),
+      insert,
+    );
   }
 });
