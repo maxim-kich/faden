@@ -57,7 +57,7 @@ test("the key is kept on this device, hidden until shown, and can be removed", a
   // It says who receives the text, and that nothing goes before a proofread.
   await expect(dialog.getByText("Provider: OpenRouter")).toBeVisible();
   await expect(
-    dialog.getByText("Nothing is sent until you start a proofread."),
+    dialog.getByText("Your text isn’t sent until you start a proofread."),
   ).toBeVisible();
   const key = dialog.getByLabel("OpenRouter key");
   await expect(key).toHaveAttribute("type", "password");
@@ -80,6 +80,11 @@ test("the key is kept on this device, hidden until shown, and can be removed", a
   await expect(dialog.getByLabel("OpenRouter key")).toHaveAttribute(
     "type",
     "password",
+  );
+  // The key is never in the page's markup, where CSS could match it.
+  expect(await page.content()).not.toContain(KEY);
+  await expect(dialog.getByLabel("OpenRouter key")).not.toHaveAttribute(
+    "value",
   );
   await dialog.getByRole("button", { name: "Remove key" }).click();
   await expect(dialog.getByLabel("OpenRouter key")).toHaveValue("");
@@ -168,7 +173,7 @@ test("a save this device refuses says so", async ({ page }) => {
   await page.addInitScript(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (key.startsWith("faden.ai."))
+      if (key === "faden.ai.key")
         throw new DOMException(
           "The quota has been exceeded.",
           "QuotaExceededError",
@@ -181,13 +186,50 @@ test("a save this device refuses says so", async ({ page }) => {
   await dialog.getByLabel("OpenRouter key").fill(KEY);
   const alert = dialog.getByRole("alert");
   await expect(alert).toHaveText(
-    "Not saved. This browser didn’t let Faden save it, because its storage is full. It is kept until Faden closes.",
+    "The key isn’t saved. This browser didn’t let Faden save it, because its storage is full. It is kept until Faden closes.",
   );
   await expect(alert).not.toContainText(KEY);
   // What was typed still counts until the page closes.
   await expect(dialog.getByLabel("OpenRouter key")).toHaveValue(KEY);
+  // A later save of the other settings, which storage takes, doesn't hide
+  // that the key isn't saved.
   await dialog.getByRole("radio", { name: /Auto/ }).check();
-  await expect(alert).toBeVisible();
+  await expect(alert).toHaveCount(1);
+  await expect(alert).toContainText("The key isn’t saved.");
+});
+
+test("a change in another tab counts here, also after Settings was closed", async ({
+  page,
+}) => {
+  await start(page);
+  let dialog = await openAi(page);
+  await dialog.getByLabel("OpenRouter key").fill(KEY);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.locator(".tiptap")).toBeVisible();
+  const there = await openAi(other);
+  await expect(there.getByLabel("OpenRouter key")).toHaveValue(KEY);
+  await there.getByRole("button", { name: "Remove key" }).click();
+  await there.getByRole("radio", { name: /Auto/ }).check();
+  await expect(there.getByLabel("OpenRouter key")).toHaveValue("");
+  await other.close();
+
+  dialog = await openAi(page);
+  await expect(dialog.getByLabel("OpenRouter key")).toHaveValue("");
+  await expect(dialog.getByRole("radio", { name: /Auto/ })).toBeChecked();
+  await expect(
+    dialog.getByRole("button", { name: "Check key" }),
+  ).toBeDisabled();
+  // A change here goes on top of the other tab's: Auto stays.
+  await dialog.getByLabel("Model").fill("some/model");
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  dialog = await openAi(page);
+  await expect(dialog.getByRole("radio", { name: /Auto/ })).toBeChecked();
+  await expect(dialog.getByLabel("Model")).toHaveValue("some/model");
 });
 
 test("the key is never in the writing, a backup or an export", async ({

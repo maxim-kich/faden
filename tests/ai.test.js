@@ -20,6 +20,7 @@ function provider(respond, { key = KEY, model = "small/model" } = {}) {
     const answer = await respond(url, init);
     return {
       status: answer.status ?? 200,
+      headers: new Headers(answer.headers ?? {}),
       text: async () =>
         typeof answer.body === "string"
           ? answer.body
@@ -72,7 +73,12 @@ test("a request sends the messages to OpenRouter with the key and model", async 
     ],
     maxTokens: 50,
   });
-  assert.deepEqual(answer, { text: "Fixed.", model: "small/model" });
+  assert.deepEqual(answer, {
+    text: "Fixed.",
+    model: "small/model",
+    finishReason: null,
+    cutOff: false,
+  });
   assert.equal(sent.length, 1);
   const [request] = sent;
   assert.equal(request.url, `${OPENROUTER_API}/chat/completions`);
@@ -206,6 +212,92 @@ test("the key is never in an error message, even when the provider quotes it", a
   assert.match(error.message, /Bad key format: …/);
 });
 
+test("a failure says whether trying again may help, and when", async () => {
+  const rate = provider(() => ({
+    status: 429,
+    headers: { "Retry-After": "12" },
+    body: { error: { code: 429, message: "Rate limit exceeded" } },
+  }));
+  let error = await failsWith(rate.ai.complete({ messages: [] }), "rate-limit");
+  assert.equal(error.retryable, true);
+  assert.equal(error.retryAfter, 12);
+  for (const status of [408, 500, 502, 503]) {
+    const { ai } = provider(() => ({ status, body: "down" }));
+    error = await failsWith(ai.complete({ messages: [] }), "other");
+    assert.equal(error.retryable, true, String(status));
+    assert.equal(error.retryAfter, null);
+  }
+  for (const [status, kind] of [
+    [400, "other"],
+    [403, "other"],
+    [401, "key-refused"],
+    [402, "no-credit"],
+  ]) {
+    const { ai } = provider(() => ({
+      status,
+      body: { error: { code: status } },
+    }));
+    error = await failsWith(ai.complete({ messages: [] }), kind);
+    assert.equal(error.retryable, false, String(status));
+  }
+  const offline = provider(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  error = await failsWith(offline.ai.complete({ messages: [] }), "offline");
+  assert.equal(error.retryable, true);
+  const date = new Date(Date.now() + 30_000).toUTCString();
+  const later = provider(() => ({
+    status: 503,
+    headers: { "Retry-After": date },
+    body: "",
+  }));
+  error = await failsWith(later.ai.complete({ messages: [] }), "other");
+  assert.ok(
+    error.retryAfter > 20 && error.retryAfter <= 31,
+    String(error.retryAfter),
+  );
+});
+
+test("a reply cut off at the token limit says so", async () => {
+  const cut = (content) => ({
+    body: {
+      model: "small/model",
+      choices: [{ message: { content }, finish_reason: "length" }],
+    },
+  });
+  const plain = provider(() => cut("The cat sat on"));
+  const answer = await plain.ai.complete({ messages: [], maxTokens: 5 });
+  assert.equal(answer.finishReason, "length");
+  assert.equal(answer.cutOff, true);
+  assert.equal(answer.text, "The cat sat on");
+  const schema = { name: "edits", schema: { type: "object" } };
+  const json = provider(() => cut('{"edits":[{"find":"Te'));
+  const error = await failsWith(
+    json.ai.complete({ messages: [], schema }),
+    "cut-off",
+  );
+  assert.equal(error.retryable, false);
+  const done = provider(() => ({
+    body: { choices: [{ message: { content: "{}" }, finish_reason: "stop" }] },
+  }));
+  const whole = await done.ai.complete({ messages: [], schema });
+  assert.deepEqual([whole.finishReason, whole.cutOff], ["stop", false]);
+});
+
+test("a key with a character no key has is refused before anything is sent", async () => {
+  for (const key of [
+    "sk-or-v1–abc",
+    "sk-or-v1 abc",
+    "sk-or-v1-abc…",
+    "“sk-or-v1-abc”",
+  ]) {
+    const { ai, sent } = provider(() => reply("x"), { key });
+    const error = await failsWith(ai.checkKey(), "key-refused");
+    assert.match(error.message, /character/);
+    assert.equal(sent.length, 0);
+  }
+});
+
 test("no network is offline, and a stopped request is aborted", async () => {
   const offline = provider(() => {
     throw new TypeError("Failed to fetch");
@@ -292,6 +384,20 @@ test("the key and settings are kept on this device, and a refused save says so",
   });
   assert.equal(P.aiState(), P.aiState(), "the same object until it changes");
 
+  // What another tab saves counts here at once, with nothing subscribed.
+  storage.setItem("faden.ai.settings", JSON.stringify({ edits: "auto" }));
+  assert.equal(P.aiState().settings.edits, "auto");
+  storage.setItem("faden.ai.key", "sk-or-v1-from-another-tab");
+  assert.equal(P.aiState().key, "sk-or-v1-from-another-tab");
+  storage.removeItem("faden.ai.key");
+  // A change here goes on top of what is saved now, not of an old read.
+  P.saveAiSettings({ model: "a/b" });
+  assert.deepEqual(JSON.parse(storage.getItem(P.AI_SETTINGS_KEY)), {
+    model: "a/b",
+    edits: "auto",
+  });
+  storage.setItem("faden.ai.settings", JSON.stringify({ model: "a/b" }));
+
   P.saveAiKey(`  ${KEY} `);
   assert.equal(storage.getItem(P.AI_KEY_KEY), KEY);
   assert.equal(P.aiState().key, KEY);
@@ -331,6 +437,11 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.throws(() => P.saveAiSettings({ edits: "approve" }), P.AiSaveError);
   assert.throws(() => P.saveAiKey(null), P.AiSaveError);
   storage.refuse = false;
+  // A refused key save stays refused when the settings are saved later.
+  assert.equal(P.aiState().key, null);
+  assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
+  P.saveAiSettings({ edits: "auto" });
+  assert.equal(P.aiState().key, null, "still the writer's last word");
 
   P.saveAiKey(null);
   assert.equal(storage.getItem(P.AI_KEY_KEY), null);

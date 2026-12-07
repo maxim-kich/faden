@@ -33,6 +33,12 @@ export type AiReply = {
   data?: unknown;
   /** The model that answered, as the provider names it. */
   model: string;
+  /** Why the model stopped, as the provider says it ("stop", "length"…),
+   *  or null when it doesn't say. */
+  finishReason: string | null;
+  /** The reply stopped at `maxTokens` or the model's own limit, so it is
+   *  incomplete. A request with a schema fails with "cut-off" instead. */
+  cutOff: boolean;
 };
 
 /** What a key check found. */
@@ -59,16 +65,33 @@ export type AiErrorKind =
   | "offline"
   | "model-not-found"
   | "aborted"
+  /** The reply stopped at the token limit before its JSON was complete:
+   *  ask again with less text or more tokens. */
+  | "cut-off"
   | "other";
 
 /** Why a request to the provider failed. Its message is in a writer's words
  *  and never holds the key. */
 export class AiError extends Error {
   readonly kind: AiErrorKind;
-  constructor(kind: AiErrorKind, message = aiErrorText(kind)) {
+  /** Whether the same request may work if it is sent again later: too many
+   *  requests, no network, a provider that is down or timed out. */
+  readonly retryable: boolean;
+  /** Seconds to wait before trying again, when the provider says. */
+  readonly retryAfter: number | null;
+  constructor(
+    kind: AiErrorKind,
+    message = aiErrorText(kind),
+    {
+      retryable = kind === "rate-limit" || kind === "offline",
+      retryAfter = null,
+    }: { retryable?: boolean; retryAfter?: number | null } = {},
+  ) {
     super(message);
     this.name = "AiError";
     this.kind = kind;
+    this.retryable = retryable;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -89,6 +112,8 @@ export function aiErrorText(kind: AiErrorKind, provider = "OpenRouter") {
       return `${provider} doesn’t know the model set in Settings → AI.`;
     case "aborted":
       return "Stopped.";
+    case "cut-off":
+      return `The reply from ${provider} was cut off before it was complete.`;
     case "other":
       return `${provider} couldn’t answer.`;
   }

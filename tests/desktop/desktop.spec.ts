@@ -2121,30 +2121,40 @@ test("the page may ask OpenRouter, the writer's AI provider, and no other site",
     app = await launch(directory);
     const page = await app.firstWindow();
     await expect(page.locator(".tiptap")).toBeVisible();
-    // Whether the page's own rules refuse a request there, before it goes
-    // out: that needs no network. Settled by the refusal, or by the request
-    // ending either way.
-    const refused = (url: string) =>
-      page.evaluate(
-        (url) =>
-          new Promise<boolean>((resolve) => {
-            const noted = (event: SecurityPolicyViolationEvent) => {
-              if (event.blockedURI.startsWith(url)) resolve(true);
-            };
-            document.addEventListener("securitypolicyviolation", noted);
-            const controller = new AbortController();
-            fetch(url, { signal: controller.signal, cache: "no-store" })
-              .catch(() => {})
-              // The refusal is noted before fetch fails, but its event may
-              // come a moment after.
-              .then(() => setTimeout(() => resolve(false), 200));
-            // Don't wait for a slow network: going out is enough.
-            setTimeout(() => controller.abort(), 3000);
-          }),
-        url,
+    // The main process stops every request that leaves the page for
+    // another site and notes it, so nothing goes out to the network. A
+    // request the page's own rules refuse never gets that far.
+    await app.evaluate(({ session }) => {
+      const left: string[] = [];
+      (globalThis as any).__left = left;
+      session.defaultSession.webRequest.onBeforeRequest(
+        { urls: ["https://*/*"] },
+        (details, callback) => {
+          left.push(details.url);
+          callback({ cancel: true });
+        },
       );
-    expect(await refused("https://example.com/")).toBe(true);
-    expect(await refused("https://openrouter.ai/api/v1/models")).toBe(false);
+    });
+    const left = () =>
+      app!.evaluate(() => [...(globalThis as any).__left] as string[]);
+    // Refused by the page's rules: the page says so, and nothing left it.
+    const refused = page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          document.addEventListener("securitypolicyviolation", (event) =>
+            resolve(event.blockedURI),
+          );
+          fetch("https://example.com/", { cache: "no-store" }).catch(() => {});
+        }),
+    );
+    expect(await refused).toMatch(/^https:\/\/example\.com/);
+    // Allowed: the request reaches the main process, which stops it.
+    await page.evaluate(() =>
+      fetch("https://openrouter.ai/api/v1/models", { cache: "no-store" }).catch(
+        () => {},
+      ),
+    );
+    await expect.poll(left).toEqual(["https://openrouter.ai/api/v1/models"]);
   } finally {
     await closeApp(app);
     await rm(directory, { recursive: true, force: true });

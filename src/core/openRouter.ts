@@ -24,7 +24,12 @@ export type AiHttp = (
     body?: string;
     signal?: AbortSignal;
   },
-) => Promise<{ status: number; text(): Promise<string> }>;
+) => Promise<{
+  status: number;
+  text(): Promise<string>;
+  /** For Retry-After. */
+  headers?: { get(name: string): string | null };
+}>;
 
 const NAME = "OpenRouter";
 
@@ -44,9 +49,17 @@ export function openRouter({
   ) => {
     const secret = key()?.trim();
     if (!secret) throw new AiError("no-key", aiErrorText("no-key", NAME));
+    // A header can't carry it, so fetch would fail before sending: a
+    // typographic dash or quote pasted with the key, or a space inside it.
+    if (!/^[\x21-\x7e]+$/.test(secret))
+      throw new AiError(
+        "key-refused",
+        "The key in Settings → AI has a character no key has, such as a space, a dash or quote from a word processor. Copy it again from OpenRouter.",
+      );
     if (init.signal?.aborted) throw new AiError("aborted");
     let status: number;
     let text: string;
+    let retryAfter: number | null = null;
     try {
       const response = await http(`${OPENROUTER_API}${path}`, {
         method: init.method,
@@ -60,6 +73,7 @@ export function openRouter({
         ...(init.signal ? { signal: init.signal } : {}),
       });
       status = response.status;
+      retryAfter = secondsOf(response.headers?.get("Retry-After") ?? null);
       text = await response.text();
     } catch {
       // fetch fails without a status when the network is gone, the address
@@ -74,12 +88,17 @@ export function openRouter({
     }
     const failure = errorOf(status, body);
     if (failure) {
-      const [kind, detail] = failure;
+      const [kind, detail, code] = failure;
       throw new AiError(
         kind,
         kind === "other" && detail
           ? `${aiErrorText(kind, NAME)} It said: ${withoutKey(detail, secret)}`
           : aiErrorText(kind, NAME),
+        {
+          // Too many requests, a time-out, or a provider that is down.
+          retryable: kind === "rate-limit" || code === 408 || code >= 500,
+          retryAfter,
+        },
       );
     }
     return body;
@@ -118,9 +137,19 @@ export function openRouter({
       });
       const reply = body as {
         model?: unknown;
-        choices?: { message?: { content?: unknown } }[];
+        choices?: {
+          message?: { content?: unknown };
+          finish_reason?: unknown;
+          native_finish_reason?: unknown;
+        }[];
       } | null;
-      const content = reply?.choices?.[0]?.message?.content;
+      const choice = reply?.choices?.[0];
+      const content = choice?.message?.content;
+      const finishReason =
+        typeof choice?.finish_reason === "string" ? choice.finish_reason : null;
+      const cutOff =
+        finishReason === "length" ||
+        /max_tokens|length/i.test(String(choice?.native_finish_reason ?? ""));
       if (typeof content !== "string")
         throw new AiError(
           "other",
@@ -129,15 +158,19 @@ export function openRouter({
       const answer: AiReply = {
         text: content,
         model: typeof reply?.model === "string" ? reply.model : asked,
+        finishReason,
+        cutOff,
       };
       if (schema) {
         try {
           answer.data = JSON.parse(content);
         } catch {
-          throw new AiError(
-            "other",
-            `${aiErrorText("other", NAME)} The reply couldn’t be read.`,
-          );
+          throw cutOff
+            ? new AiError("cut-off", aiErrorText("cut-off", NAME))
+            : new AiError(
+                "other",
+                `${aiErrorText("other", NAME)} The reply couldn’t be read.`,
+              );
         }
       }
       return answer;
@@ -157,16 +190,19 @@ export function openRouter({
 
 /** A failed answer's kind and the provider's own words, or null when it
  *  succeeded. OpenRouter can also fail inside a 200 answer, with `error`. */
-function errorOf(status: number, body: unknown): [AiErrorKind, string] | null {
+function errorOf(
+  status: number,
+  body: unknown,
+): [AiErrorKind, string, number] | null {
   const error = (
     body as { error?: { code?: unknown; message?: unknown } } | null
   )?.error;
   const code = typeof error?.code === "number" ? error.code : status;
   const message = typeof error?.message === "string" ? error.message : "";
   if (!error && status >= 200 && status < 300) return null;
-  if (code === 401) return ["key-refused", message];
-  if (code === 402) return ["no-credit", message];
-  if (code === 429) return ["rate-limit", message];
+  if (code === 401) return ["key-refused", message, code];
+  if (code === 402) return ["no-credit", message, code];
+  if (code === 429) return ["rate-limit", message, code];
   // 404 also says that no provider of a known model takes this request
   // ("No endpoints found…"): its own words say why.
   if (
@@ -174,6 +210,17 @@ function errorOf(status: number, body: unknown): [AiErrorKind, string] | null {
     (code === 400 &&
       /not a valid model|model.*(not found|does not exist)/i.test(message))
   )
-    return ["model-not-found", message];
-  return ["other", message || `status ${status}`];
+    return ["model-not-found", message, code];
+  return ["other", message || `status ${status}`, code];
+}
+
+/** Retry-After as seconds: a number of seconds, or a date. */
+function secondsOf(value: string | null) {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) return Math.max(0, seconds);
+  const at = Date.parse(value);
+  return Number.isNaN(at)
+    ? null
+    : Math.max(0, Math.ceil((at - Date.now()) / 1000));
 }

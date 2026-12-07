@@ -30,80 +30,121 @@ export type AiState = {
   settings: AiSettings;
 };
 
-// What was saved, or what a refused save would have saved: until the page
-// closes, the writer's last word counts even if storage refused it.
-let state: AiState | null = null;
+// What storage holds is read afresh each time, so a change another tab made
+// counts here too, with or without Settings open. A save storage refused is
+// kept here instead, until the page closes or another tab saves its own.
+let refused: { key?: string | null; settings?: AiSettings } = {};
+let last: {
+  rawKey: string | null;
+  rawSettings: string | null;
+  refused: typeof refused;
+  state: AiState;
+} | null = null;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((notify) => notify());
 
-function read(): AiState {
-  let key: string | null = null;
-  let raw: unknown = null;
+function stored() {
   try {
-    key = localStorage.getItem(AI_KEY_KEY) || null;
-    raw = JSON.parse(localStorage.getItem(AI_SETTINGS_KEY) ?? "null");
+    return {
+      rawKey: localStorage.getItem(AI_KEY_KEY),
+      rawSettings: localStorage.getItem(AI_SETTINGS_KEY),
+    };
   } catch {
-    // Unreadable storage, or settings that aren't JSON: the defaults.
+    // Unreadable storage: the defaults, and what was typed since.
+    return { rawKey: null, rawSettings: null };
   }
-  return { key, settings: readAiSettings(raw) };
+}
+function settingsOf(raw: string | null) {
+  try {
+    return readAiSettings(JSON.parse(raw ?? "null"));
+  } catch {
+    return readAiSettings(null);
+  }
 }
 
 /** The key and settings now. The same object until either changes. */
 export function aiState(): AiState {
-  return (state ??= read());
+  listen();
+  const { rawKey, rawSettings } = stored();
+  if (
+    last &&
+    last.rawKey === rawKey &&
+    last.rawSettings === rawSettings &&
+    last.refused === refused
+  )
+    return last.state;
+  const state: AiState = {
+    key: "key" in refused ? refused.key! : rawKey || null,
+    settings: refused.settings ?? settingsOf(rawSettings),
+  };
+  last = { rawKey, rawSettings, refused, state };
+  return state;
 }
 
 /** Calls `notify` when the key or settings change, here or in another tab. */
 export function subscribeAi(notify: () => void) {
-  if (!listeners.size) addEventListener("storage", fromOtherTab);
+  listen();
   listeners.add(notify);
-  return () => {
-    listeners.delete(notify);
-    if (!listeners.size) removeEventListener("storage", fromOtherTab);
-  };
+  return () => void listeners.delete(notify);
 }
-function fromOtherTab(event: StorageEvent) {
-  if (
-    event.key !== null &&
-    event.key !== AI_KEY_KEY &&
-    event.key !== AI_SETTINGS_KEY
-  )
-    return;
-  state = read();
-  changed();
+
+// Listens from the first read on, for as long as the page is open.
+let listening = false;
+function listen() {
+  if (listening || typeof addEventListener !== "function") return;
+  listening = true;
+  addEventListener("storage", (event: StorageEvent) => {
+    if (event.key === null) refused = {};
+    else if (event.key === AI_KEY_KEY) {
+      const { key: _, ...rest } = refused;
+      refused = rest;
+    } else if (event.key === AI_SETTINGS_KEY) {
+      const { settings: _, ...rest } = refused;
+      refused = rest;
+    } else return;
+    changed();
+  });
 }
 
 /** Saves the key, or removes it with null or "". Throws AiSaveError when
  *  storage refuses; the key still counts until the page closes. */
 export function saveAiKey(key: string | null) {
   const value = key?.trim() || null;
-  state = { ...aiState(), key: value };
-  changed();
   try {
     if (value) localStorage.setItem(AI_KEY_KEY, value);
     else localStorage.removeItem(AI_KEY_KEY);
+    const { key: _, ...rest } = refused;
+    refused = rest;
   } catch (e) {
+    refused = { ...refused, key: value };
     throw new AiSaveError(e);
+  } finally {
+    changed();
   }
 }
 
-/** Saves a change to the settings. Throws AiSaveError when storage refuses;
- *  the change still counts until the page closes. */
+/** Saves a change to the settings, on top of what is saved now. Throws
+ *  AiSaveError when storage refuses; the change still counts until the
+ *  page closes. */
 export function saveAiSettings(change: Partial<AiSettings>) {
   const settings = readAiSettings({ ...aiState().settings, ...change });
-  state = { ...aiState(), settings };
-  changed();
   try {
     localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
+    const { settings: _, ...rest } = refused;
+    refused = rest;
   } catch (e) {
+    refused = { ...refused, settings };
     throw new AiSaveError(e);
+  } finally {
+    changed();
   }
 }
 
 const http: AiHttp = (url, init) => fetch(url, { ...init, cache: "no-store" });
 
-/** The provider set up in Settings → AI. It reads the key and model at each
- *  request. Nothing is sent until something asks it. */
+/** The provider set up in Settings → AI. It reads the key and model from
+ *  what is saved at each request, so a change in any tab counts at once.
+ *  Nothing is sent until something asks it. */
 export function aiProvider(): AiProvider {
   return openRouter({
     http,

@@ -56,7 +56,23 @@ export function AiSettingsSection() {
   const { key, settings } = useSyncExternalStore(subscribeAi, aiState);
   const id = useId();
   const [shown, setShown] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  // A refused save of the key and of the other settings, apart, so a later
+  // save of one never hides that the other wasn't saved.
+  const [keyError, setKeyError] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  // The key field is left to itself, and its text is set through `.value`:
+  // React would also write the key into the field's value attribute, where
+  // a page-wide CSS selector can see it.
+  const keyField = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const field = keyField.current;
+    if (
+      field &&
+      document.activeElement !== field &&
+      field.value.trim() !== (key ?? "")
+    )
+      field.value = key ?? "";
+  }, [key]);
   const [check, setCheck] = useState<Check>({ state: "idle" });
   const checking = useRef<AbortController | null>(null);
   // The model as typed: empty while the writer types a new one.
@@ -73,19 +89,26 @@ export function AiSettingsSection() {
   };
   useEffect(() => stopCheck, []);
 
-  const saving = (save: () => void) => {
+  const saving = (
+    save: () => void,
+    setError: (error: string | null) => void,
+  ) => {
     try {
       save();
-      setSaveError(null);
+      setError(null);
     } catch (e) {
-      setSaveError(e instanceof Error ? e.message : String(e));
+      setError(e instanceof Error ? e.message : String(e));
     }
   };
-  const setKey = (value: string | null) => {
+  const saveSettings = (change: Parameters<typeof saveAiSettings>[0]) =>
+    saving(() => saveAiSettings(change), setSettingsError);
+  // What was found about a key, here or in another tab, is about that key.
+  useEffect(() => {
     stopCheck();
     setCheck({ state: "idle" });
-    saving(() => saveAiKey(value));
-  };
+  }, [key]);
+  const setKey = (value: string | null) =>
+    saving(() => saveAiKey(value), setKeyError);
 
   const checkKey = async () => {
     stopCheck();
@@ -120,7 +143,7 @@ export function AiSettingsSection() {
               When you start a proofread, the text goes from this device
               straight to OpenRouter, which passes it to the model you choose
               below. You pay OpenRouter for what you use, with your own key.
-              Nothing is sent until you start a proofread.
+              Your text isn’t sent until you start a proofread.
             </>
           }
         />
@@ -149,10 +172,15 @@ export function AiSettingsSection() {
                 <Input
                   id={`${id}-key`}
                   type={shown ? "text" : "password"}
-                  value={key ?? ""}
+                  ref={keyField}
                   onChange={(e) => setKey(e.target.value)}
                   placeholder="sk-or-…"
                   autoComplete="off"
+                  // Not a password to offer to save: for the browser's own
+                  // and common password managers.
+                  data-1p-ignore=""
+                  data-lpignore="true"
+                  data-bwignore=""
                   spellCheck={false}
                   className="font-mono"
                 />
@@ -228,7 +256,7 @@ export function AiSettingsSection() {
               value={model}
               onChange={(e) => {
                 setModel(e.target.value);
-                saving(() => saveAiSettings({ model: e.target.value }));
+                saveSettings({ model: e.target.value });
               }}
               onBlur={() => setModel(aiState().settings.model)}
               placeholder={DEFAULT_AI_MODEL}
@@ -252,9 +280,7 @@ export function AiSettingsSection() {
                 name={`${id}-edits`}
                 value={choice.value}
                 checked={settings.edits === choice.value}
-                onChange={() =>
-                  saving(() => saveAiSettings({ edits: choice.value }))
-                }
+                onChange={() => saveSettings({ edits: choice.value })}
                 className="mt-0.5 size-4 accent-primary"
               />
               <span className="grid gap-0.5">
@@ -269,9 +295,14 @@ export function AiSettingsSection() {
           ))}
         </fieldset>
       </SettingsSection>
-      {saveError && (
+      {keyError && (
         <p role="alert" className="px-1 text-sm text-destructive">
-          Not saved. {saveError}
+          The key isn’t saved. {keyError}
+        </p>
+      )}
+      {settingsError && (
+        <p role="alert" className="px-1 text-sm text-destructive">
+          The model and edits aren’t saved. {settingsError}
         </p>
       )}
     </div>
