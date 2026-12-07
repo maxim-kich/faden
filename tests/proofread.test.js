@@ -1792,3 +1792,39 @@ test("a hard line break is never touched; corrections on every line still are", 
   );
   assert.match(P.PROOFREAD_SYSTEM, /spaces or backslash at the end of a line/);
 });
+
+test("every kind of space at a line's end or before a table cell's end is kept, and a long run is quick", () => {
+  const protectedText = (md) =>
+    P.protectedRanges(md).map((r) => md.slice(r.from, r.to));
+  // An ideographic space and an em space at a line's end.
+  assert.ok(protectedText("晴れ。\u3000\n次").includes("\u3000"));
+  assert.ok(protectedText("Done.\u2003").includes("\u2003"));
+  const ja = "晴れ。\u3000\n次の日。";
+  assert.deepEqual(
+    P.readEdits(
+      { edits: [edit(1, "晴れ。\u3000", "晴れ。", { kind: "punctuation" })] },
+      ja,
+      P.proofreadBlocks(ja),
+    ),
+    [],
+  );
+  // Spaces before a table cell's "|": kept, no edit of them alone.
+  const table = "| teh  | x |\n| --- | --- |";
+  assert.ok(protectedText(table).includes("  "));
+  const cell = (original, replacement) =>
+    P.readEdits(
+      { edits: [edit(1, original, replacement, { kind: "typo" })] },
+      table,
+      P.proofreadBlocks(table),
+    ).map((e) => [e.original, e.replacement]);
+  assert.deepEqual(cell("teh  ", "teh "), []);
+  assert.deepEqual(cell("teh", "the"), [["teh", "the"]]);
+  // A long run of spaces that doesn't end a line: found in one pass.
+  const long = "a" + " ".repeat(200000) + "b";
+  const started = performance.now();
+  assert.deepEqual(P.protectedRanges(long), []);
+  assert.ok(performance.now() - started < 1000, "quick");
+  assert.deepEqual(P.protectedRanges("a" + " ".repeat(50000) + "\nb"), [
+    { from: 1, to: 50001 },
+  ]);
+});

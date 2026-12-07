@@ -8,6 +8,7 @@ import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Step } from "@tiptap/pm/transform";
 import { alignBlocks, readingPlaces } from "../core/readingPlaces";
+import { LINE_START_SYNTAX } from "../core/proofread";
 import type { TextChange, TextRange } from "../core/textChanges";
 import { OBJECT } from "../readingText";
 import { parseSourceBlocks } from "../sourceModel";
@@ -68,60 +69,101 @@ const placesOf = (markdown: string) => {
   return cached.places;
 };
 
+/** Where `part` is in `text`, when it is there exactly once; else -1. */
+const once = (text: string, part: string) => {
+  const at = text.indexOf(part);
+  return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : -1;
+};
+
 /** The ways between the Markdown and the editor's positions now. */
 export function editorMap(editor: Editor, markdown: string) {
   const places = placesOf(markdown);
   const blocks = editorBlocks(editor.state.doc);
-  const align = alignBlocks(
+  const shown = blocks.map((b) => loose(b.text));
+  const read = places.texts.map(loose);
+  const lined = alignBlocks(
     places.texts,
     blocks.map((b) => b.text),
   );
+  // A block lined up with one that reads the same while a block right
+  // beside either is left over and reads alike (a paragraph "1984. teh
+  // cat", which the Markdown reads as "teh cat", before one "teh cat") is
+  // unsure: which of the two it is can't be told from the texts.
+  const matched = new Set(lined.filter((r) => r >= 0));
+  const align = lined.map((r, e) => {
+    if (r < 0) return r;
+    const alike =
+      [r - 1, r + 1].some(
+        (x) =>
+          x >= 0 && x < read.length && !matched.has(x) && read[x] === read[r],
+      ) ||
+      [e - 1, e + 1].some(
+        (x) =>
+          x >= 0 &&
+          x < blocks.length &&
+          lined[x] < 0 &&
+          shown[x].includes(read[r]),
+      );
+    return alike ? -1 : r;
+  });
   const byReading = new Map<number, number>();
   align.forEach((r, e) => {
     if (r >= 0) byReading.set(r, e);
   });
   /**
-   * Where reading block `r`'s character `k` is in the editor, for a block
-   * the editor shows a little differently (a paragraph the Markdown reads
-   * as a list item, a kind of space): found by the text around it, which
-   * must occur exactly once in the editor blocks that could be it. Null
-   * when it isn't found exactly once.
+   * The blocks the editor shows a little differently (a paragraph the
+   * Markdown reads as a list item, a kind of space): between two blocks
+   * that line up, those left over on each side are paired in order, and a
+   * reading block's whole text, its spaces evened out, must be found
+   * exactly once in the editor block it is paired with. When the counts
+   * differ, each must be found exactly once among them, in order. Any
+   * doubt, and the reading block has no place.
    */
+  const paired = new Map<number, { e: number; base: number }>();
+  const pairs = [...byReading.entries()].sort((x, y) => x[0] - y[0]);
+  for (let g = 0; g <= pairs.length; g++) {
+    const [r0, e0] = g > 0 ? pairs[g - 1] : [-1, -1];
+    const [r1, e1] = g < pairs.length ? pairs[g] : [read.length, blocks.length];
+    const rs: number[] = [];
+    const es: number[] = [];
+    for (let r = r0 + 1; r < r1; r++) if (read[r].trim()) rs.push(r);
+    for (let e = e0 + 1; e < e1; e++) es.push(e);
+    if (!rs.length || !es.length) continue;
+    if (rs.length === es.length) {
+      rs.forEach((r, i) => {
+        const base = once(shown[es[i]], read[r]);
+        if (base >= 0) paired.set(r, { e: es[i], base });
+      });
+      continue;
+    }
+    const found: { r: number; e: number; base: number }[] = [];
+    let after = { e: -1, base: -1 };
+    for (const r of rs) {
+      const hits = es.flatMap((e) => {
+        const base = once(shown[e], read[r]);
+        return shown[e].includes(read[r]) ? [{ e, base, many: base < 0 }] : [];
+      });
+      const hit = hits.length === 1 && !hits[0].many ? hits[0] : null;
+      if (
+        !hit ||
+        hit.e < after.e ||
+        (hit.e === after.e && hit.base <= after.base)
+      ) {
+        found.length = 0;
+        break;
+      }
+      found.push({ r, e: hit.e, base: hit.base });
+      after = hit;
+    }
+    for (const f of found) paired.set(f.r, { e: f.e, base: f.base });
+  }
+  /** Where reading block `r`'s character `k` is in the editor, or null
+   *  where that isn't sure. */
   function locate(r: number, k: number): { e: number; offset: number } | null {
     const e = byReading.get(r);
-    const text = places.texts[r];
-    if (text === undefined) return null;
-    // The editor blocks that could show it: its own, or those between the
-    // blocks that line up before and after it.
-    let candidates: number[];
-    if (e !== undefined) candidates = [e];
-    else {
-      let low = -1;
-      let high = blocks.length;
-      align.forEach((a, i) => {
-        if (a >= 0 && a < r) low = Math.max(low, i);
-        if (a > r) high = Math.min(high, i);
-      });
-      candidates = [];
-      for (let i = low + 1; i < high; i++) if (align[i] < 0) candidates.push(i);
-    }
-    const shown = candidates.map((i) => loose(blocks[i].text));
-    const read = loose(text);
-    for (const reach of [12, 24, 48, text.length]) {
-      const before = read.slice(Math.max(0, k - reach), k);
-      const after = read.slice(k, k + reach);
-      if (!before.trim() && !after.trim()) continue;
-      const found: { e: number; offset: number }[] = [];
-      shown.forEach((t, i) => {
-        for (let at = t.indexOf(before + after); at >= 0;) {
-          found.push({ e: candidates[i], offset: at + before.length });
-          at = t.indexOf(before + after, at + 1);
-        }
-      });
-      if (found.length === 1) return found[0];
-      if (!found.length) return null;
-    }
-    return null;
+    if (e !== undefined) return { e, offset: k };
+    const p = paired.get(r);
+    return p ? { e: p.e, offset: p.base + k } : null;
   }
   return {
     places,
@@ -134,16 +176,10 @@ export function editorMap(editor: Editor, markdown: string) {
     pos(offset: number, side: -1 | 1): number | null {
       const place = places.toReading(offset, side);
       if (!place) return null;
-      const e = byReading.get(place.block);
-      if (
-        e !== undefined &&
-        comparable(blocks[e].text) === comparable(places.texts[place.block])
-      ) {
-        const b = blocks[e];
-        return b.at[Math.min(place.offset, b.text.length)];
-      }
       const found = locate(place.block, place.offset);
-      return found ? blocks[found.e].at[found.offset] : null;
+      if (!found) return null;
+      const b = blocks[found.e];
+      return b.at[Math.min(found.offset, b.text.length)];
     },
   };
 }
@@ -230,6 +266,12 @@ function findPlain(
   if (/[\r\n]/.test(words)) return null;
   // The very words, not just ones that read alike.
   if (b.text.slice(at.offset, at.offset + words.length) !== words) return null;
+  // At the start of a line in the editor, "1. ", "- " or "# " would make
+  // the saved file read a list or heading the editor doesn't show.
+  if (at.offset === 0 || b.text[at.offset - 1] === "\n") {
+    const rest = b.text.slice(at.offset + words.length).split("\n")[0];
+    if (LINE_START_SYNTAX.test(change.insert + rest)) return null;
+  }
   const from = b.at[at.offset];
   const to = b.at[at.offset + words.length];
   const marks = marksOf(doc, from, to);
@@ -312,6 +354,8 @@ export function plainPlaces(
 type Op = {
   from: number;
   to: number;
+  /** The changes it makes. */
+  ids?: number[];
   insert: string | Fragment;
   /** The marks of the text it replaces, which the new text keeps. */
   marks?: readonly Mark[];
@@ -438,18 +482,25 @@ function plan(
     };
     const done = read();
     if (!done) continue; // Its plain changes are still typed in place.
-    ops.push(done.op);
-    for (const { i } of done.inside) {
+    const ids = [...new Set([...done.inside.map(({ i }) => i), ...needs])];
+    ops.push({ ...done.op, ids });
+    for (const i of ids) {
       plain.delete(i);
       placed[i] = true;
     }
-    for (const i of needs) placed[i] = true;
   }
-  ops.push(...plain.values());
+  for (const [i, op] of plain) ops.push({ ...op, ids: [i] });
   ops.sort((a, b) => b.from - a.from);
+  // Two places that overlap can't both be right: both are left out, and
+  // the others still stand.
+  const clash = new Set<Op>();
   for (let i = 1; i < ops.length; i++)
-    if (ops[i].to > ops[i - 1].from) return null;
-  return { ops, placed };
+    if (ops[i].to > ops[i - 1].from) {
+      clash.add(ops[i]);
+      clash.add(ops[i - 1]);
+    }
+  for (const op of clash) for (const i of op.ids ?? []) placed[i] = false;
+  return { ops: ops.filter((op) => !clash.has(op)), placed };
 }
 
 /** For each of `changes`, whether its place in the editor is confirmed,
