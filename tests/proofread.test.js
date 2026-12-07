@@ -1715,3 +1715,76 @@ test("a model that can't think, or must, proofreads all the same, with one reque
     assert.equal(sent[0].reasoning, undefined);
   }
 });
+
+// --- What ends a line ---
+
+test("a hard line break is never touched; corrections on every line still are", async () => {
+  const md = samples.hardBreaks;
+  // The model's real answer: slips on the first, middle and last lines.
+  const { provider } = fakeProvider(() => answers.hardBreaks);
+  const { edits } = await P.proofread(provider, md);
+  assert.deepEqual(
+    edits.map((e) => [e.original, e.replacement]),
+    [
+      ["havent", "haven't"],
+      ["wrok", "work"],
+      ["Teh", "The"],
+      ["lien", "line"],
+      ["teh", "the"],
+      ["teh", "the"],
+    ],
+  );
+  const after = applyEdits(md, edits);
+  assert.equal(
+    after,
+    "this is just fun!  \nYou haven't seen my real work setup.  \nThe last line is here.\\\nAnd this is the end.\n\nA line with a tab at its end\t\nand one with a no-break space at its end \nand then the rest.\n",
+  );
+  // Answers that do reach for a line's end are dropped: two spaces (a
+  // hard break), a backslash (a hard break), a tab, a no-break space, and
+  // the end of the text.
+  const blocks = P.proofreadBlocks(md);
+  const read = (block, original, replacement, context, kind = "punctuation") =>
+    P.readEdits(
+      { edits: [edit(block, original, replacement, { kind, context })] },
+      md,
+      blocks,
+    );
+  assert.deepEqual(read(1, "fun!  ", "fun!", "just fun!  "), []);
+  assert.deepEqual(read(1, "setup.  ", "setup.", "work setup.  "), []);
+  assert.deepEqual(
+    read(1, "here.\\", "here.", "lien is here.\\", "formatting"),
+    [],
+  );
+  assert.deepEqual(read(2, "end\t", "end", "at its end\t"), []);
+  assert.deepEqual(read(2, "end ", "end", "at its end "), []);
+  const single = "One line with a space \nand the next.";
+  assert.deepEqual(
+    P.readEdits(
+      { edits: [edit(1, "space ", "space", { kind: "punctuation" })] },
+      single,
+      P.proofreadBlocks(single),
+    ),
+    [],
+  );
+  // A correction of the word itself, keeping the spaces, is made.
+  assert.deepEqual(
+    read(1, "fun!  ", "fun?  ", "just fun!  ").map((e) => [
+      e.original,
+      e.replacement,
+    ]),
+    [["fun!", "fun?"]],
+  );
+  // A doubled space between words is still a mistake to mend.
+  const doubled = "Two  spaces here.";
+  assert.equal(
+    P.readEdits(
+      {
+        edits: [edit(1, "Two  spaces", "Two spaces", { kind: "punctuation" })],
+      },
+      doubled,
+      P.proofreadBlocks(doubled),
+    ).length,
+    1,
+  );
+  assert.match(P.PROOFREAD_SYSTEM, /spaces or backslash at the end of a line/);
+});

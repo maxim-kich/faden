@@ -27,6 +27,8 @@ export const samples = {
     "# 周末\n\n上周末我们去了公园。天气很好，孩子们在草地上玩得很开新。我们带了很多水果和面包，在湖边吃了午饭。\n\n下午我们去了博物馆，看了很多古代的文物。孩子们对恐龙的化石特别感兴趣，问了很多问提。",
   japanese:
     "# 旅行\n\n先月、家族で京都に行きました。お寺をたくさん見て、とても楽しかったです。駅の近くのホテルに泊りました。\n\n二日目は雨がふっていたので、博物館に行きました。夜は有名なお店でおいしいラーメンを食べまた。",
+  hardBreaks:
+    "this is just fun!  \nYou havent seen my real wrok setup.  \nTeh last lien is here.\\\nAnd this is teh end.\n\nA line with a tab at its end\t\nand one with a no-break space at its end \nand then teh rest.\n",
 };
 
 export const answers = {
@@ -562,6 +564,66 @@ export const answers = {
         context: "おいしいラーメンを食べまた。",
         kind: "typo",
         reason: "Missing letter in the polite past ending.",
+      },
+    ],
+  },
+  hardBreaks: {
+    edits: [
+      {
+        block: 1,
+        original: "this",
+        replacement: "This",
+        context: "this",
+        kind: "spelling",
+        reason: "sentence should start with a capital letter",
+      },
+      {
+        block: 1,
+        original: "havent",
+        replacement: "haven't",
+        context: "You havent seen",
+        kind: "punctuation",
+        reason: "missing apostrophe in contraction",
+      },
+      {
+        block: 1,
+        original: "wrok",
+        replacement: "work",
+        context: "my real wrok setup",
+        kind: "typo",
+        reason: "swapped letters",
+      },
+      {
+        block: 1,
+        original: "Teh",
+        replacement: "The",
+        context: "Teh last lien",
+        kind: "typo",
+        reason: "swapped letters",
+      },
+      {
+        block: 1,
+        original: "lien",
+        replacement: "line",
+        context: "last lien is here",
+        kind: "typo",
+        reason: "swapped letters",
+      },
+      {
+        block: 1,
+        original: "teh",
+        replacement: "the",
+        context: "And this is teh end",
+        kind: "typo",
+        reason: "swapped letters",
+      },
+      {
+        block: 2,
+        original: "teh",
+        replacement: "the",
+        context: "and then teh rest",
+        kind: "typo",
+        reason: "swapped letters",
       },
     ],
   },
