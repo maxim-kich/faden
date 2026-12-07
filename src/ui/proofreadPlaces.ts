@@ -185,36 +185,61 @@ function makeMap(editor: Editor, markdown: string) {
           base: shown[holders[0]].length - text.length,
         });
     });
-  // The whole document's readable text on each side, every run of white
-  // space of any kind as one space, with where each of its characters
-  // came from. Built when first needed.
-  let flat: ReturnType<typeof flatten> | null = null;
-  function flatten() {
-    const side = (texts: readonly string[]) => {
-      let text = "";
-      const from: { block: number; offset: number }[] = [];
-      const index = texts.map(() => [] as number[]);
-      let space = true;
-      texts.forEach((t, block) => {
-        for (let offset = 0; offset <= t.length; offset++) {
-          // The end of a block is a space between it and the next.
-          const c = offset < t.length ? t[offset] : " ";
-          // A line break reads as an object character on one side and a
-          // newline on the other: both are white space here, as an image is.
-          const blank = /[\s\u00a0\u202f\u2028\u2029￼]/u.test(c);
-          if (blank && space) {
-            index[block].push(text.length - 1);
-            continue;
-          }
-          index[block].push(text.length);
-          text += blank ? " " : c;
-          from.push({ block, offset });
-          space = blank;
-        }
-      });
-      return { text, from, index };
-    };
-    return { read: side(places.texts), shown: side(blocks.map((b) => b.text)) };
+  // Each paragraph's readable text, every run of white space of any kind
+  // as one space, with where each of its characters came from.
+  const loosen = (t: string) => {
+    let text = "";
+    const from: number[] = [];
+    const index: number[] = [];
+    let space = false;
+    for (let offset = 0; offset <= t.length; offset++) {
+      if (offset === t.length) {
+        index.push(text.length);
+        break;
+      }
+      // A line break reads as an object character on one side and a
+      // newline on the other: both are white space here, as an image is.
+      const blank = /[\s\u00a0\u202f\u2028\u2029￼]/u.test(t[offset]);
+      if (blank && space) {
+        index.push(text.length - 1);
+        continue;
+      }
+      index.push(text.length);
+      text += blank ? " " : t[offset];
+      from.push(offset);
+      space = blank;
+    }
+    return { text, from, index };
+  };
+  const evened = { read: new Map(), shown: new Map() } as {
+    read: Map<number, ReturnType<typeof loosen>>;
+    shown: Map<number, ReturnType<typeof loosen>>;
+  };
+  const readLoose = (r: number) => {
+    if (!evened.read.has(r)) evened.read.set(r, loosen(places.texts[r]));
+    return evened.read.get(r)!;
+  };
+  const shownLoose = (e: number) => {
+    if (!evened.shown.has(e)) evened.shown.set(e, loosen(blocks[e].text));
+    return evened.shown.get(e)!;
+  };
+  // Between two paragraphs that surely line up, those left over on each
+  // side are paired in order, when there are as many with text on each
+  // side. Built when first needed.
+  let gaps: Map<number, number> | null = null;
+  function pairGaps() {
+    const pairs = new Map<number, number>();
+    const sure = [...byReading.entries()].sort((x, y) => x[0] - y[0]);
+    for (let g = 0; g <= sure.length; g++) {
+      const [r0, e0] = g > 0 ? sure[g - 1] : [-1, -1];
+      const [r1, e1] = g < sure.length ? sure[g] : [read.length, blocks.length];
+      const rs: number[] = [];
+      const es: number[] = [];
+      for (let r = r0 + 1; r < r1; r++) if (read[r].trim()) rs.push(r);
+      for (let e = e0 + 1; e < e1; e++) if (shown[e].trim()) es.push(e);
+      if (rs.length === es.length) rs.forEach((r, q) => pairs.set(r, es[q]));
+    }
+    return pairs;
   }
   const all = (text: string, part: string) => {
     const at: number[] = [];
@@ -222,59 +247,46 @@ function makeMap(editor: Editor, markdown: string) {
       at.push(i);
     return at;
   };
-  /**
-   * Where reading block `r`'s stretch from `i` to `j` is in the editor,
-   * found without lining paragraphs up: the stretch with a little of its
-   * paragraph around it, white space evened out, occurs as often in the
-   * editor's text of the whole document as in the Markdown's reading of
-   * it, and it is the same-numbered one. The Markdown was written from
-   * this same editor content, so equal counts in the same order are the
-   * same places. More of the paragraph is taken while the counts differ;
-   * null when they never agree, or an occurrence falls in a paragraph that
-   * surely lines up with another.
-   */
   /** Why the last `find` found nothing, in a few words. */
   let missed = "";
+  /**
+   * Where reading block `r`'s stretch from `i` to `j` is in the editor,
+   * for a paragraph that doesn't line up exactly: only inside the editor
+   * paragraph it is paired with (surely, or in order between sure ones),
+   * found by the stretch with a little of its paragraph around it, white
+   * space evened out, occurring as often in both and taken at the
+   * same-numbered place. More of the paragraph is taken while the counts
+   * differ; null when they never agree.
+   */
   function find(r: number, i: number, j: number) {
-    flat ??= flatten();
-    const { read: R, shown: S } = flat;
     missed = "";
-    const ci = R.index[r][i];
-    const cj = R.index[r][j];
-    const first = R.index[r][0];
-    const last = R.index[r][places.texts[r].length];
+    gaps ??= pairGaps();
+    const e = byReading.get(r) ?? paired.get(r)?.e ?? gaps.get(r);
+    if (e === undefined) {
+      missed =
+        "its paragraph can't be paired with one in the editor: the paragraphs around it differ in number";
+      return null;
+    }
+    const R = readLoose(r);
+    const S = shownLoose(e);
+    const ci = R.index[i];
+    const cj = R.index[j];
     if (ci === undefined || cj === undefined) return null;
     for (const reach of [16, 32, 64, Infinity]) {
-      const a = Math.max(first, ci - reach);
-      const z = Math.min(last, cj + reach);
+      const a = Math.max(0, ci - reach);
+      const z = Math.min(R.text.length, cj + reach);
       const part = R.text.slice(a, z);
       if (!part.trim()) continue;
       const inRead = all(R.text, part);
       const inShown = all(S.text, part);
       const k = inRead.indexOf(a);
-      missed = `its words with ${part.length} characters of their paragraph occur ${inRead.length} times as the Markdown reads them, ${inShown.length} times as the editor shows them`;
+      missed = `in its paragraph, its words with ${part.length} characters around them occur ${inRead.length} ${inRead.length === 1 ? "time" : "times"} as the Markdown reads them and ${inShown.length} as the editor shows them`;
       if (k >= 0 && inRead.length === inShown.length) {
-        // Each occurrence where a paragraph surely lines up is in it.
-        const agree = inRead.every((at, q) => {
-          const rq = R.from[at + (ci - a)]?.block;
-          const eq = S.from[inShown[q] + (ci - a)]?.block;
-          const sure = rq === undefined ? undefined : byReading.get(rq);
-          return sure === undefined || sure === eq;
-        });
-        if (!agree) {
-          missed =
-            "its words occur alike elsewhere, in an order that doesn't match";
-          return null;
-        }
         const at = inShown[k] + (ci - a);
-        const here = S.from[at];
-        // At the very end of a paragraph: just after its last character.
-        if (here && here.offset < blocks[here.block].text.length)
-          return { e: here.block, offset: here.offset };
-        const before = S.from[at - 1];
-        return before ? { e: before.block, offset: before.offset + 1 } : null;
+        const offset = at < S.from.length ? S.from[at] : blocks[e].text.length;
+        return { e, offset };
       }
-      if (a === first && z === last) break;
+      if (a === 0 && z === R.text.length) break;
     }
     return null;
   }
@@ -294,6 +306,11 @@ function makeMap(editor: Editor, markdown: string) {
     byReading,
     locate,
     find,
+    /** The editor paragraph reading block `r` is paired with, if any. */
+    pairOf: (r: number) => {
+      gaps ??= pairGaps();
+      return byReading.get(r) ?? paired.get(r)?.e ?? gaps.get(r);
+    },
     /** Why the last `find` found nothing. */
     missed: () => missed,
     /** The editor position of a Markdown offset, or null where it can't be
@@ -301,6 +318,18 @@ function makeMap(editor: Editor, markdown: string) {
     pos(offset: number, side: -1 | 1): number | null {
       const place = places.toReading(offset, side);
       if (!place) return null;
+      // The nearest read character, but never past a paragraph break: text
+      // the reader doesn't read (a footnote definition) has no place.
+      const near = places.toMarkdown(place, side);
+      if (
+        near === null ||
+        /\n[ \t]*\n/.test(
+          side > 0
+            ? markdown.slice(offset, near)
+            : markdown.slice(near, offset),
+        )
+      )
+        return null;
       const found =
         locate(place.block, place.offset) ??
         find(place.block, place.offset, place.offset);
@@ -315,6 +344,9 @@ function makeMap(editor: Editor, markdown: string) {
 /** Text with every kind of space as a plain one, character for character:
  *  what reads the same whatever space the editor or the Markdown has. */
 const loose = (text: string) => text.replace(/[\s\u00a0\u202f￼]/gu, " ");
+
+const UNREAD =
+  "Its words aren't read as text from the Markdown (a footnote definition, HTML, code or an address), so their place in the editor isn't known.";
 
 // Characters that would be Markdown syntax: a change that puts one in is
 // more than plain text.
@@ -372,7 +404,12 @@ function tryPlain(
     return "It puts in Markdown syntax, so its paragraph would be read anew.";
   const { places } = map;
   const start = places.toReading(change.from, 1);
-  if (!start) return "Its place isn't in the text the editor shows.";
+  if (!start) return UNREAD;
+  // Its words aren't read as text at all: the nearest read character is
+  // past them (a footnote definition, HTML, an address).
+  const nearest = places.toMarkdown(start, 1);
+  if (nearest === null || nearest >= Math.max(change.to, change.from + 1))
+    return UNREAD;
   const r = start.block;
   let i = start.offset;
   let j = i;
@@ -821,19 +858,15 @@ export function whyNotPlaced(
   const place = map.places.toReading(change.from, 1);
   if (!place) return { rule, editor: null, markdown: null };
   const read = map.places.texts[place.block];
-  let e = map.locate(place.block, 0)?.e;
-  if (e === undefined) {
-    // The editor paragraph most like it: the longest start in common.
-    let best = -1;
-    map.blocks.forEach((b, i) => {
-      let n = 0;
-      while (n < b.text.length && n < read.length && b.text[n] === read[n]) n++;
-      if (n > best) {
-        best = n;
-        e = i;
-      }
-    });
-  }
+  // Only the paragraph it is paired with, never one that merely looks
+  // like it (a twin).
+  const e = map.pairOf(place.block);
+  if (e === undefined)
+    return {
+      rule,
+      editor: null,
+      markdown: visible(read.slice(0, 60)),
+    };
   const shown = e === undefined ? null : map.blocks[e].text;
   if (shown === null || shown === read)
     return { rule, editor: null, markdown: null };
