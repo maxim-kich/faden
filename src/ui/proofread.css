@@ -142,6 +142,9 @@
     animation: side-in var(--motion-slow) var(--motion-ease-even) both;
     transition: top var(--motion-base) var(--motion-ease);
   }
+  .proofread-layer[data-scrolling] .proofread-item {
+    transition: none;
+  }
   .proofread-item.running {
     flex-wrap: nowrap;
     color: var(--muted-foreground);

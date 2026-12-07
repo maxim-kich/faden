@@ -1002,8 +1002,20 @@ export function ProofreadLayer({
       }
     };
     position();
-    scroller.addEventListener("scroll", position, { passive: true });
-    return () => scroller.removeEventListener("scroll", position);
+    // While the page scrolls the items keep their place on screen at once,
+    // not gliding after it, so a button under the pointer stays there.
+    let still = 0;
+    const scrolled = () => {
+      el.dataset.scrolling = "";
+      clearTimeout(still);
+      still = window.setTimeout(() => delete el.dataset.scrolling, 150);
+      position();
+    };
+    scroller.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      clearTimeout(still);
+      scroller.removeEventListener("scroll", scrolled);
+    };
   });
 
   return (
