@@ -189,7 +189,8 @@ export function AiSettingsSection() {
         title="AI proofreading"
         description={
           <>
-            Finds typos and slips. It doesn’t rewrite your text.{" "}
+            Finds typos, spelling, grammar and punctuation slips. It doesn’t
+            rewrite your text.{" "}
             <a
               href={AI_GUIDE}
               target="_blank"
