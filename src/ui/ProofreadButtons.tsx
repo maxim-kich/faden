@@ -1,9 +1,12 @@
 // The formatting bar's proofread button and the file panel's mark: there
 // from the first load. The button beside a selection loads with the first
 // selection (ProofreadSelection.tsx), the rest on first use (proofreadHub.ts).
+import { useEffect, useState, type ComponentProps } from "react";
 import { SpellCheck } from "lucide-react";
 import {
+  LOAD_FAILED,
   OFFLINE,
+  loadFailed,
   PROVIDER,
   prefetchProofreading as prefetch,
   startProofreading as start,
@@ -29,11 +32,15 @@ export function ProofreadTool({
   const reason = !online
     ? OFFLINE
     : (screen?.refusal(docId, markdown, null, online) ?? null);
+  // A failed load leaves the button working: a click tries again.
+  const title =
+    reason ??
+    (!screen && loadFailed()
+      ? LOAD_FAILED
+      : `Proofread the whole page with AI: sends it to ${PROVIDER}`);
   return (
     <Tool
-      title={
-        reason ?? `Proofread the whole page with AI: sends it to ${PROVIDER}`
-      }
+      title={title}
       label="Proofread the whole page with AI"
       aria-disabled={reason ? true : undefined}
       className="aria-disabled:cursor-default aria-disabled:opacity-50"
@@ -74,4 +81,32 @@ export function ProofreadMark({ docId }: { docId: string }) {
       />
     );
   return null;
+}
+
+type Selection = typeof import("./ProofreadSelection").default;
+let loadedSelection: Selection | null = null;
+
+/**
+ * The button beside a selection, loaded with the first selection. A failed
+ * load (offline before it was kept for offline use, say) shows no button
+ * and never takes the page down; the next selection tries again.
+ */
+export function ProofreadSelectionButton(props: ComponentProps<Selection>) {
+  const [Part, setPart] = useState(() => loadedSelection);
+  const wanted = !Part && !!props.selection;
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    import("./ProofreadSelection").then(
+      (part) => {
+        loadedSelection = part.default;
+        if (live) setPart(() => part.default);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted, props.selection]);
+  return Part ? <Part {...props} /> : null;
 }

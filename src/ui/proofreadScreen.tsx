@@ -17,11 +17,15 @@ import {
 import { LoaderCircle, RotateCcw, Settings, Undo2, X } from "lucide-react";
 import {
   createProofreads,
+  REFUSAL_TEXT,
   type PartFailure,
+  type ProofreadApply,
   type ProofreadEvent,
   type ProofreadJob,
 } from "../core/proofreadJobs";
+import { wholeWords } from "../core/proofread";
 import {
+  applyChanges as applyText,
   changesBetween,
   mapGrowing,
   mapPos,
@@ -62,8 +66,9 @@ export type ProofreadNotice = {
   message: string;
   /** What the failure item offers. */
   action: "again" | "settings" | null;
-  /** How to take the edits back, while the text is as they left it. */
-  undo: { before: string; after: string; target: unknown } | null;
+  /** How to take the edits back: the reverse changes, positions in
+   *  `after`, offered only while the document's Markdown is `after`. */
+  undo: { after: string; changes: TextChange[] } | null;
 };
 
 const CANT_APPLY =
@@ -267,6 +272,47 @@ function pending(docId: string, jobId: string) {
   return changes;
 }
 
+/** The open editor of `docId`; null when it isn't open; "wait" while its
+ *  editor opens, the app is still switching to it, or the writer is in the
+ *  middle of composing a character. */
+function viewOf(docId: string): ProofreadView | null | "wait" {
+  if (!host || host.openId() !== docId) return null;
+  const view = host.view();
+  if (!view || view.docId !== docId) return "wait";
+  if (
+    view.kind === "visual" &&
+    (view.editor.isDestroyed || view.editor.view.composing)
+  )
+    return "wait";
+  return view;
+}
+
+/** The document's editor once it can take an edit, null when the document
+ *  is closed, false when it never got there. */
+async function readyView(docId: string): Promise<ProofreadView | null | false> {
+  for (let tries = 0; ; tries++) {
+    const view = viewOf(docId);
+    if (view !== "wait") return view;
+    if (tries > 50) return false;
+    await wait(100);
+  }
+}
+
+/** The changes that take `done` back: positions in `done.after`. */
+function reverse(done: ProofreadApply): ProofreadNotice["undo"] {
+  let shift = 0;
+  const changes = done.changes.map((c) => {
+    const from = c.from + shift;
+    shift += c.insert.length - (c.to - c.from);
+    return {
+      from,
+      to: from + c.insert.length,
+      insert: done.before.slice(c.from, c.to),
+    };
+  });
+  return { after: done.after, changes };
+}
+
 /**
  * Makes a proofread's waiting suggestions in its document, as one step the
  * writer can undo, through the same path as their own edits: the visual
@@ -274,19 +320,8 @@ function pending(docId: string, jobId: string) {
  * itself. All or nothing.
  */
 async function apply(docId: string, jobId: string): Promise<Applied> {
-  for (let tries = 0; ; tries++) {
-    if (!host) return { ok: false, message: CANT_APPLY };
-    const open = host.openId() === docId;
-    const view = open ? host.view() : null;
-    // The editor is still opening, or the writer is in the middle of
-    // composing a character: in a moment.
-    const busy =
-      open && (!view || (view.kind === "visual" && view.editor.view.composing));
-    if (!busy) break;
-    if (tries > 50) return { ok: false, message: CANT_APPLY };
-    await wait(100);
-  }
-  const view = host.openId() === docId ? host.view() : null;
+  const view = await readyView(docId);
+  if (view === false || !host) return { ok: false, message: CANT_APPLY };
   if (view?.kind === "visual") {
     const editor = view.editor;
     const markdown = editor.markdown!.serialize(editor.getJSON());
@@ -299,30 +334,14 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
       proofreads.edited(docId, markdown);
       return { ok: false, message: CANT_APPLY };
     }
-    return {
-      ok: true,
-      changes: done.changes,
-      undo: {
-        before: markdown,
-        after: editor.markdown!.serialize(editor.getJSON()),
-        target: editor,
-      },
-    };
+    return { ok: true, changes: done.changes, undo: reverse(done) };
   }
   if (view?.kind === "source") {
     const markdown = view.source.getMarkdown();
     const done = proofreads.acceptAll(docId, markdown, jobId);
     if (!done) return { ok: true, changes: [], undo: null };
     view.source.applyChanges(done.changes);
-    return {
-      ok: true,
-      changes: done.changes,
-      undo: {
-        before: markdown,
-        after: view.source.getMarkdown(),
-        target: view.source,
-      },
-    };
+    return { ok: true, changes: done.changes, undo: reverse(done) };
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
@@ -332,11 +351,7 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     proofreads.edited(docId, doc.markdown);
     return { ok: false, message: GONE };
   }
-  return {
-    ok: true,
-    changes: done.changes,
-    undo: { before: done.before, after: done.after, target: null },
-  };
+  return { ok: true, changes: done.changes, undo: reverse(done) };
 }
 
 /** Applies a ready proofread (Auto, or "Accept all"), and says how it went
@@ -382,25 +397,62 @@ export function selectionOf(
   return editorSelection(view.editor, markdown);
 }
 
-let lastCheck: { key: string; reason: string | null } | null = null;
-/** Why a proofread of `range` (null: the whole page) can't start now, in
- *  the engine's words, or null. A missing key isn't a reason: the button
- *  then opens Settings → AI. */
+/**
+ * Why a proofread of `range` (null: the whole page) can't start now, in
+ * the engine's words, or null. Only what costs nothing to know: another
+ * proofread on that text, or no connection. A missing key isn't a reason
+ * (the button then opens Settings → AI); text with nothing to proofread is
+ * said at the click.
+ */
 export function refusal(
   docId: string,
   markdown: string,
   range: TextRange | null,
   online: boolean,
 ): string | null {
-  const key = `${version}\n${docId}\n${range?.from}-${range?.to}\n${online}\n${markdown}`;
-  if (lastCheck?.key !== key)
-    lastCheck = {
-      key,
-      reason:
-        proofreads.check(docId, markdown, range, { hasKey: true, online })
-          ?.reason ?? null,
-    };
-  return lastCheck.reason;
+  if (!online) return REFUSAL_TEXT.offline;
+  const jobs = proofreads.jobs(docId);
+  if (!jobs.length) return null;
+  const asked = range && wholeWords(markdown, range);
+  const hits = (job: ProofreadJob) =>
+    !asked || job.whole || overlaps(job.range, asked);
+  if (jobs.some((j) => j.status === "running" && hits(j)))
+    return REFUSAL_TEXT.busy;
+  if (jobs.some((j) => j.status === "ready" && hits(j)))
+    return REFUSAL_TEXT.waiting;
+  return null;
+}
+
+let lastSelection: {
+  doc: unknown;
+  from: number;
+  to: number;
+  range: TextRange | null;
+} | null = null;
+/** The same for the writer's selection. The selection is read as Markdown
+ *  only while the document has proofreads, and once per selection. */
+export function selectionRefusal(
+  docId: string,
+  markdown: string,
+  view: ProofreadView | null,
+  online: boolean,
+): string | null {
+  if (!online) return REFUSAL_TEXT.offline;
+  if (!view || !proofreads.jobs(docId).length) return null;
+  const { from, to } =
+    view.kind === "visual"
+      ? view.editor.state.selection
+      : view.source.getSelection();
+  const doc = view.kind === "visual" ? view.editor.state.doc : markdown;
+  if (
+    lastSelection?.doc !== doc ||
+    lastSelection.from !== from ||
+    lastSelection.to !== to
+  )
+    lastSelection = { doc, from, to, range: selectionOf(view, markdown) };
+  return lastSelection.range
+    ? refusal(docId, markdown, lastSelection.range, online)
+    : null;
 }
 
 function begin(docId: string, markdown: string, range: TextRange | null) {
@@ -436,7 +488,10 @@ export function startProofread({ whole }: { whole: boolean }) {
   const docId = host.openId();
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return;
-  const range = whole ? null : selectionOf(host.view(), doc.markdown);
+  const view = host.view();
+  const range = whole
+    ? null
+    : selectionOf(view?.docId === doc.id ? view : null, doc.markdown);
   if (!whole && !range) return;
   begin(doc.id, doc.markdown, range);
 }
@@ -459,27 +514,47 @@ function retry(n: ProofreadNotice) {
 }
 
 /** Whether "Undo" can take a proofread's edits back now: the text is as
- *  they left it, in the editor that made them or with the document closed. */
+ *  they left it, wherever it is now (the editor that made them, another
+ *  view, or the file closed). Undo then makes the reverse edits, as a new
+ *  step the writer can undo in turn. */
 function undoable(n: ProofreadNotice) {
-  const u = n.undo;
-  if (!u || !host) return false;
-  const doc = host.docs().find((d) => d.id === n.docId);
-  if (!doc || doc.markdown !== u.after) return false;
-  if (host.openId() !== n.docId) return true;
-  const view = host.view();
-  return (
-    (view?.kind === "visual" && view.editor === u.target) ||
-    (view?.kind === "source" && view.source === u.target)
-  );
+  if (!n.undo || !host) return false;
+  return host.docs().find((d) => d.id === n.docId)?.markdown === n.undo.after;
 }
 
-function undo(n: ProofreadNotice) {
-  if (!host || !n.undo || !undoable(n)) return;
-  const view = host.openId() === n.docId ? host.view() : null;
-  if (view?.kind === "visual") view.editor.commands.undo();
-  else if (view?.kind === "source") view.source.undo();
-  else if (!host.applyClosed(n.docId, n.undo.after, n.undo.before)) return;
-  dismiss(n.id);
+async function undo(n: ProofreadNotice) {
+  const u = n.undo;
+  if (!u || !host) return;
+  const view = await readyView(n.docId);
+  const doc = host.docs().find((d) => d.id === n.docId);
+  const markdown =
+    view === false || !doc
+      ? null
+      : view?.kind === "visual"
+        ? view.editor.markdown!.serialize(view.editor.getJSON())
+        : view?.kind === "source"
+          ? view.source.getMarkdown()
+          : doc.markdown;
+  const done =
+    markdown === u.after &&
+    (view && view.kind === "visual"
+      ? applyInEditor(view.editor, markdown, u.changes)
+      : view && view.kind === "source"
+        ? (view.source.applyChanges(u.changes), true)
+        : host.applyClosed(n.docId, markdown, applyText(markdown, u.changes)));
+  if (done) notices.delete(n.id);
+  // The text moved on meanwhile: Undo is no longer offered.
+  else notices.set(n.id, { ...n, undo: null });
+  notify();
+}
+
+/** Back to the writing, after a button of an item that had the keyboard's
+ *  focus took the item away. */
+function focusWriting() {
+  const view = host?.view();
+  if (view?.kind === "visual" && !view.editor.isDestroyed)
+    view.editor.view.focus();
+  else if (view?.kind === "source") view.source.focus();
 }
 
 const plural = (n: number, one: string, many: string) =>
@@ -505,6 +580,7 @@ function placeOf(
   markdown: string,
   entry: Entry,
   origin: number,
+  mapOf: () => ReturnType<typeof editorMap>,
 ): Place | null {
   if (view.kind === "source") {
     const lines = entry.whole
@@ -525,7 +601,7 @@ function placeOf(
     const bottom = last.bottom - origin;
     return { top, bottom, blockTop: top, blockBottom: bottom };
   }
-  const map = editorMap(editor, markdown);
+  const map = mapOf();
   const from = map.pos(entry.range.from, 1);
   if (from === null) return null;
   const to = Math.max(from, map.pos(entry.range.to, -1) ?? from);
@@ -548,6 +624,8 @@ function placeOf(
 /** Room the items take to the right of the text: the line and the column
  *  of the selection buttons, the item, and a little space after it. */
 const ITEM_ROOM = 272;
+/** While the writer types, places are read again at most this often. */
+const MEASURE_MS = 150;
 
 /**
  * Every proofread of the open document, drawn over the page: a line at the
@@ -587,59 +665,114 @@ export function ProofreadLayer({
     at: Record<string, Place | null>;
   }>({ wide: true, at: {} });
   const [opened, setOpened] = useState<string | null>(null);
-  const shape = entries
-    .map((e) => `${e.key}:${e.range.from}-${e.range.to}`)
-    .join(",");
+  const keys = entries.map((e) => e.key).join(",");
+  const latest = useRef({ entries, markdown, view });
+  latest.current = { entries, markdown, view };
 
   // Where each range is, and whether the margin has room for the items.
-  useLayoutEffect(() => {
+  // Reading the editor's places costs time in proportion to the text, so
+  // while the writer types it is done at most every MEASURE_MS, in an
+  // animation frame, and not at all for an edit below every range.
+  const measured = useRef<{ markdown: string; at: number }>({
+    markdown: "",
+    at: 0,
+  });
+  const timer = useRef(0);
+  const measure = () => {
     const el = layer.current;
     const scroller = el?.closest<HTMLElement>(".document-scroll");
     const article = el?.parentElement;
     if (!el || !scroller || !article) return;
-    const measure = () => {
-      const style = getComputedStyle(article);
-      const gutter = parseFloat(style.paddingRight) || 0;
-      const width = parseFloat(style.maxWidth) || article.offsetWidth;
-      const free = Math.max(0, scroller.clientWidth - width);
-      let wide = free / 2 + gutter >= ITEM_ROOM;
-      if (!wide && entries.length && free + gutter >= ITEM_ROOM) {
-        // The writing moves left as far as it needs to, as for comments.
-        scroller.dataset.proofreadRoom = "";
-        scroller.style.setProperty(
-          "--proofread-room",
-          `${Math.ceil(ITEM_ROOM - gutter - free / 2)}px`,
-        );
-        wide = true;
-      } else {
-        delete scroller.dataset.proofreadRoom;
-        scroller.style.removeProperty("--proofread-room");
-      }
-      const origin = el.getBoundingClientRect().top;
-      const at: Record<string, Place | null> = {};
-      for (const entry of entries)
-        at[entry.key] = view ? placeOf(view, markdown, entry, origin) : null;
-      setPlaces((old) =>
-        JSON.stringify(old) === JSON.stringify({ wide, at })
-          ? old
-          : { wide, at },
+    const { entries, markdown, view } = latest.current;
+    measured.current = { markdown, at: performance.now() };
+    const style = getComputedStyle(article);
+    const gutter = parseFloat(style.paddingRight) || 0;
+    const width = parseFloat(style.maxWidth) || article.offsetWidth;
+    const free = Math.max(0, scroller.clientWidth - width);
+    let wide = free / 2 + gutter >= ITEM_ROOM;
+    if (!wide && entries.length && free + gutter >= ITEM_ROOM) {
+      // The writing moves left as far as it needs to, as for comments.
+      scroller.dataset.proofreadRoom = "";
+      scroller.style.setProperty(
+        "--proofread-room",
+        `${Math.ceil(ITEM_ROOM - gutter - free / 2)}px`,
       );
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(article);
-    observer.observe(scroller);
-    return () => observer.disconnect();
-  }, [shape, markdown, view]);
-  useEffect(
-    () => () => {
-      const scroller = layer.current?.closest<HTMLElement>(".document-scroll");
-      if (!scroller) return;
+      wide = true;
+    } else {
       delete scroller.dataset.proofreadRoom;
       scroller.style.removeProperty("--proofread-room");
-    },
-    [],
-  );
+    }
+    const origin = el.getBoundingClientRect().top;
+    let map: ReturnType<typeof editorMap> | null = null;
+    const mapOf = () =>
+      (map ??= editorMap(
+        (view as Extract<ProofreadView, { kind: "visual" }>).editor,
+        markdown,
+      ));
+    const at: Record<string, Place | null> = {};
+    for (const entry of entries)
+      at[entry.key] = view
+        ? placeOf(view, markdown, entry, origin, mapOf)
+        : null;
+    setPlaces((old) =>
+      JSON.stringify(old) === JSON.stringify({ wide, at }) ? old : { wide, at },
+    );
+  };
+  const schedule = () => {
+    if (timer.current) return;
+    const wait = Math.max(
+      0,
+      MEASURE_MS - (performance.now() - measured.current.at),
+    );
+    timer.current = window.setTimeout(
+      () =>
+        requestAnimationFrame(() => {
+          timer.current = 0;
+          measure();
+        }),
+      wait,
+    );
+  };
+  // A proofread or an item came or went, or the editor changed: at once.
+  useLayoutEffect(measure, [keys, view]);
+  // The text changed.
+  useLayoutEffect(() => {
+    const before = measured.current.markdown;
+    if (before === markdown) return;
+    const ends = entries.map((e) => (e.whole ? Infinity : e.range.to));
+    const end = Math.max(0, ...ends);
+    // Nothing moves above an edit: one below every range changes nothing.
+    if (
+      end < markdown.length &&
+      end < before.length &&
+      before.slice(0, end + 1) === markdown.slice(0, end + 1)
+    )
+      return;
+    schedule();
+  }, [markdown]);
+  useEffect(() => {
+    const el = layer.current;
+    const scroller = el?.closest<HTMLElement>(".document-scroll");
+    const article = el?.parentElement;
+    if (!scroller || !article) return;
+    // A change of width moves everything; one of height only follows an
+    // edit, which the text's own check above sees.
+    let widths = "";
+    const observer = new ResizeObserver(() => {
+      const now = `${article.clientWidth} ${scroller.clientWidth}`;
+      if (now !== widths) schedule();
+      widths = now;
+    });
+    observer.observe(article);
+    observer.observe(scroller);
+    return () => {
+      observer.disconnect();
+      clearTimeout(timer.current);
+      timer.current = 0;
+      delete scroller.dataset.proofreadRoom;
+      scroller.style.removeProperty("--proofread-room");
+    };
+  }, []);
 
   // Each item stays in view while its text is, and below the one above it.
   useLayoutEffect(() => {
@@ -755,10 +888,10 @@ function Item({
         <span className="proofread-text">{text}</span>
         <ItemButton
           label="Cancel proofread"
-          onClick={() => {
+          onClick={thenWriting(() => {
             open(false);
             proofreads.cancel(job.id);
-          }}
+          })}
         >
           <X size={14} />
         </ItemButton>
@@ -781,7 +914,7 @@ function Item({
             type="button"
             className="proofread-action primary"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void applyJob(job)}
+            onClick={thenWriting(() => void applyJob(job))}
           >
             Accept all
           </button>
@@ -789,7 +922,7 @@ function Item({
             type="button"
             className="proofread-action"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => proofreads.rejectAll(job.docId, job.id)}
+            onClick={thenWriting(() => proofreads.rejectAll(job.docId, job.id))}
           >
             Discard
           </button>
@@ -822,7 +955,7 @@ function Item({
             type="button"
             className="proofread-action"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => undo(notice)}
+            onClick={thenWriting(() => void undo(notice))}
           >
             <Undo2 size={13} aria-hidden />
             Undo
@@ -833,7 +966,7 @@ function Item({
             type="button"
             className="proofread-action"
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => retry(notice)}
+            onClick={thenWriting(() => retry(notice))}
           >
             <RotateCcw size={13} aria-hidden />
             Try again
@@ -849,7 +982,10 @@ function Item({
             Settings → AI
           </button>
         )}
-        <ItemButton label="Dismiss" onClick={() => dismiss(notice.id)}>
+        <ItemButton
+          label="Dismiss"
+          onClick={thenWriting(() => dismiss(notice.id))}
+        >
           <X size={14} />
         </ItemButton>
       </div>
@@ -857,13 +993,22 @@ function Item({
   );
 }
 
+/** A button's action that takes its item away: when the button had the
+ *  keyboard's focus, the focus goes back to the writing. */
+const thenWriting =
+  (action: () => void) => (event: React.MouseEvent<HTMLElement>) => {
+    const focused = event.currentTarget.contains(document.activeElement);
+    action();
+    if (focused) focusWriting();
+  };
+
 function ItemButton({
   label,
   onClick,
   children,
 }: {
   label: string;
-  onClick: () => void;
+  onClick: (event: React.MouseEvent<HTMLElement>) => void;
   children: React.ReactNode;
 }) {
   return (

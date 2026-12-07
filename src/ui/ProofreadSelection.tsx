@@ -124,12 +124,7 @@ export default function ProofreadSelection({
     : !online
       ? OFFLINE
       : screen
-        ? screen.refusal(
-            docId,
-            markdown,
-            screen.selectionOf(view, markdown),
-            online,
-          )
+        ? screen.selectionRefusal(docId, markdown, view, online)
         : null;
   const beside = besideComment && view?.kind === "visual";
   const title =

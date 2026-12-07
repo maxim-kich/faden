@@ -144,6 +144,8 @@ const pageButton = (page: Page) =>
 const item = (page: Page) => page.locator(".proofread-item");
 
 async function tooltipOf(page: Page, button: ReturnType<typeof pageButton>) {
+  // From elsewhere, so a tooltip a click closed opens again.
+  await page.mouse.move(0, 0);
   await button.hover();
   return page.getByRole("tooltip");
 }
@@ -294,6 +296,10 @@ test("the file panel shows a running proofread, also in a file switched away fro
   await expect(editor(page)).toHaveText("I receive the letter.");
   await expect(done).toHaveCount(0);
   await expect(item(page)).toContainText("2 edits made");
+  // Made while the file was closed, they are still taken back by Undo.
+  await item(page).getByRole("button", { name: "Undo" }).click();
+  await expect(editor(page)).toHaveText("I recieve teh letter.");
+  await expect(item(page)).toHaveCount(0);
 });
 
 test("a failure is shown in plain words, with Try again", async ({ page }) => {
@@ -381,4 +387,87 @@ test("in the source view a proofread starts, shows its progress and makes its ed
   await expect(source).toContainText("I recieve teh letter.");
   await item(page).getByRole("button", { name: "Undo" }).click();
   await expect(source).toContainText("A wierd day.");
+});
+
+test("Undo in the item takes back exactly the proofread's edits, after more typing too, and only while the text is as they left it", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("2 edits made");
+  // Typing that is taken out again leaves the text as the edits left it.
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("x");
+  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await page.keyboard.press("Backspace");
+  await item(page).getByRole("button", { name: "Undo" }).click();
+  await expect(editor(page)).toHaveText("I recieve teh letter.");
+  // The reverse is a step of its own: the editor's undo brings the edits
+  // back, and its undo again leaves the writer's typing as it was.
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
+test("an answer that arrives after switching to the source view is made there", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("AI proofread in progress");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await expect(source).toBeVisible();
+  release();
+  await expect(item(page)).toContainText("2 edits made");
+  await expect(source).toHaveText("I receive the letter.");
+  await item(page).getByRole("button", { name: "Undo" }).click();
+  await expect(source).toHaveText("I recieve teh letter.");
+});
+
+test("when proofreading can't be loaded, the page stays and the buttons say so or wait", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  // Both parts fail to load, as offline before they were kept for it.
+  const blocked = /proofreadScreen|ProofreadSelection/;
+  const block = (route: Route) => route.abort("internetdisconnected");
+  await page.route(blocked, block);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  await select(page, "recieve");
+  await pageButton(page).click();
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+    "Proofreading couldn’t be loaded. Check your internet connection and try again.",
+  );
+  // The page and the writing are still there; no button beside the text.
+  await expect(editor(page)).toHaveText("I recieve teh letter.");
+  await expect(selectionButton(page)).toHaveCount(0);
+
+  // Once they can load, the next try works.
+  await page.unroute(blocked, block);
+  await select(page, "I recieve teh letter.");
+  await expect(selectionButton(page)).toBeVisible();
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("2 edits made");
+});
+
+test("after an item's button is used from the keyboard, the focus goes back to the writing", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("All is well here.");
+  await pageButton(page).click();
+  await expect(item(page)).toContainText("No slips found.");
+  await item(page).getByRole("button", { name: "Dismiss" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(item(page)).toHaveCount(0);
+  await expect(editor(page)).toBeFocused();
 });

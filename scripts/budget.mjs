@@ -22,8 +22,11 @@ import { parseArgs } from "node:util";
 // save, so it has to be there from the start. Raised in December 2026 to
 // 406.2 kB for keeping the text still as the banners above the writing wrap
 // anew: it moves the writing as a banner shows, so it has to be there when
-// one does.
-export const BUDGET = { js: 406.2, css: 18.5 };
+// one does. Raised in December 2026 to 407.6 kB for AI proofreading's
+// buttons: the formatting bar's button, what loads the button beside a
+// selection, and the file panel's mark are always shown (1.4 kB); the
+// engine and the rest of its screen load on first use.
+export const BUDGET = { js: 407.6, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

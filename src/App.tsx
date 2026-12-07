@@ -56,6 +56,7 @@ import {
   cleanUpHistory,
   forkHistory,
   limitHistory,
+  recordRevision,
   restoreVersion,
   setVersionRetention,
 } from "./history";
@@ -151,7 +152,7 @@ import { FormatBar } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
 import { Sidebar } from "./ui/Sidebar";
-import { ProofreadTool } from "./ui/ProofreadButtons";
+import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
   setProofreadHost,
   useProofreadingLoaded,
@@ -162,9 +163,6 @@ const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
 const ProjectReplaceDialog = lazy(() => import("./ProjectReplaceDialog"));
 const ExportDialog = lazy(() => import("./ExportDialog"));
-const ProofreadSelection = lazyPart(() => import("./ui/ProofreadSelection"), {
-  fallback: null,
-});
 type Dialog = {
   type:
     | "newFile"
@@ -1235,9 +1233,9 @@ export default function App() {
   const proofreadView = useMemo<ProofreadView | null>(
     () =>
       usingSource
-        ? source && { kind: "source", source }
-        : editor && { kind: "visual", editor },
-    [usingSource, source, editor],
+        ? (source && doc && { kind: "source", source, docId: doc.id }) || null
+        : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
+    [usingSource, source, editor, doc?.id],
   );
   const proofreadApp = useRef({ view: proofreadView, patch, openSettings });
   proofreadApp.current = { view: proofreadView, patch, openSettings };
@@ -1262,7 +1260,12 @@ export default function App() {
                 sourceOnlyReason: sourceOnlyReason(after),
                 originalMarkdown: old.originalMarkdown ?? old.markdown,
                 updated: new Date().toISOString(),
-                revisions: autosaveRevisions(old, after),
+                // The text from before is always a version here, even if
+                // one was taken moments ago: no editor's undo holds it.
+                revisions: recordRevision(old.revisions, {
+                  markdown: old.markdown,
+                  at: old.updated,
+                }),
               },
         );
         return true;
@@ -1271,11 +1274,6 @@ export default function App() {
     });
   }, []);
   const Proofreading = useProofreadingLoaded();
-  // The button beside a selection loads with the first selection.
-  const [selected, setSelected] = useState(false);
-  useEffect(() => {
-    if (selection) setSelected(true);
-  }, [selection]);
   // The writing's scroll position, kept while a version is previewed.
   const scrollBeforePreview = useRef(0);
   const [historyNotice, setHistoryNotice] = useState("");
@@ -2289,18 +2287,16 @@ export default function App() {
               />
             )}
             {Comments && comments && <Comments.CommentMargin c={comments} />}
-            {selected && (
-              <ProofreadSelection
-                view={proofreadView}
-                docId={doc.id}
-                markdown={doc.markdown}
-                selection={selection}
-                besideComment={
-                  !!comments && !comments.editing && !comments.hidden
-                }
-                hidden={!!preview}
-              />
-            )}
+            <ProofreadSelectionButton
+              view={proofreadView}
+              docId={doc.id}
+              markdown={doc.markdown}
+              selection={selection}
+              besideComment={
+                !!comments && !comments.editing && !comments.hidden
+              }
+              hidden={!!preview}
+            />
             {Proofreading && (
               <Proofreading.ProofreadLayer
                 docId={doc.id}

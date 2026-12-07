@@ -15,8 +15,9 @@ export const PROVIDER = "OpenRouter";
 export const OFFLINE = "Proofreading needs an internet connection.";
 
 /** The open document's editor, as the proofreading screen reaches it. */
-export type ProofreadView =
-  { kind: "visual"; editor: Editor } | { kind: "source"; source: SourceHandle };
+export type ProofreadView = { docId: string } & (
+  { kind: "visual"; editor: Editor } | { kind: "source"; source: SourceHandle }
+);
 
 /** What the app gives proofreading: its documents and the open editor. */
 export type ProofreadHost = {
@@ -53,11 +54,19 @@ export function setProofreadHost(next: ProofreadHost) {
   screen?.connect(next);
 }
 
+/** Loading the rest failed (offline before it was kept for offline use,
+ *  say); the next try may work. */
+let failed = false;
+/** What the bar button says while loading fails. */
+export const LOAD_FAILED =
+  "Proofreading couldn’t be loaded. Check your internet connection and try again.";
+
 /** Loads the proofreading screen and its engine, once. */
 export function loadProofreading(): Promise<Screen> {
   loading ??= import("./proofreadScreen").then(
     (part) => {
       screen = part;
+      failed = false;
       part.onChange(changed);
       if (host) part.connect(host);
       changed();
@@ -65,15 +74,24 @@ export function loadProofreading(): Promise<Screen> {
     },
     (error: unknown) => {
       loading = null;
+      failed = true;
+      changed();
       throw error;
     },
   );
   return loading;
 }
 
-/** Starts a proofread of the selection or the whole open page. */
+/** Whether the last try to load the rest failed. */
+export const loadFailed = () => failed;
+
+/** Starts a proofread of the selection or the whole open page. A failed
+ *  load is said by the button (loadFailed), never thrown away. */
 export const startProofreading = (whole: boolean) =>
-  void loadProofreading().then((screen) => screen.startProofread({ whole }));
+  void loadProofreading().then(
+    (screen) => screen.startProofread({ whole }),
+    () => {},
+  );
 /** Fetches the rest before the click, so the proofread starts at once. */
 export const prefetchProofreading = () =>
   void loadProofreading().catch(() => {});
