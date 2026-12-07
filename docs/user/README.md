@@ -13,8 +13,8 @@ you can build from the source code.
 - [Web app or desktop app](web-and-desktop.md): what differs between them.
 - [Where your writing is stored](storage-and-backups.md): saving, backups,
   version history and moving to another device.
-- [AI proofreading](ai.md): setting up your own OpenRouter key, and what is
-  sent where.
+- [AI proofreading](ai.md): setting up your own OpenRouter key, proofreading
+  a selection or a whole page, and what is sent where.
 
 In these pages, **Ctrl** means ⌘ (Command) on a Mac, and **Alt** means ⌥
 (Option).

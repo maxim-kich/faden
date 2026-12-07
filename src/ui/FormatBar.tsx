@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import {
   Bold,
@@ -38,6 +38,7 @@ export function FormatBar({
   format,
   linkTitle,
   openLinkDialog,
+  proofread,
 }: {
   phone: boolean;
   usingSource: boolean;
@@ -62,6 +63,8 @@ export function FormatBar({
   /** The link button's tooltip, with its keys. */
   linkTitle: string;
   openLinkDialog: () => void;
+  /** The AI proofread button, after the link button. */
+  proofread?: ReactNode;
 }) {
   const stylePicked = useRef(false);
   return (
@@ -179,6 +182,7 @@ export function FormatBar({
       >
         <Link2 size={16} />
       </Tool>
+      {proofread}
       <Separator
         orientation="vertical"
         className="mx-1 h-4 w-px shrink-0 history-control"

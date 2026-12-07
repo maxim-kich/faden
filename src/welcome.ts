@@ -12,7 +12,7 @@ export const welcomeMarkdown = (desktop: boolean) =>
       : `Your writing is saved in this browser, on this device.`
   }
 
-- Nothing you write is sent to a server.
+- Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI service you set up in Settings → AI.
 - Your writing doesn’t appear on your other devices${desktop ? "" : " or in other browsers"}.
 - ${
     desktop

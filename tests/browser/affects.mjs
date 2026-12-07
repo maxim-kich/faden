@@ -240,13 +240,22 @@ export default [
     /^src\/core\/(ai|openRouter)\.ts$|^src\/platform\/ai\.ts$/,
     ["ai-settings", "settings"],
   ],
-  // Proofreading below the screen: the request, the rules for running
-  // proofreads and their suggestions, and how places follow edits. Nothing
-  // in the app loads them yet; the change that does gives them its specs.
+  // Proofreading: the request, the rules for running proofreads and their
+  // suggestions, how places follow edits, and the screen that shows them.
+  // The app loads all of it on first use only.
   [
-    /^src\/core\/(proofread|proofreadJobs|readingPlaces|textChanges)\.ts$/,
-    NONE,
+    /^src\/core\/(proofread|proofreadJobs|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofreadPlaces\.ts|proofread\.css)$/,
+    ["proofread"],
   ],
+  // The proofread button beside a selection: it loads with the first
+  // selection, as comments and Find select text.
+  [
+    /^src\/ui\/ProofreadSelection\.tsx$/,
+    ["proofread", "comments", "phone-bars", "replace", ...CORE],
+  ],
+  // The formatting bar's proofread button, the file panel's mark and what
+  // loads the rest: in the formatting bar and in every file row.
+  [/^src\/ui\/(ProofreadButtons\.tsx|proofreadHub\.ts)$/, ALL],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.

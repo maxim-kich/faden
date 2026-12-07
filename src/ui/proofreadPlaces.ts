@@ -1,0 +1,263 @@
+// Proofreads are placed in a document's Markdown (core/proofreadJobs.ts).
+// This finds those places in the visual editor, to draw them and to turn the
+// writer's selection into a Markdown range, and makes a proofread's changes
+// there as one undoable step. Loaded with the rest of the proofreading
+// screen, on first use.
+import type { Editor } from "@tiptap/react";
+import { Fragment, type Node as PMNode } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
+import { alignBlocks, readingPlaces } from "../core/readingPlaces";
+import type { TextChange, TextRange } from "../core/textChanges";
+import { OBJECT } from "../readingText";
+import { parseSourceBlocks } from "../sourceModel";
+
+/** A text block of the editor: its text as read, and the editor position
+ *  of each of its characters (and of its end). */
+type EditorBlock = { pos: number; node: PMNode; text: string; at: number[] };
+
+function editorBlocks(doc: PMNode): EditorBlock[] {
+  const blocks: EditorBlock[] = [];
+  doc.descendants((node, pos) => {
+    if (!node.isTextblock) return true;
+    let text = "";
+    const at: number[] = [];
+    node.forEach((child, offset) => {
+      const start = pos + 1 + offset;
+      if (child.isText) {
+        for (let i = 0; i < child.text!.length; i++) at.push(start + i);
+        text += child.text;
+      } else {
+        at.push(start);
+        text += child.type.name === "hardBreak" ? "\n" : OBJECT;
+      }
+    });
+    at.push(pos + 1 + node.content.size);
+    blocks.push({ pos, node, text, at });
+    return false;
+  });
+  return blocks;
+}
+
+/** The same text whatever stands in for an image or a line break. */
+const comparable = (text: string) => text.replace(/[\n￼]/g, " ");
+
+// Reading the Markdown is the costly part; the same text is asked about
+// many times while a proofread is drawn.
+let cached: { markdown: string; places: ReturnType<typeof readingPlaces> };
+const placesOf = (markdown: string) => {
+  if (cached?.markdown !== markdown)
+    cached = { markdown, places: readingPlaces(markdown) };
+  return cached.places;
+};
+
+/** The ways between the Markdown and the editor's positions now. */
+export function editorMap(editor: Editor, markdown: string) {
+  const places = placesOf(markdown);
+  const blocks = editorBlocks(editor.state.doc);
+  const align = alignBlocks(
+    places.texts,
+    blocks.map((b) => b.text),
+  );
+  const byReading = new Map<number, number>();
+  align.forEach((r, e) => {
+    if (r >= 0) byReading.set(r, e);
+  });
+  return {
+    places,
+    blocks,
+    align,
+    byReading,
+    /** The editor position of a Markdown offset, or null where the editor
+     *  shows that text differently. */
+    pos(offset: number, side: -1 | 1): number | null {
+      const place = places.toReading(offset, side);
+      const e = place && byReading.get(place.block);
+      if (!place || e === undefined || e === null) return null;
+      const b = blocks[e];
+      return b.at[Math.min(place.offset, b.text.length)];
+    },
+  };
+}
+
+/** The writer's selection in the visual editor as a Markdown range. */
+export function editorSelection(
+  editor: Editor,
+  markdown: string,
+): TextRange | null {
+  const { from, to, empty } = editor.state.selection;
+  if (empty) return null;
+  const { places, blocks, align } = editorMap(editor, markdown);
+  let start: number | null = null;
+  let end: number | null = null;
+  blocks.forEach((b, e) => {
+    const first = b.pos + 1;
+    const last = first + b.node.content.size;
+    if (last < from || first > to || align[e] < 0) return;
+    const offset = (pos: number) => {
+      const i = b.at.findIndex((p) => p >= pos);
+      return i < 0 ? b.text.length : i;
+    };
+    const a = places.toMarkdown({
+      block: align[e],
+      offset: offset(Math.max(from, first)),
+    });
+    // An end stays before closing syntax: the end of "plan" in `**plan**`.
+    const z = places.toMarkdown(
+      { block: align[e], offset: offset(Math.min(to, last)) },
+      -1,
+    );
+    if (a === null || z === null) return;
+    if (start === null) start = a;
+    end = z;
+  });
+  return start !== null && end !== null && end > start
+    ? { from: start, to: end }
+    : null;
+}
+
+type Op = { from: number; to: number; insert: string | Fragment };
+
+const strip = (node: Record<string, unknown>): Record<string, unknown> => ({
+  ...node,
+  ...(node.attrs ? { attrs: { ...(node.attrs as object), id: null } } : {}),
+  ...(node.marks
+    ? {
+        marks: (node.marks as { type: string }[]).filter(
+          (m) => m.type !== "comment",
+        ),
+      }
+    : {}),
+  ...(node.content
+    ? { content: (node.content as Record<string, unknown>[]).map(strip) }
+    : {}),
+});
+
+/**
+ * The editor steps that make `changes` (positions in `markdown`, the text
+ * the editor shows now), or null when they can't all be made exactly.
+ * A change of plain text is typed in place, keeping the formatting and
+ * comments around it. A change of Markdown syntax (a missing `*`, say)
+ * reads the top-level block it is in anew, but only after checking that
+ * the editor shows exactly that block there now.
+ */
+function plan(
+  editor: Editor,
+  markdown: string,
+  changes: readonly TextChange[],
+): Op[] | null {
+  const map = editorMap(editor, markdown);
+  const source = parseSourceBlocks(markdown);
+  const blockOf = (c: TextChange) =>
+    source.findIndex((b) => b.pos <= c.from && c.to <= b.pos + b.size);
+  const plain: { change: TextChange; op: Op; block: number }[] = [];
+  const reread = new Set<number>();
+  for (const change of changes) {
+    const block = blockOf(change);
+    const edit = map.places.plainEdit(change);
+    const e = edit ? map.byReading.get(edit.block) : undefined;
+    const b = e === undefined ? null : map.blocks[e];
+    if (edit && b && comparable(b.text) === comparable(edit.text))
+      plain.push({
+        change,
+        block,
+        op: { from: b.at[edit.from], to: b.at[edit.to], insert: edit.insert },
+      });
+    else if (block < 0) return null;
+    else reread.add(block);
+  }
+  const ops: Op[] = plain.filter((p) => !reread.has(p.block)).map((p) => p.op);
+  if (reread.size) {
+    const parse = (text: string) =>
+      (editor.markdown!.parse(text).content ?? []).map((n) =>
+        editor.schema.nodeFromJSON(n),
+      );
+    const doc = editor.state.doc;
+    for (const index of reread) {
+      const block = source[index];
+      // The editor's top-level nodes before this block, and this block's.
+      const before = parse(markdown.slice(0, block.pos).trimEnd()).length;
+      const old = parse(block.text.trimEnd());
+      if (!old.length || before + old.length > doc.childCount) return null;
+      let from = 0;
+      for (let i = 0; i < before; i++) from += doc.child(i).nodeSize;
+      let to = from;
+      for (let i = 0; i < old.length; i++) {
+        const shown = doc.child(before + i);
+        if (
+          JSON.stringify(strip(shown.toJSON())) !==
+          JSON.stringify(strip(old[i].toJSON()))
+        )
+          return null;
+        to += shown.nodeSize;
+      }
+      const inside = changes
+        .filter((c) => blockOf(c) === index)
+        .map((c) => ({ ...c, from: c.from - block.pos, to: c.to - block.pos }));
+      let text = block.text;
+      for (const c of [...inside].reverse())
+        text = text.slice(0, c.from) + c.insert + text.slice(c.to);
+      const made = parse(text.trimEnd());
+      if (!made.length) return null;
+      // The first block keeps its id, so what refers to it still finds it.
+      const firstId = doc.child(before).attrs.id;
+      if (firstId && made[0].type === doc.child(before).type)
+        made[0] = made[0].type.create(
+          { ...made[0].attrs, id: firstId },
+          made[0].content,
+          made[0].marks,
+        );
+      ops.push({ from, to, insert: Fragment.from(made) });
+    }
+  }
+  ops.sort((a, b) => b.from - a.from);
+  for (let i = 1; i < ops.length; i++)
+    if (ops[i].to > ops[i - 1].from) return null;
+  return ops;
+}
+
+/** Whether `changes` can be made in the editor now. */
+export const canApplyInEditor = (
+  editor: Editor,
+  markdown: string,
+  changes: readonly TextChange[],
+) => !!plan(editor, markdown, changes);
+
+/**
+ * Makes `changes` in the visual editor as one undo step of its own, as the
+ * writer's edit: saved, counted and undone like typing. All or nothing:
+ * false, and nothing changed, when they can't all be made exactly.
+ */
+export function applyInEditor(
+  editor: Editor,
+  markdown: string,
+  changes: readonly TextChange[],
+): boolean {
+  const ops = plan(editor, markdown, changes);
+  if (!ops) return false;
+  const tr = editor.state.tr;
+  try {
+    for (const op of ops)
+      if (typeof op.insert !== "string")
+        tr.replaceWith(op.from, op.to, op.insert);
+      else if (op.insert) tr.insertText(op.insert, op.from, op.to);
+      else tr.delete(op.from, op.to);
+  } catch {
+    return false;
+  }
+  // Its own step: typing just before or after isn't undone with it.
+  editor.view.dispatch(closeHistory(tr));
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  return true;
+}
+
+/** The editor text block that holds a position, as a DOM element. */
+export function blockElement(editor: Editor, pos: number): Element | null {
+  try {
+    const $pos = editor.state.doc.resolve(pos);
+    if ($pos.depth < 1) return null;
+    const node = editor.view.nodeDOM($pos.before($pos.depth));
+    return node instanceof Element ? node : null;
+  } catch {
+    return null;
+  }
+}

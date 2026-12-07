@@ -1041,18 +1041,25 @@ test("the editor's blocks line up with the reading blocks they show", () => {
   assert.deepEqual(R.alignBlocks(["A b", "C"], ["A\nb", "X", "C"]), [0, -1, 1]);
 });
 
-test("the proofreading engine is not loaded by the app yet", async () => {
+test("the app loads the proofreading engine only on first use", async () => {
   const { readFileSync, readdirSync } = await import("node:fs");
+  // These two hold the engine and are reached only through import().
+  const screen = ["ui/proofreadScreen.tsx", "ui/proofreadPlaces.ts"];
   const files = readdirSync(new URL("../src/", import.meta.url), {
     recursive: true,
-  }).filter((f) => /\.tsx?$/.test(f) && !f.startsWith("core"));
+  }).filter(
+    (f) =>
+      /\.tsx?$/.test(f) &&
+      !f.startsWith("core") &&
+      !screen.includes(f.replaceAll("\\", "/")),
+  );
   for (const file of files) {
     const text = readFileSync(
       new URL(`../src/${file}`, import.meta.url),
       "utf8",
     );
     assert.ok(
-      !/from "[./]*(core\/)?(proofread|proofreadJobs|readingPlaces|textChanges)"/.test(
+      !/^import (?!type )[^;]*from "[./]*(core\/|ui\/)?(proofread|proofreadJobs|readingPlaces|textChanges|proofreadScreen|proofreadPlaces)"/m.test(
         text,
       ),
       `${file} imports the proofreading engine statically`,
