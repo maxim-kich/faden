@@ -30,6 +30,9 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
+  /** Proofreading asks for the corrected sentences and compares them word
+   *  by word, instead of asking for a list of edits. */
+  proofreadSentences: false,
 };
 
 export type Flag = keyof typeof defaults;

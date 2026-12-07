@@ -22,7 +22,8 @@ import {
   type ProofreadEvent,
   type ProofreadJob,
 } from "../core/proofreadJobs";
-import { wholeWords } from "../core/proofread";
+import { proofread as proofreadAll, wholeWords } from "../core/proofread";
+import { flagOn } from "../flags";
 import { noticeText } from "../core/proofreadWords";
 import {
   changesBetween,
@@ -61,6 +62,11 @@ import "./proofread.css";
  *  is read from Settings → AI when an answer arrives. */
 export const proofreads = createProofreads({
   edits: () => aiState().settings.edits,
+  run: (provider, markdown, options) =>
+    proofreadAll(provider, markdown, {
+      ...options,
+      way: flagOn("proofreadSentences") ? "sentences" : "list",
+    }),
 });
 
 /** What a finished proofread left to say, beside its text. */
