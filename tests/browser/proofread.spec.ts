@@ -16,6 +16,8 @@ const SLIPS: Record<string, string> = {
   CEO: "the CEO",
   small: "a small",
   Idea: "idea",
+  toxic: "toxic.",
+  wief: "wife",
 };
 
 /** Formatting slips the model finds as they are written, and fixes. */
@@ -23,6 +25,9 @@ const FORMATTING: Record<string, string> = {
   "**watering plan*": "**watering plan**",
   "plan*s": "plans",
 };
+
+/** Slips of SLIPS the model calls grammar. */
+const GRAMMAR = new Set(["CEO", "small"]);
 
 type Model = {
   /** The text of each request's blocks, in order. */
@@ -123,8 +128,9 @@ async function fakeModel(page: Page): Promise<Model> {
           original: wrong,
           replacement: right,
           context: wrong,
-          kind: "spelling",
-          reason: "Misspelled word.",
+          ...(GRAMMAR.has(wrong)
+            ? { kind: "grammar", reason: "Missing article." }
+            : { kind: "spelling", reason: "Misspelled word." }),
         })),
       ...Object.entries(FORMATTING)
         .filter(
@@ -772,28 +778,20 @@ for (const edits of ["approve", "auto"])
  *  after a space or two, empty paragraphs, and a quote between them. */
 async function typeOwnersText(page: Page) {
   await editor(page).click();
-  await page.keyboard.type(
-    "I build JEV-judge to find out if my boss is toxic  ",
-  );
+  await page.keyboard.type("Is my boss toxic  ");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("A message from CEO of it.");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await page.keyboard.type(
-    '"Please! I want to be clear! No initiatives from you"',
-  );
+  await page.keyboard.type('"Please! No initiatives"');
   await page.getByRole("button", { name: "Quote" }).click();
   await page.keyboard.press("End");
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Quote" }).click();
   await page.keyboard.press("Enter");
-  await page.keyboard.type(
-    "For the context: I did small personal presentation. ",
-  );
+  await page.keyboard.type("I did small talk about my wief ");
   await page.keyboard.press("Shift+Enter");
-  await page.keyboard.type(
-    " Everyone presents hobbies, job unrelated Idea, etc.",
-  );
+  await page.keyboard.type(" A job unrelated Idea, etc.");
   await page.keyboard.press("Shift+Enter");
   await page.keyboard.type("Am I right?");
   await expect(editor(page).locator("blockquote")).toHaveCount(1);
@@ -810,17 +808,26 @@ for (const edits of ["approve", "auto"])
     await typeOwnersText(page);
     await pageButton(page).click();
     if (edits === "approve") {
-      await expect(card(page)).toContainText("Suggestion 1 of 3");
+      await expect(card(page)).toContainText("Suggestion 1 of 5");
       // Every one is drawn in the text, and none is said to be impossible.
       await expect(card(page)).not.toContainText("can’t be made");
       await expect(card(page)).not.toContainText("source view only");
-      await expect(coming(page)).toHaveCount(3);
+      await expect(coming(page)).toHaveCount(5);
       await card(page).getByRole("button", { name: "Accept all" }).click();
-      await expect(item(page)).toHaveText("3 accepted.Undo");
-    } else await expect(item(page)).toHaveText("3 edits made.Undo");
+      await expect(item(page)).toHaveText("5 accepted.Undo");
+    } else await expect(item(page)).toHaveText("5 edits made.Undo");
+    await expect(editor(page)).toContainText("Is my boss toxic.");
     await expect(editor(page)).toContainText("from the CEO of");
-    await expect(editor(page)).toContainText("I did a small personal");
+    await expect(editor(page)).toContainText(
+      "I did a small talk about my wife",
+    );
     await expect(editor(page)).toContainText("job unrelated idea,");
+    // The full stop goes right after the word, before the spaces of the
+    // line break, which stay as they were.
+    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await expect(page.locator(".cm-content")).toContainText("toxic.  ");
+    await expect(page.locator(".cm-content")).not.toContainText("toxic .");
+    await expect(page.locator(".cm-content")).toContainText("my wife ");
   });
 // The review in Approve mode: the diff in the text, the popover at a
 // suggestion and the card beside the text.
@@ -1883,7 +1890,7 @@ test("in the owner's writing, hover and click work on a line in the middle of a 
   await start(page);
   await typeOwnersText(page);
   await pageButton(page).click();
-  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(card(page)).toContainText("Suggestion 1 of 5");
   // "Idea" is on the middle line of a paragraph of three lines.
   const items = card(page).locator("li");
   const middle = items.filter({ hasText: "Idea" });
@@ -1899,7 +1906,7 @@ test("in the owner's writing, hover and click work on a line in the middle of a 
   await mark.hover();
   await popover(page).getByRole("button", { name: "Accept" }).click();
   await expect(editor(page)).toContainText("job unrelated idea,");
-  await expect(card(page)).toContainText("of 2");
+  await expect(card(page)).toContainText("of 4");
 });
 
 test("Accept all with some that can't be made here makes the others and counts the rest", async ({
@@ -1954,4 +1961,48 @@ test("the note about what can't be made follows the text as the writer edits", a
   await expect(
     card(page).getByRole("button", { name: "Accept all" }),
   ).not.toHaveAttribute("aria-disabled");
+});
+
+test("at a line's end, a fix is drawn over its own word, not the spaces of the break, and makes exactly that change", async ({
+  page,
+}) => {
+  test.slow();
+  await fakeModel(page);
+  await start(page);
+  // "toxic" and "wief" end their lines, with spaces before the break.
+  await typeOwnersText(page);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 5");
+  const items = card(page).locator("li");
+  // A grammar slip is labelled so.
+  await expect(items.filter({ hasText: "CEO" })).toContainText("Grammar");
+  for (const [wrong, right] of [
+    ["toxic", "toxic."],
+    ["wief", "wife"],
+  ]) {
+    const mark = going(page, wrong);
+    await expect(mark).toHaveText(wrong);
+    const id = await mark.getAttribute("data-suggestion");
+    await expect(
+      page.locator(`.tiptap .proofread-ins[data-suggestion="${id}"]`),
+    ).toHaveText(right);
+  }
+  // Pointing and clicking.
+  const wief = items.filter({ hasText: "wief" });
+  const b = (await wief.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  await expect(going(page, "wief")).toHaveClass(/pointed/);
+  await wief.locator(".proofread-review-change").click();
+  await expect(going(page, "wief")).toHaveClass(/current/);
+  // Accept one from the text, one from the card.
+  await going(page, "toxic").hover();
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  await wief.getByRole("button", { name: /^Accept:/ }).click();
+  await expect(card(page)).toContainText("of 3");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await expect(source).toContainText("Is my boss toxic.  ");
+  await expect(source).not.toContainText("toxic .");
+  await expect(source).toContainText("talk about my wife");
+  await expect(source).not.toContainText("wife .");
 });
