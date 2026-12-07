@@ -48,7 +48,9 @@ export function keptStore(
   const chains = new Map<string, Promise<unknown>>();
   /** Runs `step` after everything asked of record `id` before it. */
   function inOrder<T>(id: string, step: () => Promise<T>): Promise<T> {
-    const result = (chains.get(id) ?? Promise.resolve()).then(step, step);
+    // The chain holds only what has settled, failed or not, so a step
+    // that fails never stops the next one.
+    const result = (chains.get(id) ?? Promise.resolve()).then(step);
     const tail = result.catch(() => {});
     chains.set(id, tail);
     void tail.then(() => {

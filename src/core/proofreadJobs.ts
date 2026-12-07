@@ -156,14 +156,19 @@ function changedNear(
   placed: TextRange,
 ) {
   if (changes.some((c) => c.from <= s.to && c.to >= s.from)) return true;
-  const r = s.replacement;
+  // Only a replacement that adds to its words can already be there:
+  // "Hello" → "Hello," with "Hello," in the text. One that takes away
+  // ("done.." → "done.") always reads as the start of its own words.
+  const { original: o, replacement: r } = s;
+  if (r.length <= o.length) return false;
   return (
-    r !== s.original &&
-    r.length > 0 &&
-    (markdown.startsWith(r, placed.from) ||
-      markdown.slice(0, placed.to).endsWith(r))
+    (r.startsWith(o) && markdown.startsWith(r, placed.from)) ||
+    (r.endsWith(o) && markdown.slice(0, placed.to).endsWith(r))
   );
 }
+
+/** How a write of a record ended. */
+type WriteEnd = "kept" | "refused" | "late";
 
 /** Some parts of a proofread failed; the others' suggestions stand. */
 export type PartFailure = { parts: number; message: string };
@@ -208,6 +213,8 @@ type Running = {
   /** Whether its record is kept: unknown until the first write before a
    *  request answers; "unkept" when this device can't keep it at all. */
   kept: "unknown" | "kept" | "unkept";
+  /** Every write of its record, and how each ended. */
+  writes: Promise<WriteEnd>[];
   /** A count of requests couldn't be kept: no more are sent. */
   uncounted: boolean;
   /** What changed while the page was closed, after a reload. */
@@ -315,22 +322,24 @@ export function createProofreads({
     { count: number; stale: number; failed: PartFailure | null }
   >();
 
-  /** Writes a job's record now. A store that fails is let be: the
-   *  proofread goes on in memory. */
-  function put(job: ProofreadJob, doc: Doc): Promise<boolean> {
-    if (!store) return Promise.resolve(false);
+  /** Writes a job's record now: "kept", "refused" by the store, or
+   *  "late", no answer within `keepWait` (it may still land). A store
+   *  that fails is let be: the proofread goes on in memory. */
+  function put(job: ProofreadJob, doc: Doc): Promise<WriteEnd> {
+    if (!store) return Promise.resolve("refused");
     kept.set(job.id, { docId: job.docId, sign: signOf(job, doc) });
     let timer: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
+    const end = Promise.race([
       store.put(job.id, recordOf(job, doc)).then(
-        () => true,
-        () => false,
+        () => "kept" as const,
+        () => "refused" as const,
       ),
-      // A store that never answers counts as one that failed.
-      new Promise<boolean>((resolve) => {
-        timer = setTimeout(() => resolve(false), keepWait);
+      new Promise<WriteEnd>((resolve) => {
+        timer = setTimeout(() => resolve("late"), keepWait);
       }),
     ]).finally(() => clearTimeout(timer));
+    running.get(job.id)?.writes.push(end);
+    return end;
   }
 
   /** Brings the document's records in line with its jobs. */
@@ -442,6 +451,7 @@ export function createProofreads({
       requests: 0,
       resumes: 0,
       kept: "unknown",
+      writes: [],
       uncounted: false,
       closed: [],
     };
@@ -483,20 +493,26 @@ export function createProofreads({
           state.kept === "unkept"
         )
           return;
-        const saved = await put(now, doc()!);
+        const end = await put(now, doc()!);
         // Another request's write may have settled it meanwhile.
         if (running.get(job.id)?.kept === "unkept") return;
-        if (saved) {
+        if (end === "kept") {
           state.kept = "kept";
           return;
         }
-        // Nothing of it was ever kept (no storage here, as in a private
-        // window): it runs as it would without a store, and nothing of it
-        // can go on after a reload. A write that comes late is removed.
-        if (state.kept === "unknown") {
+        // No storage here at all, as in a private window: every write of
+        // it was refused, none landed and none may land later. It runs as
+        // it would without a store, and nothing of it can go on after a
+        // reload. One write that is late, or that landed, means a record
+        // with a count may be there: then nothing more is sent.
+        if (
+          end === "refused" &&
+          state.kept === "unknown" &&
+          (await Promise.all(state.writes)).every((w) => w === "refused")
+        ) {
+          if (running.get(job.id) !== state) return;
           state.kept = "unkept";
           kept.delete(job.id);
-          void store.remove(job.id).catch(() => {});
           return;
         }
         // Kept before, but this count isn't: a reload could send more than
@@ -765,6 +781,18 @@ export function createProofreads({
     const range = record.whole
       ? { from: 0, to: markdown.length }
       : (mapGrowing(changes, record.range) ?? { from: at, to: at });
+    // Never two proofreads on the same text, as for a new one: one the
+    // writer started on it since the page opened stands, and this one is
+    // let go.
+    if (
+      [...doc.jobs.values()].some(
+        (j) => j.whole || record.whole || overlaps(j.range, range),
+      )
+    ) {
+      forget(docId);
+      void store?.remove(record.id).catch(() => {});
+      return;
+    }
     const job: ProofreadJob = {
       id: record.id,
       docId,
@@ -847,6 +875,7 @@ export function createProofreads({
       requests: record.requests,
       resumes: record.resumes,
       kept: "kept",
+      writes: [],
       uncounted: false,
       closed: changes,
     };
@@ -892,7 +921,7 @@ export function createProofreads({
     if (!left.length || stop) return end(stop);
     // That it goes on is kept before anything is sent.
     state.resumes++;
-    const saved = await put(job, doc);
+    const saved = (await put(job, doc)) === "kept";
     if (running.get(job.id) !== state) return;
     if (!saved) return end(new AiError("other", STOPPED_TEXT));
     launch(job, state, env.provider);

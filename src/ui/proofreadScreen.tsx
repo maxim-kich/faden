@@ -292,15 +292,14 @@ function restoreNotice(record: KeptNotice, markdown: string) {
     return;
   }
   // Only its place was kept: where the text is as long as it was, the
-  // item is where it was; elsewhere, as near to that as the text allows.
-  const to = Math.min(record.range.to, markdown.length);
+  // item is where it was; otherwise it can't be told where its text went
+  // now, so it is shown for the whole file.
+  const whole = record.whole || record.length !== markdown.length;
   notices.set(record.id, {
     id: record.id,
     docId: record.docId,
-    range: record.whole
-      ? { from: 0, to: markdown.length }
-      : { from: Math.min(record.range.from, to), to },
-    whole: record.whole,
+    range: whole ? { from: 0, to: markdown.length } : record.range,
+    whole,
     kind: n.kind as ProofreadNotice["kind"],
     count: count(n.count),
     message: n.message,

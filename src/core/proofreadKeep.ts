@@ -66,8 +66,9 @@ export type KeptRunning = Base & {
 };
 
 /** A closing item beside the text (the screen's). Only its place is
- *  kept, not the text: `length` is the document's length then, and the
- *  place is kept as it was only while the length is the same. */
+ *  kept, not the text: `length` is the document's length then. Where the
+ *  length is the same after a reload, the item is put back at its place;
+ *  otherwise it is shown for the whole file. */
 export type KeptNotice = Omit<Base, "markdown"> & {
   kind: "notice";
   length: number;
