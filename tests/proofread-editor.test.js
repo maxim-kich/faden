@@ -270,10 +270,18 @@ test("an edit whose place can't be confirmed is left out; the others are made", 
   assert.match(markdownOf(editor), /bold me\./);
 });
 
-test("a syntax fix in a paragraph with a comment, or below an empty paragraph, is made", async (t) => {
-  const { open, applyWithUndo } = await setup(t);
-  // A comment on "important" splits the paragraph's text into pieces.
-  const commented = open("The important words here.\n\nLast one.", (json) => {
+test("a syntax fix in a block with a comment is left out, keeping the comment; one below an empty paragraph is made", async (t) => {
+  const { open, applyWithUndo, placeableInEditor } = await setup(t);
+  const comments = (editor) => {
+    const found = [];
+    editor.state.doc.descendants((node) => {
+      for (const m of node.marks)
+        if (m.type.name === "comment") found.push([m.attrs.id, node.text]);
+    });
+    return found;
+  };
+  // A comment on "important".
+  const commented = open("The important teh words.\n\nLast one.", (json) => {
     const p = json.content[0];
     p.content = [
       { type: "text", text: "The " },
@@ -282,16 +290,21 @@ test("a syntax fix in a paragraph with a comment, or below an empty paragraph, i
         text: "important",
         marks: [{ type: "comment", attrs: { id: "c1" } }],
       },
-      { type: "text", text: " words here." },
+      { type: "text", text: " teh words." },
     ];
     return json;
   });
   let md = markdownOf(commented);
-  assert.ok(applyWithUndo(commented, md, [at(md, "words", "**words**")]));
+  // Reading the block anew would drop the comment's mark: left out. A
+  // plain fix in the same block is still typed in place.
+  const changes = [at(md, "teh", "the"), at(md, "words", "**words**")];
+  assert.deepEqual(placeableInEditor(commented, md, changes), [true, false]);
+  assert.ok(applyWithUndo(commented, md, [changes[0]]));
   assert.equal(
     markdownOf(commented).trimEnd(),
-    "The important **words** here.\n\nLast one.",
+    "The important the words.\n\nLast one.",
   );
+  assert.deepEqual(comments(commented), [["c1", "important"]]);
 
   // Enter pressed twice: an empty paragraph the Markdown doesn't have.
   const spaced = open("First.\n\nThe second one.", (json) => {
