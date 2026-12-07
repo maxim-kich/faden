@@ -1228,6 +1228,22 @@ export default function App() {
     patchComments,
     tracker: commentTracker,
   });
+  /** Switches the open document between the visual editor and the
+   *  Markdown source. */
+  const toggleSource = () => {
+    if (!doc || doc.sourceOnlyReason) return;
+    // The blocks as the visual editor has them, for the source to keep:
+    // held here, not written, until the writer edits.
+    switched.current =
+      !usingSource && editor
+        ? { id: doc.id, anchors: anchorsForSource(editor, doc.markdown) }
+        : null;
+    setSourceMode((v) => !v);
+    setEditor(null);
+    setSource(null);
+    setBlocks([]);
+    setEditorEpoch((v) => v + 1);
+  };
   // AI proofreading (src/ui/proofreadScreen.tsx, loaded on first use)
   // reaches the documents and the open editor through this.
   const proofreadView = useMemo<ProofreadView | null>(
@@ -1242,12 +1258,14 @@ export default function App() {
     patch,
     openSettings,
     openHistory,
+    toggleSource,
   });
   proofreadApp.current = {
     view: proofreadView,
     patch,
     openSettings,
     openHistory,
+    toggleSource,
   };
   useEffect(() => {
     setProofreadHost({
@@ -1290,6 +1308,7 @@ export default function App() {
           }),
         })),
       openHistory: () => proofreadApp.current.openHistory(),
+      toggleView: () => proofreadApp.current.toggleSource(),
     });
   }, []);
   const Proofreading = useProofreadingLoaded();
@@ -2183,22 +2202,7 @@ export default function App() {
             usingSource={usingSource}
             sourceOnlyReason={doc.sourceOnlyReason}
             preloadSource={SourceEditor.preload}
-            toggleSource={() => {
-              // The blocks as the visual editor has them, for the source
-              // to keep: held here, not written, until the writer edits.
-              switched.current =
-                !usingSource && editor
-                  ? {
-                      id: doc.id,
-                      anchors: anchorsForSource(editor, doc.markdown),
-                    }
-                  : null;
-              setSourceMode((v) => !v);
-              setEditor(null);
-              setSource(null);
-              setBlocks([]);
-              setEditorEpoch((v) => v + 1);
-            }}
+            toggleSource={toggleSource}
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}

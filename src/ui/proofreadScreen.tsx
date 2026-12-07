@@ -31,8 +31,8 @@ import {
 } from "../core/proofreadJobs";
 import { wholeWords } from "../core/proofread";
 import { noticeText } from "../core/proofreadWords";
-import { fineChanges } from "../core/fineChanges";
 import {
+  changesBetween,
   mapGrowing,
   mapPos,
   overlaps,
@@ -111,24 +111,45 @@ const readyCounts = new Map<string, { count: number; stale: number }>();
 const unseen = new Set<string>();
 /** Each followed document's Markdown, as last seen, to move notices. */
 const seen = new Map<string, string>();
-/** Each document's Markdown as the engine last had it from here. */
-/** Which form of each document the engine last had from here: the visual
- *  editor's writing, or the stored text. */
-const held = new Map<string, "editor" | "stored">();
+/** Which text a document's proofreads follow: the visual editor's writing
+ *  of it, or the stored text (the source view, or the file closed). */
+type Form = "editor" | "stored";
+/**
+ * For each document with proofreads: the form of the text they follow and
+ * that text as last seen. Where the two forms of a file differ (a file
+ * opened from elsewhere and not yet edited, say), its proofreads stay with
+ * the view they started in: in the other view they aren't followed, drawn
+ * or accepted, and on the way back they follow the text as it is then.
+ */
+const home = new Map<string, { form: Form; text: string }>();
+/** Auto edits that wait for their file's own view. */
+const waitingAuto = new Set<string>();
+
+const formNow = (docId: string): Form => {
+  const view = host?.view();
+  return view?.docId === docId && view.kind === "visual" ? "editor" : "stored";
+};
 
 /**
- * Brings the document's proofreads to `text`, the document as the view that
- * shows it writes it now. A switch of view changes the text by every
- * difference between the stored form and the editor's at once: each is
- * kept apart, so only a suggestion whose own words differ goes.
+ * The view a document's proofreads belong to while another one shows it
+ * in another form, else null. Nothing of them is drawn, placed or
+ * accepted there.
  */
+export function elsewhere(docId: string): "visual" | "source" | null {
+  const kept = home.get(docId);
+  const doc = host?.docs().find((d) => d.id === docId);
+  if (!kept || !doc || !proofreads.tracked().has(docId)) return null;
+  if (formNow(docId) === kept.form || textFor(doc) === kept.text) return null;
+  return kept.form === "editor" ? "visual" : "source";
+}
+
+/** Brings the document's proofreads to `text`, the document as the view
+ *  that shows it writes it now; false where they belong to another view. */
 function follow(docId: string, text: string) {
-  const view = host?.view();
-  const form =
-    view?.docId === docId && view.kind === "visual" ? "editor" : "stored";
-  const switched = held.has(docId) && held.get(docId) !== form;
-  proofreads.edited(docId, text, switched ? fineChanges : undefined);
-  held.set(docId, form);
+  if (elsewhere(docId)) return false;
+  proofreads.edited(docId, text);
+  home.set(docId, { form: formNow(docId), text });
+  return true;
 }
 
 /** The place of each proofread whose suggestions were last accepted, in
@@ -137,7 +158,7 @@ const acceptedAt = new Map<string, TextRange>();
 
 /** Accepts a document's waiting suggestions on `text`, the document now. */
 function acceptAll(docId: string, text: string, jobId: string) {
-  follow(docId, text);
+  if (!follow(docId, text)) return null;
   const job = proofreads.jobs(docId).find((j) => j.id === jobId);
   if (job) acceptedAt.set(jobId, job.range);
   return proofreads.acceptAll(docId, text, jobId);
@@ -196,7 +217,14 @@ function sync() {
       continue;
     }
     const text = textFor(doc);
-    follow(id, text);
+    // Belonging to another view: neither they nor their items move until
+    // that view shows the file again.
+    if (!follow(id, text)) continue;
+    if (!proofreads.tracked().has(id)) home.delete(id);
+    // Auto edits that waited for this view.
+    for (const job of proofreads.jobs(id))
+      if (waitingAuto.delete(job.id) && job.status === "ready")
+        void Promise.resolve(job).then(applyJob);
     const before = seen.get(id);
     if (before !== undefined && before !== text) {
       move(id, before, text);
@@ -264,13 +292,13 @@ function forget(docId: string) {
   for (const n of noticesOf(docId)) notices.delete(n.id);
   seen.delete(docId);
   unseen.delete(docId);
-  held.delete(docId);
+  home.delete(docId);
 }
 
 function move(docId: string, before: string, after: string) {
   const list = noticesOf(docId);
   if (!list.length) return;
-  const changes = fineChanges(before, after);
+  const changes = changesBetween(before, after);
   for (const n of list) {
     const at = mapPos(changes, n.range.from, 1);
     const range = n.whole
@@ -527,6 +555,14 @@ function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
 /** Applies a ready proofread (Auto, or "Accept all"), and says how it went
  *  beside its text. */
 async function applyJob(job: ProofreadJob) {
+  // Its suggestions are made only in the view they belong to, or with the
+  // file closed when that is the same text.
+  if (elsewhere(job.docId)) {
+    waitingAuto.add(job.id);
+    if (host?.openId() !== job.docId) unseen.add(job.docId);
+    notify();
+    return;
+  }
   const part = partFailures.get(job.id) ?? "";
   const counts = readyCounts.get(job.id) ?? { count: 0, stale: 0 };
   const result = await apply(job.docId, job.id);
@@ -597,6 +633,8 @@ export function refusal(
   online: boolean,
 ): string | null {
   if (!online) return REFUSAL_TEXT.offline;
+  const away = elsewhere(docId);
+  if (away) return AWAY[away];
   const jobs = proofreads.jobs(docId);
   if (!jobs.length) return null;
   const asked = range && wholeWords(markdown, range);
@@ -626,6 +664,8 @@ export function selectionRefusal(
   online: boolean,
 ): string | null {
   if (!online) return REFUSAL_TEXT.offline;
+  const away = elsewhere(docId);
+  if (away) return AWAY[away];
   if (!view || !proofreads.jobs(docId).length) return null;
   const { from, to } =
     view.kind === "visual"
@@ -646,7 +686,7 @@ export function selectionRefusal(
 }
 
 function begin(docId: string, markdown: string, range: TextRange | null) {
-  follow(docId, markdown);
+  if (!follow(docId, markdown)) return;
   const result = proofreads.start({
     docId,
     markdown,
@@ -697,6 +737,12 @@ export function startProofread({
   if (!whole && !range) return;
   begin(doc.id, markdown, range);
 }
+
+/** Where a file's proofreads are, when another view shows it. */
+const AWAY = {
+  visual: "This file’s proofread is in the visual editor.",
+  source: "This file’s proofread is in the Markdown source.",
+};
 
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);
@@ -871,9 +917,9 @@ export function ProofreadLayer({
   view: ProofreadView | null;
 }) {
   useVersion();
-  // The text its proofreads follow: the editor's writing of a file opened
-  // from elsewhere and not yet edited, else the stored text.
+  // The text the view shows, which its proofreads follow.
   const markdown = proofreadText(docId) ?? stored;
+  const away = elsewhere(docId);
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
   const entries = entriesOf(docId);
@@ -931,9 +977,11 @@ export function ProofreadLayer({
         markdown,
       ));
     const at: Record<string, Place | null> = {};
+    // Nothing is drawn where the proofreads belong to another view.
+    const here = view && !elsewhere(docId) ? view : null;
     for (const entry of entries)
-      at[entry.key] = view
-        ? placeOf(view, markdown, entry, origin, mapOf)
+      at[entry.key] = here
+        ? placeOf(here, markdown, entry, origin, mapOf)
         : null;
     setPlaces((old) =>
       JSON.stringify(old) === JSON.stringify({ wide, at }) ? old : { wide, at },
@@ -1057,6 +1105,7 @@ export function ProofreadLayer({
             )}
             <Item
               entry={entry}
+              away={away}
               itemRef={(el) => {
                 if (el) items.current.set(entry.key, el);
                 else items.current.delete(entry.key);
@@ -1074,18 +1123,36 @@ export function ProofreadLayer({
 
 function Item({
   entry,
+  away,
   itemRef: ref,
   compact,
   opened,
   open,
 }: {
   entry: Entry;
+  /** The view the proofread belongs to, when another one shows the file. */
+  away: "visual" | "source" | null;
   itemRef: (el: HTMLDivElement | null) => void;
   compact: boolean;
   opened: boolean;
   open: (on: boolean) => void;
 }) {
   const { job, notice } = entry;
+  if (job && away)
+    return (
+      <div ref={ref} className="proofread-item away" role="status">
+        <span className="proofread-text">{AWAY[away]}</span>
+        <div className="proofread-actions">
+          <button
+            type="button"
+            className="proofread-action"
+            onClick={() => host?.toggleView()}
+          >
+            {away === "visual" ? "Open visual editor" : "Open Markdown source"}
+          </button>
+        </div>
+      </div>
+    );
   if (job?.status === "running") {
     const progress =
       job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : "";

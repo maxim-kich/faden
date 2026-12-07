@@ -36,6 +36,9 @@ export type ProofreadHost = {
   keepVersion(docId: string): void;
   /** Opens the open document's History. */
   openHistory(): void;
+  /** Switches the open document between the visual editor and the
+   *  Markdown source. */
+  toggleView(): void;
 };
 
 let screen: Screen | null = null;
