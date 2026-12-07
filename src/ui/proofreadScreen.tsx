@@ -163,14 +163,15 @@ function sync() {
       dirty = true;
       continue;
     }
-    proofreads.edited(id, doc.markdown);
+    const text = textFor(doc);
+    proofreads.edited(id, text);
     const before = seen.get(id);
-    if (before !== undefined && before !== doc.markdown) {
-      move(id, before, doc.markdown);
+    if (before !== undefined && before !== text) {
+      move(id, before, text);
       dirty = true;
     }
     if (noticesOf(id).length || proofreads.tracked().has(id))
-      seen.set(id, doc.markdown);
+      seen.set(id, text);
     else seen.delete(id);
   }
   const open = host.openId();
@@ -204,6 +205,32 @@ export function releaseUndos() {
   return released;
 }
 
+/**
+ * A file opened from elsewhere and not yet edited is stored as it came,
+ * while a proofread in the visual editor works on the Markdown the editor
+ * writes of it: until the writer changes it (accepting a fix rewrites it in
+ * the editor's form), the proofread follows that written text. In the
+ * source view it follows the stored text the source shows.
+ */
+const asWritten = new Map<string, { stored: string; written: string }>();
+
+/** The text a document's proofreads follow now. */
+function textFor(doc: { id: string; markdown: string }) {
+  const kept = asWritten.get(doc.id);
+  if (kept && doc.markdown !== kept.stored) asWritten.delete(doc.id);
+  const view = host?.view();
+  const inSource = view?.docId === doc.id && view.kind === "source";
+  return kept && doc.markdown === kept.stored && !inSource
+    ? kept.written
+    : doc.markdown;
+}
+
+/** The text proofreads in a document follow, for drawing and placing. */
+export function proofreadText(docId: string) {
+  const doc = host?.docs().find((d) => d.id === docId);
+  return doc ? textFor(doc) : null;
+}
+
 /** A document is gone: so are its proofreads. */
 function forget(docId: string) {
   for (const job of proofreads.jobs(docId)) proofreads.cancel(job.id);
@@ -211,6 +238,7 @@ function forget(docId: string) {
   for (const n of noticesOf(docId)) notices.delete(n.id);
   seen.delete(docId);
   unseen.delete(docId);
+  asWritten.delete(docId);
 }
 
 function move(docId: string, before: string, after: string) {
@@ -382,12 +410,9 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   };
   if (view?.kind === "visual") {
     const editor = view.editor;
-    // The file's text as the app holds it, which the editor's every edit
-    // updates at once: the engine follows that text, and the editor's
-    // places are found from it by what the text reads, whatever its form
-    // (a final line break, `_` or `*`).
-    const markdown = host.docs().find((d) => d.id === docId)?.markdown;
-    if (markdown === undefined) return { ok: false, message: GONE };
+    // The Markdown the editor writes of its content: what proofreads in
+    // the visual editor work on, so each block's place in it is exact.
+    const markdown = textOf(editor);
     proofreads.edited(docId, markdown);
     // An edit whose place in the editor can't be confirmed is left out,
     // never made somewhere unsure; the others are made.
@@ -451,11 +476,13 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
-  const done = proofreads.acceptAll(docId, doc.markdown, jobId);
+  // The text its proofread follows (the editor's writing of a file not yet
+  // edited); the stored text is what is replaced.
+  const done = proofreads.acceptAll(docId, textFor(doc), jobId);
   if (!done) return none;
   // It records the text from before in History.
-  if (!host.applyClosed(docId, done.before, done.after)) {
-    proofreads.edited(docId, doc.markdown);
+  if (!host.applyClosed(docId, doc.markdown, done.after)) {
+    proofreads.edited(docId, textFor(doc));
     return { ok: false, message: GONE };
   }
   return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
@@ -578,7 +605,15 @@ export function selectionRefusal(
     lastSelection.from !== from ||
     lastSelection.to !== to
   )
-    lastSelection = { doc, from, to, range: selectionOf(view, markdown) };
+    lastSelection = {
+      doc,
+      from,
+      to,
+      range: selectionOf(
+        view,
+        view.kind === "visual" ? textOf(view.editor) : markdown,
+      ),
+    };
   return lastSelection.range
     ? refusal(docId, markdown, lastSelection.range, online)
     : null;
@@ -629,11 +664,19 @@ export function startProofread({
   const doc = host.docs().find((d) => d.id === id);
   if (!doc) return;
   const view = host.view();
-  const range = whole
-    ? null
-    : selectionOf(view?.docId === doc.id ? view : null, doc.markdown);
+  const here = view?.docId === doc.id ? view : null;
+  // In the visual editor: the Markdown the editor writes of the file, which
+  // a file opened from elsewhere and not yet edited may differ from until
+  // its first change; nothing is stored until a fix is accepted.
+  let markdown = textFor(doc);
+  if (here?.kind === "visual") {
+    markdown = textOf(here.editor);
+    if (markdown !== doc.markdown)
+      asWritten.set(doc.id, { stored: doc.markdown, written: markdown });
+  }
+  const range = whole ? null : selectionOf(here, markdown);
   if (!whole && !range) return;
-  begin(doc.id, doc.markdown, range);
+  begin(doc.id, markdown, range);
 }
 
 /** Whether a proofread runs in the document (the file panel). */
@@ -784,7 +827,7 @@ const MEASURE_MS = 150;
  */
 export function ProofreadLayer({
   docId,
-  markdown,
+  markdown: stored,
   view,
 }: {
   docId: string;
@@ -792,6 +835,9 @@ export function ProofreadLayer({
   view: ProofreadView | null;
 }) {
   useVersion();
+  // The text its proofreads follow: the editor's writing of a file opened
+  // from elsewhere and not yet edited, else the stored text.
+  const markdown = proofreadText(docId) ?? stored;
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
   const entries: Entry[] = [
@@ -885,6 +931,9 @@ export function ProofreadLayer({
   useLayoutEffect(measure, [keys, view]);
   // Another editor: Undo that belonged to the one before is let go.
   useEffect(() => {
+    // The view decides which text the proofreads follow (the source view
+    // shows the stored text).
+    sync();
     if (releaseUndos()) notify();
   }, [view]);
   // The text changed.
