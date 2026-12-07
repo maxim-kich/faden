@@ -72,13 +72,15 @@ export function AiSettingsSection() {
   // The model as typed: empty while the writer types a new one.
   const [model, setModel] = useState(settings.model);
   const modelField = useRef<HTMLInputElement>(null);
-  // The model in use shows, also when another tab changed it; only a field
-  // emptied here keeps showing empty while the writer types.
+  // The model in use shows, also when another tab changed it. What the
+  // writer typed stays as typed when it is that model (spaces around it
+  // aside), and a field emptied here stays empty while the writer types.
   useEffect(() => {
     setModel((typed) =>
-      typed.trim() === "" &&
-      settings.model === DEFAULT_AI_MODEL &&
-      document.activeElement === modelField.current
+      typed.trim() === settings.model ||
+      (typed.trim() === "" &&
+        settings.model === DEFAULT_AI_MODEL &&
+        document.activeElement === modelField.current)
         ? typed
         : settings.model,
     );
