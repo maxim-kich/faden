@@ -148,7 +148,8 @@ function current(docId: string): { form: Form; text: string } | null {
  */
 function follow(docId: string, text: string, form: Form) {
   const was = held.get(docId);
-  if (was && was.form !== form && was.text !== text) endAll(docId, text);
+  if (was && was.form !== form && !sameText(was.text, text))
+    endAll(docId, text);
   else proofreads.edited(docId, text);
   held.set(docId, { form, text });
 }
@@ -179,6 +180,17 @@ function endAll(docId: string, text: string) {
  *  tally, the item saying so in its place. */
 export const endedByView = (jobId: string) => ended.has(jobId);
 
+/** Where a text ends before the line breaks and spaces at its very end,
+ *  which one form writes and the other doesn't (a final line break). */
+const bodyEnd = (text: string) => text.replace(/[ \t\r\n]+$/, "").length;
+
+/** Whether two forms of a text are the same text: up to the line breaks
+ *  and spaces at their very end, so every place before those has the same
+ *  offset in both. */
+const sameText = (a: string, b: string) =>
+  a === b ||
+  (bodyEnd(a) === bodyEnd(b) && a.startsWith(b.slice(0, bodyEnd(b))));
+
 /** The item of proofreads a change of view ended. */
 const ENDED = "The proofread ended because the view changed.";
 
@@ -198,6 +210,11 @@ function acceptAll(
 ) {
   follow(docId, text, form);
   if (ended.has(jobId)) return null;
+  // Nothing is made in the line breaks and spaces at the very end, which
+  // one form of the text doesn't have.
+  const end = bodyEnd(text);
+  for (const s of proofreads.suggestions(docId))
+    if (s.jobId === jobId && s.to > end) proofreads.reject(s.id);
   const job = proofreads.jobs(docId).find((j) => j.id === jobId);
   if (job) acceptedAt.set(jobId, job.range);
   return id

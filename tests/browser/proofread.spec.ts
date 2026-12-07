@@ -848,6 +848,34 @@ test("an Auto answer that arrives after another file is opened changes nothing i
   );
 });
 
+for (const fromSource of [true, false])
+  test(`a file typed in the source view with a final line break keeps its proofread from ${fromSource ? "the source view to the visual editor" : "the visual editor to the source view"}`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await toSource(page);
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("A first line.\n\nI recieve teh letter.\n");
+    if (!fromSource) await toVisual(page);
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("2 suggestions");
+    await (fromSource ? toVisual(page) : toSource(page));
+    await expect(item(page)).toContainText("2 suggestions");
+    await expect(page.locator(".proofread-line")).toHaveCount(1);
+    await item(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText("2 accepted.");
+    if (fromSource)
+      await expect(editor(page).locator("p")).toHaveText([
+        "A first line.",
+        "I receive the letter.",
+      ]);
+    else
+      await expect(page.locator(".cm-content")).toHaveText(
+        "A first line.I receive the letter.",
+      );
+  });
+
 test("in a file whose two forms are the same, suggestions are shown and accepted in both views", async ({
   page,
 }) => {
@@ -1868,9 +1896,7 @@ test("a change of spaces only shows a sign for each space, in the card and in th
 }) => {
   await fakeModel(page);
   await start(page);
-  // Ending without a line break, as the visual editor writes it: the two
-  // forms are the same, so the proofread goes on in the source view.
-  await writeMarkdown(page, "All is  fine here.");
+  await writeMarkdown(page, "All is  fine here.\n");
   await pageButton(page).click();
   await expect(card(page)).toContainText("1 of 1 suggestions");
   const only = card(page).locator("li").first();
@@ -2520,6 +2546,31 @@ test.describe("with suggestions the visual editor can't make", () => {
     await comment(page, "good day");
   }
 
+  test("Open in Markdown source keeps the suggestions of a file typed in the source view with a final line break", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    // Written in the source view, ending with a line break the visual
+    // editor doesn't write.
+    await write(page, `${STUCK}\n`);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await card(page)
+      .getByRole("button", { name: "Open in Markdown source" })
+      .click();
+    const source = page.locator(".cm-content");
+    await expect(source).toBeVisible();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await expect(page.getByText(ENDED)).toHaveCount(0);
+    await expect
+      .poll(() => drawn(page, ".cm-content"))
+      .toEqual(["**bold", "me**"]);
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(source).toContainText("Please **bold me** now");
+    await expect(item(page)).toContainText("2 accepted.");
+  });
+
   test("when none can be made here, it is said once, the source view is the main action, and Reject all still works", async ({
     page,
   }) => {
@@ -2558,9 +2609,9 @@ test.describe("with suggestions the visual editor can't make", () => {
   }) => {
     await fakeModel(page);
     await start(page);
-    // Written as the visual editor writes it, so the source view goes on
-    // with the same proofread.
-    await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.`);
+    // Ending with a line break, which the visual editor doesn't write: the
+    // source view goes on with the same proofread all the same.
+    await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.\n`);
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 4 suggestions");
     await expect(card(page)).toContainText(
