@@ -351,7 +351,7 @@ async function restoreKept() {
     if (!record || record.id !== id) unusable.push(id);
     else if (!host?.docs().some((d) => d.id === record.docId))
       unusable.push(id);
-    else bringBack(record, claimed.owned);
+    else bringBack(record);
     return true;
   };
   // Only the keys: each record is read again once its lock is held. One
@@ -376,12 +376,12 @@ const ASK_AGAIN_MS = 1500;
 
 /** Kept records this tab holds, waiting for their file's text to be
  *  sure (its editor is being made) before they come back. */
-const waitingKept: { record: KeptRecord; owned: "held" | "none" }[] = [];
+const waitingKept: { record: KeptRecord }[] = [];
 
-/** One kept record, back in this tab, which holds it (or, with no locks
- *  in this browser, can't), once its file's text is sure. */
-function bringBack(record: KeptRecord, owned: "held" | "none") {
-  waitingKept.push({ record, owned });
+/** One kept record, back in this tab, which holds it, once its file's
+ *  text is sure. */
+function bringBack(record: KeptRecord) {
+  waitingKept.push({ record });
   bringWaiting();
 }
 
@@ -394,7 +394,7 @@ function bringBack(record: KeptRecord, owned: "held" | "none") {
  */
 function bringWaiting() {
   for (const w of [...waitingKept]) {
-    const { record, owned } = w;
+    const { record } = w;
     const now = current(record.docId);
     if (!now && host?.docs().some((d) => d.id === record.docId)) continue;
     waitingKept.splice(waitingKept.indexOf(w), 1);
@@ -402,13 +402,17 @@ function bringWaiting() {
       void discardKept([record.id]);
       continue;
     }
-    if (record.kind === "notice") {
-      restoreNotice(record, now.text);
-      continue;
-    }
-    // Only onto the very text it was kept for; the engine checks again.
+    // Only onto the very text it was kept for, whatever its kind; the
+    // engine checks a proofread's again.
     if (!sameText(record.markdown, now.text)) {
       void discardKept([record.id]);
+      continue;
+    }
+    if (record.kind === "notice") {
+      restoreNotice(record, now.text);
+      // Kept again: in use, its 30 days start anew.
+      const n = notices.get(record.id);
+      if (n) keepNotice(n, now);
       continue;
     }
     held.set(record.docId, now);
@@ -432,7 +436,7 @@ function bringWaiting() {
       provider: using && client ? client : aiProvider(""),
       hasKey: !!using?.ready,
       online: navigator.onLine || !!using?.local,
-      resume: owned === "held",
+      resume: true,
     });
   }
 }
@@ -462,15 +466,17 @@ function restoreNotice(
     void discardKept([record.id]);
     return;
   }
-  // Only its place was kept: where the text is as long as it was, the
-  // item is where it was; otherwise it can't be told where its text went
-  // now, so it is shown for the whole file.
-  const whole = record.whole || record.length !== text.length;
+  // On the very text it was kept for (bringWaiting): where it was.
   notices.set(record.id, {
     id: record.id,
     docId: record.docId,
-    range: whole ? { from: 0, to: text.length } : record.range,
-    whole,
+    range: record.whole
+      ? { from: 0, to: text.length }
+      : {
+          from: Math.min(record.range.from, text.length),
+          to: Math.min(record.range.to, text.length),
+        },
+    whole: record.whole,
     kind: n.kind as ProofreadNotice["kind"],
     count: count(n.count),
     message: n.message,
@@ -485,14 +491,16 @@ function restoreNotice(
   if (!seen.has(record.docId)) seen.set(record.docId, text);
 }
 
-/** Keeps an item for after a reload: all of it but Undo. */
-function keepNotice(n: ProofreadNotice) {
-  const doc = host?.docs().find((d) => d.id === n.docId);
-  if (!doc) return;
+/** Keeps an item for after a reload, all of it but Undo, with the text
+ *  its place is in (the text its document's proofreads follow, `now`):
+ *  written again whenever that text changes, the latest winning. */
+function keepNotice(
+  n: ProofreadNotice,
+  now = current(n.docId) ?? stored(n.docId),
+) {
   // The note of a proofread a change of view ended isn't kept.
-  if (n.kind === "ended") return;
-  // The text its place is in.
-  const markdown = textFor(doc);
+  if (n.kind === "ended" || !now) return;
+  const { form, text: markdown } = now;
   const { id, docId, whole, undo: _, ...notice } = n;
   const to = Math.min(n.range.to, markdown.length);
   void proofreadStore
@@ -502,12 +510,20 @@ function keepNotice(n: ProofreadNotice) {
       id,
       docId,
       savedAt: Date.now(),
-      length: markdown.length,
+      markdown,
+      form,
       whole,
       range: { from: Math.min(n.range.from, to), to },
       notice,
     })
     .catch(() => {});
+}
+
+/** A document's stored text, as the text its proofreads follow while it
+ *  isn't open. */
+function stored(docId: string) {
+  const doc = host?.docs().find((d) => d.id === docId);
+  return doc ? { form: "stored" as const, text: doc.markdown } : null;
 }
 
 /** An item goes, and so does what was kept of it. */
@@ -572,6 +588,7 @@ function move(docId: string, before: string, after: string) {
       ? { from: 0, to: after.length }
       : (mapGrowing(changes, n.range) ?? { from: at, to: at });
     notices.set(n.id, { ...n, range });
+    keepNotice({ ...n, range });
   }
 }
 

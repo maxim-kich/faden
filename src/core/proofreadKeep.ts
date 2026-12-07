@@ -61,14 +61,15 @@ export type KeptReady = Base & {
 export type KeptRunning = Base & {
   kind: "running";
   form: KeptForm;
-  /** The most requests it may make, as allowed when it started (6 a
-   *  piece in a record kept before pieces were read twice, which has
-   *  none). */
+  /** The text it sent: `range`, its pieces, and what they found are
+   *  places in it. (`markdown` is the text it follows now.) */
+  asked: string;
+  /** The most requests it may make, as allowed when it started. */
   most: number;
   pieces: number;
   /** The pieces done, answered or failed, by their place in the list. */
   done: number[];
-  /** What the pieces done found, in `markdown`. */
+  /** What the pieces done found, in `asked`. */
   edits: ProofreadEdit[];
   failures: KeptFailure[];
   answered: number;
@@ -83,13 +84,11 @@ export type KeptRunning = Base & {
   providerTarget?: string;
 };
 
-/** A closing item beside the text (the screen's). Only its place is
- *  kept, not the text: `length` is the document's length then. Where the
- *  length is the same after a reload, the item is put back at its place;
- *  otherwise it is shown for the whole file. */
-export type KeptNotice = Omit<Base, "markdown"> & {
+/** A closing item beside the text (the screen's): `range` is its place
+ *  in `markdown`, the text it follows now. */
+export type KeptNotice = Base & {
   kind: "notice";
-  length: number;
+  form: KeptForm;
   notice: unknown;
 };
 
@@ -153,19 +152,18 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
     typeof whole !== "boolean"
   )
     return null;
-  if (raw.kind === "notice")
-    return isCount(raw.length) && isRange(range, raw.length)
-      ? (raw as KeptNotice)
-      : null;
+  // Every kind says which text it follows, and holds that text.
   if (
     typeof markdown !== "string" ||
-    !isRange(range, markdown.length) ||
     (raw.form !== "editor" && raw.form !== "stored")
   )
     return null;
+  if (raw.kind === "notice")
+    return isRange(range, markdown.length) ? (raw as KeptNotice) : null;
   if (raw.kind === "ready") {
     const { suggestions, count, stale, failed } = raw;
     if (
+      !isRange(range, markdown.length) ||
       !Array.isArray(suggestions) ||
       !suggestions.every(
         (s) => isEdit(s, markdown) && typeof s.id === "string",
@@ -183,21 +181,28 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
     return raw as KeptReady;
   }
   if (raw.kind === "running") {
-    const { pieces, done, edits, failures, answered, requests, resumes } = raw;
-    // Kept before a piece was read twice, it was allowed 6 requests a
-    // piece: never more after a reload.
-    if (raw.most === undefined && isCount(pieces)) raw.most = pieces * 6;
+    const {
+      asked,
+      pieces,
+      done,
+      edits,
+      failures,
+      answered,
+      requests,
+      resumes,
+    } = raw;
+    if (typeof asked !== "string" || !isRange(range, asked.length)) return null;
     if (
       !isCount(raw.most) ||
       !isCount(pieces) ||
       !Array.isArray(done) ||
       !done.every((i) => isCount(i) && i < pieces) ||
       !Array.isArray(edits) ||
-      !edits.every((e) => isEdit(e, markdown)) ||
+      !edits.every((e) => isEdit(e, asked)) ||
       !Array.isArray(failures) ||
       !failures.every(
         (f) =>
-          isRange(f, markdown.length) &&
+          isRange(f, asked.length) &&
           typeof f.kind === "string" &&
           typeof f.message === "string",
       ) ||
