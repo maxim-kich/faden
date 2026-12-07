@@ -1140,7 +1140,7 @@ test("a formatting fix in a paragraph the editor reads differently is made in th
   // The editor shows the stray `*` as a character, so the fix can't be
   // confirmed there: it isn't drawn, and the card says where it can be made.
   await expect(card(page)).toContainText(
-    "None of these can be made in this view.",
+    "This one can’t be made in this view.",
   );
   await expect(coming(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Markdown source" }).click();
@@ -1228,7 +1228,7 @@ test("a suggestion whose place the editor can't confirm is in the card only, nev
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 1");
   await expect(card(page)).toContainText(
-    "None of these can be made in this view.",
+    "This one can’t be made in this view.",
   );
   await expect(page.locator(".proofread-del, .proofread-ins")).toHaveCount(0);
   await card(page)
@@ -1311,12 +1311,12 @@ test.describe("with comments", () => {
     await pageButton(page).click();
     await expect(card(page)).toContainText("Suggestion 1 of 1");
     await expect(card(page)).toContainText(
-      "None of these can be made in this view.",
+      "This one can’t be made in this view.",
     );
     await expect(page.locator(".tiptap .proofread-del")).toHaveCount(0);
   });
 
-  test("when nothing could be placed and nothing was decided, the closing line says nothing changed and what to do", async ({
+  test("when nothing can be placed here, Accept all says so and changes nothing", async ({
     page,
   }) => {
     await fakeModel(page);
@@ -1330,10 +1330,15 @@ test.describe("with comments", () => {
     await expect(field).toHaveCount(0);
     await pageButton(page).click();
     await expect(card(page)).toContainText("Suggestion 1 of 2");
-    await card(page).getByRole("button", { name: "Accept all" }).click();
-    await expect(item(page)).toHaveText(
-      "The proofread made 2 suggestions, but they couldn’t be placed exactly in your text, so nothing was changed. To try again, proofread it in the Markdown source view.",
+    await expect(card(page)).toContainText(
+      "None of these can be made in this view.",
     );
+    const acceptAll = card(page).getByRole("button", { name: "Accept all" });
+    await expect(acceptAll).toHaveAttribute("aria-disabled", "true");
+    // Pressed anyway (from the keyboard): nothing happens.
+    await acceptAll.focus();
+    await page.keyboard.press("Enter");
+    await expect(card(page)).toContainText("Suggestion 1 of 2");
     await expect(editor(page)).toHaveText(
       "Please bold me now. It is a good day.",
     );
@@ -1620,7 +1625,7 @@ test("clicking a suggestion that isn't drawn in the text goes to its paragraph",
   await page.keyboard.press("ControlOrMeta+Home");
   await pageButton(page).click();
   await expect(card(page)).toContainText(
-    "None of these can be made in this view.",
+    "This one can’t be made in this view.",
   );
   const paragraph = editor(page).locator("p", { hasText: "are set." });
   await expect(paragraph).not.toBeInViewport();
@@ -1788,10 +1793,17 @@ test("in a document that doesn't line up, a suggestion in a repeated paragraph i
       0,
     );
   }
-  await card(page).getByRole("button", { name: "Accept all" }).click();
-  // The line says truly that none of them could be made.
-  await expect(item(page)).toHaveText(
-    "The proofread made 3 suggestions, but they couldn’t be placed exactly in your text, so nothing was changed. To try again, proofread it in the Markdown source view.",
+  // Accept all would change nothing here and drop them all: it says so
+  // and does nothing; Reject all still works.
+  const acceptAll = card(page).getByRole("button", { name: "Accept all" });
+  await expect(acceptAll).toHaveAttribute("aria-disabled", "true");
+  await expect(acceptAll).toHaveAttribute(
+    "title",
+    "Nothing here can be made in this view. Open the Markdown source to accept them there.",
+  );
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText(
+    "3 rejected. Your text wasn’t changed.",
   );
   await expect(written(page)).resolves.toContain("The teh day.The teh day.");
 });
@@ -1888,4 +1900,58 @@ test("in the owner's writing, hover and click work on a line in the middle of a 
   await popover(page).getByRole("button", { name: "Accept" }).click();
   await expect(editor(page)).toContainText("job unrelated idea,");
   await expect(card(page)).toContainText("of 2");
+});
+
+test("Accept all with some that can't be made here makes the others and counts the rest", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nA wierd day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toContainText(
+    "2 accepted. 1 suggestion couldn’t be placed exactly in your text, so it wasn’t made.",
+  );
+  await expect(editor(page)).toContainText("Our plan*s are set.");
+  await expect(editor(page)).toContainText("The the day.");
+  await expect(editor(page)).toContainText("A weird day.");
+});
+
+test("the note about what can't be made follows the text as the writer edits", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // A stray `*` in a paragraph with no suggestion keeps the document from
+  // lining up, so the two repeated paragraphs can't take their fixes.
+  await writeMarkdown(
+    page,
+    "Take 5*3 here.\n\nA quiet paragraph with nothing to fix in it, only words and more words.\n\nThe teh day.\n\nThe teh day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(card(page)).toContainText(
+    "None of these can be made in this view.",
+  );
+  // Each says so to a screen reader, on the item and on its Accept.
+  const first = card(page).locator("li").first();
+  await expect(first.locator(".sr-only").last()).toHaveText(
+    ": Can’t be made in the visual editor here. Accept it in the Markdown source view.",
+  );
+  await expect(
+    first.getByRole("button", { name: /\(can’t be made in this view\)$/ }),
+  ).toHaveCount(1);
+  // The writer takes the `*` out: the document lines up again.
+  await select(page, "*");
+  await page.keyboard.press("Backspace");
+  await expect(card(page)).not.toContainText("can’t be made");
+  await expect(coming(page)).toHaveCount(2);
+  await expect(
+    card(page).getByRole("button", { name: "Accept all" }),
+  ).not.toHaveAttribute("aria-disabled");
 });

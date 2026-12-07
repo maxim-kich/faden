@@ -313,6 +313,7 @@ const KIND: Record<string, string> = {
   typo: "Typo",
   punctuation: "Punctuation",
   formatting: "Formatting",
+  grammar: "Grammar",
 };
 
 /** A suggestion's words as the writer reads them: formatting marks that
@@ -484,6 +485,7 @@ function Act({
   label,
   act,
   decides,
+  unavailable,
   className,
   onClick,
   children,
@@ -493,6 +495,8 @@ function Act({
   /** Accepts or rejects: the second click of a double click, which would
    *  land on whatever moved into its place, is ignored. */
   decides?: boolean;
+  /** Why it can't be used now; it stays focusable and says so on hover. */
+  unavailable?: string;
   className: string;
   onClick: () => void;
   children: React.ReactNode;
@@ -502,11 +506,13 @@ function Act({
       type="button"
       className={className}
       aria-label={label}
-      title={label}
+      title={unavailable ?? label}
+      aria-disabled={unavailable ? true : undefined}
+      aria-description={unavailable}
       data-act={act}
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
-        if (decides && event.detail > 1) return;
+        if (unavailable || (decides && event.detail > 1)) return;
         onClick();
       }}
     >
@@ -627,7 +633,9 @@ export function ReviewCard({
         <div className="proofread-review-blocked" role="note">
           <span>
             {none
-              ? "None of these can be made in this view."
+              ? list.length === 1
+                ? "This one can’t be made in this view."
+                : "None of these can be made in this view."
               : `${blocked.length} of ${list.length} can’t be made in this view.`}
           </span>
           <Act
@@ -642,6 +650,11 @@ export function ReviewCard({
         <Act
           decides
           className={cn("proofread-action", !none && "primary")}
+          unavailable={
+            none
+              ? "Nothing here can be made in this view. Open the Markdown source to accept them there."
+              : undefined
+          }
           onClick={() => {
             keepFocus(card.current, "none", () => acceptAll(job));
           }}
@@ -708,7 +721,11 @@ export function ReviewCard({
                 </small>
               </Act>
               <Act
-                label={`Accept: ${said(s)}`}
+                label={`Accept: ${said(s)}${
+                  placing.get(s.id)?.made === false
+                    ? " (can’t be made in this view)"
+                    : ""
+                }`}
                 act="accept"
                 decides
                 className="proofread-icon accept"
@@ -737,12 +754,9 @@ export function ReviewCard({
               )}
               {placing.get(s.id) &&
                 (together && !placing.get(s.id)!.made ? (
-                  <small
-                    className="proofread-review-flag"
-                    title={BLOCKED_TIP}
-                    aria-label={BLOCKED_TIP}
-                  >
+                  <small className="proofread-review-flag" title={BLOCKED_TIP}>
                     source view only
+                    <span className="sr-only">: {BLOCKED_TIP}</span>
                   </small>
                 ) : (
                   <small className="proofread-review-why">
@@ -1095,6 +1109,19 @@ export function ReviewMarks({
     },
     [view, root],
   );
+
+  // What the visual editor can make depends on the whole text (a stray
+  // `*` deleted elsewhere can let a paragraph line up again): checked
+  // anew once the writer pauses, not on each keystroke.
+  useEffect(() => {
+    if (view?.kind !== "visual" || !proofreads.suggestions(docId).length)
+      return;
+    const timer = window.setTimeout(() => {
+      drawn.current = "";
+      notify();
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [markdown, view, docId]);
 
   // The editor's text replaced under the diff (another file opened in the
   // same editor, say): drawn again. Counting is cheap; finding places isn't.
