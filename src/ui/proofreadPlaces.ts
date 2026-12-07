@@ -34,21 +34,34 @@ function editorBlocks(doc: PMNode): EditorBlock[] {
       }
     });
     at.push(pos + 1 + node.content.size);
-    // Spaces at a paragraph's start or end (a space typed before Enter,
-    // text pasted with them) stay in the editor but aren't in what the
-    // Markdown reads: left out here, so the block still lines up with its
-    // reading text. The positions of the rest are unchanged.
-    // The same as the reading drops: spaces and tabs before a line, any
-    // white space (a non-breaking space too) after it.
-    const lead = text.length - text.replace(/^[ \t]+/, "").length;
-    const kept = text.slice(lead).replace(/[^\S\n]+$/u, "");
-    if (kept.length !== text.length && !node.type.spec.code) {
-      blocks.push({
-        pos,
-        node,
-        text: kept,
-        at: at.slice(lead, lead + kept.length + 1),
-      });
+    if (node.type.spec.code) {
+      blocks.push({ pos, node, text, at });
+      return false;
+    }
+    // Spaces at the start or end of a line (a space typed before Enter or
+    // Shift+Enter, text pasted with them, the two spaces of a line break)
+    // stay in the editor but aren't in what the Markdown reads, which drops
+    // spaces and tabs before a line and any white space after it. Left out
+    // here as there, so the block lines up with its reading text; the
+    // positions of the rest are unchanged.
+    const drop = new Uint8Array(text.length);
+    for (let start = 0, i = 0; i <= text.length; i++) {
+      if (i < text.length && text[i] !== "\n") continue;
+      let a = start;
+      while (a < i && (text[a] === " " || text[a] === "\t")) drop[a++] = 1;
+      for (let z = i - 1; z >= a && /[^\S\n]/u.test(text[z]); z--) drop[z] = 1;
+      start = i + 1;
+    }
+    if (drop.includes(1)) {
+      let kept = "";
+      const keptAt: number[] = [];
+      for (let i = 0; i < text.length; i++)
+        if (!drop[i]) {
+          kept += text[i];
+          keptAt.push(at[i]);
+        }
+      keptAt.push(keptAt.length ? keptAt[keptAt.length - 1] + 1 : pos + 1);
+      blocks.push({ pos, node, text: kept, at: keptAt });
       return false;
     }
     blocks.push({ pos, node, text, at });
@@ -149,20 +162,13 @@ function makeMap(editor: Editor, markdown: string) {
     const p = paired.get(r);
     return p ? { e: p.e, offset: p.base + k } : null;
   }
-  /** Whether reading block `r`, or editor block `e`, can be told apart:
-   *  always when every block lines up, else only when no other block on
-   *  its side reads the same. */
-  const sure = {
-    read: (r: number) => whole || readCount.get(read[r]) === 1,
-    shown: (e: number) => whole || shownCount.get(shown[e]) === 1,
-  };
+
   return {
     places,
     blocks,
     align,
     byReading,
     locate,
-    sure,
     /** The editor position of a Markdown offset, or null where it can't be
      *  found exactly. */
     pos(offset: number, side: -1 | 1): number | null {
@@ -424,35 +430,33 @@ function plan(
   for (const [index, needs] of reread) {
     const block = source[index];
     const read = () => {
-      // The editor's top-level nodes that show this block: found by what
-      // they hold, and only when they are found in exactly one place.
+      // The editor's top-level nodes that show this block: found only as
+      // every other place is, through the paragraphs its reading is surely
+      // paired with (editorMap), never by what they look like.
       const old = parse(block.text.trimEnd());
       if (!old.length) return null;
-      const starts: number[] = [];
-      for (let i = 0; i + old.length <= doc.childCount; i++)
-        if (old.every((node, k) => same(doc.child(i + k), node)))
-          starts.push(i);
-      if (starts.length !== 1) return null;
-      const first = starts[0];
-      // In a text that doesn't line up, only blocks that can be told apart:
-      // the Markdown's reading of this block, and what the editor shows.
-      let from0 = 0;
-      for (let i = 0; i < first; i++) from0 += doc.child(i).nodeSize;
-      let end0 = from0;
-      for (let i = 0; i < old.length; i++)
-        end0 += doc.child(first + i).nodeSize;
       const readHere = map.places.texts
         .map((_, r) => r)
         .filter((r) => {
           const at = map.places.toMarkdown({ block: r, offset: 0 });
           return at !== null && at >= block.pos && at < block.pos + block.size;
         });
-      const shownHere = map.blocks
-        .map((b, e) => ({ b, e }))
-        .filter(({ b }) => b.pos >= from0 && b.pos < end0);
+      const located = readHere.map((r) => map.locate(r, 0)?.e);
+      if (!located.length || located.some((e) => e === undefined)) return null;
+      const tops = located.map((e) => doc.resolve(map.blocks[e!].pos).index(0));
+      const first = Math.min(...tops);
+      if (Math.max(...tops) - first + 1 !== old.length) return null;
+      // And every paragraph in those nodes is one of them: one to one.
+      let start = 0;
+      for (let i = 0; i < first; i++) start += doc.child(i).nodeSize;
+      let end = start;
+      for (let i = 0; i < old.length; i++) end += doc.child(first + i).nodeSize;
+      const paired = new Set(located);
       if (
-        !readHere.every(map.sure.read) ||
-        !shownHere.every(({ e }) => map.sure.shown(e))
+        map.blocks.some(
+          (b, e) =>
+            b.pos >= start && b.pos < end && b.text.trim() && !paired.has(e),
+        )
       )
         return null;
       let from = 0;

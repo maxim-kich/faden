@@ -13,6 +13,9 @@ const SLIPS: Record<string, string> = {
   ошибкка: "ошибка",
   карова: "корова",
   сабака: "собака",
+  CEO: "the CEO",
+  small: "a small",
+  Idea: "idea",
 };
 
 /** Formatting slips the model finds as they are written, and fixes. */
@@ -817,6 +820,60 @@ for (const edits of ["approve", "auto"])
     await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
   });
 
+/** The owner's writing as they typed it: lines joined with Shift+Enter
+ *  after a space or two, empty paragraphs, and a quote between them. */
+async function typeOwnersText(page: Page) {
+  await editor(page).click();
+  await page.keyboard.type(
+    "I build JEV-judge to find out if my boss is toxic  ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("A message from CEO of it.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    '"Please! I want to be clear! No initiatives from you"',
+  );
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    "For the context: I did small personal presentation. ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type(
+    " Everyone presents hobbies, job unrelated Idea, etc.",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Am I right?");
+  await expect(editor(page).locator("blockquote")).toHaveCount(1);
+}
+
+for (const edits of ["approve", "auto"])
+  test(`the owner's writing, with spaces at its line breaks and a quote, takes every fix (${edits})`, async ({
+    page,
+  }) => {
+    // Typing it takes a while.
+    test.slow();
+    await fakeModel(page);
+    await start(page, { edits });
+    await typeOwnersText(page);
+    await pageButton(page).click();
+    if (edits === "approve") {
+      await expect(card(page)).toContainText("Suggestion 1 of 3");
+      // Every one is drawn in the text, and none is said to be impossible.
+      await expect(card(page)).not.toContainText("can’t be made");
+      await expect(card(page)).not.toContainText("source view only");
+      await expect(coming(page)).toHaveCount(3);
+      await card(page).getByRole("button", { name: "Accept all" }).click();
+      await expect(item(page)).toHaveText("3 accepted.Undo");
+    } else await expect(item(page)).toHaveText("3 edits made.Undo");
+    await expect(editor(page)).toContainText("from the CEO of");
+    await expect(editor(page)).toContainText("I did a small personal");
+    await expect(editor(page)).toContainText("job unrelated idea,");
+  });
 // The review in Approve mode: the diff in the text, the popover at a
 // suggestion and the card beside the text.
 const card = (page: Page) => page.locator(".proofread-review");
@@ -1111,29 +1168,41 @@ test("a formatting suggestion is accepted in the visual editor", async ({
 }) => {
   await fakeModel(page);
   await start(page);
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
-  const source = page.locator(".cm-content");
-  await source.click();
-  await page.keyboard.type("Check the **watering plan* today.");
-  await expect(source).toHaveText("Check the **watering plan* today.");
-  await page.getByRole("button", { name: "Visual editor" }).click();
-  await expect(editor(page)).toBeVisible();
+  await editor(page).fill("Please bold me now.");
+  await pageButton(page).click();
+  // The fix comes as two suggestions: "bold" → "**bold", "me" → "me**".
+  await expect(card(page)).toContainText("Suggestion 1 of 2");
+  await expect(card(page)).toContainText("Formatting");
+  await expect(card(page)).not.toContainText("Can’t be made");
+  await expect(coming(page)).toHaveCount(2);
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(editor(page).locator("strong")).toHaveText("bold me");
+  await expect(editor(page)).toHaveText("Please bold me now.");
+});
+
+test("a formatting fix in a paragraph the editor reads differently is made in the source view", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(page, "Check the **watering plan* today.\n");
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 1");
-  await expect(card(page)).toContainText("Formatting");
   await expect(card(page)).toContainText("The bold isn’t closed.");
-  // The editor shows the stray `*` as a character, so it isn't drawn; the
-  // card has it, and says truly that Accept still makes it.
+  // The editor shows the stray `*` as a character, so the fix can't be
+  // confirmed there: it isn't drawn, and the card says where it can be made.
   await expect(card(page)).toContainText(
-    "Not shown in the text here, but Accept still makes it.",
+    "None of these can be made in this view.",
   );
   await expect(coming(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
   await card(page)
     .getByRole("button", { name: /^Accept:/ })
     .first()
     .click();
-  await expect(editor(page).locator("strong")).toHaveText("watering plan");
-  await expect(editor(page)).toHaveText("Check the watering plan today.");
+  await expect(page.locator(".cm-content")).toHaveText(
+    "Check the **watering plan** today.",
+  );
 });
 
 test("the diff and accepting work in a file written in its own Markdown style", async ({
@@ -1210,14 +1279,21 @@ test("a suggestion whose place the editor can't confirm is in the card only, nev
   );
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 1");
-  await expect(card(page)).toContainText("Not shown in the text");
+  await expect(card(page)).toContainText(
+    "None of these can be made in this view.",
+  );
   await expect(page.locator(".proofread-del, .proofread-ins")).toHaveCount(0);
   await card(page)
     .getByRole("button", { name: /^Accept:/ })
     .first()
     .click();
-  // Accept changes only the suggestion's own paragraph, or nothing.
-  await expect(editor(page)).toContainText("for spring");
+  // Accept changes nothing here, and the other paragraph stays.
+  await expect(card(page)).toContainText(
+    "This edit can’t be made in the visual editor here",
+  );
+  await expect(editor(page).locator("p").nth(1)).toContainText(
+    "Our plan*s are set.",
+  );
   await expect(editor(page).locator("p").nth(2)).toContainText(
     "plans for spring",
   );
@@ -1287,7 +1363,7 @@ test.describe("with comments", () => {
     await pageButton(page).click();
     await expect(card(page)).toContainText("Suggestion 1 of 1");
     await expect(card(page)).toContainText(
-      "Can’t be made in the visual editor here; you can accept it in the Markdown source view.",
+      "None of these can be made in this view.",
     );
     await expect(page.locator(".tiptap .proofread-del")).toHaveCount(0);
   });
@@ -1595,7 +1671,9 @@ test("clicking a suggestion that isn't drawn in the text goes to its paragraph",
   await editor(page).focus();
   await page.keyboard.press("ControlOrMeta+Home");
   await pageButton(page).click();
-  await expect(card(page)).toContainText("Not shown in the text");
+  await expect(card(page)).toContainText(
+    "None of these can be made in this view.",
+  );
   const paragraph = editor(page).locator("p", { hasText: "are set." });
   await expect(paragraph).not.toBeInViewport();
   await card(page).locator(".proofread-review-change").first().click();
@@ -1743,23 +1821,125 @@ test("in a document that doesn't line up, a suggestion in a repeated paragraph i
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 3");
   const items = card(page).locator("li");
-  const cant =
-    "Can’t be made in the visual editor here; you can accept it in the Markdown source view.";
-  // The two repeated paragraphs: not drawn, and said so.
+  // Said once, above the list; each item has only a quiet mark.
+  await expect(card(page)).toContainText(
+    "None of these can be made in this view.",
+  );
+  await expect(
+    card(page).getByRole("button", { name: "Open in Markdown source" }),
+  ).toHaveClass(/primary/);
+  await expect(
+    card(page).getByRole("button", { name: "Accept all" }),
+  ).not.toHaveClass(/primary/);
+  // The two repeated paragraphs: not drawn.
   for (const n of [1, 2]) {
     await expect(items.nth(n)).toContainText("teh");
-    await expect(items.nth(n)).toContainText(cant);
+    await expect(items.nth(n)).toContainText("source view only");
     const id = await items.nth(n).getAttribute("data-id");
     await expect(page.locator(`.tiptap [data-suggestion="${id}"]`)).toHaveCount(
       0,
     );
   }
   await card(page).getByRole("button", { name: "Accept all" }).click();
-  // Whatever Accept all makes, the line counts the two it couldn't.
-  await expect(item(page)).toContainText(
-    "2 suggestions couldn’t be placed exactly in your text",
+  // The line says truly that none of them could be made.
+  await expect(item(page)).toHaveText(
+    "The proofread made 3 suggestions, but they couldn’t be placed exactly in your text, so nothing was changed. To try again, proofread it in the Markdown source view.",
   );
   await expect(written(page)).resolves.toContain("The teh day.The teh day.");
+});
+
+test("one suggestion among many that can't be made here has a short line of its own", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nA wierd day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  await expect(card(page)).not.toContainText("can’t be made in this view");
+  const items = card(page).locator("li");
+  await expect(items.nth(0)).toContainText(
+    "Can’t be made here; accept it in the source view.",
+  );
+  await expect(items.nth(1)).not.toContainText("Can’t be made");
+  await expect(coming(page)).toHaveCount(2);
+  await expect(
+    card(page).getByRole("button", { name: "Accept all" }),
+  ).toHaveClass(/primary/);
+});
+
+test("when several can't be made here, it is said once, and the source view opens with the review", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nThe teh day.\n\nA wierd day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 4");
+  await expect(card(page)).toContainText("3 of 4 can’t be made in this view.");
+  const items = card(page).locator("li");
+  for (const n of [0, 1, 2])
+    await expect(items.nth(n)).toContainText("source view only");
+  await expect(items.nth(3)).not.toContainText("source view only");
+  // No long line under each.
+  await expect(card(page)).not.toContainText("accept it in the source view");
+  await expect(
+    card(page).getByRole("button", { name: "Accept all" }),
+  ).toHaveClass(/primary/);
+
+  await card(page)
+    .getByRole("button", { name: "Open in Markdown source" })
+    .click();
+  const source = page.locator(".cm-content");
+  await expect(source).toBeVisible();
+  // The review is there, with its marks, and every one can be made.
+  await expect(card(page)).toContainText("Suggestion 1 of 4");
+  await expect(card(page)).not.toContainText("source view only");
+  await expect(source.locator(".proofread-ins")).toHaveText([
+    "plans",
+    "the",
+    "the",
+    "weird",
+  ]);
+  await items
+    .nth(1)
+    .getByRole("button", { name: /^Accept:/ })
+    .click();
+  await expect(source).toContainText("The the day.");
+  await expect(card(page)).toContainText("of 3");
+});
+
+test("in the owner's writing, hover and click work on a line in the middle of a paragraph", async ({
+  page,
+}) => {
+  test.slow();
+  await fakeModel(page);
+  await start(page);
+  await typeOwnersText(page);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  // "Idea" is on the middle line of a paragraph of three lines.
+  const items = card(page).locator("li");
+  const middle = items.filter({ hasText: "Idea" });
+  const id = await middle.getAttribute("data-id");
+  const mark = page.locator(`.tiptap .proofread-del[data-suggestion="${id}"]`);
+  await expect(mark).toHaveText("Idea");
+  const b = (await middle.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  await expect(mark).toHaveClass(/pointed/);
+  await middle.locator(".proofread-review-change").click();
+  await expect(mark).toHaveClass(/current/);
+  await expect(mark).toBeInViewport();
+  await mark.hover();
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  await expect(editor(page)).toContainText("job unrelated idea,");
+  await expect(card(page)).toContainText("of 2");
 });
 
 // Kept across a reload: waiting suggestions, a proofread midway, and the
