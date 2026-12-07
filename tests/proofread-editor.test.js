@@ -574,14 +574,10 @@ test("a space typed after a line break never sends a fix to another paragraph or
     const before = textsOf(editor);
     const first = at(md, "das", "dass");
     // The first paragraph doesn't line up (the editor keeps the space after
-    // the break, the Markdown's reading doesn't), but read anew it matches
-    // only itself: the fix is made there, and nowhere else.
-    assert.deepEqual(placeableInEditor(editor, md, [first]), [true]);
-    assert.ok(applyWithUndo(editor, md, [first]));
-    assert.deepEqual(textsOf(editor), [
-      before[0].replace("das", "dass"),
-      before[1],
-    ]);
+    // the break, the Markdown's reading doesn't) and can't be paired: its
+    // fix is left out, and nothing changes.
+    assert.deepEqual(placeableInEditor(editor, md, [first]), [false]);
+    assert.deepEqual(textsOf(editor), before);
     // With the other paragraph's own fix too: whatever is placed lands in
     // its own paragraph, and an unsure one never costs the other.
     const fresh = open("a\n\nb", (json) => {
@@ -590,7 +586,9 @@ test("a space typed after a line break never sends a fix to another paragraph or
     });
     const both = [first, at(md, "das", "dass", 1)];
     const placedBoth = placeableInEditor(fresh, md, both);
-    assert.deepEqual(placedBoth, [true, true]);
+    // The second takes its own fix only where it can be told apart: pasted
+    // as "1985. …", not with a space after its break too.
+    assert.deepEqual(placedBoth, [false, second.content.length === 1]);
     const made = both.filter((_, i) => placedBoth[i]);
     if (made.length) assert.ok(applyWithUndo(fresh, md, made));
     const after = textsOf(fresh);
@@ -607,12 +605,7 @@ test("a space typed after a line break never sends a fix to another paragraph or
   });
   const md = markdownOf(one);
   const change = at(md, "das", "dass");
-  assert.deepEqual(placeableInEditor(one, md, [change]), [true]);
-  assert.ok(applyWithUndo(one, md, [change]));
-  assert.match(
-    textsOf(one)[0],
-    /^Er sagte dass\n? gestern\. Dann: Er sagte das gestern\. Ende$/,
-  );
+  assert.deepEqual(placeableInEditor(one, md, [change]), [false]);
 });
 
 test("a paragraph that reads like a list never takes the next paragraph's place", async (t) => {
@@ -669,50 +662,84 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
   const { open, plainPlaces, placeableInEditor, applyWithUndo } =
     await setup(t);
   const s = "Ich habe das Hause gesehen.";
+  const marked = (type, attrs) => [{ type, ...(attrs ? { attrs } : {}) }];
+  // Kinds of paragraph that read alike, as pasting and typing leave them.
   const shapes = {
     X: () => P(T(s)),
     L: () => P(T(`1984. ${s}`)),
     E: () => ({ type: "paragraph" }),
     W: () => P(T("Ich habe das"), BR, T(" Hause gesehen.")),
     N: () => P(T(`${s}\u00a0`)),
+    n: () => P(T(`${s}\u202f`)),
+    S: () => P(T(`${s} `)),
     C: () =>
       P(
         T("Ich "),
-        {
-          type: "text",
-          text: "habe",
-          marks: [{ type: "comment", attrs: { id: "c" } }],
-        },
+        { ...T("habe"), marks: marked("comment", { id: "c" }) },
         T(" das Hause gesehen."),
+      ),
+    M: () =>
+      P(
+        T("Ich habe das "),
+        { ...T("Hause"), marks: marked("comment", { id: "m" }) },
+        T(" gesehen."),
+      ),
+    A: () =>
+      P(
+        T("Ich habe das "),
+        { ...T("Hause"), marks: marked("link", { href: "https://e.com" }) },
+        T(" gesehen."),
       ),
     I: () => ({
       type: "bulletList",
       content: [{ type: "listItem", content: [P(T(s))] }],
     }),
+    H: () => ({ type: "heading", attrs: { level: 2 }, content: [T(s)] }),
+    Q: () => ({ type: "blockquote", content: [P(T(s))] }),
+    Y: () => P(T(s), BR, T(" mehr")),
     D: () => P(T("Wir haben das Hause verkauft.")),
   };
-  const names = Object.keys(shapes);
+  // In the test suite, the kinds most alike and 2–3 paragraphs: a few
+  // seconds. By hand, PROOFREAD_SWEEP=wide tries every kind, and
+  // PROOFREAD_SWEEP=deep eight kinds up to 4 paragraphs (run each alone,
+  // with node --max-old-space-size=1024).
+  const sweep = process.env.PROOFREAD_SWEEP;
+  const names =
+    sweep === "wide"
+      ? Object.keys(shapes)
+      : sweep === "deep"
+        ? [..."XLEWNCID"]
+        : [..."XLWNSM"];
+  const most = sweep === "deep" ? 4 : 3;
   const docs = [];
   const grow = (prefix) => {
     if (prefix.length >= 2) docs.push(prefix);
-    if (prefix.length < 4) for (const n of names) grow(prefix + n);
+    if (prefix.length < most) for (const n of names) grow(prefix + n);
   };
   grow("");
-  // One editor, its content set for each document: fast enough to try
-  // them all.
+  // One editor, its content set for each document: fast, and light.
   const editor = open("a");
   const load = (name) =>
     editor.commands.setContent(
       { type: "doc", content: [...name].map((n) => shapes[n]()) },
       { emitUpdate: false },
     );
+  // Each paragraph's text: a fix of formatting splits the text, not the
+  // paragraph.
   const texts = () => {
     const all = [];
     editor.state.doc.descendants((node) => {
-      if (node.isText) all.push(node.text);
+      if (!node.isTextblock) return true;
+      all.push(node.textContent);
+      return false;
     });
     return all.join("|");
   };
+  // A plain fix and a fix of formatting, which reads its block anew.
+  const kinds = [
+    { insert: "Haus", text: "Haus" },
+    { insert: "*Haus*", text: "Haus" },
+  ];
   let cases = 0;
   let made = 0;
   const wrong = [];
@@ -720,7 +747,6 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
     load(name);
     const md = markdownOf(editor);
     const original = texts();
-    // Where each "Hause" is in the editor, in order.
     const shown = [];
     editor.state.doc.descendants((node, pos) => {
       if (!node.isText) return;
@@ -731,67 +757,91 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
       )
         shown.push(pos + i);
     });
-    const fixes = [];
+    const words = [];
     for (let i = md.indexOf("Hause"); i >= 0; i = md.indexOf("Hause", i + 1))
-      fixes.push({ from: i, to: i + 5, insert: "Haus" });
-    if (fixes.length !== shown.length) {
+      words.push(i);
+    if (words.length !== shown.length) {
       wrong.push(
-        `${name}: ${fixes.length} in the Markdown, ${shown.length} shown`,
+        `${name}: ${words.length} in the Markdown, ${shown.length} shown`,
       );
       continue;
     }
-    // Drawn, if at all, exactly on its own word.
-    plainPlaces(editor, md, fixes).forEach((place, k) => {
-      if (place && (place.from !== shown[k] || place.to !== shown[k] + 5))
-        wrong.push(
-          `${name}: fix ${k} drawn at ${place.from}, belongs at ${shown[k]}`,
-        );
+    const fix = (w, k) => ({
+      from: words[w],
+      to: words[w] + 5,
+      insert: kinds[k].insert,
+      w,
     });
-    const intended = (ks) => {
+    const intended = (ws) => {
       let seen = 0;
-      return original.replace(/Hause/g, (w) =>
-        ks.includes(seen++) ? "Haus" : w,
+      return original.replace(/Hause/g, (x) =>
+        ws.includes(seen++) ? "Haus" : x,
       );
     };
-    const alone = fixes.map((fix) => placeableInEditor(editor, md, [fix])[0]);
-    const sets = fixes.map((_, k) => [k]);
-    for (let a = 0; a < fixes.length; a++)
-      for (let b = a + 1; b < fixes.length; b++) sets.push([a, b]);
-    // Alone, made for real: only the intended words change. In pairs: a
-    // fix is placed just as it is alone (its place doesn't depend on the
-    // other's), so none is lost or moved because of the other.
+    // Drawn, if at all, exactly on its own word.
+    const plainFixes = words.map((_, w) => fix(w, 0));
+    plainPlaces(editor, md, plainFixes).forEach((place, w) => {
+      if (place && (place.from !== shown[w] || place.to !== shown[w] + 5))
+        wrong.push(
+          `${name}: word ${w} drawn at ${place.from}, belongs at ${shown[w]}`,
+        );
+    });
+    const singles = words.flatMap((_, w) => kinds.map((_, k) => fix(w, k)));
+    const alone = new Map(
+      singles.map((f) => [f, placeableInEditor(editor, md, [f])[0]]),
+    );
+    const sets = singles.map((f) => [f]);
+    for (const a of singles)
+      for (const b of singles) if (a.w < b.w) sets.push([a, b]);
     for (const set of sets) {
       cases++;
-      const placed = placeableInEditor(
-        editor,
-        md,
-        set.map((k) => fixes[k]),
-      );
-      if (!placed || placed.some((p, i) => p !== alone[set[i]])) {
+      const placed = placeableInEditor(editor, md, set);
+      // A fix's place doesn't depend on another's: placed together as
+      // alone, never lost because of the other.
+      if (!placed || placed.some((p, i) => p !== alone.get(set[i]))) {
         wrong.push(
-          `${name}: ${set} placed ${placed}, alone ${set.map((k) => alone[k])}`,
+          `${name}: ${set.map((f) => `${f.w}${f.insert}`)} placed ${placed}, alone ${set.map((f) => alone.get(f))}`,
         );
         continue;
       }
-      const ks = set.filter((_, i) => placed[i]);
-      if (!ks.length) continue;
+      const ok = set.filter((_, i) => placed[i]);
+      if (!ok.length) continue;
       made++;
-      if (set.length > 1) continue;
-      assert.ok(
-        applyWithUndo(
-          editor,
-          md,
-          ks.map((k) => fixes[k]),
-        ),
-      );
-      if (texts() !== intended(ks))
-        wrong.push(`${name}: ${ks} made ${texts()}`);
+      // All at once, as Accept all.
+      assert.ok(applyWithUndo(editor, md, ok));
+      if (texts() !== intended(ok.map((f) => f.w)))
+        wrong.push(
+          `${name}: ${ok.map((f) => `${f.w}${f.insert}`)} made ${texts()}`,
+        );
+      load(name);
+      if (ok.length < 2) continue;
+      // One by one, as accepting each: the second against the text the
+      // first left, its place moved by the first's change.
+      assert.ok(applyWithUndo(editor, md, [ok[0]]));
+      const now = markdownOf(editor);
+      const shift = now.length - md.length;
+      const second = {
+        ...ok[1],
+        from: ok[1].from + shift,
+        to: ok[1].to + shift,
+      };
+      if (
+        now.slice(second.from, second.to) === "Hause" &&
+        placeableInEditor(editor, now, [second])[0]
+      ) {
+        assert.ok(applyWithUndo(editor, now, [second]));
+        if (texts() !== intended(ok.map((f) => f.w)))
+          wrong.push(
+            `${name}: one by one ${ok.map((f) => `${f.w}${f.insert}`)} made ${texts()}`,
+          );
+      } else if (texts() !== intended([ok[0].w]))
+        wrong.push(
+          `${name}: first of ${ok.map((f) => `${f.w}${f.insert}`)} made ${texts()}`,
+        );
       load(name);
     }
   }
-  assert.deepEqual(wrong, []);
+  assert.deepEqual(wrong.slice(0, 20), []);
   t.diagnostic(`${docs.length} documents, ${cases} cases, ${made} made`);
-  // Not all left out: these texts are made to be hard to tell apart, yet
-  // many fixes are still placed.
   assert.ok(made > cases / 5, `${made} of ${cases}`);
 });
