@@ -41,7 +41,7 @@ import {
   type KeptNotice,
   type KeptRecord,
 } from "../core/proofreadKeep";
-import { derivedId, uid } from "../id";
+import { uid } from "../id";
 import {
   aiDescribe,
   aiInUse,
@@ -68,6 +68,8 @@ import {
 import type { ProofreadHost, ProofreadView } from "./proofreadHub";
 import {
   ReviewCard,
+  commentCardOpen,
+  commentIsOpen,
   ReviewMarks,
   restoreReview,
   reviewChanged,
@@ -84,10 +86,7 @@ export const proofreads = createProofreads({
   edits: () => aiState().settings.edits,
   store: proofreadStore,
   extra: (jobId) => reviewKept(jobId),
-  writtenFrom: (docId, markdown) => {
-    const kept = asWritten.get(docId);
-    return kept?.written === markdown ? derivedId(kept.stored) : undefined;
-  },
+  formOf: (docId) => held.get(docId)?.form ?? "stored",
 });
 
 /** What a finished proofread left to say, beside its text. */
@@ -97,8 +96,9 @@ export type ProofreadNotice = {
   /** The text it was about, in the document's Markdown now. */
   range: TextRange;
   whole: boolean;
-  /** Reviewed: the writer decided each suggestion; `message` says how. */
-  kind: "applied" | "clean" | "failed" | "reviewed";
+  /** Reviewed: the writer decided each suggestion; `message` says how.
+   *  Ended: a change of view ended the file's proofreads. */
+  kind: "applied" | "clean" | "failed" | "reviewed" | "ended";
   /** Edits made. */
   count: number;
   /** The failure, or a part that failed. */
@@ -144,6 +144,113 @@ const readyCounts = new Map<string, { count: number; stale: number }>();
 const unseen = new Set<string>();
 /** Each followed document's Markdown, as last seen, to move notices. */
 const seen = new Map<string, string>();
+/** Which text a document's proofreads follow: the visual editor's writing
+ *  of it, or the stored text (the source view, or the file closed). */
+type Form = "editor" | "stored";
+/** Each document's text as its proofreads last followed it, and its form. */
+const held = new Map<string, { form: Form; text: string }>();
+/** Proofreads ended by a change of view, whose answer makes nothing. */
+const ended = new Set<string>();
+
+/**
+ * The document's text as what shows it now writes it, and its form: the
+ * open editor's, or the stored text when the file isn't open. Null while
+ * the open file's editor is being made (a switch of view or file, or one
+ * made anew), when neither is sure.
+ */
+function current(docId: string): { form: Form; text: string } | null {
+  const doc = host?.docs().find((d) => d.id === docId);
+  if (!host || !doc) return null;
+  if (host.openId() !== docId) return { form: "stored", text: doc.markdown };
+  const view = host.view();
+  if (!view || view.docId !== docId) return null;
+  return view.kind === "visual"
+    ? { form: "editor", text: textOf(view.editor) }
+    : { form: "stored", text: view.source.getMarkdown() };
+}
+
+/**
+ * Brings the document's proofreads to `text`, in `form`. Where that is the
+ * other form and another text (a file opened from elsewhere and not yet
+ * rewritten, say), no place in one text is carried to the other: every
+ * proofread of the file ends, and one item says so.
+ */
+function follow(docId: string, text: string, form: Form) {
+  const was = held.get(docId);
+  if (was && was.form !== form && !sameText(was.text, text))
+    endAll(docId, text);
+  else proofreads.edited(docId, text);
+  held.set(docId, { form, text });
+}
+
+function endAll(docId: string, text: string) {
+  const jobs = proofreads.jobs(docId);
+  const failed = noticesOf(docId).filter((n) => n.kind === "failed");
+  // Items of finished proofreads only move with the text.
+  if (!jobs.length && !failed.length) {
+    proofreads.edited(docId, text);
+    return;
+  }
+  for (const job of jobs) {
+    ended.add(job.id);
+    proofreads.cancel(job.id);
+    partFailures.delete(job.id);
+    readyCounts.delete(job.id);
+  }
+  proofreads.rejectAll(docId);
+  for (const n of failed) dropNotice(n.id);
+  addNotice(
+    { docId, range: { from: 0, to: text.length }, whole: true },
+    { kind: "ended", message: ENDED, action: "again" },
+  );
+}
+
+/** Whether a change of view ended the proofread: its review goes with no
+ *  tally, the item saying so in its place. */
+export const endedByView = (jobId: string) => ended.has(jobId);
+
+/** Where a text ends before the line breaks and spaces at its very end,
+ *  which one form writes and the other doesn't (a final line break). */
+const bodyEnd = (text: string) => text.replace(/[ \t\r\n]+$/, "").length;
+
+/** Whether two forms of a text are the same text: up to the line breaks
+ *  and spaces at their very end, so every place before those has the same
+ *  offset in both. */
+const sameText = (a: string, b: string) =>
+  a === b ||
+  (bodyEnd(a) === bodyEnd(b) && a.startsWith(b.slice(0, bodyEnd(b))));
+
+/** The item of proofreads a change of view ended. */
+const ENDED = "The proofread ended because the view changed.";
+
+/** The place of each proofread whose suggestions were last accepted, in
+ *  the text they were accepted on, for its item. */
+const acceptedAt = new Map<string, TextRange>();
+
+/** Accepts a document's waiting suggestions on `text`, the document now
+ *  in `form`: nothing when that ended them. */
+function acceptAll(
+  docId: string,
+  text: string,
+  form: Form,
+  jobId: string,
+  /** Only this one of them. */
+  id?: string,
+) {
+  follow(docId, text, form);
+  if (ended.has(jobId)) return null;
+  // Nothing is made in the line breaks and spaces at the very end, which
+  // one form of the text doesn't have.
+  const end = bodyEnd(text);
+  for (const s of proofreads.suggestions(docId))
+    if (s.jobId === jobId && s.to > end) proofreads.reject(s.id);
+  const job = proofreads.jobs(docId).find((j) => j.id === jobId);
+  if (job) acceptedAt.set(jobId, job.range);
+  return id
+    ? proofreads.accept(id, text)
+    : proofreads.acceptAll(docId, text, jobId);
+}
+
 let host: ProofreadHost | null = null;
 let stopDocs = () => {};
 
@@ -195,8 +302,11 @@ function sync() {
       dirty = true;
       continue;
     }
-    const text = textFor(doc);
-    proofreads.edited(id, text);
+    // While the open file's editor is being made, nothing moves.
+    const now = current(id);
+    if (!now) continue;
+    const { text } = now;
+    follow(id, text, now.form);
     const before = seen.get(id);
     if (before !== undefined && before !== text) {
       move(id, before, text);
@@ -216,6 +326,7 @@ function sync() {
     restoring = true;
     void restoreKept();
   }
+  if (waitingKept.length) bringWaiting();
 }
 
 /** Whether what was kept is being, or has been, brought back. */
@@ -243,9 +354,9 @@ async function restoreKept() {
       if ((await hold(record.id)) !== "taken") unusable.push(key);
       continue;
     }
-    const held = await hold(record.id);
-    if (held === "taken") taken.push(record);
-    else bringBack(record, held);
+    const owned = await hold(record.id);
+    if (owned === "taken") taken.push(record);
+    else bringBack(record, owned);
   }
   void discardKept(unusable);
   sync();
@@ -255,8 +366,8 @@ async function restoreKept() {
   if (!taken.length) return;
   await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
   for (const record of taken) {
-    const held = await hold(record.id);
-    if (held !== "taken") bringBack(record, held);
+    const owned = await hold(record.id);
+    if (owned !== "taken") bringBack(record, owned);
   }
   sync();
   notify();
@@ -265,23 +376,46 @@ async function restoreKept() {
  *  asked for again. */
 const ASK_AGAIN_MS = 1500;
 
+/** Kept records this tab holds, waiting for their file's text to be
+ *  sure (its editor is being made) before they come back. */
+const waitingKept: { record: KeptRecord; owned: "held" | "none" }[] = [];
+
 /** One kept record, back in this tab, which holds it (or, with no locks
- *  in this browser, can't). */
-function bringBack(record: KeptRecord, held: "held" | "none") {
-  const stored = host?.docs().find((d) => d.id === record.docId)?.markdown;
-  if (stored === undefined) return;
-  // Kept in the visual editor's writing of a file stored in another form:
-  // while the stored text is unchanged, so is what the editor writes of it,
-  // and the proofreads follow that again, as they did before the reload.
-  const same =
-    record.writtenFrom !== undefined &&
-    record.writtenFrom === derivedId(stored);
-  if (same && record.kind !== "notice")
-    asWritten.set(record.docId, { stored, written: record.markdown });
-  const markdown = same && record.kind !== "notice" ? record.markdown : stored;
-  if (record.kind === "notice")
-    restoreNotice(record, same ? record.length : stored.length, stored);
-  else {
+ *  in this browser, can't), once its file's text is sure. */
+function bringBack(record: KeptRecord, owned: "held" | "none") {
+  waitingKept.push({ record, owned });
+  bringWaiting();
+}
+
+/**
+ * Brings back the kept records whose file's text is sure now, by the rule
+ * proofreads follow a change of view by (`follow`): a record comes back
+ * onto the text in the form it was made in (the editor's writing, or the
+ * stored text), carried over any change since with the engine's own
+ * checks. In the other form it comes back only onto the same text (up to
+ * the line breaks and spaces at its very end, `sameText`); a file from
+ * elsewhere shown in the other form drops it, as a change of view would
+ * end it.
+ */
+function bringWaiting() {
+  for (const w of [...waitingKept]) {
+    const { record, owned } = w;
+    const now = current(record.docId);
+    if (!now && host?.docs().some((d) => d.id === record.docId)) continue;
+    waitingKept.splice(waitingKept.indexOf(w), 1);
+    if (!now) {
+      void discardKept([record.id]);
+      continue;
+    }
+    if (record.kind === "notice") {
+      restoreNotice(record, now.text);
+      continue;
+    }
+    if (record.form !== now.form && !sameText(record.markdown, now.text)) {
+      void discardKept([record.id]);
+      continue;
+    }
+    held.set(record.docId, now);
     // It goes on with the provider it started with, while that one is set
     // up; otherwise it stops with the usual note (a record from before
     // there were several providers: the one in use).
@@ -294,11 +428,11 @@ function bringBack(record: KeptRecord, held: "held" | "none") {
         : null
       : aiInUse(state);
     if (using) providerOf.set(record.id, using.id);
-    void proofreads.restore(record, markdown, {
+    void proofreads.restore(record, now.text, {
       provider: aiProvider(using?.id ?? ""),
       hasKey: !!using?.ready,
       online: navigator.onLine || !!using?.local,
-      resume: held === "held",
+      resume: owned === "held",
     });
   }
 }
@@ -313,9 +447,8 @@ const NOTICE_KINDS: ProofreadNotice["kind"][] = [
 /** An item kept before a reload, back beside its text. */
 function restoreNotice(
   record: KeptNotice,
-  /** The length of the text the document's proofreads follow now. */
-  length: number,
-  stored: string,
+  /** The text the document's proofreads follow now. */
+  text: string,
 ) {
   const n = record.notice as Partial<Record<keyof ProofreadNotice, unknown>>;
   const count = (x: unknown) =>
@@ -332,18 +465,11 @@ function restoreNotice(
   // Only its place was kept: where the text is as long as it was, the
   // item is where it was; otherwise it can't be told where its text went
   // now, so it is shown for the whole file.
-  const whole = record.whole || record.length !== length;
+  const whole = record.whole || record.length !== text.length;
   notices.set(record.id, {
     id: record.id,
     docId: record.docId,
-    // Clamped to the text the proofreads follow now (the stored text, when
-    // it was kept in the editor's writing of it).
-    range: whole
-      ? { from: 0, to: stored.length }
-      : {
-          from: Math.min(record.range.from, stored.length),
-          to: Math.min(record.range.to, stored.length),
-        },
+    range: whole ? { from: 0, to: text.length } : record.range,
     whole,
     kind: n.kind as ProofreadNotice["kind"],
     count: count(n.count),
@@ -356,15 +482,16 @@ function restoreNotice(
     left: count(n.left),
     stale: count(n.stale),
   });
-  if (!seen.has(record.docId)) seen.set(record.docId, stored);
+  if (!seen.has(record.docId)) seen.set(record.docId, text);
 }
 
 /** Keeps an item for after a reload: all of it but Undo. */
 function keepNotice(n: ProofreadNotice) {
   const doc = host?.docs().find((d) => d.id === n.docId);
   if (!doc) return;
-  // The text its place is in: the editor's writing of a file stored in
-  // another form, which only its fingerprint says.
+  // The note of a proofread a change of view ended isn't kept.
+  if (n.kind === "ended") return;
+  // The text its place is in.
   const markdown = textFor(doc);
   const { id, docId, whole, undo: _, ...notice } = n;
   const to = Math.min(n.range.to, markdown.length);
@@ -376,8 +503,6 @@ function keepNotice(n: ProofreadNotice) {
       docId,
       savedAt: Date.now(),
       length: markdown.length,
-      writtenFrom:
-        markdown === doc.markdown ? undefined : derivedId(doc.markdown),
       whole,
       range: { from: Math.min(n.range.from, to), to },
       notice,
@@ -416,25 +541,10 @@ export function releaseUndos() {
   return released;
 }
 
-/**
- * A file opened from elsewhere and not yet edited is stored as it came,
- * while a proofread in the visual editor works on the Markdown the editor
- * writes of it: until the writer changes it (accepting a fix rewrites it in
- * the editor's form), the proofread follows that written text. In the
- * source view it follows the stored text the source shows.
- */
-const asWritten = new Map<string, { stored: string; written: string }>();
-
-/** The text a document's proofreads follow now. */
-function textFor(doc: { id: string; markdown: string }) {
-  const kept = asWritten.get(doc.id);
-  if (kept && doc.markdown !== kept.stored) asWritten.delete(doc.id);
-  const view = host?.view();
-  const inSource = view?.docId === doc.id && view.kind === "source";
-  return kept && doc.markdown === kept.stored && !inSource
-    ? kept.written
-    : doc.markdown;
-}
+/** The text a document's proofreads follow now (`current`), or the stored
+ *  text while that isn't sure. */
+const textFor = (doc: { id: string; markdown: string }) =>
+  current(doc.id)?.text ?? doc.markdown;
 
 /** The text proofreads in a document follow, for drawing and placing. */
 export function proofreadText(docId: string) {
@@ -449,7 +559,7 @@ function forget(docId: string) {
   for (const n of noticesOf(docId)) dropNotice(n.id);
   seen.delete(docId);
   unseen.delete(docId);
-  asWritten.delete(docId);
+  held.delete(docId);
 }
 
 function move(docId: string, before: string, after: string) {
@@ -491,7 +601,7 @@ export function addNotice(
     ...fields,
   });
   const doc = host?.docs().find((d) => d.id === job.docId);
-  if (doc && !seen.has(job.docId)) seen.set(job.docId, doc.markdown);
+  if (doc && !seen.has(job.docId)) seen.set(job.docId, textFor(doc));
   if (host?.openId() !== job.docId) unseen.add(job.docId);
   keepNotice(notices.get(id)!);
 }
@@ -581,6 +691,8 @@ function handle(event: ProofreadEvent) {
       return;
     }
     case "cancelled":
+      ended.delete(event.job.id);
+    // falls through
     case "changed": {
       const docId = event.type === "changed" ? event.docId : event.job.docId;
       for (const map of [partFailures, readyCounts])
@@ -656,10 +768,6 @@ export async function apply(
   id?: string,
   keep = true,
 ): Promise<Applied> {
-  const accept = (markdown: string) =>
-    id
-      ? proofreads.accept(id, markdown)
-      : proofreads.acceptAll(docId, markdown, jobId);
   const view = await readyView(docId);
   if (view === false || !host) return { ok: false, message: CANT_APPLY };
   const none = {
@@ -674,7 +782,8 @@ export async function apply(
     // The Markdown the editor writes of its content: what proofreads in
     // the visual editor work on, so each block's place in it is exact.
     const markdown = textOf(editor);
-    proofreads.edited(docId, markdown);
+    follow(docId, markdown, "editor");
+    if (ended.has(jobId)) return none;
     // An edit whose place in the editor can't be confirmed is left out,
     // never made somewhere unsure; the others are made.
     const asked = pending(docId, jobId, id);
@@ -685,14 +794,14 @@ export async function apply(
     // accepted in the source view.
     if (id && left.length) return { ...none, left: left.length };
     for (const s of left) proofreads.reject(s.id);
-    const done = accept(markdown);
+    const done = acceptAll(docId, markdown, "editor", jobId, id);
     if (!done) return { ...none, left: left.length };
     // The text from before is in History too: switching views drops the
     // editor's own undo.
     if (keep) host.keepVersion(docId);
     const made = applyWithUndo(editor, markdown, done.changes);
     if (!made) {
-      proofreads.edited(docId, markdown);
+      follow(docId, markdown, "editor");
       return { ok: false, message: CANT_APPLY };
     }
     return {
@@ -710,7 +819,7 @@ export async function apply(
   }
   if (view?.kind === "source") {
     const markdown = view.source.getMarkdown();
-    const done = accept(markdown);
+    const done = acceptAll(docId, markdown, "stored", jobId, id);
     if (!done) return none;
     if (keep) host.keepVersion(docId);
     view.source.applyChanges(done.changes);
@@ -740,13 +849,13 @@ export async function apply(
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
-  // The text its proofread follows (the editor's writing of a file not yet
-  // edited); the stored text is what is replaced.
-  const done = accept(textFor(doc));
+  // Only on the very text its proofread follows: from the editor's form,
+  // nothing is made in the stored one.
+  const done = acceptAll(docId, doc.markdown, "stored", jobId, id);
   if (!done) return none;
   // It records the text from before in History.
   if (!host.applyClosed(docId, doc.markdown, done.after)) {
-    proofreads.edited(docId, textFor(doc));
+    follow(docId, doc.markdown, "stored");
     return { ok: false, message: GONE };
   }
   return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
@@ -770,19 +879,28 @@ export async function applyJob(job: ProofreadJob) {
   const part = partFailures.get(job.id) ?? "";
   const counts = readyCounts.get(job.id) ?? { count: 0, stale: 0 };
   const result = await apply(job.docId, job.id);
+  // A change of view ended it meanwhile: nothing was made, and its item
+  // says so already.
+  if (ended.delete(job.id)) return;
   partFailures.delete(job.id);
   readyCounts.delete(job.id);
+  // Its place now: the text may have moved to another view's form while
+  // the edits waited for the editor.
+  const now = proofreads.jobs(job.docId).find((j) => j.id === job.id);
+  const at = acceptedAt.get(job.id) ?? now?.range ?? job.range;
+  acceptedAt.delete(job.id);
   if (!result.ok) {
     proofreads.rejectAll(job.docId, job.id);
-    addNotice(job, {
-      kind: "failed",
-      message: result.message,
-      action: "again",
-    });
+    addNotice(
+      { ...job, range: now?.range ?? job.range },
+      {
+        kind: "failed",
+        message: result.message,
+        action: "again",
+      },
+    );
   } else {
-    const range = job.whole
-      ? job.range
-      : (mapGrowing(result.changes, job.range) ?? job.range);
+    const range = job.whole ? at : (mapGrowing(result.changes, at) ?? at);
     addNotice(
       { ...job, range },
       {
@@ -848,6 +966,8 @@ let lastSelection: {
   doc: unknown;
   from: number;
   to: number;
+  /** The text the range is in, which proofreads follow in that view. */
+  text: string;
   range: TextRange | null;
 } | null = null;
 /** The same for the writer's selection. The selection is read as Markdown
@@ -870,29 +990,24 @@ export function selectionRefusal(
     lastSelection?.doc !== doc ||
     lastSelection.from !== from ||
     lastSelection.to !== to
-  )
-    lastSelection = {
-      doc,
-      from,
-      to,
-      range: selectionOf(
-        view,
-        view.kind === "visual" ? textOf(view.editor) : markdown,
-      ),
-    };
+  ) {
+    const text = view.kind === "visual" ? textOf(view.editor) : markdown;
+    lastSelection = { doc, from, to, text, range: selectionOf(view, text) };
+  }
   return lastSelection.range
-    ? refusal(docId, markdown, lastSelection.range, online)
+    ? refusal(docId, lastSelection.text, lastSelection.range, online)
     : null;
 }
 
 function begin(
   docId: string,
-  markdown: string,
+  { text: markdown, form }: { text: string; form: Form },
   range: TextRange | null,
   // The provider: the one in use (the first set up), unless the writer
   // chose another one from a failure's "Try with".
   using = aiInUse(),
 ) {
+  follow(docId, markdown, form);
   const result = proofreads.start({
     docId,
     markdown,
@@ -948,18 +1063,12 @@ export function startProofread({
   if (!doc) return;
   const view = host.view();
   const here = view?.docId === doc.id ? view : null;
-  // In the visual editor: the Markdown the editor writes of the file, which
-  // a file opened from elsewhere and not yet edited may differ from until
-  // its first change; nothing is stored until a fix is accepted.
-  let markdown = textFor(doc);
-  if (here?.kind === "visual") {
-    markdown = textOf(here.editor);
-    if (markdown !== doc.markdown)
-      asWritten.set(doc.id, { stored: doc.markdown, written: markdown });
-  }
-  const range = whole ? null : selectionOf(here, markdown);
+  const now = current(doc.id);
+  if (!now) return;
+  const range = whole ? null : selectionOf(here, now.text);
+  // From the shortcut (`whole` not given): the selection, else the page.
   if (whole === false && !range) return;
-  begin(doc.id, markdown, range);
+  begin(doc.id, now, range);
 }
 
 /** Proofreading's icon while a proofread runs: the wavy mark draws in,
@@ -1032,29 +1141,31 @@ function dismiss(id: string) {
 }
 
 function retry(n: ProofreadNotice, providerId?: string) {
-  const doc = host?.docs().find((d) => d.id === n.docId);
+  const now = current(n.docId);
+  if (!now) return;
   dropNotice(n.id);
   const state = aiState();
   const other = state.providers.find((p) => p.id === providerId);
   // The provider the button named has gone, or isn't set up any more:
   // nothing is sent, not even to another one.
   if (providerId && !(other && aiDescribe(other, state).ready)) {
-    if (doc)
-      addNotice(n, {
-        kind: "failed",
-        message: `${n.next?.name ?? "That provider"} isn’t set up in Settings → AI any more, so nothing was sent.`,
-        action: "settings",
-      });
+    addNotice(n, {
+      kind: "failed",
+      message: `${n.next?.name ?? "That provider"} isn’t set up in Settings → AI any more, so nothing was sent.`,
+      action: "settings",
+    });
     notify();
     return;
   }
-  if (doc)
-    begin(
-      n.docId,
-      doc.markdown,
-      n.whole ? null : n.range,
-      other ? aiDescribe(other, state) : undefined,
-    );
+  // The item's place is in the text proofreads follow now. "Try with"
+  // starts the whole proofread again with that provider; "Try again" with
+  // the provider in use now.
+  begin(
+    n.docId,
+    now,
+    n.whole ? null : n.range,
+    other ? aiDescribe(other, state) : undefined,
+  );
   notify();
 }
 
@@ -1177,8 +1288,6 @@ function placeOf(
 /** Room the items take to the right of the text: the line and the column
  *  of the selection buttons, the item, and a little space after it. */
 const ITEM_ROOM = 272;
-/** The least height a review card is made, to fit beside comment cards. */
-const MIN_CARD = 180;
 /** While the writer types, places are read again at most this often. */
 const MEASURE_MS = 150;
 
@@ -1189,6 +1298,22 @@ const MEASURE_MS = 150;
  * items sit in the margin, as comment cards do; where there is no room
  * for them (phones, narrow windows), at the text's right edge.
  */
+/** What the layer draws for a document: its proofreads and items. */
+const entriesOf = (docId: string): Entry[] => [
+  ...proofreads.jobs(docId).map((job) => ({
+    key: job.id,
+    range: job.range,
+    whole: job.whole,
+    job,
+  })),
+  ...noticesOf(docId).map((notice) => ({
+    key: notice.id,
+    range: notice.range,
+    whole: notice.whole,
+    notice,
+  })),
+];
+
 export function ProofreadLayer({
   docId,
   markdown: stored,
@@ -1199,25 +1324,11 @@ export function ProofreadLayer({
   view: ProofreadView | null;
 }) {
   useVersion();
-  // The text its proofreads follow: the editor's writing of a file opened
-  // from elsewhere and not yet edited, else the stored text.
+  // The text the view shows, which its proofreads follow.
   const markdown = proofreadText(docId) ?? stored;
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
-  const entries: Entry[] = [
-    ...proofreads.jobs(docId).map((job) => ({
-      key: job.id,
-      range: job.range,
-      whole: job.whole,
-      job,
-    })),
-    ...noticesOf(docId).map((notice) => ({
-      key: notice.id,
-      range: notice.range,
-      whole: notice.whole,
-      notice,
-    })),
-  ];
+  const entries = entriesOf(docId);
   const [places, setPlaces] = useState<{
     wide: boolean;
     at: Record<string, Place | null>;
@@ -1241,7 +1352,11 @@ export function ProofreadLayer({
     const scroller = el?.closest<HTMLElement>(".document-scroll");
     const article = el?.parentElement;
     if (!el || !scroller || !article) return;
-    const { entries, markdown, view } = latest.current;
+    // Read now, not from the last drawing: a switch of view has just
+    // brought every range to the new view's text.
+    const { view } = latest.current;
+    const entries = entriesOf(docId);
+    const markdown = proofreadText(docId) ?? latest.current.markdown;
     measured.current = { markdown, at: performance.now() };
     const style = getComputedStyle(article);
     const gutter = parseFloat(style.paddingRight) || 0;
@@ -1269,9 +1384,11 @@ export function ProofreadLayer({
       ));
     const at: Record<string, Place | null> = {};
     for (const entry of entries)
-      at[entry.key] = view
-        ? placeOf(view, markdown, entry, origin, mapOf)
-        : null;
+      // The item of ended proofreads stands for no text.
+      at[entry.key] =
+        view && entry.notice?.kind !== "ended"
+          ? placeOf(view, markdown, entry, origin, mapOf)
+          : null;
     setPlaces((old) =>
       JSON.stringify(old) === JSON.stringify({ wide, at }) ? old : { wide, at },
     );
@@ -1291,15 +1408,15 @@ export function ProofreadLayer({
       wait,
     );
   };
-  // A proofread or an item came or went, or the editor changed: at once.
-  useLayoutEffect(measure, [keys, view]);
-  // Another editor: Undo that belonged to the one before is let go.
-  useEffect(() => {
-    // The view decides which text the proofreads follow (the source view
-    // shows the stored text).
+  // Another editor: the ranges move to the text it shows (the view decides
+  // which text the proofreads follow), before they are measured below, and
+  // Undo that belonged to the one before is let go.
+  useLayoutEffect(() => {
     sync();
     if (releaseUndos()) notify();
   }, [view]);
+  // A proofread or an item came or went, or the editor changed: at once.
+  useLayoutEffect(measure, [keys, view]);
   // The text changed.
   useLayoutEffect(() => {
     const before = measured.current.markdown;
@@ -1356,31 +1473,12 @@ export function ProofreadLayer({
         const end = scroller.getBoundingClientRect().bottom;
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
-      // Comment cards in the same column, looked up only for a review card.
-      let comments:
-        { top: number; bottom: number; focused: boolean }[] | undefined;
-      const commentCards = () =>
-        [
-          ...(el.parentElement?.querySelectorAll(
-            ".comment-margin > .comment-card",
-          ) ?? []),
-        ].map((c) => {
-          const r = c.getBoundingClientRect();
-          return {
-            top: r.top - origin,
-            bottom: r.bottom - origin,
-            focused: c.contains(document.activeElement),
-          };
-        });
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
       for (const { e, p } of sorted) {
         const item = items.current.get(e.key);
         if (!item) continue;
-        // Its full height: a cut made to fit beside comments last time is
-        // undone first.
-        if (item.style.maxHeight) item.style.maxHeight = "";
         const height = item.offsetHeight;
         const top = p ? p.top : 0;
         const bottom = p ? p.bottom : 0;
@@ -1403,76 +1501,33 @@ export function ProofreadLayer({
                   ),
                 )
               : bottom + 6;
-        let at = Math.max(wanted, below + 8);
-        // A pinned review card shares the margin with comment cards. It
-        // must always be there to use, so it never leaves the view and
-        // never goes above its own text: where comment cards are at its
-        // place, it takes the nearest clear place in view, above or below
-        // them, made shorter (its list scrolls) if that is what fits; with
-        // no clear place in view at all, it keeps its own and lies over
-        // them.
-        if (places.wide && item.classList.contains("review")) {
-          const cards = (comments ??= commentCards());
-          const clear = (y: number, h: number) =>
-            cards.every((c) => c.bottom <= y || c.top >= y + h);
-          if (!clear(at, height)) {
-            const floor = Math.max(top, viewTop);
-            const end = scroller.getBoundingClientRect().bottom - origin - 8;
-            const choices = cards
-              .flatMap((c) => [c.top - height - 8, c.bottom + 8])
-              .filter(
-                (y) => y >= floor && y + height <= end && clear(y, height),
-              )
-              .sort((p, q) => Math.abs(p - at) - Math.abs(q - at));
-            if (choices.length) at = choices[0];
-            else {
-              // Shorter, in the largest free stretch of the view: from its
-              // top, or below a comment.
-              const room = (y: number) =>
-                Math.min(
-                  end,
-                  ...cards.filter((c) => c.top >= y).map((c) => c.top - 8),
-                ) - y;
-              const below = [floor, ...cards.map((c) => c.bottom + 8)]
-                .filter(
-                  (y) =>
-                    y >= floor && room(y) >= MIN_CARD && clear(y, MIN_CARD),
-                )
-                .sort((p, q) => room(q) - room(p))[0];
-              if (below !== undefined) {
-                at = below;
-                item.style.maxHeight = `${room(below)}px`;
-              } else {
-                // No room anywhere in view: as short as it gets, over the
-                // comments, but never over one the writer is typing in;
-                // below that one, until it is left.
-                item.style.maxHeight = `${MIN_CARD}px`;
-                const typing = cards.find((c) => c.focused);
-                if (typing && typing.top < at + MIN_CARD && typing.bottom > at)
-                  at = typing.bottom + 8;
-              }
-            }
-          }
-        }
+        const at = Math.max(wanted, below + 8);
         item.style.top = `${at}px`;
-        below =
-          at + Math.min(height, parseFloat(item.style.maxHeight) || height);
+        below = at + height;
       }
     };
     position();
-    // Comment cards that move (opened, answered, resolved) move the review
-    // card's clear place with them.
-    const margin = el.parentElement?.querySelector(".comment-margin");
-    const moved = margin && new MutationObserver(() => position());
+    // A comment card opened or closed hides the review or brings it back.
+    const article = el.parentElement!;
+    let margin: Element | null = null;
+    const comments = () => {
+      const now = article.querySelector(".comment-margin");
+      if (now && now !== margin)
+        moved.observe(now, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["class"],
+        });
+      margin = now;
+      commentCardOpen(!!now?.querySelector(".comment-card:not(.leaving)"));
+    };
+    const moved = new MutationObserver(comments);
+    moved.observe(article, { childList: true });
+    comments();
     // A window made taller or shorter moves the view's bottom.
     const resized = new ResizeObserver(() => position());
     resized.observe(scroller);
-    moved?.observe(margin!, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["style", "class"],
-    });
     // While the page scrolls the items keep their place on screen at once,
     // not gliding after it, so a button under the pointer stays there.
     let still = 0;
@@ -1485,7 +1540,7 @@ export function ProofreadLayer({
     scroller.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       clearTimeout(still);
-      moved?.disconnect();
+      moved.disconnect();
       resized.disconnect();
       scroller.removeEventListener("scroll", scrolled);
     };
@@ -1604,10 +1659,12 @@ function Item({
     );
   }
   if (job) return <ReviewCard job={job} itemRef={ref} />;
-  if (!notice) return null;
+  if (!notice || commentIsOpen()) return null;
   const canUndo = notice.count > 0 && !!undoView(notice);
   const text =
-    notice.kind === "failed" || notice.kind === "reviewed"
+    notice.kind === "failed" ||
+    notice.kind === "reviewed" ||
+    notice.kind === "ended"
       ? notice.message
       : noticeText(notice, canUndo);
   return (
@@ -1644,7 +1701,7 @@ function Item({
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => retry(notice))}
           >
-            Try again
+            {notice.kind === "ended" ? "Proofread again" : "Try again"}
           </button>
         )}
         {notice.next && (

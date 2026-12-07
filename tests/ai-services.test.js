@@ -571,7 +571,13 @@ test("a looser reply still goes through the proofread's own checks", async () =>
   );
   // Through the engine, whose retries take the simpler ways.
   const result = await P.proofread(ai, markdown, { wait: async () => {} });
-  assert.equal(sent.length, 3);
+  // Two refused, one in words; then the engine's second reading, which
+  // goes straight to the way that worked (remembered per model).
+  assert.equal(sent.length, 4);
+  assert.deepEqual(
+    sent.map((r) => r.body.response_format?.type ?? "words"),
+    ["json_schema", "json_object", "words", "words"],
+  );
   assert.deepEqual(
     result.edits.map((e) => [e.from, e.to, e.replacement]),
     [[0, 3, "The"]],

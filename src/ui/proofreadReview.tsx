@@ -12,6 +12,7 @@ import type { ProofreadJob, Suggestion } from "../core/proofreadJobs";
 import {
   addNotice,
   apply,
+  endedByView,
   focusWriting,
   notify,
   openSourceView,
@@ -68,7 +69,7 @@ type Review = {
   problem: string;
   /** What to say about the last decision, if anything. */
   note: string;
-  /** Folded to a tab for now; the marks stay in the text. */
+  /** Folded to a tab for now by the writer; the marks stay in the text. */
   hidden: boolean;
 };
 const reviews = new Map<string, Review>();
@@ -110,6 +111,18 @@ function hide(job: ProofreadJob) {
 }
 function show(job: ProofreadJob) {
   reviewOf(job).hidden = false;
+  notify();
+}
+
+/** A comment card is open in the margin: the reviews and the items of
+ *  finished proofreads step aside, the marks staying in the text, and come
+ *  back as the writer left them once it closes. */
+let commentOpen = false;
+/** Whether a comment card is open: proofreads' items step aside too. */
+export const commentIsOpen = () => commentOpen;
+export function commentCardOpen(open: boolean) {
+  if (open === commentOpen) return;
+  commentOpen = open;
   notify();
 }
 
@@ -178,6 +191,7 @@ function recount(r: Review) {
   r.known = now;
   const job = proofreads.jobs(r.job.docId).find((j) => j.id === r.job.id);
   if (job) r.job = job;
+  else if (endedByView(r.job.id)) reviews.delete(r.job.id);
   else close(r);
   return lost;
 }
@@ -838,8 +852,9 @@ export function ReviewCard({
     if (top < ul.scrollTop) ul.scrollTop = top;
     else if (top + li.offsetHeight > ul.scrollTop + ul.clientHeight)
       ul.scrollTop = top + li.offsetHeight - ul.clientHeight;
-  }, [shownId, list.length, r?.hidden]);
+  }, [shownId, list.length, r?.hidden, commentOpen]);
 
+  if (commentOpen) return null;
   if (r?.hidden)
     return (
       <div

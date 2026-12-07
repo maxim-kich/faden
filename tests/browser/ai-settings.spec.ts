@@ -927,11 +927,15 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
   const proofreads = service.asked.filter((r) =>
     r.path.endsWith("/chat/completions"),
   );
-  // Refused as a schema, taken as a JSON object; no key, as none was set.
-  expect(proofreads.map((r) => r.body.response_format?.type)).toEqual([
-    "json_schema",
-    "json_object",
-  ]);
+  // Refused as a schema, taken as a JSON object, which the engine's second
+  // reading asks for straight away; no key, as none was set.
+  await expect
+    .poll(() =>
+      service.asked
+        .filter((r) => r.path.endsWith("/chat/completions"))
+        .map((r) => r.body.response_format?.type),
+    )
+    .toEqual(["json_schema", "json_object", "json_object"]);
   expect(proofreads.every((r) => r.auth === undefined)).toBe(true);
   expect(proofreads[1].body.provider).toBeUndefined();
   expect(proofreads[1].body.model).toBe("local-small");

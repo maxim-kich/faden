@@ -8,7 +8,13 @@
 import { diffArrays } from "diff";
 import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
-import { overlaps, type TextRange } from "./textChanges";
+import {
+  applyChanges,
+  mapPos,
+  overlaps,
+  type TextChange,
+  type TextRange,
+} from "./textChanges";
 
 export type ProofreadKind =
   "spelling" | "typo" | "punctuation" | "grammar" | "formatting";
@@ -140,14 +146,20 @@ function frontMatter(markdown: string): TextRange | null {
 /** `range` widened to whole words, so a selection that starts or ends
  *  inside a word doesn't send half of it. */
 export function wholeWords(markdown: string, range: TextRange): TextRange {
-  const inWord = (at: number) =>
-    at >= 0 &&
-    at < markdown.length &&
-    /[\p{L}\p{N}\p{M}'’]/u.test(markdown[at]);
-  let { from, to } = range;
-  while (from > 0 && inWord(from - 1) && inWord(from)) from--;
-  while (to < markdown.length && inWord(to) && inWord(to - 1)) to++;
-  return { from, to };
+  // Word ends found by the same segmentation as the size limit, so a
+  // selection in a language written without spaces takes in its words,
+  // not the whole run of text up to the next space.
+  const snap = (at: number, side: -1 | 1) => {
+    const start = Math.max(0, at - EDIT_CHARS);
+    let edge = start;
+    for (const token of tokens(markdown.slice(start, at + EDIT_CHARS))) {
+      const end = edge + token.length;
+      if (edge < at && at < end && isWord(token)) return side < 0 ? edge : end;
+      edge = end;
+    }
+    return at;
+  };
+  return { from: snap(range.from, -1), to: snap(range.to, 1) };
 }
 
 /**
@@ -279,7 +291,7 @@ The user sends a document in Markdown as JSON: a list of blocks, each with its n
 Report only these mistakes:
 - spelling: a misspelled word, or a missing capital letter the language requires.
 - typo: a slip of the keyboard, such as a doubled, missing or swapped letter, or a doubled word ("the the").
-- punctuation: a missing, wrong or doubled punctuation mark, a missing or wrong space around one, or a doubled space between words.
+- punctuation: a missing, wrong or doubled punctuation mark (including a comma where the text's language requires one: between two clauses that each have their own subject, or after an introductory clause), a missing or wrong space around one, or a doubled space between words.
 - grammar: a plain grammar slip, in any language: a missing or doubled article or small word, a verb that doesn't agree with its subject, a wrong case or ending. Leave alone what could be deliberate.
 - formatting: a Markdown slip, such as unbalanced emphasis markers (**word*) or a heading without a space after its #.
 
@@ -415,7 +427,9 @@ export function readEdits(
 ): ProofreadEdit[] {
   const items = (data as { edits?: unknown } | null)?.edits;
   if (!Array.isArray(items)) return [];
-  const found: ProofreadEdit[] = [];
+  // First each item as the model gave it, placed in the text.
+  const spaces = new Map<ProofreadBlock, ReturnType<typeof composedWithMap>>();
+  const placed: (ProofreadEdit & { block: ProofreadBlock; at: number })[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
     const { block, original, replacement, context, kind, reason } =
@@ -432,9 +446,75 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    const at = locate(where.text, original, context);
-    if (at < 0) continue;
-    for (const edit of smallEdits(where.text, at, original, replacement)) {
+    // Placed in one space. Plain text that is already composed is matched
+    // as it is. Otherwise the paragraph, the original and the context are
+    // all composed (an accented letter can be one character or a letter
+    // and a mark, and the model may answer in the other form), with a way
+    // back to the writer's characters, built once per paragraph.
+    const nfc = (t: string) => t === t.normalize("NFC");
+    let from0: number | undefined;
+    let to0: number | undefined;
+    if (nfc(where.text) && nfc(original) && nfc(context)) {
+      const found = locate(where.text, original, context);
+      if (found < 0) continue;
+      from0 = found;
+      to0 = found + original.length;
+    } else {
+      let space = spaces.get(where);
+      if (!space) spaces.set(where, (space = composedWithMap(where.text)));
+      const o = original.normalize("NFC");
+      const found = locate(space.text, o, context.normalize("NFC"));
+      if (found < 0) continue;
+      from0 = space.back.get(found);
+      to0 = space.back.get(found + o.length);
+    }
+    // A match must begin and end between whole characters (a letter with
+    // its marks, an emoji with its skin tone), or it is dropped.
+    if (
+      from0 === undefined ||
+      to0 === undefined ||
+      !wholeCharacters(where.text, from0, to0) ||
+      UNTOUCHED.test(replacement)
+    )
+      continue;
+    const at = from0;
+    const was = where.text.slice(from0, to0);
+    // The fix in the form of the words it replaces: decomposed only when
+    // they are wholly decomposed, else composed.
+    const decomposed =
+      was === was.normalize("NFD") && was !== was.normalize("NFC");
+    const now = replacement.normalize(decomposed ? "NFD" : "NFC");
+    if (now.normalize("NFC") === was.normalize("NFC")) continue;
+    placed.push({
+      from: where.from + at,
+      to: where.from + at + was.length,
+      original: was,
+      replacement: now,
+      kind: kind as ProofreadKind,
+      reason: shortReason(reason),
+      syntax: false,
+      block: where,
+      at,
+    });
+  }
+  // Overlaps are settled on the items exactly as the model gave them; only
+  // the ones that stay are then adjusted and split.
+  const found: ProofreadEdit[] = [];
+  for (const item of withoutOverlaps(placed) as typeof placed) {
+    const { block: where, original, replacement, kind, reason } = item;
+    let at = item.at;
+    // "but" → ", but" puts a comma before a word: it goes where the space
+    // before the word is, not after it ("true, but", not "true , but"). The
+    // same for the Arabic comma. Only a comma with a space after it: other marks
+    // keep the model's own spacing (French puts a space before a colon).
+    let was = original;
+    const comma = /^[,،] /.exec(replacement)?.[0][0];
+    if (comma && !original.startsWith(comma)) {
+      const space = /[^\S\r\n]+$/.exec(where.text.slice(0, at))?.[0] ?? "";
+      at -= space.length;
+      was = space + original;
+    }
+    for (const edit of smallEdits(where.text, at, was, replacement)) {
       const from = where.from + edit.from;
       const to = where.from + edit.to;
       // At the start of a line, a space, - + * = # > or "1." makes a list,
@@ -461,18 +541,77 @@ export function readEdits(
         !!startSyntax(edit.original) ||
         !!startSyntax(edit.replacement);
       if (isProtected({ from, to }, protect)) continue;
+      if (
+        !wholeCharacters(where.text, edit.from, edit.to) ||
+        UNTOUCHED.test(edit.replacement)
+      )
+        continue;
       found.push({
         from,
         to,
         original: edit.original,
         replacement: edit.replacement,
-        kind: kind as ProofreadKind,
-        reason: shortReason(reason),
+        kind,
+        reason,
         syntax,
       });
     }
   }
-  return withoutOverlaps(found);
+  // Adjusted and split, no two may overlap: any that do are dropped (the
+  // same edit twice is kept once).
+  return withoutOverlaps(found, true);
+}
+
+// Whole characters: a letter with the marks that follow it.
+const GRAPHEMES =
+  typeof Intl !== "undefined" && "Segmenter" in Intl
+    ? new Intl.Segmenter(undefined, { granularity: "grapheme" })
+    : null;
+const graphemes = (text: string): string[] =>
+  GRAPHEMES
+    ? Array.from(GRAPHEMES.segment(text), (s) => s.segment)
+    : (text.match(/\P{M}\p{M}*|\p{M}+/gsu) ?? []);
+
+// What a proofreader never edits, nor edits beside: emoji and pictographs,
+// flags' letters, skin tones, joiners, variation selectors, and the parts
+// of a Hangul syllable written apart.
+const UNTOUCHED =
+  /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}‌‍︀-️ᄀ-ᇿꥠ-꥿ힰ-퟿]|[\u{E0100}-\u{E01EF}]/u;
+// What can't stand at either edge of an edit: the same, and a mark.
+const NOT_AN_EDGE = new RegExp(`${UNTOUCHED.source}|\\p{M}`, "u");
+
+/**
+ * Whether `from`–`to` of `text` can be edited as whole characters: it
+ * holds nothing of UNTOUCHED, doesn't begin with a mark, and the character
+ * just before it and just after it is neither a mark nor any of UNTOUCHED.
+ * One rule, the same in every browser; it may refuse a little too much.
+ */
+export function wholeCharacters(text: string, from: number, to: number) {
+  const inside = text.slice(from, to);
+  if (UNTOUCHED.test(inside) || /^\p{M}/u.test(inside)) return false;
+  const before = Array.from(text.slice(Math.max(0, from - 2), from)).pop();
+  const after = String.fromCodePoint(text.codePointAt(to) ?? 32);
+  // Never between the two halves of one character.
+  const code = text.charCodeAt(from);
+  if (from > 0 && code >= 0xdc00 && code <= 0xdfff) return false;
+  return !(before && NOT_AN_EDGE.test(before)) && !NOT_AN_EDGE.test(after);
+}
+
+/**
+ * `text` composed (NFC), whole character by whole character, and for each
+ * place between whole characters in it, the same place in `text`. A place
+ * that isn't one (inside a character) has no way back.
+ */
+export function composedWithMap(text: string) {
+  let out = "";
+  let at = 0;
+  const back = new Map<number, number>([[0, 0]]);
+  for (const g of graphemes(text)) {
+    out += g.normalize("NFC");
+    at += g.length;
+    back.set(out.length, at);
+  }
+  return { text: out, back };
 }
 
 /** Where `original` is in `text`: once inside `context`, which is once in
@@ -507,9 +646,18 @@ const TOKENS =
 /** Tokens without Intl.Segmenter: each Han, Kana, Hangul or Thai
  *  character alone. */
 export const plainTokens = (text: string): string[] => text.match(TOKENS) ?? [];
+/** A segment without the "_" at its ends: the segmenter joins "_" to the
+ *  word beside it, but in Markdown "_" around a word is emphasis, as "*"
+ *  is, so "_teh_" and "*teh*" hold the same word. */
+const apart = (segment: string) => {
+  const [, head, core, tail] = /^(_*)(.*?)(_*)$/su.exec(segment)!;
+  return core && (head || tail)
+    ? [head, core, tail].filter(Boolean)
+    : [segment];
+};
 export const tokens = (text: string): string[] =>
   SEGMENTER
-    ? Array.from(SEGMENTER.segment(text), (s) => s.segment)
+    ? Array.from(SEGMENTER.segment(text), (s) => s.segment).flatMap(apart)
     : plainTokens(text);
 const isWord = (token: string) => WORD.test(token);
 const wordCount = (text: string) => tokens(text).filter(isWord).length;
@@ -623,6 +771,16 @@ export function smallEdits(
   return edits;
 }
 
+/** Whether an edit is small enough to be a proofreading edit: no line
+ *  break, at most EDIT_WORDS words and EDIT_CHARS characters each side. */
+const fits = (was: string, insert: string) =>
+  !/[\r\n]/.test(was) &&
+  !/[\r\n]/.test(insert) &&
+  wordCount(was) <= EDIT_WORDS &&
+  wordCount(insert) <= EDIT_WORDS &&
+  was.length <= EDIT_CHARS &&
+  insert.length <= EDIT_CHARS;
+
 /** Where the marks and word just before `at` start: back over marks to the
  *  first word, never past a space. */
 function wordBefore(text: string, at: number) {
@@ -668,20 +826,55 @@ function shortReason(reason: string) {
     : text;
 }
 
-/** The edits in order, the same edit given twice kept once, and any two
- *  that overlap both dropped. */
-export function withoutOverlaps(edits: readonly ProofreadEdit[]) {
+/**
+ * The edits in order, with overlapping ones settled. Nothing is ever made
+ * up from two of them: what stays is always an edit as the model gave it.
+ * - The same stretch and the same replacement: one is kept.
+ * - The same stretch, different replacements: both are dropped.
+ * - One stretch strictly inside the other, and the wider one's replacement
+ *   holds the narrower one's: the wider one is kept as it is ("recieve
+ *   it" → "receive it," over "recieve" → "receive").
+ * - Anything else: both are dropped.
+ */
+export function withoutOverlaps<T extends ProofreadEdit>(
+  edits: readonly T[],
+  /** Only the same edit twice is settled; any other overlap drops both. */
+  strict = false,
+) {
   const sorted = [...edits].sort((a, b) => a.from - b.from || a.to - b.to);
-  const unique = sorted.filter(
-    (e, i) =>
-      !i ||
-      e.from !== sorted[i - 1].from ||
-      e.to !== sorted[i - 1].to ||
-      e.replacement !== sorted[i - 1].replacement,
-  );
-  return unique.filter(
-    (e, i) => !unique.some((other, j) => j !== i && overlaps(e, other)),
-  );
+  const result: T[] = [];
+  let group: T[] = [];
+  let end = -1;
+  const close = () => {
+    const kept = group.reduce<T | null>(
+      (a, b) => a && settle(a, b, strict),
+      group[0] ?? null,
+    );
+    if (kept) result.push(kept);
+    group = [];
+  };
+  for (const e of sorted) {
+    if (group.length && e.from >= end) close();
+    group.push(e);
+    end = group.length === 1 ? e.to : Math.max(end, e.to);
+  }
+  close();
+  return result;
+}
+
+/** Which of two overlapping edits stays, or null for neither. */
+function settle<T extends ProofreadEdit>(a: T, b: T, strict = false): T | null {
+  if (!overlaps(a, b)) return null;
+  if (a.from === b.from && a.to === b.to)
+    return a.replacement === b.replacement ? a : null;
+  if (strict) return null;
+  const [outer, inner] =
+    a.from <= b.from && a.to >= b.to
+      ? [a, b]
+      : b.from <= a.from && b.to >= a.to
+        ? [b, a]
+        : [null, null];
+  return outer && outer.replacement.includes(inner!.replacement) ? outer : null;
 }
 
 export type ProofreadResult = {
@@ -705,8 +898,13 @@ export const RETRIES = 2;
  *  block is always sent whole, so selecting less of it doesn't. */
 export const CUT_OFF_ADVICE =
   "Part of this text is too long to proofread in one go. Choose another model in Settings → AI, or break it into shorter parts.";
-/** The most requests one proofread of `pieces` pieces may make. */
-export const maxRequests = (pieces: number) => pieces * 2 * (1 + RETRIES);
+/** The most requests one proofread of `pieces` pieces may make: what one
+ *  reading was allowed before there were two (2 × (1 + RETRIES)), and one
+ *  more for the second reading. A piece shares RETRIES tries again between
+ *  both readings, so it sends at most 3 + RETRIES requests: the first
+ *  reading, two halves if that was cut off (and then no second reading),
+ *  or else the second reading, and the tries again. */
+export const maxRequests = (pieces: number) => pieces * (2 * (1 + RETRIES) + 1);
 /** Edits inside `within` (all of them without one). */
 const readEditsIn = (edits: ProofreadEdit[], within?: TextRange) =>
   within
@@ -755,18 +953,24 @@ export async function proofread(
     timeout,
     skip,
     made: madeBefore = 0,
+    most: allowed,
     onAnswer,
     beforeRequest,
   }: {
     range?: TextRange;
     signal?: AbortSignal;
-    /** After each piece, done or failed. */
+    /** After each piece (both its readings), done or failed. */
     onPiece?: (done: number, of: number) => void;
     /** Pieces not to ask, by their place in the list. */
     skip?: ReadonlySet<number>;
     /** Requests made already, which count towards the most. */
     made?: number;
-    /** What one piece came to, as soon as it is done or failed. */
+    /** The most requests, when fewer than maxRequests: what a proofread
+     *  that goes on after a reload was allowed when it started. */
+    most?: number;
+    /** What one piece came to, as soon as it is done or failed; for a
+     *  piece read twice, first after its first reading and again, with
+     *  what both came to, after its second. */
     onAnswer?: (piece: number, answer: PieceAnswer) => void;
     /** Before each request, with the requests made counting it; the
      *  request waits for it. */
@@ -783,18 +987,55 @@ export async function proofread(
   const edits: ProofreadEdit[] = [];
   const failures: ProofreadResult["failures"] = [];
   let answered = 0;
-  // Never more requests than every piece cut in two, each tried
-  // 1 + RETRIES times: a model that always runs out of room can't make a
-  // long text cost hundreds of requests.
-  const most = maxRequests(pieces.length);
+  // Never more requests than maxRequests: a model that always runs out of
+  // room can't make a long text cost hundreds of requests.
+  const most = Math.min(maxRequests(pieces.length), allowed ?? Infinity);
   let made = madeBefore;
+  /** One request, counted against the most; null past it. */
+  const request = async (
+    md: string,
+    blocks: readonly ProofreadBlock[],
+    guard: readonly TextRange[],
+    inside?: TextRange,
+  ): Promise<ProofreadEdit[] | null> => {
+    if (signal?.aborted) throw new AiError("aborted");
+    if (made >= most) return null;
+    made++;
+    // Counted, and kept, before it is sent.
+    await beforeRequest?.(made);
+    if (signal?.aborted) throw new AiError("aborted");
+    return readEditsIn(
+      await proofreadPiece(provider, md, blocks, signal, guard, timeout),
+      inside,
+    );
+  };
+  /** Waits before trying again, when the failure is worth it and the
+   *  piece has a try left: RETRIES in all for a piece, both readings. */
+  const retry = async (error: AiError, sink: Answer) => {
+    if (!error.retryable || sink.retries >= RETRIES) return false;
+    const seconds = Math.min(
+      RETRY_WAIT_MOST,
+      error.retryAfter ?? RETRY_WAIT[sink.retries] ?? RETRY_WAIT_MOST,
+    );
+    sink.retries++;
+    await wait(seconds * 1000, signal);
+    return !signal?.aborted;
+  };
+  /** What one piece came to. `whole`: it was answered in one reply. */
+  type Answer = PieceAnswer & {
+    failed: boolean;
+    whole: boolean;
+    /** Tries again so far, for both readings of the piece. */
+    retries: number;
+  };
   const ask = async (
     piece: ProofreadBlock[],
     whole: boolean,
-    sink: PieceAnswer,
+    sink: Answer,
   ): Promise<void> => {
-    for (let attempt = 0; ; attempt++) {
+    for (;;) {
       const fail = (error: AiError) => {
+        sink.failed = true;
         const failure = {
           from: piece[0].from,
           to: piece[piece.length - 1].to,
@@ -803,24 +1044,13 @@ export async function proofread(
         failures.push(failure);
         sink.failures.push(failure);
       };
-      if (made >= most)
-        return fail(new AiError("other", aiErrorText("other", provider.name)));
-      made++;
       try {
-        await beforeRequest?.(made);
-        if (signal?.aborted) return;
-        const found = readEditsIn(
-          await proofreadPiece(
-            provider,
-            markdown,
-            piece,
-            signal,
-            protect,
-            timeout,
-          ),
-          within,
-        );
-        edits.push(...found);
+        const found = await request(markdown, piece, protect, within);
+        // Past the most requests: said as this provider's.
+        if (!found)
+          return fail(
+            new AiError("other", aiErrorText("other", provider.name)),
+          );
         sink.edits.push(...found);
         answered++;
         sink.answered++;
@@ -832,20 +1062,14 @@ export async function proofread(
         // halves between blocks. A single block, or a half cut off too,
         // fails: a block is never cut.
         if (error.kind === "cut-off" && whole && piece.length > 1) {
+          sink.whole = false;
           const half = Math.ceil(piece.length / 2);
           await ask(piece.slice(0, half), false, sink);
           await ask(piece.slice(half), false, sink);
           return;
         }
-        if (error.retryable && attempt < RETRIES) {
-          const seconds = Math.min(
-            RETRY_WAIT_MOST,
-            error.retryAfter ?? RETRY_WAIT[attempt] ?? RETRY_WAIT_MOST,
-          );
-          await wait(seconds * 1000, signal);
-          if (signal?.aborted) return;
-          continue;
-        }
+        if (await retry(error, sink)) continue;
+        if (signal?.aborted) return;
         // What the writer can do about a part that doesn't fit.
         if (error.kind === "cut-off")
           return fail(new AiError("cut-off", CUT_OFF_ADVICE));
@@ -854,15 +1078,75 @@ export async function proofread(
     }
   };
   const left = pieces.map((_, i) => i).filter((i) => !skip?.has(i));
+  /**
+   * The second reading of a piece: the piece again, with the first
+   * reading's edits made, for what is still wrong. One slip often hides
+   * another (a missing full stop and the small letter after it), and the
+   * model's first answer misses some. Its edits are mapped back onto the
+   * text as it is. If it fails in any way, the first reading stands.
+   */
+  const again = async (
+    piece: ProofreadBlock[],
+    sink: Answer,
+  ): Promise<ProofreadEdit[]> => {
+    const first = sink.edits;
+    const changes = asChanges(withoutOverlaps(first));
+    const md2 = applyChanges(markdown, changes);
+    const blocks2 = piece.map((b) => {
+      const from = mapPos(changes, b.from, -1);
+      const to = mapPos(changes, b.to, 1);
+      return { from, to, text: md2.slice(from, to) };
+    });
+    const within2 = within && {
+      from: mapPos(changes, within.from, -1),
+      to: mapPos(changes, within.to, 1),
+    };
+    const guard = protectedRanges(md2);
+    for (;;) {
+      if (signal?.aborted) return first;
+      try {
+        const second = await request(md2, blocks2, guard, within2);
+        if (!second) return first;
+        answered++;
+        sink.answered++;
+        return combineReadings(markdown, first, second).filter(
+          (e) =>
+            !isProtected(e, protect) &&
+            (!within || (e.from >= within.from && e.to <= within.to)),
+        );
+      } catch (e) {
+        if (signal?.aborted) return first;
+        const error = e instanceof AiError ? e : new AiError("other");
+        if (error.kind !== "cut-off" && (await retry(error, sink))) continue;
+        return first;
+      }
+    }
+  };
   let next = 0;
   let done = pieces.length - left.length;
   const worker = async () => {
     while (next < left.length && !signal?.aborted) {
       const index = left[next++];
-      const sink: PieceAnswer = { edits: [], failures: [], answered: 0 };
-      await ask(pieces[index], true, sink);
+      const piece = pieces[index];
+      const sink: Answer = {
+        edits: [],
+        failures: [],
+        answered: 0,
+        failed: false,
+        whole: true,
+        retries: 0,
+      };
+      await ask(piece, true, sink);
       if (signal?.aborted) return;
-      onAnswer?.(index, sink);
+      // Read again only what was answered whole and without failure. The
+      // first reading is reported first: a reload between the two keeps
+      // its edits, and doesn't send the second.
+      const twice = sink.whole && !sink.failed;
+      if (twice) onAnswer?.(index, { ...sink, edits: [...sink.edits] });
+      const found = twice ? await again(piece, sink) : sink.edits;
+      edits.push(...found);
+      if (signal?.aborted) return;
+      onAnswer?.(index, { ...sink, edits: found });
       onPiece?.(++done, pieces.length);
     }
   };
@@ -876,4 +1160,103 @@ export async function proofread(
     pieces: pieces.length,
     answered,
   };
+}
+
+/** Edits as text changes, in order. */
+const asChanges = (edits: readonly ProofreadEdit[]): TextChange[] =>
+  [...edits]
+    .sort((a, b) => a.from - b.from)
+    .map((e) => ({ from: e.from, to: e.to, insert: e.replacement }));
+
+/**
+ * The first reading's edits and the second's, as edits of `markdown`. The
+ * second reading saw the text with the first's edits made: an edit of it
+ * that meets none of them maps straight back; one that overlaps or touches
+ * one is joined with it into one edit of the original text, from the
+ * original words to what they read after both. A join that changes nothing
+ * (the second reading undid the first) is dropped.
+ */
+export function combineReadings(
+  markdown: string,
+  first: readonly ProofreadEdit[],
+  second: readonly ProofreadEdit[],
+): ProofreadEdit[] {
+  const firsts = withoutOverlaps(first);
+  const changes = asChanges(firsts);
+  const md2 = applyChanges(markdown, changes);
+  // The way back from the second text to the first.
+  let shift = 0;
+  const back: TextChange[] = changes.map((c) => {
+    const from = c.from + shift;
+    shift += c.insert.length - (c.to - c.from);
+    return {
+      from,
+      to: from + c.insert.length,
+      insert: markdown.slice(c.from, c.to),
+    };
+  });
+  // Each second edit on its own, or joined with exactly one first edit:
+  // the one whose new text it overlaps or touches. The join covers that
+  // first edit's words and only words no first edit touched; one that
+  // would take in another first edit is dropped, and the first edits stay
+  // as they were. Second edits are never joined with each other.
+  const placed = firsts.map((f) => ({
+    from: mapPos(changes, f.from, -1),
+    to: mapPos(changes, f.to, 1),
+  }));
+  const taken = new Set<number>();
+  const dropped = new Set<number>();
+  const joined: ProofreadEdit[] = [];
+  const clear = (range: TextRange, except = -1) =>
+    firsts.every((g, i) => i === except || !overlaps(g, range));
+  for (const e of second) {
+    const met = placed.flatMap((p, i) =>
+      p.from <= e.to && p.to >= e.from ? [i] : [],
+    );
+    if (met.length > 1 || met.some((i) => taken.has(i) || dropped.has(i)))
+      continue;
+    if (!met.length) {
+      // Apart from every first edit: its words are as they were.
+      const from = mapPos(back, e.from, 1);
+      const to = mapPos(back, e.to, -1);
+      if (to - from !== e.to - e.from || !clear({ from, to })) continue;
+      joined.push({ ...e, from, to });
+      continue;
+    }
+    const i = met[0];
+    const f = firsts[i];
+    const p = placed[i];
+    // The first edit's words, and the unchanged words beside them that
+    // the second edit reaches.
+    const from = f.from - Math.max(0, p.from - e.from);
+    const to = f.to + Math.max(0, e.to - p.to);
+    const from2 = Math.min(e.from, p.from);
+    const to2 = Math.max(e.to, p.to);
+    const original = markdown.slice(from, to);
+    const replacement =
+      md2.slice(from2, e.from) + e.replacement + md2.slice(e.to, to2);
+    if (!clear({ from, to }, i)) continue;
+    // The second reading undid the first: they disagree, neither stays.
+    if (original === replacement) {
+      dropped.add(i);
+      continue;
+    }
+    // A join must be as small as any edit; one that isn't is dropped and
+    // the first edit stays.
+    if (!fits(original, replacement)) continue;
+    taken.add(i);
+    joined.push({
+      ...e,
+      from,
+      to,
+      original,
+      replacement,
+      syntax: e.syntax || f.syntax,
+    });
+  }
+  const result = [
+    ...firsts.filter((_, i) => !taken.has(i) && !dropped.has(i)),
+    ...joined,
+  ].sort((x, y) => x.from - y.from);
+  return result;
 }

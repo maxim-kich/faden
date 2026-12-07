@@ -26,6 +26,7 @@ import {
 import {
   KEPT_VERSION,
   MOST_RESUMES,
+  type KeptForm,
   type KeptReady,
   type KeptRecord,
   type KeptRunning,
@@ -203,12 +204,15 @@ type Running = {
   pieces: number;
   /** From before a reload: kept and added to the answer. */
   before: Omit<ProofreadResult, "pieces">;
-  /** Pieces done, and what they found, before a reload and since. */
+  /** Pieces done, before a reload and since. */
   done: Set<number>;
-  edits: ProofreadEdit[];
-  failures: ProofreadResult["failures"];
-  answered: number;
+  /** What each piece done since came to: for a piece read twice, its
+   *  first reading until its second is in. */
+  answers: Map<number, PieceAnswer>;
   requests: number;
+  /** The most requests it may make: what it was allowed when it started,
+   *  never more after a reload. */
+  most: number;
   resumes: number;
   /** Whether its record is kept: unknown until the first write before a
    *  request answers; "unkept" when this device can't keep it at all. */
@@ -237,7 +241,7 @@ export function createProofreads({
   newId = uid,
   store,
   extra = () => null,
-  writtenFrom = () => undefined,
+  formOf = () => "stored",
   now = Date.now,
   keepWait = KEEP_WAIT_MS,
 }: {
@@ -248,9 +252,8 @@ export function createProofreads({
   store?: ProofreadStore;
   /** What the screen keeps with a ready proofread. */
   extra?: (jobId: string) => unknown;
-  /** The stored text's fingerprint, when `markdown` is the visual
-   *  editor's writing of a document stored in another form. */
-  writtenFrom?: (docId: string, markdown: string) => string | undefined;
+  /** Which text the document's proofreads follow now (KeptForm). */
+  formOf?: (docId: string) => KeptForm;
   now?: () => number;
   /** How long a write to `store` may take before it counts as failed. */
   keepWait?: number;
@@ -294,19 +297,29 @@ export function createProofreads({
         ...base,
         kind: "running",
         markdown: state.asked,
-        writtenFrom: writtenFrom(job.docId, state.asked),
+        form: formOf(job.docId),
         range: state.range ?? { from: 0, to: state.asked.length },
         pieces: state.pieces,
         done: [...state.done],
-        edits: state.edits,
-        failures: state.failures.map((f) => ({
+        edits: [
+          ...state.before.edits,
+          ...[...state.answers.values()].flatMap((a) => a.edits),
+        ],
+        failures: [
+          ...state.before.failures,
+          ...[...state.answers.values()].flatMap((a) => a.failures),
+        ].map((f) => ({
           from: f.from,
           to: f.to,
           kind: f.error.kind,
           message: f.error.message,
         })),
-        answered: state.answered,
+        answered: [...state.answers.values()].reduce(
+          (n, a) => n + a.answered,
+          state.before.answered,
+        ),
         requests: state.requests,
+        most: state.most,
         resumes: state.resumes,
         ...(state.provider ? { provider: state.provider } : {}),
       } satisfies KeptRunning;
@@ -315,7 +328,7 @@ export function createProofreads({
       ...base,
       kind: "ready",
       markdown: doc.markdown,
-      writtenFrom: writtenFrom(job.docId, doc.markdown),
+      form: formOf(job.docId),
       range: job.range,
       suggestions: [...doc.suggestions.values()]
         .filter((s) => s.jobId === job.id)
@@ -447,18 +460,18 @@ export function createProofreads({
       piecesDone: 0,
     };
     doc.jobs.set(job.id, job);
+    const pieceCount = piecesOf(markdown, range).length;
     const state: Running = {
       controller: new AbortController(),
       asked: markdown,
       log: [],
       range,
-      pieces: store ? piecesOf(markdown, range).length : 0,
+      pieces: pieceCount,
       before: { edits: [], failures: [], answered: 0 },
       done: new Set(),
-      edits: [],
-      failures: [],
-      answered: 0,
+      answers: new Map(),
       requests: 0,
+      most: maxRequests(pieceCount),
       resumes: 0,
       kept: "unknown",
       writes: [],
@@ -480,6 +493,7 @@ export function createProofreads({
       signal: state.controller.signal,
       skip: state.done,
       made: state.requests,
+      most: state.most,
       onPiece: (done, of) => {
         if (running.get(job.id) !== state) return;
         update(job, { piecesDone: done, pieces: of });
@@ -487,9 +501,9 @@ export function createProofreads({
       },
       onAnswer: (piece: number, answer: PieceAnswer) => {
         state.done.add(piece);
-        state.edits.push(...answer.edits);
-        state.failures.push(...answer.failures);
-        state.answered += answer.answered;
+        // A piece read twice reports again after its second reading: what
+        // both came to stands in place of the first reading.
+        state.answers.set(piece, answer);
       },
       // The count is kept before each request is sent, so reloading
       // again and again can't make more than one proofread's worth.
@@ -881,10 +895,11 @@ export function createProofreads({
       ...(record.provider ? { provider: record.provider } : {}),
       before: { edits, failures, answered: record.answered },
       done: new Set(record.done),
-      edits: [...edits],
-      failures: [...failures],
-      answered: record.answered,
+      answers: new Map(),
       requests: record.requests,
+      // As allowed when it started, never more: a record kept before a
+      // piece was read twice says 6 a piece (readKept).
+      most: Math.min(record.most, maxRequests(pieces.length)),
       resumes: record.resumes,
       kept: "kept",
       writes: [],
@@ -914,7 +929,8 @@ export function createProofreads({
             : !env.resume ||
                 !store ||
                 record.resumes >= MOST_RESUMES ||
-                record.requests >= maxRequests(pieces.length)
+                record.requests >=
+                  Math.min(record.most, maxRequests(pieces.length))
               ? new AiError("other", STOPPED_TEXT)
               : null;
     const end = (error: AiError | null) =>
