@@ -383,9 +383,10 @@ function bringBack(record: KeptRecord, owned: "held" | "none") {
  * proofreads follow a change of view by (`follow`): a record comes back
  * onto the text in the form it was made in (the editor's writing, or the
  * stored text), carried over any change since with the engine's own
- * checks. In the other form it comes back only onto the same text; a
- * file from elsewhere shown in the other form drops it, as a change of
- * view would end it.
+ * checks. In the other form it comes back only onto the same text (up to
+ * the line breaks and spaces at its very end, `sameText`); a file from
+ * elsewhere shown in the other form drops it, as a change of view would
+ * end it.
  */
 function bringWaiting() {
   for (const w of [...waitingKept]) {
@@ -401,7 +402,7 @@ function bringWaiting() {
       restoreNotice(record, now.text);
       continue;
     }
-    if (record.form !== now.form && record.markdown !== now.text) {
+    if (record.form !== now.form && !sameText(record.markdown, now.text)) {
       void discardKept([record.id]);
       continue;
     }

@@ -3287,11 +3287,11 @@ test("a file in another form, unchanged, gets its suggestions back after a reloa
     .poll(async () =>
       (await kept(page)).map((r) => [
         r.suggestions?.length,
-        typeof r.writtenFrom,
+        r.form,
         r.markdown === stored,
       ]),
     )
-    .toEqual([[3, "string", false]]);
+    .toEqual([[3, "editor", false]]);
 
   await page.reload();
   await expect(
