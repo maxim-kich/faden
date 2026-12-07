@@ -13,6 +13,9 @@ const SLIPS: Record<string, string> = {
   ошибкка: "ошибка",
   карова: "корова",
   сабака: "собака",
+  CEO: "the CEO",
+  small: "a small",
+  Idea: "idea",
 };
 
 /** Formatting slips the model finds as they are written, and fixes. */
@@ -765,6 +768,60 @@ for (const edits of ["approve", "auto"])
     await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
   });
 
+/** The owner's writing as they typed it: lines joined with Shift+Enter
+ *  after a space or two, empty paragraphs, and a quote between them. */
+async function typeOwnersText(page: Page) {
+  await editor(page).click();
+  await page.keyboard.type(
+    "I build JEV-judge to find out if my boss is toxic  ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("A message from CEO of it.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    '"Please! I want to be clear! No initiatives from you"',
+  );
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Quote" }).click();
+  await page.keyboard.press("Enter");
+  await page.keyboard.type(
+    "For the context: I did small personal presentation. ",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type(
+    " Everyone presents hobbies, job unrelated Idea, etc.",
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("Am I right?");
+  await expect(editor(page).locator("blockquote")).toHaveCount(1);
+}
+
+for (const edits of ["approve", "auto"])
+  test(`the owner's writing, with spaces at its line breaks and a quote, takes every fix (${edits})`, async ({
+    page,
+  }) => {
+    // Typing it takes a while.
+    test.slow();
+    await fakeModel(page);
+    await start(page, { edits });
+    await typeOwnersText(page);
+    await pageButton(page).click();
+    if (edits === "approve") {
+      await expect(card(page)).toContainText("Suggestion 1 of 3");
+      // Every one is drawn in the text, and none is said to be impossible.
+      await expect(card(page)).not.toContainText("can’t be made");
+      await expect(card(page)).not.toContainText("source view only");
+      await expect(coming(page)).toHaveCount(3);
+      await card(page).getByRole("button", { name: "Accept all" }).click();
+      await expect(item(page)).toHaveText("3 accepted.Undo");
+    } else await expect(item(page)).toHaveText("3 edits made.Undo");
+    await expect(editor(page)).toContainText("from the CEO of");
+    await expect(editor(page)).toContainText("I did a small personal");
+    await expect(editor(page)).toContainText("job unrelated idea,");
+  });
 // The review in Approve mode: the diff in the text, the popover at a
 // suggestion and the card beside the text.
 const card = (page: Page) => page.locator(".proofread-review");
@@ -1804,4 +1861,31 @@ test("when several can't be made here, it is said once, and the source view open
     .click();
   await expect(source).toContainText("The the day.");
   await expect(card(page)).toContainText("of 3");
+});
+
+test("in the owner's writing, hover and click work on a line in the middle of a paragraph", async ({
+  page,
+}) => {
+  test.slow();
+  await fakeModel(page);
+  await start(page);
+  await typeOwnersText(page);
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  // "Idea" is on the middle line of a paragraph of three lines.
+  const items = card(page).locator("li");
+  const middle = items.filter({ hasText: "Idea" });
+  const id = await middle.getAttribute("data-id");
+  const mark = page.locator(`.tiptap .proofread-del[data-suggestion="${id}"]`);
+  await expect(mark).toHaveText("Idea");
+  const b = (await middle.boundingBox())!;
+  await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  await expect(mark).toHaveClass(/pointed/);
+  await middle.locator(".proofread-review-change").click();
+  await expect(mark).toHaveClass(/current/);
+  await expect(mark).toBeInViewport();
+  await mark.hover();
+  await popover(page).getByRole("button", { name: "Accept" }).click();
+  await expect(editor(page)).toContainText("job unrelated idea,");
+  await expect(card(page)).toContainText("of 2");
 });
