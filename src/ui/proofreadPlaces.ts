@@ -182,6 +182,14 @@ function plan(
     editor.schema
       .nodeFromJSON(strip(a.toJSON()))
       .eq(editor.schema.nodeFromJSON(strip(b.toJSON())));
+  const hasComment = (node: PMNode) => {
+    let found = false;
+    node.descendants((child) => {
+      if (child.marks.some((m) => m.type.name === "comment")) found = true;
+      return !found;
+    });
+    return found;
+  };
   // An empty paragraph (Enter pressed twice) is in the editor, not in the
   // Markdown.
   const blank = (node: PMNode) =>
@@ -208,7 +216,9 @@ function plan(
       let to = from;
       for (let i = 0; i < old.length; i++) {
         const shown = doc.child(first + i);
-        if (!same(shown, old[i])) return null;
+        // Read anew, the block would lose its comments' marks, and the
+        // comments their place: such a change is left out.
+        if (hasComment(shown) || !same(shown, old[i])) return null;
         to += shown.nodeSize;
       }
       // Every change in the block, plain ones too, goes in its new text.
