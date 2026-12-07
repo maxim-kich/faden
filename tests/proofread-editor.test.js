@@ -322,7 +322,7 @@ test("a paragraph with spaces at its start or end, as typing or pasting leaves, 
   // A space typed before Enter, and spaces pasted in front: the editor keeps
   // them, while the Markdown's reading of the paragraph leaves them out.
   const editor = open(
-    "Я очень хочу приехать но.\n\nВторой абзац, тут ошибкка.",
+    "I really want to come but.\n\nThe second paragraph, a mistakke here.",
     (json) => {
       json.content[0].content[0].text += "  ";
       json.content[1].content[0].text = "  " + json.content[1].content[0].text;
@@ -330,17 +330,14 @@ test("a paragraph with spaces at its start or end, as typing or pasting leaves, 
     },
   );
   const md = markdownOf(editor);
-  const changes = [
-    at(md, "приехать", "приехать,"),
-    at(md, "ошибкка", "ошибка"),
-  ];
+  const changes = [at(md, "come", "come,"), at(md, "mistakke", "mistake")];
   assert.deepEqual(placeableInEditor(editor, md, changes), [true, true]);
   assert.ok(applyWithUndo(editor, md, changes));
   const texts = [];
   editor.state.doc.forEach((node) => texts.push(node.textContent));
   assert.deepEqual(texts.slice(0, 2), [
-    "Я очень хочу приехать, но.  ",
-    "  Второй абзац, тут ошибка.",
+    "I really want to come, but.  ",
+    "  The second paragraph, a mistake here.",
   ]);
 });
 
@@ -418,35 +415,35 @@ test("in a paragraph the editor shows a little differently, plain fixes are plac
   // Pasted as a paragraph, written to Markdown as "1984. …", which the
   // Markdown reads as a numbered list item: the texts don't line up.
   const editor = open(
-    "Первый абзац с ошибкка.\n\nx\n\nПоследний, тут сабака.",
+    "The first paragraph with a mistakke.\n\nx\n\nThe last one, with a dgo.",
     (json) => {
       json.content[1] = {
         type: "paragraph",
-        content: [{ type: "text", text: "1984. Год, когда карова ушла." }],
+        content: [{ type: "text", text: "1984. The year the cwo went away." }],
       };
       return json;
     },
   );
   const md = markdownOf(editor);
-  assert.match(md, /^1984\. Год/m);
+  assert.match(md, /^1984\. The year/m);
   const changes = [
-    at(md, "ошибкка", "ошибка"),
-    at(md, "карова", "корова"),
-    at(md, "сабака", "собака"),
+    at(md, "mistakke", "mistake"),
+    at(md, "cwo", "cow"),
+    at(md, "dgo", "dog"),
   ];
   assert.deepEqual(placeableInEditor(editor, md, changes), [true, true, true]);
   // It is drawn there too.
   const map = editorMap(editor, md);
   const from = map.pos(changes[1].from, 1);
   const to = map.pos(changes[1].to, -1);
-  assert.equal(editor.state.doc.textBetween(from, to), "карова");
+  assert.equal(editor.state.doc.textBetween(from, to), "cwo");
   assert.ok(applyWithUndo(editor, md, changes));
   const texts = [];
   editor.state.doc.forEach((node) => texts.push(node.textContent));
   assert.deepEqual(texts.slice(0, 3), [
-    "Первый абзац с ошибка.",
-    "1984. Год, когда корова ушла.",
-    "Последний, тут собака.",
+    "The first paragraph with a mistake.",
+    "1984. The year the cow went away.",
+    "The last one, with a dog.",
   ]);
 });
 
@@ -456,35 +453,35 @@ test("in a text that doesn't line up, paragraphs whose words read alike take the
     type: "paragraph",
     content: [{ type: "text", text }],
   });
-  // Two pasted paragraphs that both read "Карова ушла.": the words occur
+  // Two pasted paragraphs that both read "Cwo went away.": the words occur
   // twice on each side, so each fix goes to its own occurrence.
-  let editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
-    json.content[1] = para("1984. Карова ушла.");
-    json.content[2] = para("1985. Карова ушла.");
+  let editor = open("One dgo.\n\nx\n\ny\n\nThree dgo.", (json) => {
+    json.content[1] = para("1984. Cwo went away.");
+    json.content[2] = para("1985. Cwo went away.");
     return json;
   });
   let md = markdownOf(editor);
-  const second = at(md, "Карова", "Корова", 1);
+  const second = at(md, "Cwo", "Cow", 1);
   assert.deepEqual(placeableInEditor(editor, md, [second]), [true]);
   assert.ok(applyWithUndo(editor, md, [second]));
   assert.deepEqual(textsOf(editor).slice(1, 3), [
-    "1984. Карова ушла.",
-    "1985. Корова ушла.",
+    "1984. Cwo went away.",
+    "1985. Cow went away.",
   ]);
 
   // On the editor's own writing of it, every fix is placed, each in its
   // own paragraph: the paragraph that merely holds the same words too.
-  editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
-    json.content[1] = para("1984. Карова ушла.");
-    json.content[2] = para("А потом: Карова ушла.");
+  editor = open("One dgo.\n\nx\n\ny\n\nThree dgo.", (json) => {
+    json.content[1] = para("1984. Cwo went away.");
+    json.content[2] = para("And then: Cwo went away.");
     return json;
   });
   md = markdownOf(editor);
   const changes = [
-    at(md, "сабака", "собака"),
-    at(md, "Карова", "Корова"),
-    at(md, "Карова", "Корова", 1),
-    at(md, "сабака", "собака", 1),
+    at(md, "dgo", "dog"),
+    at(md, "Cwo", "Cow"),
+    at(md, "Cwo", "Cow", 1),
+    at(md, "dgo", "dog", 1),
   ];
   assert.deepEqual(placeableInEditor(editor, md, changes), [
     true,
