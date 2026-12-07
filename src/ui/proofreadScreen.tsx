@@ -562,7 +562,8 @@ export function refusal(
   range: TextRange | null,
   online: boolean,
 ): string | null {
-  if (!online) return REFUSAL_TEXT.offline;
+  // A model on this computer needs no internet connection.
+  if (!online && !aiInUse().local) return REFUSAL_TEXT.offline;
   const jobs = proofreads.jobs(docId);
   if (!jobs.length) return null;
   const asked = range && wholeWords(markdown, range);
@@ -660,10 +661,11 @@ export function startProofread({
   begin(doc.id, doc.markdown, range);
 }
 
-/** Who receives the text: the service in use in Settings → AI. */
-export const receiver = () => aiInUse().name;
-/** Whether that service is a server on this computer. */
-export const local = () => aiInUse().local;
+/** The formatting bar's button's title: who receives the text, the
+ *  service in use in Settings → AI. Before this is loaded (the first hover
+ *  loads it), the button says less. */
+export const wholeTitle = () =>
+  `Proofread the whole page with AI: sends it to ${aiInUse().name}`;
 
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);

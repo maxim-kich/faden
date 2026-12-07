@@ -7,7 +7,6 @@ import {
   LOAD_FAILED,
   OFFLINE,
   loadFailed,
-  PROVIDER,
   prefetchProofreading as prefetch,
   startProofreading as start,
   useOnline,
@@ -28,17 +27,20 @@ export function ProofreadTool({
   markdown: string;
 }) {
   const screen = useProofreading();
-  // A model on this computer needs no internet connection.
-  const online = useOnline() || !!screen?.local();
-  const reason = !online
-    ? OFFLINE
-    : (screen?.refusal(docId, markdown, null, online) ?? null);
+  const online = useOnline();
+  // Once loaded, the screen knows when no connection is needed: for a
+  // model on this computer.
+  const reason = screen
+    ? screen.refusal(docId, markdown, null, online)
+    : online
+      ? null
+      : OFFLINE;
   // A failed load leaves the button working: a click tries again.
   const title =
     reason ??
     (!screen && loadFailed()
       ? LOAD_FAILED
-      : `Proofread the whole page with AI: sends it to ${screen?.receiver() ?? PROVIDER}`);
+      : (screen?.wholeTitle() ?? "Proofread the whole page with AI"));
   return (
     <Tool
       title={title}

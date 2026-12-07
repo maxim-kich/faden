@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { SpellCheck } from "lucide-react";
 import { roomForBar } from "../phoneBars";
 import { cn } from "@/lib/utils";
-import { aiInUse } from "../platform/aiSettings";
+import { aiInUse } from "../platform/ai";
 import {
   OFFLINE,
   prefetchProofreading as prefetch,

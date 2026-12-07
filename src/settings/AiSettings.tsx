@@ -6,6 +6,8 @@
 // draft. Each service keeps its own key and model, so switching back and
 // forth loses neither. The longer explanations are in docs/user/ai.md.
 import {
+  lazy,
+  Suspense,
   useEffect,
   useId,
   useRef,
@@ -35,21 +37,11 @@ import {
 } from "../platform/ai";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
 import { cn } from "@/lib/utils";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
+
+// With its search list, on demand: see ModelPicker.tsx.
+const ModelPicker = lazy(() => import("./ModelPicker"));
 
 /** The user guide's page, for all that isn't said here. */
 export const AI_GUIDE =
@@ -67,16 +59,6 @@ const SERVICES: { value: AiService; label: string; detail: string }[] = [
 const EDITS: { value: AiEdits; label: string; help: string }[] = [
   { value: "approve", label: "Approve", help: "You accept each edit." },
   { value: "auto", label: "Auto", help: "Edits are made at once." },
-];
-
-/** Small, fast and cheap OpenRouter models that follow a reply's shape:
- *  first in the list, when OpenRouter still offers them. */
-const RECOMMENDED = [
-  DEFAULT_AI_MODEL,
-  "openai/gpt-5.4-mini",
-  "google/gemini-3.1-flash-lite",
-  "mistralai/mistral-small-2603",
-  "openai/gpt-5.4-nano",
 ];
 
 type Connect =
@@ -372,23 +354,38 @@ export function AiSettingsSection() {
           htmlFor={`${id}-model`}
           stack
           control={
-            <ModelPicker
-              key={`${service}\n${service === "custom" ? connection.address : ""}`}
-              id={`${id}-model`}
-              service={service}
-              value={
-                service === "openrouter" ? settings.model : connection.model
+            <Suspense
+              fallback={
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled
+                  className="w-full justify-start font-mono font-normal"
+                >
+                  {(service === "openrouter"
+                    ? settings.model
+                    : connection.model) || "Choose a model"}
+                </Button>
               }
-              // Another service's list only once its address reads.
-              canList={service === "openrouter" || where.ok}
-              onChange={(model) =>
-                saving(() =>
-                  service === "openrouter"
-                    ? saveAiSettings({ model })
-                    : saveAiConnection({ model }),
-                )
-              }
-            />
+            >
+              <ModelPicker
+                key={`${service}\n${service === "custom" ? connection.address : ""}`}
+                id={`${id}-model`}
+                service={service}
+                value={
+                  service === "openrouter" ? settings.model : connection.model
+                }
+                // Another service's list only once its address reads.
+                canList={service === "openrouter" || where.ok}
+                onChange={(model) =>
+                  saving(() =>
+                    service === "openrouter"
+                      ? saveAiSettings({ model })
+                      : saveAiConnection({ model }),
+                  )
+                }
+              />
+            </Suspense>
           }
         />
 
@@ -535,169 +532,5 @@ function KeyField({
         {shown ? <EyeOff /> : <Eye />}
       </Button>
     </div>
-  );
-}
-
-type List =
-  | { state: "idle" }
-  | { state: "loading" }
-  | { state: "ok"; models: AiModel[] }
-  | { state: "failed"; message: string };
-
-/** The model: a button that opens the service's list, searchable, with a
- *  few recommended ones first for OpenRouter. A name that isn't in the
- *  list, or any name when the list can't be had, can be typed and used. */
-function ModelPicker({
-  id,
-  service,
-  value,
-  canList,
-  onChange,
-}: {
-  id: string;
-  service: AiService;
-  value: string;
-  canList: boolean;
-  onChange(model: string): void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const [list, setList] = useState<List>({ state: "idle" });
-  const asking = useRef(0);
-  const load = () => {
-    if (!canList) return;
-    const ask = ++asking.current;
-    setList({ state: "loading" });
-    aiModels(service).then(
-      (models) => ask === asking.current && setList({ state: "ok", models }),
-      (e: unknown) =>
-        ask === asking.current &&
-        setList({ state: "failed", message: messageOf(e, "The service") }),
-    );
-  };
-  useEffect(() => {
-    if (open && (list.state === "idle" || list.state === "failed")) load();
-  }, [open]);
-  useEffect(() => () => void asking.current++, []);
-
-  const models = list.state === "ok" ? list.models : [];
-  const named = new Map(models.map((m) => [m.id, m]));
-  const recommended =
-    service === "openrouter"
-      ? RECOMMENDED.flatMap((m) => named.get(m) ?? [])
-      : [];
-  const rest = models.filter((m) => !recommended.includes(m));
-  const typed = query.trim();
-  const choose = (model: string) => {
-    onChange(model);
-    setOpen(false);
-    setQuery("");
-  };
-  const row = (m: AiModel): ReactNode => (
-    <CommandItem
-      key={m.id}
-      value={m.id}
-      keywords={m.name ? [m.name] : []}
-      onSelect={() => choose(m.id)}
-    >
-      <Check className={cn(m.id === value ? "opacity-100" : "opacity-0")} />
-      <span className="grid min-w-0">
-        <span className="truncate">{m.name ?? m.id}</span>
-        {m.name && (
-          <span className="truncate font-mono text-xs text-muted-foreground">
-            {m.id}
-          </span>
-        )}
-      </span>
-    </CommandItem>
-  );
-
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-expanded={open}
-          className="w-full justify-between font-mono font-normal"
-        >
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {value || "Choose a model"}
-          </span>
-          <ChevronsUpDown className="opacity-50" />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        className="w-80 max-w-[calc(100vw-1rem)] p-0"
-      >
-        <Command>
-          <CommandInput
-            aria-label="Search or type a model"
-            placeholder="Search or type a model…"
-            value={query}
-            onValueChange={setQuery}
-          />
-          <CommandList>
-            {list.state === "loading" && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                Loading models…
-              </p>
-            )}
-            {list.state === "failed" && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                The list couldn’t be loaded: {list.message} Type the model’s
-                name instead.
-              </p>
-            )}
-            {!canList && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                Enter the address first, or type the model’s name.
-              </p>
-            )}
-            {list.state === "ok" && !typed && models.length === 0 && (
-              <p className="px-3 py-2 text-xs text-muted-foreground">
-                The service lists no models. Type the model’s name.
-              </p>
-            )}
-            {list.state === "ok" && models.length > 0 && (
-              <CommandEmpty>No model found.</CommandEmpty>
-            )}
-            {recommended.length > 0 && (
-              <CommandGroup heading="Recommended">
-                {recommended.map(row)}
-              </CommandGroup>
-            )}
-            {rest.length > 0 && (
-              <CommandGroup
-                heading={recommended.length ? "All models" : undefined}
-              >
-                {rest.map(row)}
-              </CommandGroup>
-            )}
-            {/* Last, so Enter picks a model found first. */}
-            {typed && !named.has(typed) && (
-              <CommandGroup forceMount>
-                <CommandItem
-                  forceMount
-                  value={`use:${typed}`}
-                  onSelect={() => choose(typed)}
-                >
-                  Use “{typed}”
-                </CommandItem>
-              </CommandGroup>
-            )}
-          </CommandList>
-        </Command>
-      </PopoverContent>
-    </Popover>
   );
 }

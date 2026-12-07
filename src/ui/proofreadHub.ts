@@ -9,9 +9,6 @@ import type { WritingDoc } from "../types";
 
 type Screen = typeof import("./proofreadScreen");
 
-/** Who receives the text, until the screen, which knows the service set up
- *  in Settings → AI (src/platform/ai.ts), is loaded: on the first hover. */
-export const PROVIDER = "your AI service";
 /** The engine's words (REFUSAL_TEXT.offline), for before it is loaded. */
 export const OFFLINE = "Proofreading needs an internet connection.";
 
