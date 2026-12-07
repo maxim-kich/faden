@@ -1676,3 +1676,36 @@ test("going up a long list keeps the current item in view, also when pointing at
     )
     .toBe(true);
 });
+
+test("in a document that doesn't line up, a suggestion in a repeated paragraph is said to be impossible here, and Accept all says what it left out", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // A stray `*` that the editor shows as a character: the document no
+  // longer lines up, and the two paragraphs below read the same.
+  await writeMarkdown(
+    page,
+    "Our plan*s are set.\n\nThe teh day.\n\nThe teh day.\n",
+  );
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  const items = card(page).locator("li");
+  const cant =
+    "Can’t be made in the visual editor here; you can accept it in the Markdown source view.";
+  // The two repeated paragraphs: not drawn, and said so.
+  for (const n of [1, 2]) {
+    await expect(items.nth(n)).toContainText("teh");
+    await expect(items.nth(n)).toContainText(cant);
+    const id = await items.nth(n).getAttribute("data-id");
+    await expect(page.locator(`.tiptap [data-suggestion="${id}"]`)).toHaveCount(
+      0,
+    );
+  }
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  // Whatever Accept all makes, the line counts the two it couldn't.
+  await expect(item(page)).toContainText(
+    "2 suggestions couldn’t be placed exactly in your text",
+  );
+  await expect(written(page)).resolves.toContain("The teh day.The teh day.");
+});
