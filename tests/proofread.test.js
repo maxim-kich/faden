@@ -2432,7 +2432,8 @@ test("accented letters: placed in one form, between whole characters, in the tex
   assert.equal(NFC(two.after), NFC("First café déjà. Second cafés déjà."));
   // A match that would end inside a letter with its marks is dropped: the
   // dot below never moves to another letter.
-  const marked = "First caf" + "ẹ́" + ".";
+  // The reported case: "e" with its acute, then a dot below, as typed.
+  const marked = "First caf" + "e\u0301\u0323" + ".";
   assert.deepEqual(read(marked, [["café", "cafés", "First café"]]).kept, []);
   assert.deepEqual(read(marked, [["cafe", "cafes", "First cafe"]]).kept, []);
   // All composed, and all decomposed: the fix is made in the text's form.
@@ -2452,4 +2453,51 @@ test("accented letters: placed in one form, between whole characters, in the tex
     [NFC("schöon"), NFC("schön"), NFC("Grüße schöon und")],
   ]);
   assert.equal(k.after, "Grüße " + NFD("schön") + " und " + NFC("Füße") + ".");
+});
+
+test("an emoji with its skin tone is one character, with or without the segmenter", async () => {
+  const md = "Nice\u{1F44D}\u{1F3FD} day.";
+  const read = (Pm) =>
+    Pm.readEdits(
+      {
+        edits: [
+          edit(1, "\u{1F44D}", "\u{1F44E}", { context: "Nice\u{1F44D}" }),
+        ],
+      },
+      md,
+      Pm.proofreadBlocks(md),
+      [],
+    );
+  assert.deepEqual(read(P), []);
+  assert.equal(P.wholeCharacters(md, 4, 8), true);
+  assert.equal(P.wholeCharacters(md, 4, 6), false);
+  // Without Intl.Segmenter, in a process of its own.
+  const { spawnSync } = await import("node:child_process");
+  const code = `
+    delete Intl.Segmenter;
+    const { loadTs } = await import(${JSON.stringify(new URL("./load-ts.js", import.meta.url).href)});
+    const P = await loadTs("core/proofread.ts");
+    const md = "Nice\\u{1F44D}\\u{1F3FD} day.";
+    const block = P.proofreadBlocks(md);
+    const one = (o, r, c) => P.readEdits({ edits: [{ block: 1, original: o, replacement: r, context: c, kind: "typo", reason: "x" }] }, md, block, []).length;
+    const hangul = "\\u1100\\u1161\\u11A8 x";
+    console.log(JSON.stringify({
+      emoji: one("\\u{1F44D}", "\\u{1F44E}", "Nice\\u{1F44D}"),
+      word: one("Nice", "Nicer", "Nice"),
+      hangulSplit: P.wholeCharacters(hangul, 0, 1),
+      hangulWhole: P.wholeCharacters(hangul, 0, 3),
+      joiner: P.wholeCharacters("a\\u200Db", 0, 2),
+    }));
+  `;
+  const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(run.stdout), {
+    emoji: 0,
+    word: 1,
+    hangulSplit: false,
+    hangulWhole: true,
+    joiner: false,
+  });
 });

@@ -428,6 +428,7 @@ export function readEdits(
   const items = (data as { edits?: unknown } | null)?.edits;
   if (!Array.isArray(items)) return [];
   // First each item as the model gave it, placed in the text.
+  const spaces = new Map<ProofreadBlock, ReturnType<typeof composedWithMap>>();
   const placed: (ProofreadEdit & { block: ProofreadBlock; at: number })[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
@@ -445,23 +446,36 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    // Placed in one space: the paragraph, the original and the context
+    // Placed in one space. Plain text that is already composed is matched
+    // as it is. Otherwise the paragraph, the original and the context are
     // all composed (an accented letter can be one character or a letter
     // and a mark, and the model may answer in the other form), with a way
-    // back to the writer's own characters. A match must begin and end
-    // between whole characters (a letter with its marks), or it is
-    // dropped.
-    const space = composedWithMap(where.text);
-    const found = locate(
-      space.text,
-      original.normalize("NFC"),
-      context.normalize("NFC"),
-    );
-    if (found < 0) continue;
-    const end = found + original.normalize("NFC").length;
-    const from0 = space.back.get(found);
-    const to0 = space.back.get(end);
-    if (from0 === undefined || to0 === undefined) continue;
+    // back to the writer's characters, built once per paragraph.
+    const nfc = (t: string) => t === t.normalize("NFC");
+    let from0: number | undefined;
+    let to0: number | undefined;
+    if (nfc(where.text) && nfc(original) && nfc(context)) {
+      const found = locate(where.text, original, context);
+      if (found < 0) continue;
+      from0 = found;
+      to0 = found + original.length;
+    } else {
+      let space = spaces.get(where);
+      if (!space) spaces.set(where, (space = composedWithMap(where.text)));
+      const o = original.normalize("NFC");
+      const found = locate(space.text, o, context.normalize("NFC"));
+      if (found < 0) continue;
+      from0 = space.back.get(found);
+      to0 = space.back.get(found + o.length);
+    }
+    // A match must begin and end between whole characters (a letter with
+    // its marks, an emoji with its skin tone), or it is dropped.
+    if (
+      from0 === undefined ||
+      to0 === undefined ||
+      !wholeCharacters(where.text, from0, to0)
+    )
+      continue;
     const at = from0;
     const was = where.text.slice(from0, to0);
     // The fix in the form of the words it replaces: decomposed only when
@@ -551,6 +565,36 @@ const graphemes = (text: string): string[] =>
   GRAPHEMES
     ? Array.from(GRAPHEMES.segment(text), (s) => s.segment)
     : (text.match(/\P{M}\p{M}*|\p{M}+/gsu) ?? []);
+
+// What can't begin a character: a mark, a variation selector, a joiner,
+// a skin tone, a Hangul vowel or final.
+const NOT_A_START =
+  /^(?:\p{M}|[\uFE0E\uFE0F\u200D\u1160-\u11FF]|\p{Emoji_Modifier})/u;
+
+/**
+ * Whether `from` and `to` both fall between whole characters of `text`.
+ * With Intl.Segmenter, by its own boundaries around each place; without
+ * it, by what follows each place, which may refuse a little too much.
+ */
+export function wholeCharacters(text: string, from: number, to: number) {
+  const between = (at: number) => {
+    if (at <= 0 || at >= text.length) return true;
+    // Never between the two halves of one character.
+    const code = text.charCodeAt(at);
+    if (code >= 0xdc00 && code <= 0xdfff) return false;
+    if (text[at - 1] === "\u200D") return false;
+    if (!GRAPHEMES) return !NOT_A_START.test(text.slice(at, at + 2));
+    const start = Math.max(0, at - 32);
+    let edge = start;
+    for (const g of GRAPHEMES.segment(text.slice(start, at + 32))) {
+      if (edge === at) return true;
+      if (edge > at) return false;
+      edge += g.segment.length;
+    }
+    return edge === at;
+  };
+  return between(from) && between(to);
+}
 
 /**
  * `text` composed (NFC), whole character by whole character, and for each
