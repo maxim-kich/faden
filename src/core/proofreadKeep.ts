@@ -95,6 +95,20 @@ export type KeptNotice = Omit<Base, "markdown"> & {
 
 export type KeptRecord = KeptReady | KeptRunning | KeptNotice;
 
+/** Where a text ends before the line breaks and spaces at its very end,
+ *  which one form of a file writes and the other doesn't. */
+export const keptTextEnd = (text: string) =>
+  text.replace(/[ \t\r\n]+$/, "").length;
+
+/** Whether a kept record's text is the text now: the same up to the line
+ *  breaks and spaces at the very end, so every place before those is
+ *  where it was. The same test as for a change of view
+ *  (proofreadScreen.tsx, sameText). */
+export const sameKeptText = (kept: string, now: string) =>
+  kept === now ||
+  (keptTextEnd(kept) === keptTextEnd(now) &&
+    kept.startsWith(now.slice(0, keptTextEnd(now))));
+
 const isObject = (x: unknown): x is Record<string, unknown> =>
   !!x && typeof x === "object" && !Array.isArray(x);
 const isCount = (x: unknown): x is number =>
@@ -127,7 +141,9 @@ const isEdit = (
  * record is discarded, never shown.
  */
 export function readKept(raw: unknown, now: number): KeptRecord | null {
-  if (!isObject(raw) || raw.v !== KEPT_VERSION) return null;
+  // The format before records said their form was never released.
+  if (!isObject(raw) || raw.v !== KEPT_VERSION || "writtenFrom" in raw)
+    return null;
   const { id, docId, savedAt, markdown, whole, range } = raw;
   if (
     typeof id !== "string" ||

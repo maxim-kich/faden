@@ -164,16 +164,15 @@ Reloading the page, or closing Faden and opening it again, keeps your
 proofreads:
 
 - **Waiting suggestions** come back in the text and the card, in every
-  file that had them, and the card's tally goes on where it was. Faden
-  checks each one against your text as it is now: a suggestion whose
-  words changed meanwhile (in another tab, on another device, by a
-  restore from History or, in the desktop app, in the file itself) goes
-  away and is counted as gone because the text changed. It is never
-  shown or made.
-- **A proofread in progress** goes on. The parts already answered aren't
-  sent again; the rest are, once each. It goes on only if your key is
-  still in Settings → AI, you are online, and the text of the parts left
-  is as it was. Otherwise it ends with what it found, and the note says
+  file that had them, and the card's tally goes on where it was, but only
+  where the file's text is exactly as it was when they were kept (spaces
+  and line breaks at its very end aside). If the text changed at all
+  meanwhile (in another tab, on another device, by a restore from History
+  or, in the desktop app, in the file itself), they don't come back.
+- **A proofread in progress** goes on, on the same condition. The parts
+  already answered aren't sent again; the rest are sent as in any
+  proofread. It goes on only if your key is still in Settings → AI and
+  you are online. Otherwise it ends with what it found, and the note says
   which parts weren't proofread and why. A proofread you cancelled stays
   cancelled. However often the page reloads, a proofread never makes
   more requests than it could have made in one go.
@@ -224,10 +223,12 @@ export stay as you wrote them until you accept.
   of a suggestion's place in the visual editor (a stray `*` makes the
   paragraph read differently, say), it isn't drawn in the text and its
   dot in the card is hollow. The foot says how many can only be made in
-  the Markdown source, with **Open** to go there; the review stays open,
-  and every suggestion can be made there. When none can be made here, the
-  foot offers **Open in Markdown source** and **Reject all** only. **Why?**
-  shows what Faden found, in text you can copy; it stays on your device.
+  the Markdown source, with **Open** to go there; the review stays open
+  (unless the file isn't in Faden's own form yet: then switching views
+  ends it), and every suggestion can be made there. When none can be
+  made here, the foot offers **Open in Markdown source** and **Reject
+  all** only. **Why?** shows what Faden found, in text you can copy; it
+  stays on your device.
 - **Spaces**: a suggestion that only changes spaces shows a sign for each
   space, and says "Only spaces change."
 - **Accept** makes that one edit. One Undo in the editor takes it back; the

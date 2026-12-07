@@ -135,47 +135,75 @@ test("waiting suggestions are kept, and come back as they were after a reload", 
   assert.equal(store.map.size, 0);
 });
 
-test("text changed while closed drops exactly the suggestions whose words changed", async () => {
-  // Far enough apart that each change is one of its own.
-  const pad = " Some more words to keep the paragraphs well apart.";
-  const md = `One teh cat.${pad}\n\nTwo teh dogs.${pad}\n\nThree teh birds.${pad}`;
+test("a kept proofread comes back only onto the very text it was kept for", async () => {
+  const md = "One teh cat.\n\nTwo teh dogs.\n\nThree teh birds.";
+  // Any change elsewhere, however small or far away: nothing comes back,
+  // and nothing of it stays kept.
+  for (const now of [
+    md.replace("Two teh", "Two the"),
+    `New line.\n\n${md}`,
+    md.replace("birds", "bird"),
+  ]) {
+    const { store, job } = await readyProofread(md);
+    const after = engine(store);
+    await after.proofreads.restore(
+      K.readKept(store.map.get(job.id), Date.now()),
+      now,
+      env(fakeProvider(fixTeh).provider),
+    );
+    assert.deepEqual(after.proofreads.suggestions("doc"), [], now);
+    assert.ok(!after.events.some((e) => e.type === "restored"));
+    await settle();
+    assert.equal(store.map.size, 0, now);
+  }
+  // Only the line breaks and spaces at its very end may differ (one form
+  // writes a final line break, the other doesn't).
   const { store, job } = await readyProofread(md);
-  const record = K.readKept(store.map.get(job.id), Date.now());
-  // Another tab, another device, or History: the second "teh" is fixed by
-  // hand, the third typed on into another word, and a line added on top.
-  const now = `New line.\n\n${md
-    .replace("Two teh", "Two the")
-    .replace("Three teh", "Three tehh")}`;
   const after = engine(store);
   await after.proofreads.restore(
-    record,
-    now,
+    K.readKept(store.map.get(job.id), Date.now()),
+    `${md}\n`,
     env(fakeProvider(fixTeh).provider),
   );
-  const restored = after.events.find((e) => e.type === "restored");
-  assert.equal(restored.count, 1);
-  assert.equal(restored.dropped, 2);
-  const [only] = after.proofreads.suggestions("doc");
-  assert.equal(now.slice(only.from, only.to), "teh");
-  assert.equal(only.from, now.indexOf("teh"));
-  await settle();
-  assert.equal(store.map.get(job.id).suggestions.length, 1);
-  assert.equal(store.map.get(job.id).markdown, now);
+  assert.equal(after.proofreads.suggestions("doc").length, 3);
+});
 
-  // A text rewritten from the start keeps none, and nothing stays kept.
-  const all = await readyProofread(md);
-  const again = engine(all.store);
-  await again.proofreads.restore(
-    K.readKept(all.store.map.get(all.job.id), Date.now()),
-    "Something else entirely.",
-    env(fakeProvider(fixTeh).provider),
-  );
-  const gone = again.events.find((e) => e.type === "restored");
-  assert.equal(gone.count, 0);
-  assert.equal(gone.dropped, 3);
-  assert.deepEqual(again.proofreads.jobs("doc"), []);
+test("a suggestion is never carried into another paragraph that reads the same", async () => {
+  const md = "She read every day.\n\nShe read yesterday.";
+  const store = memoryStore();
+  const { proofreads } = engine(store);
+  const { provider } = fakeProvider((blocks) => ({
+    edits: blocks
+      .filter((b) => b.text === "She read every day.")
+      .map((b) => ({
+        block: b.n,
+        original: "read",
+        replacement: "reads",
+        context: "She read every",
+        kind: "grammar",
+        reason: "Every day: the present.",
+      })),
+  }));
+  const { job } = proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
   await settle();
-  assert.equal(all.store.map.size, 0);
+  const record = K.readKept(store.map.get(job.id), Date.now());
+  assert.equal(record.suggestions.length, 1);
+  // The paragraphs swapped while the page was closed: "read" is still at
+  // the kept place, now in the other sentence.
+  const swapped = "She read yesterday.\n\nShe read every day.";
+  const after = engine(store);
+  await after.proofreads.restore(record, swapped, env(provider));
+  assert.deepEqual(after.proofreads.suggestions("doc"), []);
+  assert.equal(after.proofreads.acceptAll("doc", swapped), null);
+  await settle();
+  assert.equal(store.map.size, 0);
 });
 
 test("a record of another format, too old, or that doesn't hold up is not used", async () => {
@@ -346,12 +374,11 @@ test("the requests made are kept before each is sent, and a resume before it goe
   assert.equal(stuck.events.find((e) => e.type === "ready").failed.parts, 2);
 });
 
-test("no key, offline, another tab, or a changed piece: nothing is sent, and it says why", async () => {
+test("no key, offline or another tab: nothing is sent, and it says why", async () => {
   const cases = [
     [{ hasKey: false }, long, "AI proofreading isn’t set up in Settings → AI."],
     [{ online: false }, long, "Proofreading needs an internet connection."],
     [{ resume: false }, long, J.STOPPED_TEXT],
-    [{}, long.replace("Gamma teh", "Gamma the"), J.CHANGED_TEXT],
   ];
   for (const [extra, now, message] of cases) {
     const { store, kept } = await reloadedMidway();
@@ -369,7 +396,7 @@ test("no key, offline, another tab, or a changed piece: nothing is sent, and it 
     // What the answered piece found stands.
     assert.equal(after.proofreads.suggestions("doc").length, 1);
   }
-  // A change only in the answered piece doesn't stop it.
+  // A change anywhere, even in the answered piece: it doesn't come back.
   const { store, kept } = await reloadedMidway();
   const after = engine(store);
   const { provider, asked } = fakeProvider(fixTeh);
@@ -380,9 +407,9 @@ test("no key, offline, another tab, or a changed piece: nothing is sent, and it 
     env(provider),
   );
   await settle();
-  // Beta and Gamma, each read twice.
-  assert.equal(asked.length, 4);
-  assert.equal(after.proofreads.suggestions("doc").length, 3);
+  assert.equal(asked.length, 0);
+  assert.deepEqual(after.proofreads.jobs("doc"), []);
+  assert.equal(store.map.size, 0);
 });
 
 test("a cancelled proofread stays cancelled: nothing of it is kept", async () => {
@@ -456,6 +483,7 @@ function fakeRecords() {
     new Promise((resolve) => setTimeout(() => resolve(step()), 0));
   return {
     map,
+    get: (id) => later(() => map.get(id)),
     set: (id, value) => later(() => void map.set(id, value)),
     del: (id) => later(() => void map.delete(id)),
     count: () => later(() => map.size),
@@ -530,7 +558,7 @@ test("the device's store makes the writes to a record in the order they were ask
   assert.equal(await plain.hold("d"), "none");
 });
 
-test("a kept suggestion that a change reaches or borders, or that is already made, isn't brought back", async () => {
+test("a suggestion accepted before its record was written again isn't brought back", async () => {
   // "Hello" → "Hello,": accepting it adds "," right after the words it
   // was for, which are the same as before.
   const md = "Hello world, and more words here.";
@@ -567,19 +595,10 @@ test("a kept suggestion that a change reaches or borders, or that is already mad
   const made = proofreads.accept(s.id, md).after;
   assert.equal(made, "Hello, world, and more words here.");
   const after = engine(memoryStore());
+  // The text isn't the one it was kept for: nothing comes back.
   await after.proofreads.restore(before, made, env(provider));
-  const restored = after.events.find((e) => e.type === "restored");
-  assert.equal(restored.count, 0);
-  assert.equal(restored.dropped, 1);
-  // The same where the text already reads as the replacement, with no
-  // change at all.
-  const again = engine(memoryStore());
-  await again.proofreads.restore(
-    { ...before, markdown: "Hello, world" },
-    "Hello, world",
-    env(provider),
-  );
-  assert.equal(again.events.find((e) => e.type === "restored").count, 0);
+  assert.deepEqual(after.proofreads.suggestions("doc"), []);
+  assert.ok(!after.events.some((e) => e.type === "restored"));
 });
 
 test("a count of requests that can't be kept stops the proofread; with no storage at all it runs unkept", async () => {
@@ -784,9 +803,7 @@ test("an unchanged reload brings back every suggestion, also those that take cha
       now,
       env(provider),
     );
-    const back = made.events.find((e) => e.type === "restored");
-    assert.equal(back.count, 0, replacement);
-    assert.equal(back.dropped, 1, replacement);
+    assert.deepEqual(made.proofreads.suggestions("made"), [], replacement);
   }
 });
 
@@ -944,4 +961,62 @@ test("a reload between a piece's two readings keeps the first and doesn't send t
     after.proofreads.suggestions("doc").map((s) => s.replacement),
     ["the"],
   );
+});
+
+test("records of the format before this one are dropped, notes too", async () => {
+  const md = "One teh cat.";
+  const { store, job } = await readyProofread(md);
+  const record = store.map.get(job.id);
+  const now = Date.now();
+  assert.ok(K.readKept(record, now));
+  const { form: _, ...noForm } = record;
+  assert.equal(K.readKept(noForm, now), null);
+  assert.equal(K.readKept({ ...noForm, writtenFrom: "x" }, now), null);
+  const notice = {
+    v: K.KEPT_VERSION,
+    kind: "notice",
+    id: "n",
+    docId: "doc",
+    savedAt: now,
+    length: md.length,
+    whole: true,
+    range: { from: 0, to: md.length },
+    notice: { kind: "clean", message: "" },
+  };
+  assert.ok(K.readKept(notice, now));
+  assert.equal(K.readKept({ ...notice, writtenFrom: "x" }, now), null);
+});
+
+test("a tab takes a record up from what is stored once it holds its lock, never from what it read before", async () => {
+  // Two tabs: one store, one set of locks.
+  const records = fakeRecords();
+  const locks = fakeLocks();
+  const first = S.keptStore(records, locks, () => {});
+  const second = S.keptStore(records, locks, () => {});
+  await first.store.put("p", { v: 1, id: "p", requests: 3 });
+  // The second tab reads it while the first still holds it: not its own.
+  const [[, seen]] = await second.all();
+  assert.equal(seen.requests, 3);
+  assert.deepEqual(await second.claim("p"), { owned: "taken" });
+  // The first sends more, then a change of view ends its proofread.
+  await first.store.put("p", { v: 1, id: "p", requests: 5 });
+  assert.deepEqual((await second.claim("p")).owned, "taken");
+  await first.store.remove("p");
+  await settle();
+  // Its hold let go, the second tab finds nothing to bring back.
+  assert.deepEqual(await second.claim("p"), {
+    owned: "held",
+    record: undefined,
+  });
+  // A tab that closes midway: the other reads the count as stored now,
+  // not the one it saw before.
+  await first.store.put("q", { v: 1, id: "q", requests: 3 });
+  const [[, before]] = await second.all();
+  assert.equal(before.requests, 3);
+  await first.store.put("q", { v: 1, id: "q", requests: 6 });
+  locks.held.delete("faden-proofread-q");
+  assert.deepEqual(await second.claim("q"), {
+    owned: "held",
+    record: { v: 1, id: "q", requests: 6 },
+  });
 });

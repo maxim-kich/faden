@@ -27,6 +27,8 @@ import {
   KEPT_VERSION,
   MOST_RESUMES,
   type KeptForm,
+  keptTextEnd,
+  sameKeptText,
   type KeptReady,
   type KeptRecord,
   type KeptRunning,
@@ -136,37 +138,11 @@ export type ProofreadEvent =
 /** Why a kept running proofread couldn't go on, for its parts not done. */
 export const STOPPED_TEXT =
   "Proofreading stopped when Faden was reloaded, and couldn’t go on.";
-export const CHANGED_TEXT = "The text changed while proofreading was stopped.";
 /** Why a proofread stopped when its count of requests couldn't be kept. */
 export const UNCOUNTED_TEXT =
   "Proofreading stopped because Faden couldn’t save its progress on this device.";
 /** How long a write to the store may take before it counts as failed. */
 export const KEEP_WAIT_MS = 5000;
-
-/**
- * Whether a kept suggestion can't be trusted after the page was closed:
- * a change reached it or borders it (what changed while closed is
- * unknown, so even "," typed right after "Hello" may be the suggestion
- * already made), or the text at its place already reads as its
- * replacement.
- */
-function changedNear(
-  changes: readonly TextChange[],
-  s: TextRange & { original: string; replacement: string },
-  markdown: string,
-  placed: TextRange,
-) {
-  if (changes.some((c) => c.from <= s.to && c.to >= s.from)) return true;
-  // Only a replacement that adds to its words can already be there:
-  // "Hello" → "Hello," with "Hello," in the text. One that takes away
-  // ("done.." → "done.") always reads as the start of its own words.
-  const { original: o, replacement: r } = s;
-  if (r.length <= o.length) return false;
-  return (
-    (r.startsWith(o) && markdown.startsWith(r, placed.from)) ||
-    (r.endsWith(o) && markdown.slice(0, placed.to).endsWith(r))
-  );
-}
 
 /** How a write of a record ended. */
 type WriteEnd = "kept" | "refused" | "late";
@@ -226,8 +202,6 @@ type Running = {
   provider?: string;
   /** Where that provider's requests went (AiProvider.target). */
   providerTarget?: string;
-  /** What changed while the page was closed, after a reload. */
-  closed: TextChange[];
 };
 
 export type Proofreads = ReturnType<typeof createProofreads>;
@@ -481,7 +455,6 @@ export function createProofreads({
       kept: "unknown",
       writes: [],
       uncounted: false,
-      closed: [],
     };
     running.set(job.id, state);
     emit({ type: "started", job });
@@ -611,8 +584,6 @@ export function createProofreads({
         !range ||
         doc.markdown.slice(range.from, range.to) !== edit.original ||
         edgesOf(doc.markdown, range) !== edgesOf(state.asked, edit) ||
-        (state.closed.length &&
-          changedNear(state.closed, edit, doc.markdown, range)) ||
         !inside(range, job.range) ||
         isProtected(range, protect) ||
         waiting.some((s) => overlaps(s, range!))
@@ -801,17 +772,28 @@ export function createProofreads({
   ) {
     if (findJob(record.id)) return;
     const { docId } = record;
+    // Only onto the very text it was kept for, up to the line breaks and
+    // spaces at its very end (as a change of view is judged). Nothing is
+    // carried across a change: a suggestion on any other text could land
+    // in the wrong sentence.
+    if (!sameKeptText(record.markdown, markdown)) {
+      void store?.remove(record.id).catch(() => {});
+      return;
+    }
     edited(docId, markdown);
     let doc = docs.get(docId);
     if (!doc) {
       doc = { markdown, jobs: new Map(), suggestions: new Map() };
       docs.set(docId, doc);
     }
-    const changes = changesBetween(record.markdown, markdown);
-    const at = mapPos(changes, record.range.from, 1);
+    // Every place before the text's very end is where it was.
+    const textEnd = keptTextEnd(markdown);
     const range = record.whole
       ? { from: 0, to: markdown.length }
-      : (mapGrowing(changes, record.range) ?? { from: at, to: at });
+      : {
+          from: Math.min(record.range.from, markdown.length),
+          to: Math.min(record.range.to, markdown.length),
+        };
     // Never two proofreads on the same text, as for a new one: one the
     // writer started on it since the page opened stands, and this one is
     // let go.
@@ -839,18 +821,15 @@ export function createProofreads({
       const taken = [...doc.suggestions.values()];
       const found: Suggestion[] = [];
       for (const s of record.suggestions) {
-        const placed = mapExact(changes, s);
         if (
-          !placed ||
-          markdown.slice(placed.from, placed.to) !== s.original ||
-          edgesOf(markdown, placed) !== edgesOf(record.markdown, s) ||
-          changedNear(changes, s, markdown, placed) ||
-          !inside(placed, range) ||
-          isProtected(placed, protect) ||
-          [...taken, ...found].some((t) => overlaps(t, placed))
+          s.to > textEnd ||
+          markdown.slice(s.from, s.to) !== s.original ||
+          !inside(s, range) ||
+          isProtected(s, protect) ||
+          [...taken, ...found].some((t) => overlaps(t, s))
         )
           continue;
-        found.push({ ...s, ...placed, docId, jobId: job.id });
+        found.push({ ...s, docId, jobId: job.id });
       }
       if (found.length) {
         doc.jobs.set(job.id, job);
@@ -880,12 +859,6 @@ export function createProofreads({
     const left = pieces
       .map((piece, i) => ({ piece, i }))
       .filter(({ i }) => !record.done.includes(i));
-    const unchanged = left.every(({ piece }) =>
-      piece.every((block) => {
-        const now = mapExact(changes, block);
-        return !!now && markdown.slice(now.from, now.to) === block.text;
-      }),
-    );
     const failures = record.failures.map((f) => ({
       from: f.from,
       to: f.to,
@@ -895,7 +868,11 @@ export function createProofreads({
     const state: Running = {
       controller: new AbortController(),
       asked: record.markdown,
-      log: changes.length ? [changes] : [],
+      // Only the line breaks and spaces at the very end may differ.
+      log:
+        record.markdown === markdown
+          ? []
+          : [changesBetween(record.markdown, markdown)],
       range: record.whole ? null : record.range,
       pieces: pieces.length,
       ...(record.provider ? { provider: record.provider } : {}),
@@ -913,7 +890,6 @@ export function createProofreads({
       kept: "kept",
       writes: [],
       uncounted: false,
-      closed: changes,
     };
     doc.jobs.set(job.id, job);
     running.set(job.id, state);
@@ -933,15 +909,13 @@ export function createProofreads({
         ? new AiError("no-key")
         : !env.online
           ? new AiError("offline", REFUSAL_TEXT.offline)
-          : !unchanged
-            ? new AiError("other", CHANGED_TEXT)
-            : !env.resume ||
-                !store ||
-                record.resumes >= MOST_RESUMES ||
-                record.requests >=
-                  Math.min(record.most, maxRequests(pieces.length))
-              ? new AiError("other", STOPPED_TEXT)
-              : null;
+          : !env.resume ||
+              !store ||
+              record.resumes >= MOST_RESUMES ||
+              record.requests >=
+                Math.min(record.most, maxRequests(pieces.length))
+            ? new AiError("other", STOPPED_TEXT)
+            : null;
     const end = (error: AiError | null) =>
       finish(job.id, {
         edits: [],
