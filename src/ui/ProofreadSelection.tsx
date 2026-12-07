@@ -1,10 +1,8 @@
 // The proofread button beside selected text. Loaded with the writer's first
 // selection (App.tsx), the proofreading screen on first use (proofreadHub.ts).
 import { useEffect, useRef, useState } from "react";
-import { SpellCheck } from "lucide-react";
 import { roomForBar } from "../phoneBars";
 import { cn } from "@/lib/utils";
-import { aiInUse } from "../platform/ai";
 import {
   OFFLINE,
   prefetchProofreading as prefetch,
@@ -13,6 +11,8 @@ import {
   useProofreading,
   type ProofreadView,
 } from "./proofreadHub";
+import { useShortcutLabel, withShortcut } from "../useKeybindings";
+import { ProofreadIcon } from "./ProofreadButtons";
 import "./proofread.css";
 
 const PHONE = "(max-width: 759px), (pointer: coarse)";
@@ -43,7 +43,7 @@ export default function ProofreadSelection({
 }) {
   const screen = useProofreading();
   // A model on this computer needs no internet connection.
-  const online = useOnline() || aiInUse().local;
+  const online = useOnline();
   const probe = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; phone: boolean } | null>(null);
@@ -120,16 +120,18 @@ export default function ProofreadSelection({
     };
   }, [view, selection]);
   const shown = at && !hidden;
+  // Once loaded, the screen knows when no connection is needed: for a
+  // model on this computer.
   const reason = !shown
     ? null
-    : !online
-      ? OFFLINE
-      : screen
-        ? screen.selectionRefusal(docId, markdown, view, online)
-        : null;
+    : screen
+      ? screen.selectionRefusal(docId, markdown, view, online)
+      : online
+        ? null
+        : OFFLINE;
   const beside = besideComment && view?.kind === "visual";
-  const title =
-    reason ?? `Proofread selection with AI: sends it to ${aiInUse().name}`;
+  const shortcut = useShortcutLabel("proofread");
+  const title = reason ?? withShortcut("Proofread", shortcut);
   return (
     <>
       <span ref={probe} hidden />
@@ -143,7 +145,7 @@ export default function ProofreadSelection({
             beside && "beside",
           )}
           style={{ top: at.top }}
-          aria-label="Proofread selection with AI"
+          aria-label="Proofread the selection"
           aria-description={reason ?? undefined}
           aria-disabled={reason ? true : undefined}
           title={title}
@@ -156,7 +158,7 @@ export default function ProofreadSelection({
             start(false, docId);
           }}
         >
-          <SpellCheck size={at.phone ? 18 : 15} />
+          <ProofreadIcon size={at.phone ? 18 : 15} aria-hidden />
         </button>
       )}
     </>

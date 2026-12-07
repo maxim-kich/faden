@@ -14,14 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  History,
-  LoaderCircle,
-  RotateCcw,
-  Settings,
-  Undo2,
-  X,
-} from "lucide-react";
+import { X } from "lucide-react";
 import {
   createProofreads,
   REFUSAL_TEXT,
@@ -65,6 +58,7 @@ import {
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
+import { createLucideIcon } from "lucide-react";
 import "./proofread.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
@@ -179,14 +173,15 @@ function sync() {
       dirty = true;
       continue;
     }
-    proofreads.edited(id, doc.markdown);
+    const text = textFor(doc);
+    proofreads.edited(id, text);
     const before = seen.get(id);
-    if (before !== undefined && before !== doc.markdown) {
-      move(id, before, doc.markdown);
+    if (before !== undefined && before !== text) {
+      move(id, before, text);
       dirty = true;
     }
     if (noticesOf(id).length || proofreads.tracked().has(id))
-      seen.set(id, doc.markdown);
+      seen.set(id, text);
     else seen.delete(id);
   }
   const open = host.openId();
@@ -220,6 +215,32 @@ export function releaseUndos() {
   return released;
 }
 
+/**
+ * A file opened from elsewhere and not yet edited is stored as it came,
+ * while a proofread in the visual editor works on the Markdown the editor
+ * writes of it: until the writer changes it (accepting a fix rewrites it in
+ * the editor's form), the proofread follows that written text. In the
+ * source view it follows the stored text the source shows.
+ */
+const asWritten = new Map<string, { stored: string; written: string }>();
+
+/** The text a document's proofreads follow now. */
+function textFor(doc: { id: string; markdown: string }) {
+  const kept = asWritten.get(doc.id);
+  if (kept && doc.markdown !== kept.stored) asWritten.delete(doc.id);
+  const view = host?.view();
+  const inSource = view?.docId === doc.id && view.kind === "source";
+  return kept && doc.markdown === kept.stored && !inSource
+    ? kept.written
+    : doc.markdown;
+}
+
+/** The text proofreads in a document follow, for drawing and placing. */
+export function proofreadText(docId: string) {
+  const doc = host?.docs().find((d) => d.id === docId);
+  return doc ? textFor(doc) : null;
+}
+
 /** A document is gone: so are its proofreads. */
 function forget(docId: string) {
   for (const job of proofreads.jobs(docId)) proofreads.cancel(job.id);
@@ -227,6 +248,7 @@ function forget(docId: string) {
   for (const n of noticesOf(docId)) notices.delete(n.id);
   seen.delete(docId);
   unseen.delete(docId);
+  asWritten.delete(docId);
 }
 
 function move(docId: string, before: string, after: string) {
@@ -431,12 +453,9 @@ export async function apply(
   };
   if (view?.kind === "visual") {
     const editor = view.editor;
-    // The file's text as the app holds it, which the editor's every edit
-    // updates at once: the engine follows that text, and the editor's
-    // places are found from it by what the text reads, whatever its form
-    // (a final line break, `_` or `*`).
-    const markdown = host.docs().find((d) => d.id === docId)?.markdown;
-    if (markdown === undefined) return { ok: false, message: GONE };
+    // The Markdown the editor writes of its content: what proofreads in
+    // the visual editor work on, so each block's place in it is exact.
+    const markdown = textOf(editor);
     proofreads.edited(docId, markdown);
     // An edit whose place in the editor can't be confirmed is left out,
     // never made somewhere unsure; the others are made.
@@ -503,11 +522,13 @@ export async function apply(
   }
   const doc = host.docs().find((d) => d.id === docId);
   if (!doc) return { ok: false, message: GONE };
-  const done = accept(doc.markdown);
+  // The text its proofread follows (the editor's writing of a file not yet
+  // edited); the stored text is what is replaced.
+  const done = accept(textFor(doc));
   if (!done) return none;
   // It records the text from before in History.
-  if (!host.applyClosed(docId, done.before, done.after)) {
-    proofreads.edited(docId, doc.markdown);
+  if (!host.applyClosed(docId, doc.markdown, done.after)) {
+    proofreads.edited(docId, textFor(doc));
     return { ok: false, message: GONE };
   }
   return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
@@ -619,7 +640,8 @@ export function selectionRefusal(
   view: ProofreadView | null,
   online: boolean,
 ): string | null {
-  if (!online) return REFUSAL_TEXT.offline;
+  // A model on this computer needs no internet connection.
+  if (!online && !aiInUse().local) return REFUSAL_TEXT.offline;
   if (!view || !proofreads.jobs(docId).length) return null;
   const { from, to } =
     view.kind === "visual"
@@ -631,7 +653,15 @@ export function selectionRefusal(
     lastSelection.from !== from ||
     lastSelection.to !== to
   )
-    lastSelection = { doc, from, to, range: selectionOf(view, markdown) };
+    lastSelection = {
+      doc,
+      from,
+      to,
+      range: selectionOf(
+        view,
+        view.kind === "visual" ? textOf(view.editor) : markdown,
+      ),
+    };
   return lastSelection.range
     ? refusal(docId, markdown, lastSelection.range, online)
     : null;
@@ -674,13 +704,21 @@ export function startProofread({
   whole,
   docId,
 }: {
-  whole: boolean;
+  /** Left out (the shortcut): the selection if there is one, else the
+   *  whole page. */
+  whole?: boolean;
   /** The file the button was used in. This code may arrive after the
    *  writer has switched to another file: then a whole page is still that
    *  file's, and a selection, which is gone, starts nothing. */
   docId?: string;
 }) {
   if (!host) return;
+  // The shortcut sends the writing: never from a dialog's own field.
+  if (
+    whole === undefined &&
+    document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
+  )
+    return;
   if (!aiInUse().ready) {
     host.openAiSettings();
     return;
@@ -691,18 +729,71 @@ export function startProofread({
   const doc = host.docs().find((d) => d.id === id);
   if (!doc) return;
   const view = host.view();
-  const range = whole
-    ? null
-    : selectionOf(view?.docId === doc.id ? view : null, doc.markdown);
-  if (!whole && !range) return;
-  begin(doc.id, doc.markdown, range);
+  const here = view?.docId === doc.id ? view : null;
+  // In the visual editor: the Markdown the editor writes of the file, which
+  // a file opened from elsewhere and not yet edited may differ from until
+  // its first change; nothing is stored until a fix is accepted.
+  let markdown = textFor(doc);
+  if (here?.kind === "visual") {
+    markdown = textOf(here.editor);
+    if (markdown !== doc.markdown)
+      asWritten.set(doc.id, { stored: doc.markdown, written: markdown });
+  }
+  const range = whole ? null : selectionOf(here, markdown);
+  if (whole === false && !range) return;
+  begin(doc.id, markdown, range);
 }
 
-/** The formatting bar's button's title: who receives the text, the
- *  service in use in Settings → AI. Before this is loaded (the first hover
- *  loads it), the button says less. */
-export const wholeTitle = () =>
-  `Proofread the whole page with AI: sends it to ${aiInUse().name}`;
+/** Proofreading's icon while a proofread runs: the wavy mark draws in,
+ *  then the tick (proofread.css). The still one is ProofreadButtons.tsx's
+ *  ProofreadIcon. */
+export const RunningIcon = createLucideIcon("proofread-running", [
+  ["path", { d: "M3 5.5h18", key: "l" }],
+  [
+    "path",
+    {
+      d: "M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0",
+      pathLength: "1",
+      className: "proofread-wave",
+      key: "w",
+    },
+  ],
+  [
+    "path",
+    {
+      d: "m14 15.5 2.75 2.75 5-5.5",
+      pathLength: "1",
+      className: "proofread-tick",
+      key: "t",
+    },
+  ],
+]);
+
+/** A file's mark in the file panel: a moving icon while a proofread runs
+ *  in it, a dot when one ended while it wasn't open. */
+export function TreeMark({ docId }: { docId: string }) {
+  if (running(docId))
+    return (
+      <span
+        className="tree-proofread running"
+        role="img"
+        aria-label="AI proofread in progress"
+        title="AI proofread in progress"
+      >
+        <RunningIcon size={13} />
+      </span>
+    );
+  if (finished(docId))
+    return (
+      <span
+        className="tree-proofread finished"
+        role="img"
+        aria-label="AI proofread finished"
+        title="AI proofread finished"
+      />
+    );
+  return null;
+}
 
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);
@@ -868,6 +959,8 @@ function placeOf(
 /** Room the items take to the right of the text: the line and the column
  *  of the selection buttons, the item, and a little space after it. */
 const ITEM_ROOM = 272;
+/** The least height a review card is made, to fit beside comment cards. */
+const MIN_CARD = 180;
 /** While the writer types, places are read again at most this often. */
 const MEASURE_MS = 150;
 
@@ -880,7 +973,7 @@ const MEASURE_MS = 150;
  */
 export function ProofreadLayer({
   docId,
-  markdown,
+  markdown: stored,
   view,
 }: {
   docId: string;
@@ -888,6 +981,9 @@ export function ProofreadLayer({
   view: ProofreadView | null;
 }) {
   useVersion();
+  // The text its proofreads follow: the editor's writing of a file opened
+  // from elsewhere and not yet edited, else the stored text.
+  const markdown = proofreadText(docId) ?? stored;
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
   const entries: Entry[] = [
@@ -981,6 +1077,9 @@ export function ProofreadLayer({
   useLayoutEffect(measure, [keys, view]);
   // Another editor: Undo that belonged to the one before is let go.
   useEffect(() => {
+    // The view decides which text the proofreads follow (the source view
+    // shows the stored text).
+    sync();
     if (releaseUndos()) notify();
   }, [view]);
   // The text changed.
@@ -1026,6 +1125,8 @@ export function ProofreadLayer({
       const origin = el.getBoundingClientRect().top;
       const viewTop = scroller.getBoundingClientRect().top - origin + 12;
       let below = -Infinity;
+      // How tall a card may be: the view, less room above and below it.
+      el.style.setProperty("--proofread-view", `${scroller.clientHeight}px`);
       // The bottom of the view for a review card at the text's edge: above
       // the floating formatting bar, where that covers the text. Looked up
       // only when such a card is placed.
@@ -1037,19 +1138,42 @@ export function ProofreadLayer({
         const end = scroller.getBoundingClientRect().bottom;
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
+      // Comment cards in the same column, looked up only for a review card.
+      let comments:
+        { top: number; bottom: number; focused: boolean }[] | undefined;
+      const commentCards = () =>
+        [
+          ...(el.parentElement?.querySelectorAll(
+            ".comment-margin > .comment-card",
+          ) ?? []),
+        ].map((c) => {
+          const r = c.getBoundingClientRect();
+          return {
+            top: r.top - origin,
+            bottom: r.bottom - origin,
+            focused: c.contains(document.activeElement),
+          };
+        });
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
       for (const { e, p } of sorted) {
         const item = items.current.get(e.key);
         if (!item) continue;
+        // Its full height: a cut made to fit beside comments last time is
+        // undone first.
+        if (item.style.maxHeight) item.style.maxHeight = "";
         const height = item.offsetHeight;
         const top = p ? p.top : 0;
         const bottom = p ? p.bottom : 0;
         // At the text's edge a card goes below its text, not over it; a
         // review there stays at the bottom of the view while its text is.
+        // A review card is kept in view once its text is reached, however
+        // far the page scrolls, with its list scrolling inside it.
         const wanted = places.wide
-          ? Math.max(top, Math.min(viewTop, bottom - height))
+          ? item.classList.contains("review")
+            ? Math.max(top, viewTop)
+            : Math.max(top, Math.min(viewTop, bottom - height))
           : item.classList.contains("round")
             ? Math.max(top, Math.min(viewTop, bottom - height))
             : item.classList.contains("review")
@@ -1061,14 +1185,92 @@ export function ProofreadLayer({
                   ),
                 )
               : bottom + 6;
-        const at = Math.max(wanted, below + 8);
+        let at = Math.max(wanted, below + 8);
+        // A pinned review card shares the margin with comment cards. It
+        // must always be there to use, so it never leaves the view and
+        // never goes above its own text: where comment cards are at its
+        // place, it takes the nearest clear place in view, above or below
+        // them, made shorter (its list scrolls) if that is what fits; with
+        // no clear place in view at all, it keeps its own and lies over
+        // them.
+        if (places.wide && item.classList.contains("review")) {
+          const cards = (comments ??= commentCards());
+          const clear = (y: number, h: number) =>
+            cards.every((c) => c.bottom <= y || c.top >= y + h);
+          if (!clear(at, height)) {
+            const floor = Math.max(top, viewTop);
+            const end = scroller.getBoundingClientRect().bottom - origin - 8;
+            const choices = cards
+              .flatMap((c) => [c.top - height - 8, c.bottom + 8])
+              .filter(
+                (y) => y >= floor && y + height <= end && clear(y, height),
+              )
+              .sort((p, q) => Math.abs(p - at) - Math.abs(q - at));
+            if (choices.length) at = choices[0];
+            else {
+              // Shorter, in the largest free stretch of the view: from its
+              // top, or below a comment.
+              const room = (y: number) =>
+                Math.min(
+                  end,
+                  ...cards.filter((c) => c.top >= y).map((c) => c.top - 8),
+                ) - y;
+              const below = [floor, ...cards.map((c) => c.bottom + 8)]
+                .filter(
+                  (y) =>
+                    y >= floor && room(y) >= MIN_CARD && clear(y, MIN_CARD),
+                )
+                .sort((p, q) => room(q) - room(p))[0];
+              if (below !== undefined) {
+                at = below;
+                item.style.maxHeight = `${room(below)}px`;
+              } else {
+                // No room anywhere in view: as short as it gets, over the
+                // comments, but never over one the writer is typing in;
+                // below that one, until it is left.
+                item.style.maxHeight = `${MIN_CARD}px`;
+                const typing = cards.find((c) => c.focused);
+                if (typing && typing.top < at + MIN_CARD && typing.bottom > at)
+                  at = typing.bottom + 8;
+              }
+            }
+          }
+        }
         item.style.top = `${at}px`;
-        below = at + height;
+        below =
+          at + Math.min(height, parseFloat(item.style.maxHeight) || height);
       }
     };
     position();
-    scroller.addEventListener("scroll", position, { passive: true });
-    return () => scroller.removeEventListener("scroll", position);
+    // Comment cards that move (opened, answered, resolved) move the review
+    // card's clear place with them.
+    const margin = el.parentElement?.querySelector(".comment-margin");
+    const moved = margin && new MutationObserver(() => position());
+    // A window made taller or shorter moves the view's bottom.
+    const resized = new ResizeObserver(() => position());
+    resized.observe(scroller);
+    moved?.observe(margin!, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style", "class"],
+    });
+    // While the page scrolls the items keep their place on screen at once,
+    // not gliding after it, so a button under the pointer stays there.
+    let still = 0;
+    const scrolled = () => {
+      el.dataset.scrolling = "";
+      clearTimeout(still);
+      still = window.setTimeout(() => delete el.dataset.scrolling, 150);
+      position();
+    };
+    scroller.addEventListener("scroll", scrolled, { passive: true });
+    return () => {
+      clearTimeout(still);
+      moved?.disconnect();
+      resized.disconnect();
+      scroller.removeEventListener("scroll", scrolled);
+    };
   });
 
   return (
@@ -1129,9 +1331,9 @@ function Item({
 }) {
   const { job, notice } = entry;
   if (job?.status === "running") {
-    const progress =
-      job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : "";
-    const text = `AI proofread in progress${progress}`;
+    const text = `Proofreading${
+      job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : ""
+    }`;
     // At the text's edge there is room only for its icon, until tapped.
     if (compact && !opened)
       return (
@@ -1143,14 +1345,22 @@ function Item({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => open(true)}
           >
-            <LoaderCircle size={16} className="proofread-spin" />
+            <RunningIcon size={16} className="proofread-spin" />
           </button>
         </div>
       );
     return (
       <div ref={ref} className="proofread-item running" role="status">
-        <LoaderCircle size={14} className="proofread-spin" aria-hidden />
-        <span className="proofread-text">{text}</span>
+        <span className="proofread-text">
+          <RunningIcon size={14} className="proofread-spin" />
+          <span>Proofreading</span>
+          {job.pieces > 1 && (
+            <small>
+              {job.piecesDone} of {job.pieces}
+              <span className="sr-only"> parts</span>
+            </small>
+          )}
+        </span>
         <ItemButton
           label="Cancel proofread"
           onClick={thenWriting(() => {
@@ -1160,6 +1370,18 @@ function Item({
         >
           <X size={14} />
         </ItemButton>
+        <span
+          className={cn("proofread-bar", job.pieces <= 1 && "waiting")}
+          aria-hidden
+        >
+          <span
+            style={
+              job.pieces > 1
+                ? { width: `${(100 * job.piecesDone) / job.pieces}%` }
+                : undefined
+            }
+          />
+        </span>
       </div>
     );
   }
@@ -1177,71 +1399,64 @@ function Item({
       role={notice.kind === "failed" ? "alert" : "status"}
     >
       <span className="proofread-text">
-        {text}
-        {(notice.kind === "applied" || notice.kind === "clean") &&
-          notice.message && <small>{notice.message}</small>}
-      </span>
-      <div className="proofread-actions">
+        {text}{" "}
         {canUndo && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => undo(notice))}
           >
-            <Undo2 size={13} aria-hidden />
             Undo
           </button>
         )}
         {notice.count > 0 && !canUndo && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onClick={() => host?.openHistory()}
           >
-            <History size={13} aria-hidden />
             History
           </button>
         )}
         {notice.action === "again" && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => retry(notice))}
           >
-            <RotateCcw size={13} aria-hidden />
             Try again
           </button>
         )}
         {notice.next && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={thenWriting(() => retry(notice, notice.next!.id))}
           >
-            <RotateCcw size={13} aria-hidden />
             Try with {notice.next.name}
           </button>
         )}
         {notice.action === "settings" && (
           <button
             type="button"
-            className="proofread-action"
+            className="proofread-link"
             onClick={() => host?.openAiSettings()}
           >
-            <Settings size={13} aria-hidden />
             Settings → AI
           </button>
         )}
-        <ItemButton
-          label="Dismiss"
-          onClick={thenWriting(() => dismiss(notice.id))}
-        >
-          <X size={14} />
-        </ItemButton>
-      </div>
+        {(notice.kind === "applied" || notice.kind === "clean") &&
+          notice.message && <small>{notice.message}</small>}
+      </span>
+      <ItemButton
+        label="Dismiss"
+        onClick={thenWriting(() => dismiss(notice.id))}
+      >
+        <X size={14} />
+      </ItemButton>
     </div>
   );
 }

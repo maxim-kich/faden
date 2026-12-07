@@ -1855,10 +1855,19 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
     P.PROOFREAD_SYSTEM,
     /A missing article is grammar, not spelling/,
   );
+  // Widely used forms are style, and another spelling of the right word is
+  // spelling: both named to the model.
+  assert.match(P.PROOFREAD_SYSTEM, /"between you and I", "who" for "whom"/);
+  assert.match(P.PROOFREAD_SYSTEM, /is spelling, not grammar/);
   for (const [name, kept] of [
     [
       "grammarEnglish",
-      ["Gonna wait", "Me and my team", "And then? Nothing. Silence."],
+      [
+        "Gonna wait",
+        "Me and my team",
+        "And then? Nothing. Silence.",
+        "between you and I",
+      ],
     ],
     [
       "grammarRussian",

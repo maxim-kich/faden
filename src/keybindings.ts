@@ -23,7 +23,8 @@ export type CommandId =
   | "focusMode"
   | "typewriter"
   | "fullscreen"
-  | "history";
+  | "history"
+  | "proofread";
 
 export type KeybindingOverrides = Partial<Record<CommandId, string | null>>;
 export type ResolvedKeybindings = Record<CommandId, string | null>;
@@ -127,6 +128,14 @@ export const COMMANDS: CommandInfo[] = [
     label: "Version history",
     group: "Writing",
     defaults: same("mod+alt+shift+h"),
+  },
+  {
+    id: "proofread",
+    label: "Proofread",
+    group: "Writing",
+    // Free in browsers and in the editor on a Mac, Windows and Linux;
+    // ⌘⇧P opens a private window in Firefox, ⌘P prints.
+    defaults: same("mod+alt+p"),
   },
 ];
 
@@ -312,7 +321,8 @@ const CODE_KEYS: Record<string, string> = {
 type KeyEventLike = Pick<
   KeyboardEvent,
   "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey"
->;
+> &
+  Partial<Pick<KeyboardEvent, "getModifierState">>;
 
 /**
  * The key of a key press, the same way for recording and for matching:
@@ -364,8 +374,35 @@ export function matchesBinding(
 ): boolean {
   if (!binding) return false;
   const pressed = bindingFromEvent(event, mac);
-  return !!pressed && pressed === normalizeBinding(binding);
+  return (
+    !!pressed &&
+    pressed === normalizeBinding(binding) &&
+    !typedWithAltGr(event, pressed.split("+").pop()!, mac)
+  );
 }
+
+/**
+ * Whether a key press typed a character through AltGr rather than asked
+ * for a shortcut: outside a Mac, AltGr reaches the page as Ctrl+Alt, and
+ * the writer is typing (ö with AltGr+P on US-International, µ with AltGr+M
+ * on a German keyboard). A shortcut must never take that keystroke. Only
+ * Ctrl+Alt outside a Mac can be AltGr (on a Mac, ⌘ is held and nothing is
+ * typed, whatever Firefox says of Option). The browser says so when it
+ * can (AltGraph); else a character gives it away that isn't the binding's
+ * own key, from the Latin and Latin-1 range below Greek: not a letter of
+ * another alphabet (Ctrl+Alt+з on a Russian layout is the shortcut, by
+ * position), a space, or a sign Shift typed (Ctrl+Alt+Shift+1 types !).
+ */
+const typedWithAltGr = (event: KeyEventLike, key: string, mac: boolean) =>
+  !mac &&
+  event.ctrlKey &&
+  event.altKey &&
+  (!!event.getModifierState?.("AltGraph") ||
+    (event.key.length === 1 &&
+      event.key !== " " &&
+      event.key.toLowerCase() !== key &&
+      event.key < "\u0370" &&
+      !(event.shiftKey && event.key < "\u0080")));
 
 const MAC_SYMBOLS: Record<Modifier, string> = {
   mod: "⌘",

@@ -900,7 +900,7 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   expect(service.asked.every((r) => r.path.startsWith("/v1/"))).toBe(true);
 });
 
-test("a proofread with an OpenAI-compatible provider steps down to the reply form it takes, and the buttons name it", async ({
+test("a proofread with an OpenAI-compatible provider steps down to the reply form it takes", async ({
   page,
 }) => {
   const service = otherService(page, "https://api.example.com/v1");
@@ -920,14 +920,7 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
 
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  const button = page.getByRole("button", {
-    name: "Proofread the whole page with AI",
-  });
-  await button.hover();
-  await expect(page.getByRole("tooltip")).toHaveText(
-    "Proofread the whole page with AI: sends it to api.example.com",
-  );
-  await button.click();
+  await page.getByRole("button", { name: "Proofread the page" }).click();
   await expect(editor).toHaveText("I read the letter.");
   const proofreads = service.asked.filter((r) =>
     r.path.endsWith("/chat/completions"),
@@ -992,9 +985,7 @@ test("when the provider in use fails, the note offers the next one by name, and 
   const { first, proofreads } = await twoProviders(page);
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  await page
-    .getByRole("button", { name: "Proofread the whole page with AI" })
-    .click();
+  await page.getByRole("button", { name: "Proofread the page" }).click();
   const note = page.locator(".proofread-item").filter({ hasText: "First" });
   await expect(note).toContainText("First needs a key.");
   expect(first.length).toBeGreaterThan(0);
@@ -1010,9 +1001,7 @@ test("“Try with” a provider removed since sends nothing, to it or any other"
   const { first, proofreads } = await twoProviders(page);
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  await page
-    .getByRole("button", { name: "Proofread the whole page with AI" })
-    .click();
+  await page.getByRole("button", { name: "Proofread the page" }).click();
   const note = page.locator(".proofread-item").filter({ hasText: "First" });
   await expect(
     note.getByRole("button", { name: "Try with Second" }),
