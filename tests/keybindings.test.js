@@ -190,6 +190,10 @@ test("what the Keybindings setting records outside a Mac also fires", () => {
   const space = ctrlAlt(" ", "Space");
   assert.equal(bindingFromEvent(space, false), "mod+alt+space");
   assert.ok(matchesBinding(space, "mod+alt+space", false));
+  // A non-breaking space typed with AltGr+Space is typed, not taken.
+  assert.ok(
+    !matchesBinding(ctrlAlt("\u00a0", "Space"), "mod+alt+space", false),
+  );
   const shiftOne = ctrlAlt("!", "Digit1", { shiftKey: true });
   assert.equal(bindingFromEvent(shiftOne, false), "mod+alt+shift+1");
   assert.ok(matchesBinding(shiftOne, "mod+alt+shift+1", false));

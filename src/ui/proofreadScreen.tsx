@@ -1079,7 +1079,8 @@ export function ProofreadLayer({
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
       // Comment cards in the same column, looked up only for a review card.
-      let comments: { top: number; bottom: number }[] | undefined;
+      let comments:
+        { top: number; bottom: number; focused: boolean }[] | undefined;
       const commentCards = () =>
         [
           ...(el.parentElement?.querySelectorAll(
@@ -1087,7 +1088,11 @@ export function ProofreadLayer({
           ) ?? []),
         ].map((c) => {
           const r = c.getBoundingClientRect();
-          return { top: r.top - origin, bottom: r.bottom - origin };
+          return {
+            top: r.top - origin,
+            bottom: r.bottom - origin,
+            focused: c.contains(document.activeElement),
+          };
         });
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
@@ -1095,6 +1100,9 @@ export function ProofreadLayer({
       for (const { e, p } of sorted) {
         const item = items.current.get(e.key);
         if (!item) continue;
+        // Its full height: a cut made to fit beside comments last time is
+        // undone first.
+        if (item.style.maxHeight) item.style.maxHeight = "";
         const height = item.offsetHeight;
         const top = p ? p.top : 0;
         const bottom = p ? p.bottom : 0;
@@ -1126,7 +1134,6 @@ export function ProofreadLayer({
         // no clear place in view at all, it keeps its own and lies over
         // them.
         if (places.wide && item.classList.contains("review")) {
-          item.style.maxHeight = "";
           const cards = (comments ??= commentCards());
           const clear = (y: number, h: number) =>
             cards.every((c) => c.bottom <= y || c.top >= y + h);
@@ -1157,6 +1164,14 @@ export function ProofreadLayer({
               if (below !== undefined) {
                 at = below;
                 item.style.maxHeight = `${room(below)}px`;
+              } else {
+                // No room anywhere in view: as short as it gets, over the
+                // comments, but never over one the writer is typing in;
+                // below that one, until it is left.
+                item.style.maxHeight = `${MIN_CARD}px`;
+                const typing = cards.find((c) => c.focused);
+                if (typing && typing.top < at + MIN_CARD && typing.bottom > at)
+                  at = typing.bottom + 8;
               }
             }
           }
@@ -1171,6 +1186,9 @@ export function ProofreadLayer({
     // card's clear place with them.
     const margin = el.parentElement?.querySelector(".comment-margin");
     const moved = margin && new MutationObserver(() => position());
+    // A window made taller or shorter moves the view's bottom.
+    const resized = new ResizeObserver(() => position());
+    resized.observe(scroller);
     moved?.observe(margin!, {
       subtree: true,
       childList: true,
@@ -1190,6 +1208,7 @@ export function ProofreadLayer({
     return () => {
       clearTimeout(still);
       moved?.disconnect();
+      resized.disconnect();
       scroller.removeEventListener("scroll", scrolled);
     };
   });

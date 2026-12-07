@@ -81,6 +81,19 @@ async function fakeModel(page: Page): Promise<Model> {
             },
           ]
         : []),
+      // A heading mark at a line's start: one change of syntax.
+      ...(text.startsWith("Heading line")
+        ? [
+            {
+              block: i + 1,
+              original: "Heading",
+              replacement: "# Heading",
+              context: "Heading line",
+              kind: "formatting",
+              reason: "A heading.",
+            },
+          ]
+        : []),
       // A tab for a space.
       ...(text.includes("as\tfine")
         ? [
@@ -1187,6 +1200,38 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   await expect(item(page)).toContainText("3 accepted.");
 });
 
+/** Puts a comment on `words` in the visual editor, once the editor has
+ *  taken the selection (a slow browser may not have it at once). */
+async function addComment(page: Page, words: string, note: string) {
+  await select(page, words);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          !(
+            document.querySelector(".tiptap") as HTMLElement & {
+              editor: { state: { selection: { empty: boolean } } };
+            }
+          ).editor.state.selection.empty,
+      ),
+    )
+    .toBe(true);
+  await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+  const field = page.getByRole("textbox", { name: "Comment", exact: true });
+  await field.fill(note);
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toHaveCount(0);
+}
+
+/** Two animation frames: what the page places on scroll is placed. */
+const settled = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+
 /** Writes `markdown` as the file's whole text, in the source view, and
  *  goes back to the visual editor. */
 async function writeMarkdown(page: Page, markdown: string) {
@@ -2059,14 +2104,7 @@ test("the shortcut does nothing from a dialog's field", async ({ page }) => {
 test.describe("with comments beside it", () => {
   test.use({ flags: "comments" });
 
-  async function comment(page: Page, words: string, note: string) {
-    await select(page, words);
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill(note);
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
-  }
+  const comment = addComment;
   const lines = (n: number) =>
     Array.from(
       { length: n },
@@ -2140,6 +2178,44 @@ test.describe("with comments beside it", () => {
     await shared(page);
   });
 
+  test("while the page scrolls in small steps beside comments, the card stays the same, in view and clear of them", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1400, height: 700 });
+    await fakeModel(page);
+    await start(page);
+    await writeMarkdown(page, `${lines(14)}\n`);
+    await comment(page, "Line 1 has", "First.");
+    await comment(page, "Line 7 has", "Seventh.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 14 suggestions");
+    await shared(page);
+    const scroller = page.locator(".document-scroll");
+    const accept = card(page).getByRole("button", { name: "Accept all" });
+    let before: { y: number; height: number } | null = null;
+    for (let step = 0; step < 6; step++) {
+      await scroller.evaluate((el) => el.scrollBy(0, 3));
+      await settled(page);
+      // Not polled: after every step, as it is.
+      const box = (await card(page).boundingBox())!;
+      const view = (await scroller.boundingBox())!;
+      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height + 1);
+      await expect(accept).toBeInViewport();
+      for (const c of await page
+        .locator(".comment-margin > .comment-card")
+        .all()) {
+        const b = (await c.boundingBox())!;
+        expect(
+          box.y >= b.y + b.height - 1 || b.y >= box.y + box.height - 1,
+        ).toBe(true);
+      }
+      // Shortened to the room beside the comments, it follows the step;
+      // it never jumps between short and full height.
+      if (before) expect(Math.abs(box.height - before.height)).toBeLessThan(5);
+      before = box;
+    }
+  });
+
   test("beside a comment taller than the view, the review card stays in view to use", async ({
     page,
   }) => {
@@ -2169,14 +2245,8 @@ test.describe("with suggestions the visual editor can't make", () => {
 
   const STUCK =
     "Please bold me now, and a long stretch of plain words follows before a good day.";
-  async function comment(page: Page, words: string) {
-    await select(page, words);
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill("Noted.");
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
-  }
+  const comment = (page: Page, words: string) =>
+    addComment(page, words, "Noted.");
   /** Writes `markdown` and puts a comment on the stuck paragraph. */
   async function write(page: Page, markdown: string) {
     await writeMarkdown(page, markdown);
@@ -2275,12 +2345,12 @@ test.describe("with suggestions the visual editor can't make", () => {
       (_, i) => `Filler line ${i + 1}.`,
     ).join("\n\n");
     await write(page, `${filler}\n\n${STUCK}\n`);
-    await editor(page).focus();
-    await page.keyboard.press("ControlOrMeta+Home");
     await pageButton(page).click();
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
+    // From the top of the page, far from that paragraph.
+    await page.locator(".document-scroll").evaluate((el) => el.scrollTo(0, 0));
     const paragraph = editor(page).locator("p", { hasText: "good day" });
     await expect(paragraph).not.toBeInViewport();
     await card(page).locator(".proofread-row-main").first().click();
@@ -2348,11 +2418,12 @@ test.describe("with suggestions the visual editor can't make", () => {
         await box.innerText(),
       );
     }
-    // The foot's own "Why?" gives every one, in place of the row's.
-    await card(page)
+    // The foot's own "Why?" gives every one, in place of the row's. With
+    // the mouse, the focus stays where it was.
+    const footWhy = card(page)
       .locator(".proofread-review-foot")
-      .getByRole("button", { name: "Why?" })
-      .click();
+      .getByRole("button", { name: "Why?" });
+    await footWhy.click();
     await expect(why).toHaveAttribute("aria-expanded", "false");
     await expect(card(page).locator(".proofread-review-explain")).toHaveCount(
       1,
@@ -2360,8 +2431,17 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(
       card(page).locator(".proofread-review-explain pre"),
     ).toContainText("me → me**");
-    // It opens in view, its text focused; Escape closes it and goes back to
-    // the "Why?" that opened it.
+    await expect(
+      card(page).locator(".proofread-review-explain pre"),
+    ).not.toBeFocused();
+    // From the keyboard it opens with its text focused; Escape closes it and
+    // goes back to the "Why?" that opened it.
+    await footWhy.click();
+    await expect(card(page).locator(".proofread-review-explain")).toHaveCount(
+      0,
+    );
+    await footWhy.focus();
+    await page.keyboard.press("Enter");
     await expect(
       card(page).locator(".proofread-review-explain pre"),
     ).toBeFocused();
@@ -2375,4 +2455,63 @@ test.describe("with suggestions the visual editor can't make", () => {
         .getByRole("button", { name: "Why?" }),
     ).toBeFocused();
   });
+
+  test("the note goes again once the comment that kept the fixes out is deleted", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await write(page, `${STUCK}\n\nA last line.\n`);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText(
+      "None of these can be made in this view.",
+    );
+    const note = page.getByRole("article", { name: "Comment: Noted." });
+    await note
+      .getByRole("button", { name: "More actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await note.getByRole("button", { name: "Delete" }).click();
+    await expect(note).toHaveCount(0);
+    // The writer goes on typing elsewhere; once they pause, the card sees it.
+    await editor(page).locator("p", { hasText: "A last line." }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(" More.");
+    await expect(card(page)).not.toContainText("can’t be made");
+    await expect.poll(() => drawn(page, ".tiptap")).toHaveLength(2);
+  });
+
+  test("Accept all with one that can't be made here says so in the singular", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await write(
+      page,
+      "Heading line, and a long stretch of plain words follows before a good day.\n\nThe teh day.\n",
+    );
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText(
+      "1 accepted. 1 suggestion couldn’t be placed exactly in your text, so it wasn’t made.",
+    );
+  });
+});
+
+test("a plain fix in a paragraph with a stray `*` is drawn and made in the visual editor", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // The editor shows the `*` as a character and writes it escaped.
+  await writeMarkdown(page, "Our plan*s are set and teh plan holds.\n");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("1 of 1 suggestions");
+  await expect(card(page).locator("li.blk")).toHaveCount(0);
+  await expect(going(page, "teh")).toBeVisible();
+  await decideRow(entry(page, "teh"), "Accept");
+  await expect(editor(page)).toHaveText(
+    "Our plan*s are set and the plan holds.",
+  );
 });

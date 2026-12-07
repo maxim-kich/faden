@@ -399,7 +399,7 @@ const typedWithAltGr = (event: KeyEventLike, key: string, mac: boolean) =>
   event.altKey &&
   (!!event.getModifierState?.("AltGraph") ||
     (event.key.length === 1 &&
-      event.key.trim() !== "" &&
+      event.key !== " " &&
       event.key.toLowerCase() !== key &&
       event.key < "\u0370" &&
       !(event.shiftKey && event.key < "\u0080")));

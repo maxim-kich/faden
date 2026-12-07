@@ -543,14 +543,22 @@ function Act({
 }
 
 /** Opens or closes why a suggestion can't be made in this view. */
-function WhyButton({ open, toggle }: { open: boolean; toggle: () => void }) {
+function WhyButton({
+  open,
+  toggle,
+}: {
+  open: boolean;
+  /** `keys`: pressed from the keyboard, so the explanation takes the
+   *  focus; with a pointer, the focus stays where it is. */
+  toggle: (keys: boolean) => void;
+}) {
   return (
     <button
       type="button"
       className="proofread-review-whybutton"
       aria-expanded={open}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={toggle}
+      onClick={(event) => toggle(event.detail === 0)}
     >
       Why?
     </button>
@@ -757,8 +765,10 @@ export function ReviewCard({
     if (why !== "all") return;
     const ul = listRef.current;
     if (ul) ul.scrollTop = 0;
-    ul?.querySelector<HTMLElement>(".proofread-review-explain pre")?.focus();
+    if (byKeys.current)
+      ul?.querySelector<HTMLElement>(".proofread-review-explain pre")?.focus();
   }, [why]);
+  const byKeys = useRef(false);
   // The row the arrow keys are on: the one Tab comes back to.
   const [roving, setRoving] = useState<string | null>(null);
   const none = list.length > 0 && blocked.length === list.length;
@@ -1079,7 +1089,10 @@ export function ReviewCard({
             </button>
             <WhyButton
               open={why === "all"}
-              toggle={() => setWhy(why === "all" ? null : "all")}
+              toggle={(keys) => {
+                byKeys.current = keys;
+                setWhy(why === "all" ? null : "all");
+              }}
             />
           </div>
         )}
@@ -1093,7 +1106,10 @@ export function ReviewCard({
               </span>
               <WhyButton
                 open={why === "all"}
-                toggle={() => setWhy(why === "all" ? null : "all")}
+                toggle={(keys) => {
+                  byKeys.current = keys;
+                  setWhy(why === "all" ? null : "all");
+                }}
               />
             </div>
             <Act
