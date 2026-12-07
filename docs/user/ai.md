@@ -267,8 +267,11 @@ bottom of the screen, above the formatting bar, while its text is in view.
   asked without the key; an OpenAI-compatible provider's list is asked with
   its key.
   A proofread you started that a reload cut short goes on when Faden opens
-  again, with the provider it started with, and sends only the parts not yet
-  proofread.
+  again, and sends only the parts not yet proofread, but only to the same
+  provider, address and model it started with, while that provider is
+  still set up (with its key, if it needs one). A provider on your own
+  computer needs no key and no internet connection. Otherwise it stops and
+  sends nothing more.
 - When you start a proofread, the text goes from this device straight to
   the provider in use. For a selection, the paragraphs it is in are sent;
   only the selected text is changed.
