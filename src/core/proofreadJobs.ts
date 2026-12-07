@@ -224,6 +224,8 @@ type Running = {
   /** The provider it asks (AiProvider.id), kept so that after a reload it
    *  goes on with the same one. */
   provider?: string;
+  /** Where that provider's requests went (AiProvider.target). */
+  providerTarget?: string;
   /** What changed while the page was closed, after a reload. */
   closed: TextChange[];
 };
@@ -322,6 +324,9 @@ export function createProofreads({
         most: state.most,
         resumes: state.resumes,
         ...(state.provider ? { provider: state.provider } : {}),
+        ...(state.providerTarget
+          ? { providerTarget: state.providerTarget }
+          : {}),
       } satisfies KeptRunning;
     const info = readyInfo.get(job.id);
     return {
@@ -481,6 +486,7 @@ export function createProofreads({
     running.set(job.id, state);
     emit({ type: "started", job });
     if (provider.id) state.provider = provider.id;
+    if (provider.target) state.providerTarget = provider.target;
     launch(job, state, provider);
     return { ok: true, job: doc.jobs.get(job.id)! };
   }
@@ -893,6 +899,9 @@ export function createProofreads({
       range: record.whole ? null : record.range,
       pieces: pieces.length,
       ...(record.provider ? { provider: record.provider } : {}),
+      ...(record.providerTarget
+        ? { providerTarget: record.providerTarget }
+        : {}),
       before: { edits, failures, answered: record.answered },
       done: new Set(record.done),
       answers: new Map(),

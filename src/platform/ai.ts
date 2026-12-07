@@ -530,7 +530,7 @@ export function aiProvider(id = aiInUse().id): AiProvider {
     const model = state.settings.model;
     return {
       ...openRouter({ http, key: () => key, model: () => model }),
-      ...(entry ? { id } : {}),
+      ...(entry ? { id, target: `openrouter\n${model}` } : {}),
     };
   }
   const where = aiAddress(entry.address);
@@ -547,6 +547,7 @@ export function aiProvider(id = aiInUse().id): AiProvider {
       memory,
     }),
     id,
+    target: `${entry.address}\n${entry.model}`,
   };
 }
 

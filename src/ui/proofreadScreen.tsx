@@ -416,20 +416,24 @@ function bringWaiting() {
       continue;
     }
     held.set(record.docId, now);
-    // It goes on with the provider it started with, while that one is set
-    // up; otherwise it stops with the usual note (a record from before
-    // there were several providers: the one in use).
+    // It goes on only with the provider it started with, sending to the
+    // same address and model as before: if that entry is gone, not set up,
+    // or now sends elsewhere (or the record doesn't say), it stops with the
+    // usual note and sends nothing; the writer can start it again.
     const state = aiState();
     const was = record.kind === "running" ? record.provider : undefined;
-    const entry = was && state.providers.find((p) => p.id === was);
-    const using = was
-      ? entry
+    const entry = was ? state.providers.find((p) => p.id === was) : undefined;
+    const client = entry ? aiProvider(entry.id) : null;
+    const using =
+      entry &&
+      record.kind === "running" &&
+      record.providerTarget !== undefined &&
+      client?.target === record.providerTarget
         ? aiDescribe(entry, state)
-        : null
-      : aiInUse(state);
+        : null;
     if (using) providerOf.set(record.id, using.id);
     void proofreads.restore(record, now.text, {
-      provider: aiProvider(using?.id ?? ""),
+      provider: using && client ? client : aiProvider(""),
       hasKey: !!using?.ready,
       online: navigator.onLine || !!using?.local,
       resume: owned === "held",

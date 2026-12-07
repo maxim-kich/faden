@@ -78,6 +78,9 @@ export type KeptRunning = Base & {
   /** The provider it asks, by its id in Settings → AI (AiProvider.id); not
    *  in records from before there were several. */
   provider?: string;
+  /** Where that provider's requests went: its address and model. It goes
+   *  on only while they are what they were. */
+  providerTarget?: string;
 };
 
 /** A closing item beside the text (the screen's). Only its place is
@@ -185,7 +188,11 @@ export function readKept(raw: unknown, now: number): KeptRecord | null {
       !isCount(answered) ||
       !isCount(requests) ||
       !isCount(resumes) ||
-      !(raw.provider === undefined || typeof raw.provider === "string")
+      !(raw.provider === undefined || typeof raw.provider === "string") ||
+      !(
+        raw.providerTarget === undefined ||
+        typeof raw.providerTarget === "string"
+      )
     )
       return null;
     return raw as KeptRunning;

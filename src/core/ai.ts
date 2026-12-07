@@ -66,6 +66,9 @@ export interface AiProvider {
   /** Its id in Settings → AI, when it has one: a kept proofread goes on
    *  with the same provider after a reload. */
   readonly id?: string;
+  /** Where its requests go, as one string (address and model): a kept
+   *  proofread goes on only while this is what it was. */
+  readonly target?: string;
   /** Asks the model. Fails with an AiError. */
   complete(request: AiRequest): Promise<AiReply>;
   /** Asks the provider whether the key is valid. Fails with an AiError. */
