@@ -2385,3 +2385,23 @@ test("text with accents written as a letter and a mark is matched in either form
   // The fix is written in the text's own form.
   assert.equal(after, after.normalize("NFD"));
 });
+
+test('a fix on a word in "_…_" keeps to the word, as in "*…*"', () => {
+  for (const md of ["Look at _teh_ house.", "Look at *teh* house."]) {
+    const kept = P.readEdits(
+      { edits: [edit(1, "teh", "the", { context: "at _teh_ house" })] },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+    assert.deepEqual(
+      kept.map((e) => [e.original, e.replacement]),
+      [["teh", "the"]],
+      md,
+    );
+    // A selection inside the word widens to the word, not the marks.
+    const at = md.indexOf("teh");
+    const w = P.wholeWords(md, { from: at + 1, to: at + 2 });
+    assert.equal(md.slice(w.from, w.to), "teh", md);
+  }
+});
