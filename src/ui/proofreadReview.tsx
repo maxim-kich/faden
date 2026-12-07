@@ -18,12 +18,14 @@ import {
   proofreads,
   type ProofreadNotice,
 } from "./proofreadScreen";
-import { editorMap } from "./proofreadPlaces";
+import { blockElement, editorMap } from "./proofreadPlaces";
 import {
   diffAt,
   diffCount,
   hideDiff,
+  INVISIBLE,
   showDiff,
+  withSigns,
   type DiffMark,
 } from "./proofreadMarks";
 import type { ProofreadView } from "./proofreadHub";
@@ -289,6 +291,10 @@ function set(which: "pointed" | "hovered" | "caret", id: string | null) {
   notify();
 }
 
+/** A paragraph marked for a moment, gone to from the card for a
+ *  suggestion not drawn in it (editor positions). */
+let flash: { from: number; to: number } | null = null;
+
 /** The open document as drawn last: to scroll to a suggestion. */
 let shown: {
   view: ProofreadView;
@@ -323,6 +329,27 @@ function asRead(s: Suggestion) {
     : { original: s.original, replacement: s.replacement, syntax: s.syntax };
 }
 
+/** Whether only spaces, line breaks or other characters you can't see
+ *  change. */
+const spacesOnly = (s: Suggestion) =>
+  s.original !== s.replacement &&
+  s.original.replace(INVISIBLE, "") === s.replacement.replace(INVISIBLE, "");
+
+/** How much a spaces-only change shares at its start and end, so only
+ *  the spaces that change are marked in the text. */
+function sharedEnds(a: string, b: string) {
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (
+    end < a.length - start &&
+    end < b.length - start &&
+    a[a.length - 1 - end] === b[b.length - 1 - end]
+  )
+    end++;
+  return { start, end };
+}
+
 const suggestionsOf = (job: ProofreadJob) =>
   proofreads.suggestions(job.docId).filter((s) => s.jobId === job.id);
 
@@ -343,6 +370,26 @@ function walkTo(job: ProofreadJob, s: Suggestion) {
   notify();
 }
 
+/**
+ * The editor's paragraph a suggestion belongs to, when its own place can't
+ * be found: the one the Markdown's paragraph is matched with, or else the
+ * only unmatched one between the matched paragraphs around it.
+ */
+function paragraphOf(map: ReturnType<typeof editorMap>, s: Suggestion) {
+  const place = map.places.toReading(s.from, 1);
+  if (!place) return null;
+  const e = map.byReading.get(place.block);
+  if (e !== undefined) return map.blocks[e];
+  const between: number[] = [];
+  for (let i = 0; i < map.blocks.length; i++) {
+    const r = map.align[i];
+    if (r >= 0 && r < place.block) between.length = 0;
+    else if (r > place.block) break;
+    else if (r < 0) between.push(i);
+  }
+  return between.length === 1 ? map.blocks[between[0]] : null;
+}
+
 /** Brings a suggestion into view in the writing's scroll area, unless it
  *  is already in clear view. */
 function reveal(s: Suggestion) {
@@ -351,9 +398,27 @@ function reveal(s: Suggestion) {
   let box: { top: number; bottom: number } | null = null;
   if (view.kind === "source") box = view.source.lines(s.from, s.to);
   else if (!view.editor.isDestroyed) {
-    const pos = editorMap(view.editor, markdown).pos(s.from, 1);
+    const map = editorMap(view.editor, markdown);
+    const pos = notInText.has(s.id) ? null : map.pos(s.from, 1);
     try {
       if (pos !== null) box = view.editor.view.coordsAtPos(pos);
+      else {
+        // Not drawn in the text: its paragraph, when that is known, is
+        // brought into view and marked for a moment.
+        const block = paragraphOf(map, s);
+        const el = block && blockElement(view.editor, block.pos + 1);
+        if (block && el) {
+          box = el.getBoundingClientRect();
+          const at = { from: block.pos, to: block.pos + block.node.nodeSize };
+          flash = at;
+          notify();
+          setTimeout(() => {
+            if (flash !== at) return;
+            flash = null;
+            notify();
+          }, 1600);
+        }
+      }
     } catch {
       box = null;
     }
@@ -438,6 +503,15 @@ function Act({
 
 /** `original → replacement`, as the card lists it. */
 function Change({ s: suggestion }: { s: Suggestion }) {
+  if (spacesOnly(suggestion))
+    return (
+      <>
+        <del className="space">{withSigns(suggestion.original)}</del>
+        <span aria-hidden> → </span>
+        <span className="sr-only"> to </span>
+        <ins className="space">{withSigns(suggestion.replacement)}</ins>
+      </>
+    );
   const s = asRead(suggestion);
   return (
     <>
@@ -522,6 +596,49 @@ export function ReviewCard({
           <ChevronDown size={15} />
         </Act>
       </div>
+      <div className="proofread-actions">
+        <Act
+          decides
+          className="proofread-action primary"
+          onClick={() => {
+            keepFocus(card.current, "none", () => acceptAll(job));
+          }}
+        >
+          Accept all
+        </Act>
+        <Act
+          decides
+          className="proofread-action"
+          onClick={() => {
+            keepFocus(card.current, "none", () => rejectAll(job));
+          }}
+        >
+          Reject all
+        </Act>
+      </div>
+      {part && <small className="proofread-review-note">{part}</small>}
+      {stale > 0 && (
+        <small className="proofread-review-note">
+          {stale === 1 ? "1 suggestion was" : `${stale} suggestions were`} left
+          out because the text changed while the proofread ran.
+        </small>
+      )}
+      {sourceFailed && shown?.view.kind === "source" && (
+        <small className="proofread-review-note">
+          The suggestions can’t be shown in the text here. They are all in the
+          list below.
+        </small>
+      )}
+      {r?.problem && (
+        <small className="proofread-review-note problem" role="alert">
+          {r.problem}
+        </small>
+      )}
+      {r?.note && (
+        <small className="proofread-review-note" role="status">
+          {r.note}
+        </small>
+      )}
       <ul ref={listRef} className="proofread-review-list">
         {list.map((s) => {
           const isCurrent = s.id === current?.id;
@@ -543,6 +660,10 @@ export function ReviewCard({
                 onClick={() => walkTo(job, s)}
               >
                 <Change s={s} />
+                <small className="proofread-review-kind">
+                  {" "}
+                  {KIND[s.kind] ?? s.kind}
+                </small>
               </Act>
               <Act
                 label="Accept"
@@ -568,61 +689,20 @@ export function ReviewCard({
               </Act>
               {isCurrent && (
                 <small className="proofread-review-why">
-                  {KIND[s.kind] ?? s.kind}: {s.reason}
+                  {spacesOnly(s) && "Only spaces change. "}
+                  {s.reason}
                 </small>
               )}
               {notInText.has(s.id) && (
                 <small className="proofread-review-why">
-                  Not shown in the text
+                  Not shown in the text: Faden can’t tell exactly where it goes
+                  in its paragraph. Click it to go to the paragraph.
                 </small>
               )}
             </li>
           );
         })}
       </ul>
-      {part && <small className="proofread-review-note">{part}</small>}
-      {stale > 0 && (
-        <small className="proofread-review-note">
-          {stale === 1 ? "1 suggestion was" : `${stale} suggestions were`} left
-          out because the text changed while the proofread ran.
-        </small>
-      )}
-      {sourceFailed && shown?.view.kind === "source" && (
-        <small className="proofread-review-note">
-          The suggestions can’t be shown in the text here. They are all listed
-          above.
-        </small>
-      )}
-      {r?.problem && (
-        <small className="proofread-review-note problem" role="alert">
-          {r.problem}
-        </small>
-      )}
-      {r?.note && (
-        <small className="proofread-review-note" role="status">
-          {r.note}
-        </small>
-      )}
-      <div className="proofread-actions">
-        <Act
-          decides
-          className="proofread-action primary"
-          onClick={() => {
-            keepFocus(card.current, "none", () => acceptAll(job));
-          }}
-        >
-          Accept all
-        </Act>
-        <Act
-          decides
-          className="proofread-action"
-          onClick={() => {
-            keepFocus(card.current, "none", () => rejectAll(job));
-          }}
-        >
-          Reject all
-        </Act>
-      </div>
     </div>
   );
 }
@@ -657,15 +737,36 @@ function marksOf(
       currents.has(s.id) && "current",
       (pointed === s.id || hovered === s.id) && "pointed",
     );
-  const mark = (s: Suggestion, from: number, to: number): DiffMark => ({
-    id: s.id,
-    from,
-    to,
-    ...(view.kind === "source"
-      ? { replacement: s.replacement, syntax: s.syntax }
-      : asRead(s)),
-    state: stateOf(s),
-  });
+  const mark = (s: Suggestion, from: number, to: number): DiffMark => {
+    const base = {
+      id: s.id,
+      from,
+      to,
+      ...(view.kind === "source"
+        ? { replacement: s.replacement, syntax: s.syntax }
+        : asRead(s)),
+      state: stateOf(s),
+    };
+    if (!spacesOnly(s)) return base;
+    // Only the spaces that change are marked, each with a sign.
+    const { start, end } = sharedEnds(s.original, s.replacement);
+    const cut = { from: from + start, to: to - end };
+    const read =
+      view.kind === "source"
+        ? markdown.slice(s.from + start, s.to - end)
+        : view.editor.state.doc.textBetween(cut.from, cut.to, "\n", "￼");
+    if (
+      cut.to < cut.from ||
+      read !== s.original.slice(start, s.original.length - end)
+    )
+      return { ...base, space: true, replacement: s.replacement };
+    return {
+      ...base,
+      ...cut,
+      space: true,
+      replacement: s.replacement.slice(start, s.replacement.length - end),
+    };
+  };
   if (view.kind === "source")
     return { marks: list.map((s) => mark(s, s.from, s.to)), behind };
   const editor = view.editor;
@@ -746,6 +847,7 @@ export function ReviewMarks({
       proofreads.suggestions(docId).map((s) => [s.id, s.replacement]),
       pointed,
       hovered,
+      flash,
       [...reviews.values()].map((r) => [r.current, r.index]),
     ]);
     const lost =
@@ -769,7 +871,7 @@ export function ReviewMarks({
       requestAnimationFrame(() => notify());
     }
     if (view.kind === "visual")
-      drawnCount.current = showDiff(view.editor, marks);
+      drawnCount.current = showDiff(view.editor, marks, flash);
     else if (sourceMarks) sourceMarks.showSourceDiff(root, marks);
     else if (marks.length)
       void import("./proofreadSourceMarks").then(

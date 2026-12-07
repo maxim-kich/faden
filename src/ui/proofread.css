@@ -268,16 +268,43 @@
     font-family: var(--font-source);
     font-size: 0.88em;
   }
-  /* The current suggestion of the review, and the one pointed at. */
+  /* The current suggestion of the review: a quiet dashed frame. The one
+     pointed at (in the card or the text): a strong frame and a fill in the
+     focus colour over both its parts, so it stands out from the rest. */
   .proofread-del.current,
   .proofread-ins.current {
-    outline: 1.5px solid color-mix(in srgb, var(--foreground) 40%, transparent);
-    outline-offset: 1px;
+    outline: 1.5px dashed color-mix(in srgb, var(--foreground) 45%, transparent);
+    outline-offset: 2px;
   }
   .proofread-del.pointed,
   .proofread-ins.pointed {
     outline: 2px solid var(--ring);
-    outline-offset: 1px;
+    outline-offset: 2px;
+    background: color-mix(in srgb, var(--ring) 28%, transparent);
+  }
+  /* A paragraph gone to from the card, for a suggestion not drawn in it. */
+  .proofread-flash {
+    border-radius: 4px;
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--ring) 28%, transparent);
+    background: color-mix(in srgb, var(--ring) 28%, transparent);
+    transition:
+      box-shadow 1.2s var(--motion-ease),
+      background 1.2s var(--motion-ease);
+  }
+  /* Spaces that go: a dot for each, not a line through them. */
+  .proofread-del.space {
+    text-decoration: none;
+    background-image: radial-gradient(
+      circle,
+      var(--destructive) 1.3px,
+      transparent 1.6px
+    );
+    background-size: 0.5em 100%;
+    background-position: center;
+  }
+  .proofread-ins.space {
+    text-decoration: none;
+    box-shadow: inset 0 -2px var(--accent-visible);
   }
 
   /* At a suggestion in the text: its kind, its reason, Accept, Reject. */
@@ -329,6 +356,7 @@
     margin: 0 -4px;
     padding: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     list-style: none;
   }
   .proofread-review-list > li {
@@ -359,9 +387,22 @@
     text-decoration: underline 1.5px var(--accent-visible);
     text-underline-offset: 2px;
   }
+  .proofread-review-change :is(del, ins).space {
+    letter-spacing: 0.08em;
+  }
+  /* Spaces that go are dots, as in the text: no line through them. */
+  .proofread-review-change del.space {
+    text-decoration: none;
+    font-weight: 600;
+  }
   .proofread-review-change ins.blank {
     font-style: italic;
     color: var(--muted-foreground);
+  }
+  .proofread-review-kind {
+    margin-left: 4px;
+    color: var(--muted-foreground);
+    font-size: 11px;
   }
   .proofread-review-why {
     grid-column: 1 / -1;

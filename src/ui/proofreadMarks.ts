@@ -17,20 +17,36 @@ export type DiffMark = {
   syntax: boolean;
   /** "current", "pointed": how strongly it is marked. */
   state: string;
+  /** Only spaces (or other characters you can't see) change: they are
+   *  shown with a sign each, not struck through. */
+  space?: boolean;
 };
 
+/** Characters that change nothing you can see. */
+export const INVISIBLE = /[\s\u200b-\u200d\u2060\ufeff]/g;
+
+/** Text with each space as a mid dot, each line break as ↵ and each other
+ *  invisible character as ◦, so a change in them can be seen. */
+export const withSigns = (text: string) =>
+  text
+    .replace(/\r?\n/g, "↵")
+    .replace(/[ \t\u00a0]/g, "·")
+    .replace(INVISIBLE, "◦");
+
 /** What stands for the replacement: spaces alone would be invisible. */
-export const shownText = (text: string) =>
-  text.trim() ? text : text.replace(/[^\n]/g, "␣").replace(/\n/g, "↵");
+export const shownText = (text: string, space = false) =>
+  space || !text.trim() ? withSigns(text) : text;
 
 /** The replacement's element, after the original. Read aloud through the
  *  review card, not here, where it would run into the text. */
 export function insertedElement(mark: DiffMark): HTMLElement {
   const el = document.createElement("span");
-  el.className = `proofread-ins ${mark.syntax ? "syntax" : ""} ${mark.state}`;
+  el.className = `proofread-ins ${mark.syntax ? "syntax" : ""} ${
+    mark.space ? "space" : ""
+  } ${mark.state}`;
   el.dataset.suggestion = mark.id;
   el.setAttribute("aria-hidden", "true");
-  el.textContent = shownText(mark.replacement);
+  el.textContent = shownText(mark.replacement, mark.space);
   return el;
 }
 
@@ -48,13 +64,26 @@ const plugin = () =>
 
 /** Draws `marks` in the editor, in place of what it drew before; says how
  *  many decorations that took. */
-export function showDiff(editor: Editor, marks: readonly DiffMark[]) {
+export function showDiff(
+  editor: Editor,
+  marks: readonly DiffMark[],
+  /** A paragraph to mark for a moment: gone to from the card. */
+  flash?: { from: number; to: number } | null,
+) {
   if (editor.isDestroyed) return 0;
   if (!key.getState(editor.state)) {
-    if (!marks.length) return 0;
+    if (!marks.length && !flash) return 0;
     editor.registerPlugin(plugin());
   }
   const decorations: Decoration[] = [];
+  if (flash)
+    try {
+      decorations.push(
+        Decoration.node(flash.from, flash.to, { class: "proofread-flash" }),
+      );
+    } catch {
+      /* Not a paragraph any more. */
+    }
   for (const m of marks) {
     if (m.to > m.from)
       decorations.push(
@@ -62,7 +91,7 @@ export function showDiff(editor: Editor, marks: readonly DiffMark[]) {
           m.from,
           m.to,
           {
-            class: `proofread-del ${m.state}`,
+            class: `proofread-del ${m.space ? "space" : ""} ${m.state}`,
             "data-suggestion": m.id,
           },
           { id: m.id },
@@ -73,7 +102,7 @@ export function showDiff(editor: Editor, marks: readonly DiffMark[]) {
         Decoration.widget(m.to, () => insertedElement(m), {
           side: 1,
           ignoreSelection: true,
-          key: `${m.id} ${m.state} ${m.replacement}`,
+          key: `${m.id} ${m.state} ${m.replacement} ${m.space}`,
           id: m.id,
         }),
       );

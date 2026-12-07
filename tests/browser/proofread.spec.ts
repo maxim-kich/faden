@@ -71,6 +71,19 @@ async function fakeModel(page: Page): Promise<Model> {
             },
           ]
         : []),
+      // A change of spaces only.
+      ...(text.includes("is  fine")
+        ? [
+            {
+              block: i + 1,
+              original: "is  fine",
+              replacement: "is fine",
+              context: "is  fine",
+              kind: "punctuation",
+              reason: "Double space.",
+            },
+          ]
+        : []),
       ...Object.entries(SLIPS)
         // Whole words, in any alphabet.
         .filter(([wrong]) =>
@@ -759,7 +772,7 @@ test("the card walks through the suggestions and points at them in the text, and
   await expect(card(page)).toContainText("Suggestion 3 of 3");
   await expect(going(page, "wierd")).toHaveClass(/current/);
   await expect(entry(page, "wierd")).toContainText(
-    "Spelling: Misspelled word.",
+    /Spelling\s*Misspelled word\./,
   );
 
   await entry(page, "teh").hover();
@@ -936,7 +949,8 @@ test("a formatting suggestion is accepted in the visual editor", async ({
   await expect(editor(page)).toBeVisible();
   await pageButton(page).click();
   await expect(card(page)).toContainText("Suggestion 1 of 1");
-  await expect(card(page)).toContainText("Formatting: The bold isn’t closed.");
+  await expect(card(page)).toContainText("Formatting");
+  await expect(card(page)).toContainText("The bold isn’t closed.");
   // The editor shows the stray `*` as a character, so its place in the
   // text can't be confirmed: the card has it, and says so.
   await expect(card(page)).toContainText("Not shown in the text");
@@ -1242,4 +1256,146 @@ test("in paragraphs that start or end with a space, the review lines up with the
   await expect(item(page)).toContainText("2 accepted, 1 rejected.");
   await expect(source).toContainText("A weird day.");
   await expect(source).toContainText("I recieve the letter.");
+});
+
+test("with many suggestions the list scrolls on its own, points at the text both ways and stays in step", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  const lines = Array.from(
+    { length: 25 },
+    (_, i) => `Line ${i + 1} has teh slip.`,
+  ).join("\n\n");
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.insertText(`${lines}\n`);
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 25");
+  // Every one is drawn in the text at once.
+  await expect(coming(page)).toHaveCount(25);
+  const items = card(page).locator("li");
+  await expect(items).toHaveCount(25);
+  // The list scrolls inside the card, which fits on the screen.
+  const list = card(page).locator(".proofread-review-list");
+  expect(
+    await list.evaluate((ul) => ul.scrollHeight > ul.clientHeight + 20),
+  ).toBe(true);
+  const box = await card(page).boundingBox();
+  expect(box!.height).toBeLessThan(page.viewportSize()!.height);
+  // Accept all and Reject all are at the top.
+  await expect(
+    card(page).getByRole("button", { name: "Accept all" }),
+  ).toBeInViewport();
+
+  const markOf = async (n: number) => {
+    const id = await items.nth(n).getAttribute("data-id");
+    return page.locator(`.tiptap .proofread-del[data-suggestion="${id}"]`);
+  };
+  // Hovering an item highlights its suggestion in the text.
+  // The pointer itself, onto the item as it is on the screen.
+  const pointAt = async (target: ReturnType<typeof items.nth>) => {
+    const b = (await target.boundingBox())!;
+    await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  };
+  await pointAt(items.nth(3));
+  await expect(await markOf(3)).toHaveClass(/pointed/);
+  // Clicking an item goes to it in the text and makes it current.
+  await items.nth(19).locator(".proofread-review-change").click();
+  await expect(card(page)).toContainText("Suggestion 20 of 25");
+  const twentieth = await markOf(19);
+  await expect(twentieth).toHaveClass(/current/);
+  await expect(twentieth).toBeInViewport();
+  // The other way: the next one is current in the list, scrolled to.
+  await card(page).getByRole("button", { name: "Next suggestion" }).click();
+  await expect(items.nth(20)).toHaveClass(/current/);
+  await expect(items.nth(20)).toBeInViewport();
+  // Pointing at one in the text marks its item.
+  await (await markOf(20)).hover();
+  await expect(items.nth(20)).toHaveClass(/marked/);
+
+  // Decisions keep the list and the text in step.
+  await items.nth(20).getByRole("button", { name: "Accept" }).click();
+  await items.nth(0).getByRole("button", { name: "Reject" }).click();
+  await expect(card(page)).toContainText("of 23");
+  await expect(items).toHaveCount(23);
+  await expect(coming(page)).toHaveCount(23);
+  await expect(editor(page)).toContainText("Line 21 has the slip.");
+});
+
+test("a change of spaces only shows a sign for each space, in the card and in the text of both views", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await writeMarkdown(page, "All is  fine here.\n");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  const only = card(page).locator("li").first();
+  await expect(only.locator("del")).toHaveText("is··");
+  await expect(only.locator("ins")).toHaveText("is·");
+  await expect(only).toContainText("Only spaces change. Double space.");
+  // In the text, only the space that goes is marked, with dots, not struck.
+  const gone = page.locator(".tiptap .proofread-del.space");
+  await expect(gone).toHaveCount(1);
+  await expect(page.locator(".tiptap .proofread-ins")).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await expect(page.locator(".cm-content .proofread-del.space")).toHaveText(
+    " ",
+  );
+  await card(page).getByRole("button", { name: "Accept", exact: true }).click();
+  await expect(page.locator(".cm-content")).toHaveText("All is fine here.");
+});
+
+test("in the source view, pointing at an item highlights it in the text and clicking it goes there", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  const lines = Array.from(
+    { length: 30 },
+    (_, i) => `Line ${i + 1} has teh slip.`,
+  ).join("\n\n");
+  await writeMarkdown(page, `${lines}\n`);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("ControlOrMeta+Home");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Suggestion 1 of 30");
+  const items = card(page).locator("li");
+  const markOf = async (n: number) => {
+    const id = await items.nth(n).getAttribute("data-id");
+    return page.locator(`.cm-content .proofread-del[data-suggestion="${id}"]`);
+  };
+  const b = (await items.nth(2).boundingBox())!;
+  await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
+  await expect(await markOf(2)).toHaveClass(/pointed/);
+  await items.nth(27).locator(".proofread-review-change").click();
+  await expect(card(page)).toContainText("Suggestion 28 of 30");
+  const far = await markOf(27);
+  await expect(far).toBeInViewport();
+  await expect(far).toHaveClass(/current/);
+});
+
+test("clicking a suggestion that isn't drawn in the text goes to its paragraph", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  const filler = Array.from(
+    { length: 30 },
+    (_, i) => `Filler line ${i + 1}.`,
+  ).join("\n\n");
+  await writeMarkdown(page, `${filler}\n\nOur plan*s are set.\n`);
+  await editor(page).focus();
+  await page.keyboard.press("ControlOrMeta+Home");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("Not shown in the text");
+  const paragraph = editor(page).locator("p", { hasText: "are set." });
+  await expect(paragraph).not.toBeInViewport();
+  await card(page).locator(".proofread-review-change").first().click();
+  await expect(paragraph).toBeInViewport();
+  await expect(paragraph).toHaveClass(/proofread-flash/);
 });

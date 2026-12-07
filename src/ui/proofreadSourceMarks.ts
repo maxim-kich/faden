@@ -19,7 +19,8 @@ class Inserted extends WidgetType {
     return (
       other.mark.id === this.mark.id &&
       other.mark.state === this.mark.state &&
-      other.mark.replacement === this.mark.replacement
+      other.mark.replacement === this.mark.replacement &&
+      other.mark.space === this.mark.space
     );
   }
   toDOM() {
@@ -39,7 +40,7 @@ function build(marks: readonly DiffMark[], size: number): DecorationSet {
     if (m.to > m.from)
       ranges.push(
         Decoration.mark({
-          class: `proofread-del ${m.state}`,
+          class: `proofread-del ${m.space ? "space" : ""} ${m.state}`,
           attributes: { "data-suggestion": m.id },
         }).range(m.from, m.to),
       );

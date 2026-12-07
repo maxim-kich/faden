@@ -77,14 +77,20 @@ export stay as you wrote them until you accept.
   **Reject**. On a touch screen, tap it. From the keyboard, Tab from the
   text reaches the box's buttons. Escape closes the box until the cursor
   leaves that suggestion.
-- **Beside the text**: a card lists every suggestion as
-  `old → new`. It says where you are ("Suggestion 3 of 7"); the arrows go to
-  the previous and next one, and the text scrolls to it. Pointing at a
-  suggestion in the card marks it in the text, and pointing at one in the
-  text marks it in the card. Click one to go to it. A suggestion whose
-  place Faden can't be sure of in the visual editor (where a stray `*`
-  makes the paragraph read differently, say) is in the card only, marked
-  "Not shown in the text".
+- **Beside the text**: a card lists every suggestion, one line each, as
+  `old → new` with its kind (spelling, typo, punctuation, formatting) and
+  its own **Accept** and **Reject**. **Accept all** and **Reject all** are
+  at the top. It says where you are ("Suggestion 3 of 7"); the arrows go
+  to the previous and next one, and the text scrolls to it. The current
+  one shows why it is suggested. Pointing at a suggestion in the card
+  marks it in the text, and pointing at one in the text marks it in the
+  card. Click one to go to it in the text. A long list scrolls inside the
+  card. A suggestion whose place Faden can't be sure of in the visual
+  editor (where a stray `*` makes the paragraph read differently, say) is
+  in the card only, marked "Not shown in the text"; clicking it goes to
+  its paragraph and marks it for a moment.
+- **Spaces**: a suggestion that only changes spaces shows a dot for each
+  space, in the card and in the text, and says "Only spaces change."
 - **Accept** makes that one edit. One Undo in the editor takes it back; the
   suggestion doesn't come back. **Reject** drops it and leaves your text
   as it is. An edit that can't be made exactly in the visual editor (a
