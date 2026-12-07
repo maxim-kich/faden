@@ -63,6 +63,10 @@ async function addOpenAi(dialog: Locator) {
     "aria-expanded",
     "true",
   );
+  // The menu has gone and the new provider's first field has the focus:
+  // typing goes there.
+  await expect(dialog.page().getByRole("menu")).toHaveCount(0);
+  await expect(item.getByLabel("Name")).toBeFocused();
   return item;
 }
 /** The key field of a provider. */
@@ -82,10 +86,16 @@ async function expectKey(item: Locator, key: string) {
     await expect(field).toHaveValue("");
     return;
   }
-  await expect(field).toHaveAttribute("placeholder", "A key is saved");
-  await expect(field).toHaveValue("");
-  await item.getByRole("button", { name: "Show key" }).click();
-  await expect(field).toHaveValue(key);
+  // Shown once the key saved (in this tab or another) is this one: a save
+  // still being encrypted shows the one before until then.
+  await expect(async () => {
+    await expect(field).toHaveAttribute("placeholder", "A key is saved");
+    if ((await field.getAttribute("type")) === "text")
+      await item.getByRole("button", { name: "Hide key" }).click();
+    await expect(field).toHaveValue("");
+    await item.getByRole("button", { name: "Show key" }).click();
+    await expect(field).toHaveValue(key, { timeout: 1000 });
+  }).toPass();
   await item.getByRole("button", { name: "Hide key" }).click();
   await expect(field).toHaveValue("");
 }
@@ -409,6 +419,9 @@ test("the model, the choice of edits and the order of providers work from the ke
   const second = await addOpenAi(dialog);
   await second.getByLabel("Name").fill("Second");
   const handle = dialog.getByRole("button", { name: "Move Second" });
+  // Only a closed row moves by its handle.
+  await expect(handle).toBeDisabled();
+  await second.locator("[data-header]").click();
   await handle.focus();
   await page.keyboard.press("ArrowUp");
   expect(await order(dialog)).toEqual(["Second", "OpenRouter"]);
@@ -421,7 +434,11 @@ test("the model, the choice of edits and the order of providers work from the ke
   await page.keyboard.press("ArrowDown");
   expect(await order(dialog)).toEqual(["OpenRouter", "Second"]);
   // And the buttons inside.
-  await second.getByRole("button", { name: "Move up" }).click();
+  await (
+    await openProvider(dialog, "Second")
+  )
+    .getByRole("button", { name: "Move up" })
+    .click();
   await expect.poll(() => order(dialog)).toEqual(["Second", "OpenRouter"]);
 
   await page.reload();
@@ -493,7 +510,11 @@ test("a save this device refuses says so", async ({ page }) => {
   await page.addInitScript(() => {
     const setItem = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === "faden.ai.key" || key === "faden.ai.secret.openrouter")
+      // Only in this tab: the other one below (opened at #other) saves.
+      if (
+        location.hash !== "#other" &&
+        (key === "faden.ai.key" || key === "faden.ai.secret.openrouter")
+      )
         throw new DOMException(
           "The quota has been exceeded.",
           "QuotaExceededError",
@@ -525,7 +546,7 @@ test("a save this device refuses says so", async ({ page }) => {
   // Another tab saves a key of its own: that one is in use here now, and
   // nothing here is unsaved any more.
   const other = await page.context().newPage();
-  await other.goto("/");
+  await other.goto("/#other");
   await expect(other.locator(".tiptap")).toBeVisible();
   const there = await openAi(other);
   await typeKey(await openProvider(there, "OpenRouter"), `${KEY}-b`);
@@ -569,6 +590,8 @@ test("with Settings open in two tabs, each shows the keys, the providers and the
   await added.getByLabel("Address").fill("https://api.example.com/v1");
   await typeKey(added, "other-key-1");
   await expect.poll(() => order(here)).toEqual(["OpenRouter", "Work"]);
+  // Closed, it moves by its handle.
+  await added.locator("[data-header]").click();
   await there.getByRole("button", { name: "Move Work" }).focus();
   await other.keyboard.press("ArrowUp");
   await expect.poll(() => order(here)).toEqual(["Work", "OpenRouter"]);
@@ -846,11 +869,10 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
   expect(proofreads[1].body.model).toBe("local-small");
 });
 
-test("when the provider in use fails, the note offers the next one by name, and nothing goes to it before that click", async ({
-  page,
-}) => {
-  // The first refuses its key; the second answers.
-  let refusing = 0;
+/** Two OpenAI-compatible providers, First (which refuses for want of a
+ *  key) and Second (which answers), with Auto; Settings closed. */
+async function twoProviders(page: Page) {
+  const first: string[] = [];
   await page.route("https://first.example/v1/**", (route) => {
     const allow = {
       "Access-Control-Allow-Origin": "*",
@@ -858,7 +880,7 @@ test("when the provider in use fails, the note offers the next one by name, and 
     };
     if (route.request().method() === "OPTIONS")
       return route.fulfill({ status: 204, headers: allow });
-    refusing++;
+    first.push(new URL(route.request().url()).pathname);
     return route.fulfill({
       status: 401,
       headers: allow,
@@ -886,7 +908,15 @@ test("when the provider in use fails, the note offers the next one by name, and 
   await dialog.getByRole("radio", { name: /Auto/ }).check();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  const proofreads = () =>
+    second.asked.filter((r) => r.path.endsWith("/chat/completions"));
+  return { first, proofreads };
+}
 
+test("when the provider in use fails, the note offers the next one by name, and nothing goes to it before that click", async ({
+  page,
+}) => {
+  const { first, proofreads } = await twoProviders(page);
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
   await page
@@ -894,15 +924,44 @@ test("when the provider in use fails, the note offers the next one by name, and 
     .click();
   const note = page.locator(".proofread-item").filter({ hasText: "First" });
   await expect(note).toContainText("First needs a key.");
-  expect(refusing).toBeGreaterThan(0);
-  expect(
-    second.asked.filter((r) => r.path.endsWith("/chat/completions")),
-  ).toHaveLength(0);
+  expect(first.length).toBeGreaterThan(0);
+  expect(proofreads()).toHaveLength(0);
   await note.getByRole("button", { name: "Try with Second" }).click();
   await expect(editor).toHaveText("I read the letter.");
-  expect(
-    second.asked.filter((r) => r.path.endsWith("/chat/completions")).length,
-  ).toBeGreaterThan(0);
+  expect(proofreads().length).toBeGreaterThan(0);
+});
+
+test("“Try with” a provider removed since sends nothing, to it or any other", async ({
+  page,
+}) => {
+  const { first, proofreads } = await twoProviders(page);
+  const editor = page.locator(".tiptap");
+  await editor.fill("I read teh letter.");
+  await page
+    .getByRole("button", { name: "Proofread the whole page with AI" })
+    .click();
+  const note = page.locator(".proofread-item").filter({ hasText: "First" });
+  await expect(
+    note.getByRole("button", { name: "Try with Second" }),
+  ).toBeVisible();
+  const asked = first.length;
+  // Second removed meanwhile.
+  const dialog = await openAi(page);
+  const second = await openProvider(dialog, "Second");
+  await second.getByRole("button", { name: "Remove provider" }).click();
+  await second
+    .getByRole("button", { name: "Remove Second and its key" })
+    .click();
+  await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "First"]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await note.getByRole("button", { name: "Try with Second" }).click();
+  await expect(page.locator(".proofread-item")).toContainText(
+    "Second isn’t set up in Settings → AI any more, so nothing was sent.",
+  );
+  expect(proofreads()).toHaveLength(0);
+  expect(first.length).toBe(asked);
+  await expect(editor).toHaveText("I read teh letter.");
 });
 
 /** A real server on this computer, as a program that runs a model offers
@@ -977,7 +1036,7 @@ test("a model on this computer is reached without a key; a server or service tha
     await item.getByLabel("Address").fill("https://api.example.com/v1");
     await item.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(item.getByRole("status")).toHaveText(
-      "Couldn’t reach api.example.com. Check the address and your internet connection. If both are right, the service may not accept requests from a browser.",
+      "Couldn’t reach api.example.com. Check the address and your internet connection. If both are right, the provider may not accept requests from a browser.",
     );
   } finally {
     await open.close();

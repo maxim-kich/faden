@@ -201,16 +201,21 @@ export function AiSettingsSection() {
       move(dragging.id, to, false);
   };
 
-  // A provider added opens, and its first field takes the focus.
+  // A provider added opens, and its first field takes the focus once the
+  // menu has closed (instead of the menu's button).
   const focusNew = useRef<string | null>(null);
-  useEffect(() => {
+  const focusAdded = (event: Event) => {
     const which = focusNew.current;
-    if (!which) return;
     focusNew.current = null;
-    list.current
-      ?.querySelector<HTMLElement>(`[data-provider="${which}"] input`)
-      ?.focus();
-  });
+    const field = which
+      ? list.current?.querySelector<HTMLElement>(
+          `[data-provider="${which}"] input`,
+        )
+      : null;
+    if (!field) return;
+    event.preventDefault();
+    field.focus();
+  };
   const add = (kind: AiProviderEntry["kind"]) => {
     let added = "";
     void saving(() => {
@@ -292,7 +297,7 @@ export function AiSettingsSection() {
               index={index}
               count={shown.length}
               inUse={inUse.ready && inUse.id === entry.id}
-              open={open.has(entry.id) && !dragging}
+              open={open.has(entry.id)}
               dragged={dragging?.id === entry.id}
               onToggle={() => toggle(entry.id)}
               onMove={(to, keepFocus) => move(entry.id, to, keepFocus)}
@@ -308,11 +313,7 @@ export function AiSettingsSection() {
                 Add provider
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent
-              align="start"
-              // The focus goes to the provider added, not back here.
-              onCloseAutoFocus={(event) => event.preventDefault()}
-            >
+            <DropdownMenuContent align="start" onCloseAutoFocus={focusAdded}>
               {!providers.some((p) => p.id === "openrouter") && (
                 <DropdownMenuItem onSelect={() => add("openrouter")}>
                   OpenRouter
@@ -473,6 +474,9 @@ function ProviderItem({
           aria-label={`Move ${about.name}`}
           aria-description="Drag, or use the up and down arrow keys."
           title="Drag to change the order"
+          // Only a closed row moves by its handle; an open one has Move up
+          // and Move down inside.
+          disabled={open}
           onPointerDown={onDragStart}
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -621,7 +625,7 @@ function ProviderItem({
               <KeyField
                 id={`${id}-key`}
                 stored={key}
-                reveal={() => aiKey(entry.id)}
+                reveal={() => aiKey(entry.id).catch(() => null)}
                 onSave={(value) => saving(() => saveAiKey(value, entry.id))}
                 commit={commitKey}
                 onTyping={setTyping}
@@ -816,6 +820,26 @@ function KeyField({
 }) {
   const [shown, setShown] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const latest = useRef(stored);
+  latest.current = stored;
+  // A key shown from storage goes from the page again when it is hidden.
+  const hide = () => {
+    setShown(false);
+    if (typed.current === null && field.current) field.current.value = "";
+  };
+  // ...also when the writer turns to another tab or window.
+  useEffect(() => {
+    if (!shown) return;
+    const away = () => {
+      if (document.visibilityState === "hidden" || !document.hasFocus()) hide();
+    };
+    document.addEventListener("visibilitychange", away);
+    window.addEventListener("blur", away);
+    return () => {
+      document.removeEventListener("visibilitychange", away);
+      window.removeEventListener("blur", away);
+    };
+  }, [shown]);
   // What was typed and isn't saved yet, or null: kept here, as the field
   // may already be gone when Settings closes.
   const typed = useRef<string | null>(null);
@@ -846,15 +870,13 @@ function KeyField({
   const toggle = async () => {
     const input = field.current;
     if (!input) return;
-    if (shown) {
-      setShown(false);
-      // A key shown from storage goes from the page again.
-      if (typed.current === null) input.value = "";
-      return;
-    }
+    if (shown) return hide();
     if (typed.current === null && stored) {
+      const asked = stored;
       const key = await reveal();
-      if (key === null || typed.current !== null) return;
+      // Another key saved meanwhile, or typing begun: not this one.
+      if (key === null || typed.current !== null || latest.current !== asked)
+        return;
       input.value = key;
     }
     setShown(true);
@@ -874,6 +896,7 @@ function KeyField({
           if (e.key === "Enter") void save.current();
         }}
         placeholder={stored ? "A key is saved" : placeholder}
+        maxLength={1000}
         autoComplete="off"
         // Not a password to offer to save: for the browser's own and
         // common password managers.

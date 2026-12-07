@@ -24,6 +24,12 @@ function memoryStore() {
 }
 class FakeStorage {
   items = new Map();
+  get length() {
+    return this.items.size;
+  }
+  key(i) {
+    return [...this.items.keys()][i] ?? null;
+  }
   getItem(key) {
     return this.items.has(key) ? this.items.get(key) : null;
   }
@@ -43,33 +49,38 @@ test("a key is encrypted and read back; the key that encrypts can't be taken out
   const store = memoryStore();
   X.useWrapStore(store);
   assert.equal(X.canEncrypt(), true);
-  const sealed = await X.seal(KEY);
+  const sealed = await X.seal(KEY, "openrouter");
   assert.ok(X.isSealed(sealed));
   assert.ok(!sealed.includes(KEY));
   assert.ok(!sealed.includes("secret-test"));
-  assert.equal(await X.unseal(sealed), KEY);
+  assert.equal(await X.unseal(sealed, "openrouter"), KEY);
+  // Bound to its provider: moved to another one, it can't be read.
+  assert.equal(await X.unseal(sealed, "custom"), null);
+  // A long paste is encrypted too, in pieces.
+  const long = "k".repeat(200000);
+  assert.equal(await X.unseal(await X.seal(long, "p"), "p"), long);
   // Each time anew: the same key never looks the same twice.
-  assert.notEqual(await X.seal(KEY), sealed);
+  assert.notEqual(await X.seal(KEY, "openrouter"), sealed);
   const wrap = await store.get();
   assert.equal(wrap.extractable, false);
   await assert.rejects(crypto.subtle.exportKey("raw", wrap));
   // A plain value (from before) reads as itself.
-  assert.equal(await X.unseal("plain-key"), "plain-key");
+  assert.equal(await X.unseal("plain-key", "openrouter"), "plain-key");
   X.useWrapStore(null);
 });
 
 test("a key whose encrypting key is gone, or that was changed, can't be read: never read wrongly", async () => {
   X.useWrapStore(memoryStore());
-  const sealed = await X.seal(KEY);
+  const sealed = await X.seal(KEY, "openrouter");
   // Changed by one character: AES-GCM refuses it.
   const [head, iv, data] = sealed.split(":");
   const flipped = `${data[0] === "A" ? "B" : "A"}${data.slice(1)}`;
-  assert.equal(await X.unseal(`${head}:${iv}:${flipped}`), null);
-  assert.equal(await X.unseal(`${head}:${iv}`), null);
-  assert.equal(await X.unseal("v1:not:base64!"), null);
+  assert.equal(await X.unseal(`${head}:${iv}:${flipped}`, "openrouter"), null);
+  assert.equal(await X.unseal(`${head}:${iv}`, "openrouter"), null);
+  assert.equal(await X.unseal("v1:not:base64!", "openrouter"), null);
   // The site's data partly cleared: another store, without that key.
   X.useWrapStore(memoryStore());
-  assert.equal(await X.unseal(sealed), null);
+  assert.equal(await X.unseal(sealed, "openrouter"), null);
   X.useWrapStore(null);
 });
 
@@ -168,6 +179,144 @@ test("a saved key that can't be read any more shows as lost, sends nothing, and 
   assert.deepEqual(S.aiState().lost, []);
   assert.equal(await S.aiKey("openrouter"), KEY);
   assert.ok(!raw(storage).includes(KEY));
+  X.useWrapStore(null);
+  delete globalThis.localStorage;
+});
+
+/** Encrypted the way preview builds did (v1): without the provider's id. */
+async function sealV1(store, plain) {
+  const key = await store.get();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = new Uint8Array(
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      new TextEncoder().encode(plain),
+    ),
+  );
+  const b64 = (b) => Buffer.from(b).toString("base64");
+  return `v1:${b64(iv)}:${b64(data)}`;
+}
+
+test("a key encrypted the old way (without its provider) is read once and stored again bound to it", async () => {
+  const storage = new FakeStorage();
+  globalThis.localStorage = storage;
+  const store = memoryStore();
+  X.useWrapStore(store);
+  await X.seal("warm-up", "x"); // makes the key that encrypts
+  storage.setItem(
+    "faden.ai.providers",
+    JSON.stringify([{ id: "openrouter", kind: "openrouter" }]),
+  );
+  storage.setItem("faden.ai.secret.openrouter", await sealV1(store, KEY));
+  assert.equal(await S.aiKey("openrouter"), KEY);
+  S.aiState();
+  await settle();
+  const again = storage.getItem("faden.ai.secret.openrouter");
+  assert.ok(again.startsWith("v2:"));
+  assert.equal(await S.aiKey("openrouter"), KEY);
+  X.useWrapStore(null);
+  delete globalThis.localStorage;
+});
+
+test("every plain key from before is encrypted or removed: none is left that no provider has", async () => {
+  const storage = new FakeStorage();
+  globalThis.localStorage = storage;
+  X.useWrapStore(memoryStore());
+  // The first version's other service, with no address: not in the list.
+  storage.setItem(
+    "faden.ai.provider",
+    JSON.stringify({ use: "custom", address: "" }),
+  );
+  storage.setItem("faden.ai.customKey", "orphan-plain");
+  // A key for a provider no longer in the list.
+  storage.setItem("faden.ai.key.gone", "gone-plain");
+  S.aiState();
+  await settle();
+  assert.equal(storage.getItem("faden.ai.customKey"), null);
+  assert.equal(storage.getItem("faden.ai.key.gone"), null);
+  // OpenRouter removed from the list; an old tab writes its key: removed.
+  S.saveAiProviders([
+    { id: "a1", kind: "openai", name: "", address: "https://a/v1", model: "m" },
+  ]);
+  storage.setItem("faden.ai.key", "old-tab-plain");
+  S.aiState();
+  await settle();
+  assert.equal(storage.getItem("faden.ai.key"), null);
+  assert.ok(!raw(storage).includes("plain"));
+  X.useWrapStore(null);
+  delete globalThis.localStorage;
+});
+
+test("where encrypting fails while the page runs, the key isn't saved in plain text: the save is refused and says why", async () => {
+  const storage = new FakeStorage();
+  globalThis.localStorage = storage;
+  // IndexedDB there, but it refuses (blocked, or the disk is full).
+  X.useWrapStore({
+    get: async () => {
+      throw new DOMException("blocked", "UnknownError");
+    },
+    add: async () => {
+      throw new DOMException("blocked", "UnknownError");
+    },
+  });
+  S.saveAiProviders([{ id: "openrouter", kind: "openrouter" }]);
+  await assert.rejects(S.saveAiKey("sk-or-plain-zzz"), (e) =>
+    /couldn’t encrypt it, so it isn’t saved/.test(e.message),
+  );
+  assert.ok(!raw(storage).includes("sk-or-plain-zzz"));
+  assert.equal(S.aiState().plain, false);
+  assert.deepEqual(
+    S.aiState().unsaved.map((u) => [u.what, u.id]),
+    [["key", "openrouter"]],
+  );
+  assert.match(S.aiState().unsaved[0].why, /couldn’t encrypt it/);
+  // It still counts until the page closes.
+  assert.equal(await S.aiKey("openrouter"), "sk-or-plain-zzz");
+  X.useWrapStore(null);
+  delete globalThis.localStorage;
+});
+
+test("an OpenAI-compatible provider whose saved key can't be read is not in use, and nothing is sent to it", async () => {
+  const storage = new FakeStorage();
+  globalThis.localStorage = storage;
+  X.useWrapStore(memoryStore());
+  S.saveAiProviders([
+    {
+      id: "a1",
+      kind: "openai",
+      name: "Hosted",
+      address: "https://h.example/v1",
+      model: "m",
+    },
+  ]);
+  await S.saveAiKey("hosted-key", "a1");
+  assert.equal(S.aiInUse().ready, true);
+  // The key that encrypted it is gone.
+  X.useWrapStore(memoryStore());
+  await S.aiCheckKeys();
+  assert.deepEqual(S.aiState().lost, ["a1"]);
+  assert.equal(S.aiInUse().ready, false);
+  const sent = [];
+  globalThis.fetch = async (url) => {
+    sent.push(url);
+    return { status: 200, text: async () => "{}" };
+  };
+  try {
+    await assert.rejects(
+      S.aiProvider("a1").complete({
+        messages: [{ role: "user", content: "Teh" }],
+      }),
+      (e) => e.kind === "no-key" && /Enter it again/.test(e.message),
+    );
+    await assert.rejects(
+      S.aiProvider("a1").models(),
+      (e) => e.kind === "no-key",
+    );
+  } finally {
+    delete globalThis.fetch;
+  }
+  assert.deepEqual(sent, []);
   X.useWrapStore(null);
   delete globalThis.localStorage;
 });

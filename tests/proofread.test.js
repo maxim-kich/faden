@@ -868,7 +868,7 @@ test("a failure is reported; a part failure keeps the other parts' suggestions",
   await tick();
   const failed = events.find((e) => e.type === "failed");
   assert.equal(failed.kind, "offline");
-  assert.match(failed.message, /Couldn’t reach the AI service/);
+  assert.match(failed.message, /Couldn’t reach the AI provider/);
   assert.deepEqual(proofreads.jobs("a"), []);
 
   start("b", md, null);

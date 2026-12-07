@@ -57,29 +57,29 @@ requests in the shape of the OpenAI API. Their guides call this
 
 - **Name**: what Faden calls it, on the screen and in its messages. Left
   empty, it is the address's host.
-- **Address**: the base URL from the service's guide, usually ending in
+- **Address**: the base URL from the provider's guide, usually ending in
   `/v1`, such as `https://api.example.com/v1`. It has to start with
   `https://`; only a server on your own computer (`localhost` or
   `127.0.0.1`) can use `http://`.
-- **Key (optional)**: the service's key, if it needs one.
-- **Connect** asks the service for its list of models, which says whether it
+- **Key (optional)**: the provider's key, if it needs one.
+- **Connect** asks the provider for its list of models, which says whether it
   can be reached. Many servers on your own computer answer whatever key is
   sent, so "Connected" doesn't always mean the key was checked.
-- **Model**: choose from the service's list, or type the model's name.
+- **Model**: choose from the provider's list, or type the model's name.
 
 Services differ in what they understand. Faden asks for the answer's form
-in the most exact way first. If the service refuses that, the next try asks
+in the most exact way first. If the provider refuses that, the next try asks
 in a simpler way, and Faden remembers what worked for that model until it
 closes. These tries count toward the same limit on requests as any other
 retry. Every answer is checked the same way, however it came, and an answer
 in another form counts as unreadable, never as "no slips found". Some
 models can't follow the form at all; the proofread then says the reply
 couldn't be read, and another model is the way out. The first proofread
-with a new service or model may fail in part while Faden finds what the
-service accepts; **Try again** then works.
+with a new provider or model may fail in part while Faden finds what the
+provider accepts; **Try again** then works.
 
 Many services don't accept requests from a web page. Then **Connect** says
-that it couldn't reach the service and that it may not accept requests
+that it couldn't reach the provider and that it may not accept requests
 from a browser.
 
 ### Use a model on your own computer
@@ -112,7 +112,8 @@ larger one usually does better.
   the bottom.
 
 The buttons say on hover who receives the text. Until a provider is set up
-(a key for OpenRouter; an address and a model for another service), they
+(a key for OpenRouter; an address and a model for an OpenAI-compatible
+one), they
 open Settings → AI instead and send nothing.
 
 While a proofread runs, a line at the right side of its text and a soft
@@ -215,12 +216,13 @@ fit and are dropped; the card says how many.
 - Nothing is sent until you start a proofread, press **Connect** or open
   the list of models. **Connect** and the list send no writing: for
   OpenRouter, **Connect** sends only the key, and its list of models is
-  asked without the key; another service's list is asked with its key.
+  asked without the key; an OpenAI-compatible provider's list is asked with
+  its key.
 - When you start a proofread, the text goes from this device straight to
   the provider in use. For a selection, the paragraphs it is in are sent;
   only the selected text is changed.
 - With OpenRouter, Faden asks it to use only providers that don't keep or
-  train on what they are sent. With another service, Faden can't promise
+  train on what they are sent. With another provider, Faden can't promise
   anything about what it keeps: its own terms apply.
 - Faden sends the key and the text only to the address you entered, and
   never follows a redirect to another one.
@@ -229,7 +231,10 @@ fit and are dropped; the card says how many.
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
 - Keys are stored encrypted, so they aren't in plain text in the browser's
-  files. Faden itself can still read them, to send each to its provider. If
-  the browser's data for Faden is partly cleared, a key can't be read any
-  more: the provider says so, and you enter the key again. A browser that
-  can't encrypt keys keeps them as plain text, and Settings → AI says so.
+  storage, in a storage export, or in a casual look at its files. The
+  browser keeps the key that decrypts them in the same place, so this
+  doesn't protect against someone with a copy of the browser's data, and
+  Faden itself can still read them, to send each to its provider. If the
+  browser's data for Faden is partly cleared, a key can't be read any more:
+  the provider says so, and you enter the key again. A browser that can't
+  encrypt keys keeps them as plain text, and Settings → AI says so.

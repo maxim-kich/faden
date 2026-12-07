@@ -727,6 +727,18 @@ function retry(n: ProofreadNotice, providerId?: string) {
   notices.delete(n.id);
   const state = aiState();
   const other = state.providers.find((p) => p.id === providerId);
+  // The provider the button named has gone, or isn't set up any more:
+  // nothing is sent, not even to another one.
+  if (providerId && !(other && aiDescribe(other, state).ready)) {
+    if (doc)
+      addNotice(n, {
+        kind: "failed",
+        message: `${n.next?.name ?? "That provider"} isn’t set up in Settings → AI any more, so nothing was sent.`,
+        action: "settings",
+      });
+    notify();
+    return;
+  }
   if (doc)
     begin(
       n.docId,

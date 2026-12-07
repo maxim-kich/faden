@@ -2420,7 +2420,7 @@ test("a new install starts with its own welcome document in light, and later sta
       "Your writing is saved on this computer, in Faden’s own data folder.",
     );
     await expect(writing()).toContainText(
-      "Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI service you set up in Settings → AI.",
+      "Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI provider you set up in Settings → AI.",
     );
     await expect(writing()).not.toContainText("browser");
     expect(await startDark(page)).toBe(false);

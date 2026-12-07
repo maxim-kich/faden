@@ -113,8 +113,8 @@ export class AiError extends Error {
 /** A failure's message for the writer, by its kind, naming the provider
  *  that failed; without one, in words that fit any. */
 export function aiErrorText(kind: AiErrorKind, provider?: string) {
-  const who = provider ?? "the AI service";
-  const Who = provider ?? "The AI service";
+  const who = provider ?? "the AI provider";
+  const Who = provider ?? "The AI provider";
   switch (kind) {
     case "no-key":
       return provider
@@ -125,7 +125,7 @@ export function aiErrorText(kind: AiErrorKind, provider?: string) {
     case "no-credit":
       return provider
         ? `The ${provider} account is out of credit. Add credit at ${provider}.`
-        : "The AI service’s account is out of credit.";
+        : "The AI provider’s account is out of credit.";
     case "rate-limit":
       return `${Who} is getting too many requests. Try again in a minute.`;
     case "offline":

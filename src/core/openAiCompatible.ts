@@ -69,7 +69,7 @@ export function openAiCompatible({
       ? `Couldn’t reach the server at ${where.host}. Check that it is running and that it accepts requests from ${
           origin ? `this app (${origin})` : "this app"
         }. Some browsers don’t let a web page reach a server on this computer; then use another browser or the desktop app.`
-      : `Couldn’t reach ${where.host}. Check the address and your internet connection. If both are right, the service may not accept requests from a browser.`;
+      : `Couldn’t reach ${name}. Check the address and your internet connection. If both are right, the provider may not accept requests from a browser.`;
   };
 
   const send = async (

@@ -25,7 +25,7 @@ export type AiAddress =
  *  of the chat or models endpoint itself counts as its base. */
 export function aiAddress(typed: string): AiAddress {
   const text = typed.trim();
-  if (!text) return { ok: false, reason: "Enter the service’s address." };
+  if (!text) return { ok: false, reason: "Enter the provider’s address." };
   const withScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(text)
     ? text
     : `${/^(localhost|127\.0\.0\.1)(:|\/|$)/i.test(text) ? "http" : "https"}://${text}`;
