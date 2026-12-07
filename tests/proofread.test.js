@@ -142,6 +142,7 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["monday", "Monday"],
       [" the", ""],
       ["cold.My", "cold. My"],
+      ["to", "too"],
       ["early ,", "early, "],
       ["didnt", "didn't"],
       ["gude", "guide"],
@@ -154,7 +155,7 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["wunderbar ", "wunderbar"],
       ["Stunden,", "Stunden, "],
       ["gedultig", "geduldig"],
-      [" das", ""],
+      ["das ", ""],
     ],
     french: [
       ["budjet", "budget"],
@@ -164,7 +165,30 @@ test("the model's real answers become exact edits, in each sample's language", a
     russian: [
       ["дачу.Погода", "дачу. Погода"],
       ["хорошая ", "хорошая"],
+      ["все", "всем"],
     ],
+    russianPage: [
+      ["заброшеным", "заброшенным"],
+      ["динозавров.Библиотекарь", "динозавров. Библиотекарь"],
+      ["писателями ", "писателями"],
+      ["друг-", "друг "],
+      ["казалось", "казалось,"],
+      ["тумана ", "тумана"],
+      ["яблоками.Хозяйка", "яблоками. Хозяйка"],
+      ["расказывала", "рассказывала"],
+      ["учиников", "учеников"],
+      ["казатся", "казаться"],
+      ["заболела ", "заболела"],
+    ],
+    ukrainian: [
+      ["грушу.Сусід", "грушу. Сусід"],
+      ["вечора ", "вечора"],
+    ],
+    chinese: [
+      ["开新", "开心"],
+      ["问提", "问题"],
+    ],
+    japanese: [["また", "ました"]],
     clean: [],
   };
   for (const [name, pairs] of Object.entries(expected)) {
@@ -369,7 +393,7 @@ test("pieces run a few at a time, and one failing keeps the others' edits", asyn
       edits: sent(request).map((b) => edit(b.n, "teh", "the")),
     };
   });
-  assert.equal(P.PIECE_CHARS, 6000);
+  assert.equal(P.PIECE_SIZE, 6000);
   // About 1,100 characters: one piece.
   const one = await P.proofread(provider, md);
   assert.equal(one.pieces, 1);
@@ -1457,4 +1481,101 @@ test("a line inside a quote or list item starts after its markers", () => {
     assert.equal(kept.length, 1, md);
     assert.equal(kept[0].syntax, false, md);
   }
+});
+
+// --- Text that isn't in the Latin alphabet ---
+
+test("text is measured close to its tokens, so other alphabets get room", () => {
+  assert.equal(P.textSize("Hello, Müller!"), 14);
+  assert.equal(P.textSize("Привет"), 12);
+  assert.equal(P.textSize("Привіт"), 12);
+  assert.equal(P.textSize("你好"), 6);
+  assert.equal(P.textSize("こんにちは"), 15);
+  assert.equal(P.textSize("😀"), 2);
+  // A Russian page goes in more pieces than an English one as long.
+  const para = (text) =>
+    Array.from({ length: 30 }, (_, i) => ({
+      from: i * 200,
+      to: i * 200 + text.length,
+      text,
+    }));
+  const en = "x".repeat(180);
+  const ru = "ж".repeat(180);
+  const zh = "字".repeat(180);
+  assert.equal(P.proofreadPieces(para(en)).length, 1);
+  assert.equal(P.proofreadPieces(para(ru)).length, 2);
+  assert.equal(P.proofreadPieces(para(zh)).length, 3);
+  // Room for the reply grows with the size, up to a limit.
+  assert.equal(P.replyTokens([{ from: 0, to: 0, text: "" }]), 4000);
+  assert.equal(
+    P.replyTokens([{ from: 0, to: 1000, text: ru.repeat(5) }]),
+    4000 + 2 * 1800,
+  );
+  assert.equal(P.replyTokens(para(en)), 4000 + 2 * 5400);
+  assert.equal(P.replyTokens(para(ru)), 16000);
+});
+
+test("a proofread asks the model not to think first", async () => {
+  const { provider, asked } = fakeProvider(() => ({ edits: [] }));
+  await P.proofread(provider, "Teh text.");
+  assert.equal(asked[0].reasoning, false);
+});
+
+test("OpenRouter is asked not to think, and asked again without that when the model must", async () => {
+  const { openRouter } = await loadTs("core/openRouter.ts");
+  const sent = [];
+  const reply = (status, body) => ({
+    status,
+    headers: { get: () => null },
+    text: async () => JSON.stringify(body),
+  });
+  const ok = reply(200, {
+    model: "m",
+    choices: [{ message: { content: '{"edits":[]}' }, finish_reason: "stop" }],
+  });
+  const ask = (answers) =>
+    openRouter({
+      http: async (url, init) => {
+        sent.push(JSON.parse(init.body));
+        return answers.shift();
+      },
+      key: () => "k",
+      model: () => "m",
+    }).complete({
+      messages: [{ role: "user", content: "x" }],
+      schema: P.PROOFREAD_SCHEMA,
+      reasoning: false,
+    });
+  await ask([ok]);
+  assert.deepEqual(sent[0].reasoning, { enabled: false });
+  sent.length = 0;
+  const mandatory = reply(400, {
+    error: {
+      code: 400,
+      message:
+        "Reasoning is mandatory for this endpoint and cannot be disabled.",
+    },
+  });
+  const answer = await ask([mandatory, ok]);
+  assert.deepEqual(answer.data, { edits: [] });
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].reasoning, undefined);
+  // Any other refusal is not asked again.
+  sent.length = 0;
+  await assert.rejects(
+    ask([reply(400, { error: { code: 400, message: "Bad request." } })]),
+  );
+  assert.equal(sent.length, 1);
+});
+
+test("a paragraph too long for one reply says what the writer can do", async () => {
+  const { provider } = fakeProvider(() => {
+    throw new AiError("cut-off");
+  });
+  const one = await P.proofread(provider, "One long paragraph with teh typo.");
+  assert.equal(one.failures[0].error.kind, "cut-off");
+  assert.equal(one.failures[0].error.message, P.CUT_OFF_PARAGRAPH);
+  assert.match(P.CUT_OFF_PARAGRAPH, /Select part of it/);
+  const two = await P.proofread(provider, "One teh.\n\nTwo teh.\n\nThree teh.");
+  assert.equal(two.failures[0].error.message, P.CUT_OFF_PART);
 });

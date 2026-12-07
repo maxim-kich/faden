@@ -36,9 +36,32 @@ export type ProofreadEdit = {
 /** A run of the Markdown sent as one numbered block. */
 export type ProofreadBlock = { from: number; to: number; text: string };
 
-/** The most characters of blocks in one request. Longer documents are sent
- *  in several requests, split between blocks. */
-export const PIECE_CHARS = 6000;
+/** The most text in one request, in the units of `textSize`. Longer
+ *  documents are sent in several requests, split between blocks. */
+export const PIECE_SIZE = 6000;
+
+/**
+ * How much of the model's room a text takes, close to its tokens: a
+ * letter of the Latin alphabet counts 1, one of most other alphabets
+ * (Cyrillic, Greek, Arabic, Hebrew…) 2, and a character of Chinese,
+ * Japanese, Korean or Thai 3. Pieces and the room for the reply are
+ * measured in it, so Russian or Chinese text gets the room it needs.
+ */
+export function textSize(text: string) {
+  let size = 0;
+  for (const c of text) {
+    const code = c.codePointAt(0)!;
+    size +=
+      code < 0x300
+        ? 1
+        : /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u.test(
+              c,
+            )
+          ? 3
+          : 2;
+  }
+  return size;
+}
 /** How many requests of one proofread run at once. */
 export const PIECES_AT_ONCE = 3;
 /** The most words an edit may replace, and may put in their place. */
@@ -209,23 +232,24 @@ function codeIndent(markdown: string, at: number) {
   return 4 + (item ? indentOf(item[1].replace(/[^ \t]/g, " ")) : 0);
 }
 
-/** Blocks grouped into requests of at most PIECE_CHARS characters; a longer
- *  block goes alone. */
+/** Blocks grouped into requests of at most PIECE_SIZE (by `textSize`); a
+ *  larger block goes alone. */
 export function proofreadPieces(
   blocks: readonly ProofreadBlock[],
-  size = PIECE_CHARS,
+  size = PIECE_SIZE,
 ): ProofreadBlock[][] {
   const pieces: ProofreadBlock[][] = [];
   let current: ProofreadBlock[] = [];
   let chars = 0;
   for (const block of blocks) {
-    if (current.length && chars + block.text.length > size) {
+    const own = textSize(block.text);
+    if (current.length && chars + own > size) {
       pieces.push(current);
       current = [];
       chars = 0;
     }
     current.push(block);
-    chars += block.text.length;
+    chars += own;
   }
   if (current.length) pieces.push(current);
   return pieces;
@@ -299,10 +323,11 @@ export function proofreadMessage(blocks: readonly ProofreadBlock[]) {
   });
 }
 
-/** Room for the reply: plenty for a page full of mistakes. A reply cut
+/** Room for the reply: plenty for a page full of mistakes, and for a
+ *  model that thinks before it answers although asked not to. A reply cut
  *  short can't be read, and the whole piece would fail. */
-const replyTokens = (blocks: readonly ProofreadBlock[]) =>
-  Math.min(16000, 2000 + 2 * blocks.reduce((n, b) => n + b.text.length, 0));
+export const replyTokens = (blocks: readonly ProofreadBlock[]) =>
+  Math.min(16000, 4000 + 2 * blocks.reduce((n, b) => n + textSize(b.text), 0));
 
 /** How long one request may take before it counts as failed (and is
  *  tried again, within RETRIES). */
@@ -336,6 +361,9 @@ export async function proofreadPiece(
       ],
       schema: PROOFREAD_SCHEMA,
       maxTokens: replyTokens(blocks),
+      // Thinking first doesn't make proofreading better here: it made the
+      // replies slower, dearer, and long enough to be cut off.
+      reasoning: false,
       signal: stop.signal,
     });
     return readEdits(reply.data, markdown, blocks, protect);
@@ -647,6 +675,11 @@ export type ProofreadResult = {
 /** Tries after the first, for a failure worth trying again (busy,
  *  offline, too slow, the provider's own trouble). */
 export const RETRIES = 2;
+/** Why a part still didn't fit after it was split, in the writer's words. */
+export const CUT_OFF_PARAGRAPH =
+  "This paragraph is too long to proofread in one go. Select part of it and proofread that.";
+export const CUT_OFF_PART =
+  "This part of the text is too long to proofread in one go. Select a shorter part and proofread that.";
 /** The most requests one proofread of `pieces` pieces may make. */
 export const maxRequests = (pieces: number) => pieces * 2 * (1 + RETRIES);
 /** Edits inside `within` (all of them without one). */
@@ -759,6 +792,14 @@ export async function proofread(
           if (signal?.aborted) return;
           continue;
         }
+        // What the writer can do about a part that doesn't fit.
+        if (error.kind === "cut-off")
+          return fail(
+            new AiError(
+              "cut-off",
+              piece.length > 1 ? CUT_OFF_PART : CUT_OFF_PARAGRAPH,
+            ),
+          );
         return fail(error);
       }
     }
