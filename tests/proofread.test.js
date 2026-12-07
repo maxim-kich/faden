@@ -2313,3 +2313,19 @@ test("after Stop no request is sent, not even for the other half of a cut-off pi
   );
   assert.equal(sent, 2);
 });
+
+test("overlaps are settled on the items as the model gave them, before a comma is moved", () => {
+  const md = "We go now.";
+  const kept = P.readEdits(
+    {
+      edits: [
+        edit(1, "now", ", later", { kind: "punctuation" }),
+        edit(1, "now", "later", { kind: "spelling" }),
+      ],
+    },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.deepEqual(kept, []);
+});

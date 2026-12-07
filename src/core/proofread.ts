@@ -421,9 +421,7 @@ export function readEdits(
 ): ProofreadEdit[] {
   const items = (data as { edits?: unknown } | null)?.edits;
   if (!Array.isArray(items)) return [];
-  // First each item as the model gave it, placed in the text; overlapping
-  // items are settled by the rule of withoutOverlaps, on the model's own
-  // words. Then each survivor is split into its small edits.
+  // First each item as the model gave it, placed in the text.
   const placed: (ProofreadEdit & { block: ProofreadBlock; at: number })[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
@@ -441,23 +439,12 @@ export function readEdits(
     const where = blocks[block - 1];
     if (!where || !original || original === replacement) continue;
     if ([original, replacement, context].some((t) => BROKEN.test(t))) continue;
-    let at = locate(where.text, original, context);
+    const at = locate(where.text, original, context);
     if (at < 0) continue;
-    // "когда" → ", когда" puts a comma before a word: it goes where the
-    // space before the word is, not after it ("августа, когда", not
-    // "августа , когда").
-    let was = original;
-    // Only a comma with a space after it: other marks keep the model's own
-    // spacing (French puts a space before a colon).
-    if (replacement.startsWith(", ") && !original.startsWith(",")) {
-      const space = /[^\S\r\n]+$/.exec(where.text.slice(0, at))?.[0] ?? "";
-      at -= space.length;
-      was = space + original;
-    }
     placed.push({
       from: where.from + at,
-      to: where.from + at + was.length,
-      original: was,
+      to: where.from + at + original.length,
+      original,
       replacement,
       kind: kind as ProofreadKind,
       reason: shortReason(reason),
@@ -466,9 +453,22 @@ export function readEdits(
       at,
     });
   }
+  // Overlaps are settled on the items exactly as the model gave them; only
+  // the ones that stay are then adjusted and split.
   const found: ProofreadEdit[] = [];
   for (const item of withoutOverlaps(placed) as typeof placed) {
-    const { block: where, at, original: was, replacement, kind, reason } = item;
+    const { block: where, original, replacement, kind, reason } = item;
+    let at = item.at;
+    // "когда" → ", когда" puts a comma before a word: it goes where the
+    // space before the word is, not after it ("августа, когда", not
+    // "августа , когда"). Only a comma with a space after it: other marks
+    // keep the model's own spacing (French puts a space before a colon).
+    let was = original;
+    if (replacement.startsWith(", ") && !original.startsWith(",")) {
+      const space = /[^\S\r\n]+$/.exec(where.text.slice(0, at))?.[0] ?? "";
+      at -= space.length;
+      was = space + original;
+    }
     for (const edit of smallEdits(where.text, at, was, replacement)) {
       const from = where.from + edit.from;
       const to = where.from + edit.to;
@@ -507,7 +507,9 @@ export function readEdits(
       });
     }
   }
-  return withoutOverlaps(found);
+  // Adjusted and split, no two may overlap: any that do are dropped (the
+  // same edit twice is kept once).
+  return withoutOverlaps(found, true);
 }
 
 /** Where `original` is in `text`: once inside `context`, which is once in
@@ -723,14 +725,18 @@ function shortReason(reason: string) {
  *   что" → "переживала, что" over "переживлаа" → "переживала").
  * - Anything else: both are dropped.
  */
-export function withoutOverlaps<T extends ProofreadEdit>(edits: readonly T[]) {
+export function withoutOverlaps<T extends ProofreadEdit>(
+  edits: readonly T[],
+  /** Only the same edit twice is settled; any other overlap drops both. */
+  strict = false,
+) {
   const sorted = [...edits].sort((a, b) => a.from - b.from || a.to - b.to);
   const result: T[] = [];
   let group: T[] = [];
   let end = -1;
   const close = () => {
     const kept = group.reduce<T | null>(
-      (a, b) => a && settle(a, b),
+      (a, b) => a && settle(a, b, strict),
       group[0] ?? null,
     );
     if (kept) result.push(kept);
@@ -746,10 +752,11 @@ export function withoutOverlaps<T extends ProofreadEdit>(edits: readonly T[]) {
 }
 
 /** Which of two overlapping edits stays, or null for neither. */
-function settle<T extends ProofreadEdit>(a: T, b: T): T | null {
+function settle<T extends ProofreadEdit>(a: T, b: T, strict = false): T | null {
   if (!overlaps(a, b)) return null;
   if (a.from === b.from && a.to === b.to)
     return a.replacement === b.replacement ? a : null;
+  if (strict) return null;
   const [outer, inner] =
     a.from <= b.from && a.to >= b.to
       ? [a, b]
