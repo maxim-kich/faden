@@ -153,8 +153,8 @@ test("the model's real answers become exact edits, in each sample's language", a
       ["monday", "Monday"],
       [" the", ""],
       ["cold.My", "cold. My"],
-      ["to", "too"],
-      ["early ,", "early, "],
+      // "to early" → "too early" and "early ,but" → "early, but" overlap
+      // and neither holds the other: both dropped.
       ["didnt", "didn't"],
       ["gude", "guide"],
       ["plan*", "plan**"],
@@ -1888,11 +1888,20 @@ test("edits that agree are made together; a comma goes before the space", () => 
     ]),
     "Сначала дочь очень переживала, что не найдёт друзей.",
   );
-  // A wrong ending, and the same word again with the full stop.
+  // A wrong ending, and the same word with a full stop that the wider
+  // edit doesn't hold: they disagree, both are dropped.
   assert.equal(
     read("Никаких сообщений по выходными", [
       ["по выходными", "по выходным", "и по выходными"],
       ["выходными", "выходным.", "по выходными"],
+    ]),
+    "Никаких сообщений по выходными",
+  );
+  // The wider one holding the narrower one's replacement is kept as given.
+  assert.equal(
+    read("Никаких сообщений по выходными", [
+      ["выходными", "выходным", "по выходными"],
+      ["по выходными", "по выходным.", "и по выходными"],
     ]),
     "Никаких сообщений по выходным.",
   );
@@ -2234,4 +2243,73 @@ test("a piece's tries again are shared by both readings, within the limit", asyn
   assert.equal(sent, 3 + P.RETRIES);
   assert.ok(sent <= P.maxRequests(1));
   assert.equal(P.maxRequests(1), 7);
+});
+
+test("two corrections of one word that disagree are dropped, whatever their letters", () => {
+  const md = "I hear it.";
+  const kept = P.readEdits(
+    { edits: [edit(1, "hear", "heard"), edit(1, "hear", "head")] },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.deepEqual(kept, []);
+});
+
+test("a second-reading fix never takes in a first-reading fix it didn't touch", () => {
+  const md = "bad,teh runs.";
+  const e = (text, word, replacement) => {
+    const at = text.indexOf(word);
+    return {
+      from: at,
+      to: at + word.length,
+      original: word,
+      replacement,
+      kind: "typo",
+      reason: "x",
+      syntax: false,
+    };
+  };
+  const first = [e(md, "bad,", ""), e(md, "teh", "the dog")];
+  const md2 = "the dog runs.";
+  const out = P.combineReadings(md, first, [e(md2, "dog", "dogs")]);
+  // The deletion stays a suggestion of its own; the wording one is joined.
+  assert.deepEqual(
+    out.map((x) => [x.original, x.replacement]),
+    [
+      ["bad,", ""],
+      ["teh", "the dogs"],
+    ],
+  );
+  // A second fix that would reach over two first fixes is dropped, and the
+  // first fixes stay as they were.
+  const both = P.combineReadings(md, first, [
+    e(md2, "the dog runs", "the dogs run"),
+  ]);
+  assert.deepEqual(
+    both.map((x) => [x.original, x.replacement]),
+    [
+      ["bad,", ""],
+      ["teh", "the dog"],
+    ],
+  );
+});
+
+test("after Stop no request is sent, not even for the other half of a cut-off piece", async () => {
+  const controller = new AbortController();
+  let sent = 0;
+  const { provider } = fakeProvider(() => {
+    sent++;
+    if (sent === 1) throw new AiError("cut-off");
+    // The first half is being asked when the writer presses Stop.
+    controller.abort();
+    return { edits: [] };
+  });
+  await assert.rejects(
+    P.proofread(provider, "One teh.\n\nTwo teh.", {
+      signal: controller.signal,
+    }),
+    (e) => e.kind === "aborted",
+  );
+  assert.equal(sent, 2);
 });

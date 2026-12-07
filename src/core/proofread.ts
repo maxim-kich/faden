@@ -5,7 +5,7 @@
 // also lets the model see and fix formatting. What follows the writer's
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
-import { diffArrays, diffChars } from "diff";
+import { diffArrays } from "diff";
 import { AiError, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import {
@@ -421,7 +421,10 @@ export function readEdits(
 ): ProofreadEdit[] {
   const items = (data as { edits?: unknown } | null)?.edits;
   if (!Array.isArray(items)) return [];
-  const found: ProofreadEdit[] = [];
+  // First each item as the model gave it, placed in the text; overlapping
+  // items are settled by the rule of withoutOverlaps, on the model's own
+  // words. Then each survivor is split into its small edits.
+  const placed: (ProofreadEdit & { block: ProofreadBlock; at: number })[] = [];
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
     const { block, original, replacement, context, kind, reason } =
@@ -451,6 +454,21 @@ export function readEdits(
       at -= space.length;
       was = space + original;
     }
+    placed.push({
+      from: where.from + at,
+      to: where.from + at + was.length,
+      original: was,
+      replacement,
+      kind: kind as ProofreadKind,
+      reason: shortReason(reason),
+      syntax: false,
+      block: where,
+      at,
+    });
+  }
+  const found: ProofreadEdit[] = [];
+  for (const item of withoutOverlaps(placed) as typeof placed) {
+    const { block: where, at, original: was, replacement, kind, reason } = item;
     for (const edit of smallEdits(where.text, at, was, replacement)) {
       const from = where.from + edit.from;
       const to = where.from + edit.to;
@@ -483,8 +501,8 @@ export function readEdits(
         to,
         original: edit.original,
         replacement: edit.replacement,
-        kind: kind as ProofreadKind,
-        reason: shortReason(reason),
+        kind,
+        reason,
         syntax,
       });
     }
@@ -696,24 +714,26 @@ function shortReason(reason: string) {
 }
 
 /**
- * The edits in order, the same edit given twice kept once. Edits that
- * overlap are one edit when they agree: the model often gives a word's
- * typo and the comma after it as two items, one inside the other
- * ("переживлаа" → "переживала" and "переживлаа что" → "переживала, что").
- * The one whose result holds all the other's changes and more is kept.
- * Edits that disagree are both dropped.
+ * The edits in order, with overlapping ones settled. Nothing is ever made
+ * up from two of them: what stays is always an edit as the model gave it.
+ * - The same stretch and the same replacement: one is kept.
+ * - The same stretch, different replacements: both are dropped.
+ * - One stretch strictly inside the other, and the wider one's replacement
+ *   holds the narrower one's: the wider one is kept as it is ("переживлаа
+ *   что" → "переживала, что" over "переживлаа" → "переживала").
+ * - Anything else: both are dropped.
  */
-export function withoutOverlaps(edits: readonly ProofreadEdit[]) {
+export function withoutOverlaps<T extends ProofreadEdit>(edits: readonly T[]) {
   const sorted = [...edits].sort((a, b) => a.from - b.from || a.to - b.to);
-  const result: ProofreadEdit[] = [];
-  let group: ProofreadEdit[] = [];
+  const result: T[] = [];
+  let group: T[] = [];
   let end = -1;
   const close = () => {
-    const merged = group.reduce<ProofreadEdit | null>(
-      (a, b) => a && merge(a, b),
+    const kept = group.reduce<T | null>(
+      (a, b) => a && settle(a, b),
       group[0] ?? null,
     );
-    if (merged) result.push(merged);
+    if (kept) result.push(kept);
     group = [];
   };
   for (const e of sorted) {
@@ -725,54 +745,18 @@ export function withoutOverlaps(edits: readonly ProofreadEdit[]) {
   return result;
 }
 
-/** Two overlapping edits as one, or null when they disagree. */
-function merge(a: ProofreadEdit, b: ProofreadEdit): ProofreadEdit | null {
+/** Which of two overlapping edits stays, or null for neither. */
+function settle<T extends ProofreadEdit>(a: T, b: T): T | null {
   if (!overlaps(a, b)) return null;
-  const from = Math.min(a.from, b.from);
-  const to = Math.max(a.to, b.to);
-  // The text both cover, put together from their originals.
-  const first = a.from <= b.from ? a : b;
-  const second = first === a ? b : a;
-  const original =
-    first.original + second.original.slice(Math.max(0, first.to - second.from));
-  if (original.length !== to - from) return null;
-  const applied = (e: ProofreadEdit) =>
-    original.slice(0, e.from - from) +
-    e.replacement +
-    original.slice(e.to - from);
-  // Each one's changes to the words both cover, character by character.
-  const changes = (e: ProofreadEdit) => {
-    const list: string[] = [];
-    let at = 0;
-    for (const part of diffChars(original, applied(e))) {
-      if (part.added) list.push(`${at}+${part.value}`);
-      else if (part.removed) {
-        list.push(`${at}-${part.value}`);
-        at += part.value.length;
-      } else at += part.value.length;
-    }
-    return list;
-  };
-  // One is kept when it makes every change the other makes, unchanged,
-  // and perhaps more ("переживала" and "переживала,"). Otherwise they
-  // disagree somewhere ("shop" and "scoop" for "shoop"), and neither is
-  // kept: a mix of the two would be a word neither proposed.
-  const ca = changes(a);
-  const cb = changes(b);
-  const pick = cb.every((c) => ca.includes(c))
-    ? a
-    : ca.every((c) => cb.includes(c))
-      ? b
-      : null;
-  if (!pick) return null;
-  return {
-    ...pick,
-    from,
-    to,
-    original,
-    replacement: applied(pick),
-    syntax: a.syntax || b.syntax,
-  };
+  if (a.from === b.from && a.to === b.to)
+    return a.replacement === b.replacement ? a : null;
+  const [outer, inner] =
+    a.from <= b.from && a.to >= b.to
+      ? [a, b]
+      : b.from <= a.from && b.to >= a.to
+        ? [b, a]
+        : [null, null];
+  return outer && outer.replacement.includes(inner!.replacement) ? outer : null;
 }
 
 export type ProofreadResult = {
@@ -868,6 +852,7 @@ export async function proofread(
     guard: readonly TextRange[],
     inside?: TextRange,
   ): Promise<ProofreadEdit[] | null> => {
+    if (signal?.aborted) throw new AiError("aborted");
     if (made >= most) return null;
     made++;
     return readEditsIn(
@@ -1046,52 +1031,68 @@ export function combineReadings(
       insert: markdown.slice(c.from, c.to),
     };
   });
-  // Each second edit, joined with the first edits it overlaps or
-  // touches. Second edits are never joined with each other: each stays a
-  // suggestion of its own.
+  // Each second edit on its own, or joined with exactly one first edit:
+  // the one whose new text it overlaps or touches. The join covers that
+  // first edit's words and only words no first edit touched; one that
+  // would take in another first edit is dropped, and the first edits stay
+  // as they were. Second edits are never joined with each other.
   const placed = firsts.map((f) => ({
     from: mapPos(changes, f.from, -1),
     to: mapPos(changes, f.to, 1),
   }));
   const taken = new Set<number>();
-  const result: ProofreadEdit[] = [];
+  const dropped = new Set<number>();
   const joined: ProofreadEdit[] = [];
+  const clear = (range: TextRange, except = -1) =>
+    firsts.every((g, i) => i === except || !overlaps(g, range));
   for (const e of second) {
-    const meets = (p: { from: number; to: number }) =>
-      p.from <= e.to && p.to >= e.from;
-    // A first edit already joined with another second edit: these two
-    // would stack, so this one is dropped.
-    if (placed.some((p, i) => taken.has(i) && meets(p))) continue;
-    const met = placed.flatMap((p, i) => (meets(p) ? [i] : []));
-    const from2 = Math.min(e.from, ...met.map((i) => placed[i].from));
-    const to2 = Math.max(e.to, ...met.map((i) => placed[i].to));
+    const met = placed.flatMap((p, i) =>
+      p.from <= e.to && p.to >= e.from ? [i] : [],
+    );
+    if (met.length > 1 || met.some((i) => taken.has(i) || dropped.has(i)))
+      continue;
+    if (!met.length) {
+      // Apart from every first edit: its words are as they were.
+      const from = mapPos(back, e.from, 1);
+      const to = mapPos(back, e.to, -1);
+      if (to - from !== e.to - e.from || !clear({ from, to })) continue;
+      joined.push({ ...e, from, to });
+      continue;
+    }
+    const i = met[0];
+    const f = firsts[i];
+    const p = placed[i];
+    // The first edit's words, and the unchanged words beside them that
+    // the second edit reaches.
+    const from = f.from - Math.max(0, p.from - e.from);
+    const to = f.to + Math.max(0, e.to - p.to);
+    const from2 = Math.min(e.from, p.from);
+    const to2 = Math.max(e.to, p.to);
+    const original = markdown.slice(from, to);
     const replacement =
       md2.slice(from2, e.from) + e.replacement + md2.slice(e.to, to2);
-    const from = mapPos(back, from2, -1);
-    const to = mapPos(back, to2, 1);
-    const original = markdown.slice(from, to);
+    if (!clear({ from, to }, i)) continue;
     // The second reading undid the first: they disagree, neither stays.
     if (original === replacement) {
-      for (const i of met) taken.add(i);
+      dropped.add(i);
       continue;
     }
     // A join must be as small as any edit; one that isn't is dropped and
-    // the first edits stay.
-    if (met.length && !fits(original, replacement)) continue;
-    for (const i of met) taken.add(i);
+    // the first edit stays.
+    if (!fits(original, replacement)) continue;
+    taken.add(i);
     joined.push({
       ...e,
       from,
       to,
       original,
       replacement,
-      syntax: e.syntax || met.some((i) => firsts[i].syntax),
+      syntax: e.syntax || f.syntax,
     });
   }
-  firsts.forEach((f, i) => {
-    if (!taken.has(i)) result.push(f);
-  });
-  result.push(...joined);
-  result.sort((x, y) => x.from - y.from);
+  const result = [
+    ...firsts.filter((_, i) => !taken.has(i) && !dropped.has(i)),
+    ...joined,
+  ].sort((x, y) => x.from - y.from);
   return result;
 }
