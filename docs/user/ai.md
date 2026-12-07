@@ -5,24 +5,42 @@ missing article, say), and slips in punctuation and
 formatting. It doesn't rewrite your text. Settings → AI is where you set it
 up.
 
-You bring your own AI service: [OpenRouter](https://openrouter.ai), which
-passes requests on to many AI models with one key, or another service that
-speaks the OpenAI API, or a model on your own computer. You pay the service
-for what you use; Faden doesn't charge for it and never sees your text.
+You bring your own AI provider: [OpenRouter](https://openrouter.ai), which
+passes requests on to many AI models with one key, or a service that speaks
+the OpenAI API ("OpenAI-compatible"), or a model on your own computer. You
+pay the provider for what you use; Faden doesn't charge for it and never
+sees your text.
 
 ## Setting it up
 
-Open Settings → AI and choose a **Service**. Each service keeps its own key
-and model, so you can switch between them without typing them again. The
-one chosen is the one that proofreads.
+Open Settings → AI. **Edits** is one choice for every provider: **Approve**,
+the default, keeps the AI's edits waiting for your decision; **Auto** lets
+the AI make its edits in your text straight away.
+
+Under **Providers**, each provider has a row that opens and closes. Closed,
+it shows the provider's name, its state ("Connected", "Not checked yet",
+"Not set up", or what went wrong, such as "Key refused"), its model, and
+"In use" on the one that proofreads. Open, it has the provider's settings.
+
+- **Add provider** adds OpenRouter (once) or an OpenAI-compatible provider
+  (as many as you like). **Remove provider** removes one, and its key from
+  this device.
+- **Order**: the first provider in the list that is set up proofreads. Drag
+  a row by its handle to move it, or focus the handle and use the up and
+  down arrow keys, or use **Move up** and **Move down** inside it.
+- If the provider in use fails for a reason of its own (a key it refuses,
+  no credit, it can't be reached), the note about the failed proofread
+  offers **Try with** the next provider that is set up. Your text goes to
+  another provider only when you click that.
 
 ### OpenRouter
 
 - **Key**: make a key at openrouter.ai and paste it here. It is hidden
   while you type; the eye button shows it. It is saved when you leave the
   field, press Enter or press **Connect**.
-- **Connect** asks OpenRouter whether it accepts the key and, if the key has
-  a spending limit, how much it can still spend: "Connected · $4.20 left".
+- **Connect** asks OpenRouter whether it accepts the key. If the key has a
+  spending limit, it also says how much it can still spend, such as
+  "$4.20 left on this key".
   **Remove key** deletes it from this device.
 - **Model**: click it for OpenRouter's list, with a few small, fast and cheap
   models first under "Recommended". Type to search by name. The list holds
@@ -30,12 +48,14 @@ one chosen is the one that proofreads.
   isn't listed can be typed: choose "Use “…”". The default is Claude Haiku
   5.5 (`anthropic/claude-haiku-5.5`).
 
-### Another service (OpenAI-compatible)
+### OpenAI-compatible
 
 Many AI services, and programs that run a model on your own computer, accept
 requests in the shape of the OpenAI API. Their guides call this
 "OpenAI-compatible" and give a "base URL".
 
+- **Name**: what Faden calls it, on the screen and in its messages. Left
+  empty, it is the address's host.
 - **Address**: the base URL from the service's guide, usually ending in
   `/v1`, such as `https://api.example.com/v1`. It has to start with
   `https://`; only a server on your own computer (`localhost` or
@@ -71,7 +91,8 @@ OpenAI-compatible server works too, with no key and no internet connection.
 2. Allow requests from Faden in the program's settings, often called CORS
    or "allowed origins": add the address Faden runs at, `faden://app` for
    the desktop app or the web app's address.
-3. In Settings → AI, choose **Other service**, enter the address and press
+3. In Settings → AI, choose **Add provider** → **OpenAI-compatible**, enter
+   the address and press
    **Connect**. The browser may ask whether Faden may reach devices on your
    network or computer: allow it.
 4. Choose a model.
@@ -82,12 +103,6 @@ Then use another browser, or the desktop app.
 Small local models may miss slips or answer in a form Faden can't read; a
 larger one usually does better.
 
-### Edits
-
-**Approve**, the default, keeps the AI's edits waiting for your decision.
-**Auto** lets the AI make its edits in your text straight away. This choice
-counts for every service.
-
 ## Proofreading
 
 - **Part of the text**: select it. The proofread button appears beside the
@@ -95,7 +110,7 @@ counts for every service.
 - **The whole page**: click the proofread button in the formatting bar at
   the bottom.
 
-The buttons say on hover who receives the text. Until a service is set up
+The buttons say on hover who receives the text. Until a provider is set up
 (a key for OpenRouter; an address and a model for another service), they
 open Settings → AI instead and send nothing.
 
@@ -201,7 +216,7 @@ fit and are dropped; the card says how many.
   OpenRouter, **Connect** sends only the key, and its list of models is
   asked without the key; another service's list is asked with its key.
 - When you start a proofread, the text goes from this device straight to
-  the service you chose. For a selection, the paragraphs it is in are sent;
+  the provider in use. For a selection, the paragraphs it is in are sent;
   only the selected text is changed.
 - With OpenRouter, Faden asks it to use only providers that don't keep or
   train on what they are sent. With another service, Faden can't promise

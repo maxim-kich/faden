@@ -210,3 +210,66 @@ export function readAiConnection(value: unknown): AiConnection {
     model: typeof model === "string" ? model.trim() : fallback.model,
   };
 }
+
+/** One provider in Settings → AI's list. OpenRouter is there at most once;
+ *  its key and model are kept where they were before there was a list (its
+ *  own key, and AiSettings). An OpenAI-compatible one has its own name (as
+ *  the writer calls it), address and model, and its own key. */
+export type AiProviderEntry =
+  | { id: "openrouter"; kind: "openrouter" }
+  | {
+      id: string;
+      kind: "openai";
+      name: string;
+      address: string;
+      model: string;
+    };
+
+const OPENROUTER_ENTRY: AiProviderEntry = {
+  id: "openrouter",
+  kind: "openrouter",
+};
+
+/** The list as stored, in order, each provider once; null when nothing
+ *  readable is stored. Ids are letters, digits, `_` and `-`. */
+export function readAiProviders(value: unknown): AiProviderEntry[] | null {
+  if (!Array.isArray(value)) return null;
+  const list: AiProviderEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const { id, kind, name, address, model } = item as Record<string, unknown>;
+    if (typeof id !== "string" || !/^[\w-]{1,40}$/.test(id) || seen.has(id))
+      continue;
+    if (kind === "openrouter" && id === "openrouter")
+      list.push(OPENROUTER_ENTRY);
+    else if (kind === "openai" && id !== "openrouter")
+      list.push({
+        id,
+        kind,
+        name: typeof name === "string" ? name.slice(0, 80) : "",
+        address: typeof address === "string" ? address.trim() : "",
+        model: typeof model === "string" ? model.trim() : "",
+      });
+    else continue;
+    seen.add(id);
+  }
+  return list;
+}
+
+/** The list before one was stored: from the choice of one of two that came
+ *  first (AiConnection), or OpenRouter alone. The other service keeps the
+ *  id "custom", whose key is where it was. */
+export function aiProvidersBefore(connection: AiConnection): AiProviderEntry[] {
+  if (!connection.address) return [OPENROUTER_ENTRY];
+  const custom: AiProviderEntry = {
+    id: "custom",
+    kind: "openai",
+    name: "",
+    address: connection.address,
+    model: connection.model,
+  };
+  return connection.use === "custom"
+    ? [custom, OPENROUTER_ENTRY]
+    : [OPENROUTER_ENTRY, custom];
+}

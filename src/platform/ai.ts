@@ -1,26 +1,31 @@
-// Settings → AI on this device: which service answers, its key, model and
-// address, and the writer's choices, kept in localStorage. They are not part
-// of the writing: the workspace, its backups (Back up, the desktop app's
-// automatic ones) and exports never hold them, so a backup passed on never
-// passes on a key. And the AI provider that uses them, with the browser's
-// own fetch.
+// Settings → AI on this device: the writer's AI providers in the order they
+// chose, their keys, models and addresses, and the writer's choices, kept in
+// localStorage. They are not part of the writing: the workspace, its backups
+// (Back up, the desktop app's automatic ones) and exports never hold them,
+// so a backup passed on never passes on a key. And the AI provider that
+// uses them, with the browser's own fetch.
 //
-// What is stored, each under its own name so that a tab still running the
-// code from before the choice of service keeps working beside a newer one:
+// What is stored, each under its own name, so a tab still running older
+// code keeps working beside a newer one:
 // - faden.ai.key: the OpenRouter key, as before.
 // - faden.ai.settings: {model, edits}: OpenRouter's model and Approve or
-//   Auto, as before. That code saves it with only these two fields.
-// - faden.ai.provider: {use, address, model}: the service in use
-//   ("openrouter" or "custom") and the other service's address and model.
-//   Missing: OpenRouter, as before there was a choice.
-// - faden.ai.customKey: the other service's key, when it needs one.
+//   Auto, as before. Older code saves it with only these two fields.
+// - faden.ai.providers: the list, in order: [{id: "openrouter", kind:
+//   "openrouter"} | {id, kind: "openai", name, address, model}]. Until the
+//   writer changes the list it isn't stored, and is read from what came
+//   before it (see aiProvidersBefore).
+// - faden.ai.key.<id>: an OpenAI-compatible provider's key.
+// - faden.ai.provider, faden.ai.customKey: the choice of one of two that came
+//   first: read, never written again, except that the provider read from it
+//   (id "custom") keeps its key in faden.ai.customKey.
 import {
+  aiProvidersBefore,
   readAiConnection,
+  readAiProviders,
   readAiSettings,
-  type AiConnection,
   type AiModel,
   type AiProvider,
-  type AiService,
+  type AiProviderEntry,
   type AiSettings,
 } from "../core/ai";
 import { aiAddress } from "../core/aiAddress";
@@ -30,8 +35,18 @@ import { openRouter, type AiHttp } from "../core/openRouter";
 // New names: see tests/kept-names.test.js.
 export const AI_KEY_KEY = "faden.ai.key";
 export const AI_SETTINGS_KEY = "faden.ai.settings";
+export const AI_PROVIDERS_KEY = "faden.ai.providers";
+export const AI_KEY_PREFIX = "faden.ai.key.";
 export const AI_CONNECTION_KEY = "faden.ai.provider";
 export const AI_CUSTOM_KEY_KEY = "faden.ai.customKey";
+
+/** Where a provider's key is kept. */
+export const keyName = (id: string) =>
+  id === "openrouter"
+    ? AI_KEY_KEY
+    : id === "custom"
+      ? AI_CUSTOM_KEY_KEY
+      : `${AI_KEY_PREFIX}${id}`;
 
 /** A save this device's storage refused. Its message never holds the key. */
 export class AiSaveError extends Error {
@@ -48,55 +63,39 @@ export class AiSaveError extends Error {
 }
 
 export type AiState = {
-  /** The OpenRouter key, or null when there is none. */
-  key: string | null;
-  /** The other service's key, or null when there is none. */
-  customKey: string | null;
-  /** OpenRouter's model, and Approve or Auto for every service. */
+  /** The providers, in the writer's order. */
+  providers: AiProviderEntry[];
+  /** Each provider's key by its id, or null when it has none. */
+  keys: Record<string, string | null>;
+  /** OpenRouter's model, and Approve or Auto for every provider. */
   settings: AiSettings;
-  /** The service in use, and the other service's address and model. */
-  connection: AiConnection;
-  /** Why what this tab holds isn't saved: a save storage refused. Null for
-   *  each when what it holds is what is saved. */
+  /** Why what this tab holds isn't saved: a save storage refused, by what
+   *  it was ("key" of a provider, "settings" or "providers"). Empty when
+   *  what it holds is what is saved. */
   unsaved: {
-    key: string | null;
-    customKey: string | null;
-    settings: string | null;
-    connection: string | null;
-  };
+    what: "key" | "settings" | "providers";
+    id?: string;
+    why: string;
+  }[];
 };
-
-type Part = keyof AiState["unsaved"];
-const NAMES: Record<Part, string> = {
-  key: AI_KEY_KEY,
-  customKey: AI_CUSTOM_KEY_KEY,
-  settings: AI_SETTINGS_KEY,
-  connection: AI_CONNECTION_KEY,
-};
-const PARTS = Object.keys(NAMES) as Part[];
 
 // What storage holds is read afresh each time, so a change another tab made
 // counts here too, with or without Settings open. A save storage refused is
-// kept here instead, until the page closes or another tab saves its own.
-let refused: Partial<Record<Part, { value: unknown; why: string }>> = {};
-let last: {
-  raw: Record<Part, string | null>;
-  refused: typeof refused;
-  state: AiState;
-} | null = null;
+// kept here instead, by storage name, until the page closes or another tab
+// saves its own.
+let refused: Record<string, { value: string | null; why: string }> = {};
+let last: { raw: string; state: AiState } | null = null;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((notify) => notify());
 
-function stored(): Record<Part, string | null> {
-  const raw = {} as Record<Part, string | null>;
-  for (const part of PARTS)
-    try {
-      raw[part] = localStorage.getItem(NAMES[part]);
-    } catch {
-      // Unreadable storage: the defaults, and what was typed since.
-      raw[part] = null;
-    }
-  return raw;
+function read(name: string): string | null {
+  if (name in refused) return refused[name].value;
+  try {
+    return localStorage.getItem(name);
+  } catch {
+    // Unreadable storage: the defaults, and what was typed since.
+    return null;
+  }
 }
 function json(raw: string | null) {
   try {
@@ -106,31 +105,42 @@ function json(raw: string | null) {
   }
 }
 
-/** The keys, settings and service now. The same object until one changes. */
+/** The providers, keys and settings now. The same object until one
+ *  changes. */
 export function aiState(): AiState {
   listen();
-  const raw = stored();
-  if (
-    last &&
-    last.refused === refused &&
-    PARTS.every((part) => last!.raw[part] === raw[part])
-  )
-    return last.state;
-  const kept = <T>(part: Part, read: (raw: string | null) => T): T =>
-    refused[part] ? (refused[part].value as T) : read(raw[part]);
-  const state: AiState = {
-    key: kept("key", (r) => r || null),
-    customKey: kept("customKey", (r) => r || null),
-    settings: kept("settings", (r) => readAiSettings(json(r))),
-    connection: kept("connection", (r) => readAiConnection(json(r))),
-    unsaved: {
-      key: refused.key?.why ?? null,
-      customKey: refused.customKey?.why ?? null,
-      settings: refused.settings?.why ?? null,
-      connection: refused.connection?.why ?? null,
-    },
+  const rawProviders = read(AI_PROVIDERS_KEY);
+  const rawBefore = rawProviders === null ? read(AI_CONNECTION_KEY) : null;
+  const rawSettings = read(AI_SETTINGS_KEY);
+  const providers =
+    readAiProviders(json(rawProviders)) ??
+    aiProvidersBefore(readAiConnection(json(rawBefore)));
+  const keys: Record<string, string | null> = {};
+  for (const p of providers) keys[p.id] = read(keyName(p.id)) || null;
+  const raw = JSON.stringify([
+    rawProviders,
+    rawBefore,
+    rawSettings,
+    keys,
+    refused,
+  ]);
+  if (last?.raw === raw) return last.state;
+  const what = (name: string): AiState["unsaved"][number] => {
+    const why = refused[name].why;
+    if (name === AI_SETTINGS_KEY) return { what: "settings", why };
+    if (name === AI_PROVIDERS_KEY) return { what: "providers", why };
+    const id =
+      providers.find((p) => keyName(p.id) === name)?.id ??
+      name.slice(AI_KEY_PREFIX.length);
+    return { what: "key", id, why };
   };
-  last = { raw, refused, state };
+  const state: AiState = {
+    providers,
+    keys,
+    settings: readAiSettings(json(rawSettings)),
+    unsaved: Object.keys(refused).map(what),
+  };
+  last = { raw, state };
   return state;
 }
 
@@ -148,39 +158,35 @@ function listen() {
   listening = true;
   addEventListener("storage", (event: StorageEvent) => {
     if (event.key === null) refused = {};
-    else {
-      const part = PARTS.find((p) => NAMES[p] === event.key);
-      if (!part) return;
-      const { [part]: _, ...rest } = refused;
+    else if (event.key.startsWith("faden.ai.")) {
+      const { [event.key]: _, ...rest } = refused;
       refused = rest;
-    }
+    } else return;
     changed();
   });
 }
 
-function save(part: Part, value: unknown, text: string | null) {
+function save(name: string, text: string | null) {
   try {
-    if (text === null) localStorage.removeItem(NAMES[part]);
-    else localStorage.setItem(NAMES[part], text);
-    const { [part]: _, ...rest } = refused;
+    if (text === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, text);
+    const { [name]: _, ...rest } = refused;
     refused = rest;
   } catch (e) {
     const error = new AiSaveError(e);
-    refused = { ...refused, [part]: { value, why: error.message } };
+    refused = { ...refused, [name]: { value: text, why: error.message } };
     throw error;
   } finally {
     changed();
   }
 }
 
-/** Saves a service's key, or removes it with null or "". Throws AiSaveError
- *  when storage refuses; the key still counts until the page closes. */
-export function saveAiKey(
-  key: string | null,
-  service: AiService = "openrouter",
-) {
+/** Saves a provider's key, or removes it with null or "". Throws
+ *  AiSaveError when storage refuses; the key still counts until the page
+ *  closes. */
+export function saveAiKey(key: string | null, id = "openrouter") {
   const value = key?.trim() || null;
-  save(service === "openrouter" ? "key" : "customKey", value, value);
+  save(keyName(id), value);
 }
 
 /** Saves a change to OpenRouter's model or to Approve and Auto, on top of
@@ -188,84 +194,168 @@ export function saveAiKey(
  *  still counts until the page closes. */
 export function saveAiSettings(change: Partial<AiSettings>) {
   const settings = readAiSettings({ ...aiState().settings, ...change });
-  save("settings", settings, JSON.stringify(settings));
+  save(AI_SETTINGS_KEY, JSON.stringify(settings));
 }
 
-/** Saves a change to the service in use, or the other service's address or
- *  model. Throws AiSaveError as saveAiSettings does. */
-export function saveAiConnection(change: Partial<AiConnection>) {
-  const connection = readAiConnection({ ...aiState().connection, ...change });
-  save("connection", connection, JSON.stringify(connection));
+/** Saves the list of providers. Throws AiSaveError as saveAiSettings does. */
+export function saveAiProviders(providers: AiProviderEntry[]) {
+  save(AI_PROVIDERS_KEY, JSON.stringify(readAiProviders(providers) ?? []));
 }
 
-/** The service in use, as proofreading needs it. */
-export function aiInUse(state = aiState()) {
-  const { connection, settings } = state;
-  if (connection.use === "openrouter")
+/** Adds a provider at the end and returns its id. OpenRouter only once. */
+export function addAiProvider(kind: AiProviderEntry["kind"]): string {
+  const { providers } = aiState();
+  if (kind === "openrouter") {
+    if (!providers.some((p) => p.id === "openrouter"))
+      saveAiProviders([...providers, { id: "openrouter", kind }]);
+    return "openrouter";
+  }
+  let id: string;
+  do id = Math.random().toString(36).slice(2, 10);
+  while (providers.some((p) => p.id === id));
+  saveAiProviders([
+    ...providers,
+    { id, kind, name: "", address: "", model: "" },
+  ]);
+  return id;
+}
+
+/** Saves a change to an OpenAI-compatible provider's name, address or
+ *  model. */
+export function updateAiProvider(
+  id: string,
+  change: Partial<{ name: string; address: string; model: string }>,
+) {
+  saveAiProviders(
+    aiState().providers.map((p) =>
+      p.id === id && p.kind === "openai" ? { ...p, ...change } : p,
+    ),
+  );
+}
+
+/** Moves a provider to `to` in the list (0 is first). */
+export function moveAiProvider(id: string, to: number) {
+  const list = [...aiState().providers];
+  const from = list.findIndex((p) => p.id === id);
+  if (from < 0) return;
+  const [moved] = list.splice(from, 1);
+  list.splice(Math.max(0, Math.min(to, list.length)), 0, moved);
+  saveAiProviders(list);
+}
+
+/** Removes a provider, and its key from this device. */
+export function removeAiProvider(id: string) {
+  saveAiProviders(aiState().providers.filter((p) => p.id !== id));
+  saveAiKey(null, id);
+}
+
+/** A provider as a writer reads it: its name, the model asked, whether it
+ *  is set up enough to send a request, and whether it is a server on this
+ *  computer. */
+export function aiDescribe(entry: AiProviderEntry, state = aiState()) {
+  if (entry.kind === "openrouter")
     return {
-      use: connection.use,
+      id: entry.id,
       name: "OpenRouter",
-      model: settings.model,
+      model: state.settings.model,
       local: false,
-      /** Set up enough to send a request. */
-      ready: !!state.key,
+      ready: !!state.keys[entry.id],
     };
-  const where = aiAddress(connection.address);
+  const where = aiAddress(entry.address);
   return {
-    use: connection.use,
-    name: where.ok ? where.host : "the service in Settings → AI",
-    model: connection.model,
+    id: entry.id,
+    name: entry.name.trim() || (where.ok ? where.host : "OpenAI-compatible"),
+    model: entry.model,
     local: where.ok && where.local,
-    ready: where.ok && !!connection.model,
+    ready: where.ok && !!entry.model,
   };
+}
+
+/** The provider that proofreads: the first one set up, in the writer's
+ *  order. Not set up: the first in the list, or none. */
+export function aiInUse(state = aiState()) {
+  const all = state.providers.map((p) => aiDescribe(p, state));
+  return (
+    all.find((p) => p.ready) ??
+    all[0] ?? {
+      id: "",
+      name: "the AI provider in Settings → AI",
+      model: "",
+      local: false,
+      ready: false,
+    }
+  );
+}
+
+/** The next provider set up after `id` in the list (or before it), to
+ *  offer when `id` failed; null when there is none. */
+export function aiNextAfter(id: string, state = aiState()) {
+  const all = state.providers.map((p) => aiDescribe(p, state));
+  const at = all.findIndex((p) => p.id === id);
+  return (
+    [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))].find(
+      (p) => p.ready && p.id !== id,
+    ) ?? null
+  );
 }
 
 const http: AiHttp = (url, init) => fetch(url, { ...init, cache: "no-store" });
 
-// What worked for each model of the other service, while the page is open.
+// What worked for each model of an OpenAI-compatible provider, by address,
+// while the page is open.
 const asked = new Map<string, Map<string, AiAsked>>();
 
-/** The provider for a service (the one in use when not given), with the
- *  address, key and model as they are now, together: a proofread asks the
- *  same service with the same key from its first request to its last, and
- *  a key or address changed meanwhile counts from the next proofread on, so
- *  a key never goes to an address it wasn't set up with. Nothing is sent
- *  until something asks it. */
-export function aiProvider(service = aiState().connection.use): AiProvider {
-  const { key, customKey, settings, connection } = aiState();
-  if (service === "openrouter")
-    return openRouter({ http, key: () => key, model: () => settings.model });
-  const where = aiAddress(connection.address);
+/** The provider `id` (the one in use when not given), with its address,
+ *  key and model as they are now, together: a proofread asks the same
+ *  provider with the same key from its first request to its last, and a
+ *  change meanwhile counts from the next proofread on, so a key never goes
+ *  to an address it wasn't set up with. Nothing is sent until something
+ *  asks it. */
+export function aiProvider(id = aiInUse().id): AiProvider {
+  const state = aiState();
+  const entry = state.providers.find((p) => p.id === id);
+  const key = state.keys[id] ?? null;
+  if (!entry || entry.kind === "openrouter") {
+    const model = state.settings.model;
+    return openRouter({
+      http,
+      key: () => (entry ? key : null),
+      model: () => model,
+    });
+  }
+  const where = aiAddress(entry.address);
   const memory = asked.get(where.ok ? where.base : "") ?? new Map();
   if (where.ok) asked.set(where.base, memory);
   return openAiCompatible({
     http,
-    address: connection.address,
-    key: () => customKey,
-    model: () => connection.model,
+    address: entry.address,
+    name: entry.name,
+    key: () => key,
+    model: () => entry.model,
     origin: typeof location === "object" ? location.origin : undefined,
     memory,
   });
 }
 
-// Each list of models once while the page is open, by service and address:
-// OpenRouter's is large. A failed one is asked again next time.
+// Each list of models once while the page is open, by provider, address
+// and key: OpenRouter's is large. A failed one is asked again next time.
 const lists = new Map<string, Promise<AiModel[]>>();
 
-/** The models a service offers, for the list in Settings → AI. Sends no
+/** The models provider `id` offers, for the list in Settings → AI. Sends no
  *  writing. Fails with an AiError. */
-export function aiModels(service: AiService, fresh = false) {
-  const { connection, customKey } = aiState();
-  const id =
-    service === "openrouter"
+export function aiModels(id: string, fresh = false) {
+  const state = aiState();
+  const entry = state.providers.find((p) => p.id === id);
+  const which =
+    !entry || entry.kind === "openrouter"
       ? "openrouter"
-      : `${connection.address}\n${customKey ?? ""}`;
-  if (fresh) lists.delete(id);
-  let list = lists.get(id);
+      : `${entry.address}\n${state.keys[id] ?? ""}`;
+  if (fresh) lists.delete(which);
+  let list = lists.get(which);
   if (!list) {
-    list = aiProvider(service).models!();
-    lists.set(id, list);
-    list.catch(() => lists.get(id) === list && lists.delete(id));
+    list = aiProvider(id).models!();
+    lists.set(which, list);
+    list.catch(() => lists.get(which) === list && lists.delete(which));
   }
   return list;
 }

@@ -40,7 +40,13 @@ import {
   type TextRange,
 } from "../core/textChanges";
 import type { AiErrorKind } from "../core/ai";
-import { aiInUse, aiProvider, aiState } from "../platform/ai";
+import {
+  aiDescribe,
+  aiInUse,
+  aiNextAfter,
+  aiProvider,
+  aiState,
+} from "../platform/ai";
 import {
   applyWithUndo,
   blockElement,
@@ -102,6 +108,9 @@ export type ProofreadNotice = {
   left: number;
   /** Suggestions left out because the text changed while it ran. */
   stale: number;
+  /** Another provider set up in Settings → AI, offered by name when this
+   *  one failed for its own reason: nothing goes to it without a click. */
+  next?: { id: string; name: string };
 };
 
 const CANT_APPLY =
@@ -236,6 +245,9 @@ function move(docId: string, before: string, after: string) {
 const noticesOf = (docId: string) =>
   [...notices.values()].filter((n) => n.docId === docId);
 
+/** Which provider each running proofread asks, by job. */
+const providerOf = new Map<string, string>();
+
 export function addNotice(
   job: { docId: string; range: TextRange; whole: boolean },
   fields: Partial<ProofreadNotice> & Pick<ProofreadNotice, "kind">,
@@ -304,13 +316,30 @@ function handle(event: ProofreadEvent) {
         stale: event.stale,
       });
       return;
-    case "failed":
+    case "failed": {
+      // A failure that is about the provider: another one set up may help,
+      // and is offered by name.
+      const next = (
+        [
+          "no-key",
+          "key-refused",
+          "no-credit",
+          "offline",
+          "model-not-found",
+          "other",
+        ] as AiErrorKind[]
+      ).includes(event.kind as AiErrorKind)
+        ? aiNextAfter(providerOf.get(event.job.id) ?? "")
+        : null;
+      providerOf.delete(event.job.id);
       addNotice(event.job, {
         kind: "failed",
         message: event.message,
         action: actionFor(event.kind),
+        ...(next ? { next: { id: next.id, name: next.name } } : {}),
       });
       return;
+    }
     case "cancelled":
     case "changed": {
       const docId = event.type === "changed" ? event.docId : event.job.docId;
@@ -608,17 +637,25 @@ export function selectionRefusal(
     : null;
 }
 
-function begin(docId: string, markdown: string, range: TextRange | null) {
+function begin(
+  docId: string,
+  markdown: string,
+  range: TextRange | null,
+  // The provider: the one in use (the first set up), unless the writer
+  // chose another one from a failure's "Try with".
+  using = aiInUse(),
+) {
   const result = proofreads.start({
     docId,
     markdown,
     range,
-    provider: aiProvider(),
-    // Set up enough to ask: a key, or the other service's address and model.
-    hasKey: aiInUse().ready,
-    online: navigator.onLine || aiInUse().local,
+    provider: aiProvider(using.id),
+    // Set up enough to ask: a key, or an address and a model.
+    hasKey: using.ready,
+    online: navigator.onLine || using.local,
   });
-  if (!result.ok) {
+  if (result.ok) providerOf.set(result.job.id, using.id);
+  else {
     addNotice(
       {
         docId,
@@ -685,10 +722,18 @@ function dismiss(id: string) {
   notify();
 }
 
-function retry(n: ProofreadNotice) {
+function retry(n: ProofreadNotice, providerId?: string) {
   const doc = host?.docs().find((d) => d.id === n.docId);
   notices.delete(n.id);
-  if (doc) begin(n.docId, doc.markdown, n.whole ? null : n.range);
+  const state = aiState();
+  const other = state.providers.find((p) => p.id === providerId);
+  if (doc)
+    begin(
+      n.docId,
+      doc.markdown,
+      n.whole ? null : n.range,
+      other ? aiDescribe(other, state) : undefined,
+    );
   notify();
 }
 
@@ -1155,6 +1200,17 @@ function Item({
           >
             <RotateCcw size={13} aria-hidden />
             Try again
+          </button>
+        )}
+        {notice.next && (
+          <button
+            type="button"
+            className="proofread-action"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={thenWriting(() => retry(notice, notice.next!.id))}
+          >
+            <RotateCcw size={13} aria-hidden />
+            Try with {notice.next.name}
           </button>
         )}
         {notice.action === "settings" && (

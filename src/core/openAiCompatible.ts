@@ -38,6 +38,7 @@ export type AiAsked = {
 export function openAiCompatible({
   http,
   address,
+  name: label,
   key,
   model,
   origin,
@@ -46,6 +47,9 @@ export function openAiCompatible({
   http: AiHttp;
   /** As the writer typed it; read once, so requests never move elsewhere. */
   address: string;
+  /** The writer's own name for it, shown as plain text; its host when
+   *  there is none. */
+  name?: string;
   /** Empty or null sends no key (a local server). Platform code gives
    *  the key set up with `address`. */
   key: () => string | null;
@@ -56,7 +60,8 @@ export function openAiCompatible({
   memory?: Map<string, AiAsked>;
 }): AiProvider {
   const where = aiAddress(address);
-  const name = where.ok ? where.host : "the service in Settings → AI";
+  const name =
+    label?.trim() || (where.ok ? where.host : "the provider in Settings → AI");
 
   const unreachable = () => {
     if (!where.ok) return aiErrorText("offline", name);

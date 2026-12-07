@@ -1,4 +1,4 @@
-// Settings → AI's model: a button that opens the service's list of models,
+// Settings → AI's model: a button that opens the provider’s list of models,
 // searchable, with arrow keys, Enter and Escape. A list of its own, not the
 // file search's: sharing that one's on-demand part would add to what loads
 // at the start.
@@ -9,7 +9,6 @@ import {
   DEFAULT_AI_MODEL,
   aiErrorText,
   type AiModel,
-  type AiService,
 } from "../core/ai";
 import { aiModels } from "../platform/ai";
 import { Button } from "@/components/ui/button";
@@ -39,18 +38,22 @@ type List =
   | { state: "ok"; models: AiModel[] }
   | { state: "failed"; message: string };
 
-/** The model: a button that opens the service's list, searchable, with a
+/** The model: a button that opens the provider’s list, searchable, with a
  *  few recommended ones first for OpenRouter. A name that isn't in the
  *  list, or any name when the list can't be had, can be typed and used. */
 export default function ModelPicker({
   id,
-  service,
+  provider,
+  openRouter,
   value,
   canList,
   onChange,
 }: {
   id: string;
-  service: AiService;
+  /** The provider whose list it is. */
+  provider: string;
+  /** OpenRouter's list has a few recommended models first. */
+  openRouter: boolean;
   value: string;
   canList: boolean;
   onChange(model: string): void;
@@ -63,7 +66,7 @@ export default function ModelPicker({
     if (!canList) return;
     const ask = ++asking.current;
     setList({ state: "loading" });
-    aiModels(service).then(
+    aiModels(provider).then(
       (models) => ask === asking.current && setList({ state: "ok", models }),
       (e: unknown) =>
         ask === asking.current &&
@@ -77,10 +80,9 @@ export default function ModelPicker({
 
   const models = list.state === "ok" ? list.models : [];
   const named = new Map(models.map((m) => [m.id, m]));
-  const recommended =
-    service === "openrouter"
-      ? RECOMMENDED.flatMap((m) => named.get(m) ?? [])
-      : [];
+  const recommended = openRouter
+    ? RECOMMENDED.flatMap((m) => named.get(m) ?? [])
+    : [];
   const rest = models.filter((m) => !recommended.includes(m));
   const typed = query.trim();
   const choose = (model: string) => {
@@ -140,7 +142,7 @@ export default function ModelPicker({
             <Check
               className={cn(
                 "size-4 shrink-0",
-                choice.id === value ? "opacity-100" : "opacity-0",
+                choice.id !== value && "invisible",
               )}
             />
             <span className="grid min-w-0">
@@ -235,7 +237,7 @@ export default function ModelPicker({
           {list.state === "ok" &&
             !typed &&
             models.length === 0 &&
-            note("The service lists no models. Type the model’s name.")}
+            note("The provider lists no models. Type the model’s name.")}
           {list.state === "ok" &&
             models.length > 0 &&
             typed &&

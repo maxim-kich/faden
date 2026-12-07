@@ -597,79 +597,118 @@ class FakeStorage {
   }
 }
 
-test("an OpenRouter set up before the choice of service keeps its key, model and edits, and stays in use", async () => {
+test("what earlier versions stored is read in: an OpenRouter setup, and the one other service of the first choice, keys where they were", async () => {
   const storage = new FakeStorage();
   globalThis.localStorage = storage;
-  // As the code before the choice saved them.
+  // As the first version (one of two) left them: OpenRouter set up, and
+  // another service in use.
   storage.setItem("faden.ai.key", KEY);
   storage.setItem(
     "faden.ai.settings",
     JSON.stringify({ model: "openai/gpt-5.4-mini", edits: "auto" }),
   );
+  storage.setItem(
+    "faden.ai.provider",
+    JSON.stringify({
+      use: "custom",
+      address: "http://localhost:1234/v1",
+      model: "llama",
+    }),
+  );
+  storage.setItem("faden.ai.customKey", "local-key");
   const S = await loadTs("platform/ai.ts");
-  assert.equal(S.AI_CONNECTION_KEY, "faden.ai.provider");
-  assert.equal(S.AI_CUSTOM_KEY_KEY, "faden.ai.customKey");
+  assert.equal(S.AI_PROVIDERS_KEY, "faden.ai.providers");
+  assert.equal(S.keyName("openrouter"), "faden.ai.key");
+  assert.equal(S.keyName("custom"), "faden.ai.customKey");
+  assert.equal(S.keyName("ab12"), "faden.ai.key.ab12");
   const state = S.aiState();
-  assert.equal(state.key, KEY);
+  assert.deepEqual(state.providers, [
+    {
+      id: "custom",
+      kind: "openai",
+      name: "",
+      address: "http://localhost:1234/v1",
+      model: "llama",
+    },
+    { id: "openrouter", kind: "openrouter" },
+  ]);
+  assert.deepEqual(state.keys, { custom: "local-key", openrouter: KEY });
   assert.deepEqual(state.settings, {
     model: "openai/gpt-5.4-mini",
     edits: "auto",
   });
-  assert.equal(state.connection.use, "openrouter");
   assert.deepEqual(S.aiInUse(), {
-    use: "openrouter",
-    name: "OpenRouter",
-    model: "openai/gpt-5.4-mini",
-    local: false,
-    ready: true,
-  });
-  assert.equal(S.aiInUse().name, "OpenRouter");
-  assert.equal(S.aiProvider().name, "OpenRouter");
-  // Nothing was written by reading.
-  assert.deepEqual([...storage.items.keys()].sort(), [
-    "faden.ai.key",
-    "faden.ai.settings",
-  ]);
-
-  // Another service, with its own key: OpenRouter's stay as they were.
-  S.saveAiConnection({ use: "custom", address: "http://localhost:1234/v1" });
-  S.saveAiKey("local-key", "custom");
-  assert.equal(storage.getItem("faden.ai.key"), KEY);
-  assert.equal(storage.getItem("faden.ai.customKey"), "local-key");
-  assert.deepEqual(JSON.parse(storage.getItem("faden.ai.settings")), {
-    model: "openai/gpt-5.4-mini",
-    edits: "auto",
-  });
-  assert.deepEqual(JSON.parse(storage.getItem("faden.ai.provider")), {
-    use: "custom",
-    address: "http://localhost:1234/v1",
-    model: "",
-  });
-  assert.equal(S.aiInUse().ready, false, "no model yet");
-  S.saveAiConnection({ model: "llama" });
-  assert.deepEqual(S.aiInUse(), {
-    use: "custom",
+    id: "custom",
     name: "localhost:1234",
     model: "llama",
     local: true,
     ready: true,
   });
-  assert.equal(S.aiInUse().name, "localhost:1234");
-  assert.equal(S.aiInUse().local, true);
-  // Approve or Auto is one choice for both.
-  S.saveAiSettings({ edits: "approve" });
-  assert.equal(S.aiState().settings.edits, "approve");
+  assert.equal(S.aiNextAfter("custom").id, "openrouter");
+  // Nothing was written by reading.
+  assert.deepEqual([...storage.items.keys()].sort(), [
+    "faden.ai.customKey",
+    "faden.ai.key",
+    "faden.ai.provider",
+    "faden.ai.settings",
+  ]);
 
-  // Code from before the choice, in another tab, saves its settings with
-  // only the fields it knows: the new ones are kept apart and stay.
+  // The first change stores the list; the keys stay where they were.
+  S.moveAiProvider("openrouter", 0);
+  assert.deepEqual(
+    JSON.parse(storage.getItem("faden.ai.providers")).map((p) => p.id),
+    ["openrouter", "custom"],
+  );
+  assert.equal(S.aiInUse().id, "openrouter");
+  assert.equal(storage.getItem("faden.ai.key"), KEY);
+  assert.equal(storage.getItem("faden.ai.customKey"), "local-key");
+  // From now on the list counts, whatever the first version's choice says.
+  storage.setItem(
+    "faden.ai.provider",
+    JSON.stringify({ use: "custom", address: "https://x.example/v1" }),
+  );
+  assert.equal(S.aiState().providers[1].address, "http://localhost:1234/v1");
+
+  // Older code in another tab saves its settings with only the fields it
+  // knows: the list is kept apart and stays.
   storage.setItem(
     "faden.ai.settings",
-    JSON.stringify({ model: "anthropic/claude-haiku-5.5", edits: "auto" }),
+    JSON.stringify({ model: "anthropic/claude-haiku-5.5", edits: "approve" }),
   );
-  assert.equal(S.aiState().connection.model, "llama");
+  assert.equal(S.aiState().providers.length, 2);
   assert.equal(S.aiState().settings.model, "anthropic/claude-haiku-5.5");
 
-  // The provider in use is the other service, with its own key.
+  // More OpenAI-compatible providers, each with its own key and name.
+  const a = S.addAiProvider("openai");
+  const b = S.addAiProvider("openai");
+  assert.notEqual(a, b);
+  assert.equal(S.addAiProvider("openrouter"), "openrouter", "only once");
+  assert.equal(S.aiState().providers.length, 4);
+  S.updateAiProvider(a, {
+    name: "Work server",
+    address: "https://a.example/v1",
+    model: "m-a",
+  });
+  S.saveAiKey("key-a", a);
+  assert.equal(storage.getItem(`faden.ai.key.${a}`), "key-a");
+  assert.equal(S.aiDescribe(S.aiState().providers[2]).name, "Work server");
+  assert.equal(S.aiDescribe(S.aiState().providers[3]).ready, false);
+  // Order: move to the top, and the first set up is in use.
+  S.moveAiProvider(a, 0);
+  assert.equal(S.aiInUse().id, a);
+  assert.equal(S.aiNextAfter(a).id, "openrouter");
+  // Removing one removes its key from this device.
+  S.removeAiProvider(a);
+  assert.equal(storage.getItem(`faden.ai.key.${a}`), null);
+  assert.equal(S.aiInUse().id, "openrouter");
+  // Without OpenRouter's key, the next set up one is in use.
+  S.saveAiKey(null);
+  assert.equal(S.aiInUse().id, "custom");
+  assert.equal(S.aiNextAfter("custom"), null, "none other set up");
+
+  // A provider proofreads with what it has: the OpenAI-compatible one with
+  // its own key; OpenRouter, when asked for, with its own.
+  S.saveAiKey(KEY);
   const sent = [];
   globalThis.fetch = async (url, init) => {
     sent.push({ url, ...init });
@@ -681,11 +720,10 @@ test("an OpenRouter set up before the choice of service keeps its key, model and
   };
   globalThis.location = { origin: "https://writer.example" };
   try {
-    await S.aiProvider().complete({ messages: [] });
+    await S.aiProvider("custom").complete({ messages: [] });
     assert.equal(sent[0].url, "http://localhost:1234/v1/chat/completions");
     assert.equal(sent[0].headers.Authorization, "Bearer local-key");
     assert.equal(sent[0].redirect, "error");
-    // OpenRouter's own, when asked for it.
     await S.aiProvider("openrouter").checkKey();
     assert.equal(sent[1].url, "https://openrouter.ai/api/v1/key");
     assert.equal(sent[1].headers.Authorization, `Bearer ${KEY}`);
@@ -707,33 +745,65 @@ test("an OpenRouter set up before the choice of service keeps its key, model and
     delete globalThis.location;
   }
 
-  // Back to OpenRouter: its key and model were never touched.
-  S.saveAiConnection({ use: "openrouter" });
-  assert.equal(S.aiState().key, KEY);
-  assert.equal(S.aiState().customKey, "local-key");
-  assert.equal(S.aiState().connection.address, "http://localhost:1234/v1");
-  assert.equal(S.aiInUse().name, "OpenRouter");
-  assert.equal(S.aiInUse().local, false);
-
-  // A refused save of the service still counts in this tab, there too.
+  // A refused save of the list still counts in this tab.
   storage.refuse = true;
   assert.throws(
-    () => S.saveAiConnection({ use: "custom" }),
+    () => S.moveAiProvider("custom", 0),
     (e) => e instanceof S.AiSaveError,
   );
-  assert.equal(S.aiState().connection.use, "custom");
-  assert.match(S.aiState().unsaved.connection, /storage is full/);
-  assert.equal(S.aiInUse().name, "localhost:1234");
-  assert.equal(
-    JSON.parse(storage.getItem("faden.ai.provider")).use,
-    "openrouter",
+  assert.equal(S.aiState().providers[0].id, "custom");
+  assert.deepEqual(
+    S.aiState().unsaved.map((u) => u.what),
+    ["providers"],
   );
   storage.refuse = false;
-  S.saveAiConnection({ use: "custom" });
-  assert.equal(S.aiState().unsaved.connection, null);
-  S.saveAiKey(null, "custom");
-  assert.equal(storage.getItem("faden.ai.customKey"), null);
+  S.moveAiProvider("custom", 0);
+  assert.deepEqual(S.aiState().unsaved, []);
   delete globalThis.localStorage;
+});
+
+test("with nothing stored, OpenRouter is the one provider, not set up; a list stored is read as stored", () => {
+  assert.deepEqual(AI.aiProvidersBefore(AI.readAiConnection(null)), [
+    { id: "openrouter", kind: "openrouter" },
+  ]);
+  // The first version's choice, with OpenRouter in use: OpenRouter first.
+  assert.deepEqual(
+    AI.aiProvidersBefore(
+      AI.readAiConnection({ use: "openrouter", address: "https://a/v1" }),
+    ).map((p) => p.id),
+    ["openrouter", "custom"],
+  );
+  for (const junk of [null, "x", {}, 3])
+    assert.equal(AI.readAiProviders(junk), null);
+  assert.deepEqual(
+    AI.readAiProviders([
+      { id: "openrouter", kind: "openrouter" },
+      { id: "openrouter", kind: "openrouter" },
+      {
+        id: "a1",
+        kind: "openai",
+        name: "N",
+        address: " https://a/v1 ",
+        model: " m ",
+      },
+      { id: "a1", kind: "openai" },
+      { id: "bad id!", kind: "openai" },
+      { id: "openrouter", kind: "openai" },
+      { id: "x", kind: "other" },
+      "junk",
+    ]),
+    [
+      { id: "openrouter", kind: "openrouter" },
+      {
+        id: "a1",
+        kind: "openai",
+        name: "N",
+        address: "https://a/v1",
+        model: "m",
+      },
+    ],
+  );
+  assert.deepEqual(AI.readAiProviders([]), []);
 });
 
 test("a reply in another shape, or cut off, is never read as one that found nothing", async () => {
@@ -846,12 +916,17 @@ test("a proofread keeps the address and key it started with, whatever is typed m
   const storage = new FakeStorage();
   globalThis.localStorage = storage;
   const S = await loadTs("platform/ai.ts");
-  S.saveAiConnection({
-    use: "custom",
-    address: "https://a.example/v1",
-    model: "m",
-  });
-  S.saveAiKey("key-for-a", "custom");
+  S.saveAiProviders([
+    {
+      id: "p1",
+      kind: "openai",
+      name: "",
+      address: "https://a.example/v1",
+      model: "m",
+    },
+    { id: "openrouter", kind: "openrouter" },
+  ]);
+  S.saveAiKey("key-for-a", "p1");
   const sent = [];
   globalThis.fetch = async (url, init) => {
     sent.push({ url, auth: init.headers.Authorization });
@@ -865,8 +940,8 @@ test("a proofread keeps the address and key it started with, whatever is typed m
     const running = S.aiProvider();
     await running.complete({ messages: [] });
     // Settings changed while it runs: another address, another key.
-    S.saveAiConnection({ address: "https://b.example/v1" });
-    S.saveAiKey("key-for-b", "custom");
+    S.updateAiProvider("p1", { address: "https://b.example/v1" });
+    S.saveAiKey("key-for-b", "p1");
     await running.complete({ messages: [] });
     assert.deepEqual(sent, [
       {
@@ -885,9 +960,8 @@ test("a proofread keeps the address and key it started with, whatever is typed m
       auth: "Bearer key-for-b",
     });
     // OpenRouter's too: its key as it was when the proofread started.
-    S.saveAiConnection({ use: "openrouter" });
     S.saveAiKey("sk-or-first");
-    const openRouterRun = S.aiProvider();
+    const openRouterRun = S.aiProvider("openrouter");
     S.saveAiKey("sk-or-second");
     await openRouterRun.checkKey();
     assert.equal(sent[3].auth, "Bearer sk-or-first");

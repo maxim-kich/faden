@@ -1,10 +1,12 @@
-// Settings → AI: which service proofreads (OpenRouter, or another service
-// that speaks the OpenAI API, elsewhere or on this computer), its key and
-// model, and whether the AI's edits wait for the writer. All of it is kept
-// on this device only (src/platform/ai.ts), never in the writing's
-// settings, so it is saved here at once and not through the dialog's
-// draft. Each service keeps its own key and model, so switching back and
-// forth loses neither. The longer explanations are in docs/user/ai.md.
+// Settings → AI: the writer's AI providers, one accordion each, in the order
+// they chose (drag a closed one by its handle, or use its arrow keys or Move
+// up and Move down); the first one set up proofreads. OpenRouter needs a
+// key and a model; an OpenAI-compatible provider (another service, or a
+// model on this computer) an address, a model and maybe a key. And Approve
+// or Auto, for every provider. All of it is kept on this device only
+// (src/platform/ai.ts), never in the writing's settings, so it is saved here
+// at once and not through the dialog's draft. Each fact has a line of its
+// own. The longer explanations are in docs/user/ai.md.
 import {
   lazy,
   Suspense,
@@ -13,48 +15,58 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-  type ReactNode,
+  type PointerEvent as ReactPointerEvent,
 } from "react";
-import { Check, ChevronsUpDown, Eye, EyeOff } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Plus,
+} from "lucide-react";
 import {
   AiError,
-  DEFAULT_AI_MODEL,
   aiErrorText,
   type AiEdits,
-  type AiModel,
-  type AiService,
+  type AiErrorKind,
+  type AiProviderEntry,
 } from "../core/ai";
 import { aiAddress } from "../core/aiAddress";
 import {
   AiSaveError,
+  addAiProvider,
+  aiDescribe,
+  aiInUse,
   aiModels,
   aiProvider,
   aiState,
-  saveAiConnection,
+  moveAiProvider,
+  removeAiProvider,
   saveAiKey,
   saveAiSettings,
   subscribeAi,
+  updateAiProvider,
+  type AiState,
 } from "../platform/ai";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
-// With its search list, on demand: see ModelPicker.tsx.
+// With its list, on demand: see ModelPicker.tsx.
 const ModelPicker = lazy(() => import("./ModelPicker"));
 
 /** The user guide's page, for all that isn't said here. */
 export const AI_GUIDE =
   "https://github.com/maxim-kich/faden/blob/main/docs/user/ai.md";
-
-const SERVICES: { value: AiService; label: string; detail: string }[] = [
-  { value: "openrouter", label: "OpenRouter", detail: "One key, many models" },
-  {
-    value: "custom",
-    label: "Other service",
-    detail: "OpenAI-compatible, or on this computer",
-  },
-];
 
 const EDITS: { value: AiEdits; label: string; help: string }[] = [
   { value: "approve", label: "Approve", help: "You accept each edit." },
@@ -65,17 +77,25 @@ type Connect =
   | { state: "idle" }
   | { state: "checking" }
   | { state: "ok"; creditLeft: number | null }
-  | { state: "failed"; message: string };
+  | { state: "failed"; kind: AiErrorKind; message: string };
+
+/** A failure in two or three words, for the closed accordion. */
+const SHORT: Partial<Record<AiErrorKind, string>> = {
+  "no-key": "Needs a key",
+  "key-refused": "Key refused",
+  "no-credit": "Out of credit",
+  "rate-limit": "Too many requests",
+  offline: "Can’t reach it",
+  "model-not-found": "Model not found",
+};
 
 // What Connect found, while the page is open, for what was connected: so
 // Settings opened again says so without asking again.
 const found = new Map<string, Connect>();
-const setupOf = (service: AiService) => {
-  const { key, customKey, connection } = aiState();
-  return service === "openrouter"
-    ? `openrouter\n${key ?? ""}`
-    : `custom\n${connection.address}\n${customKey ?? ""}`;
-};
+const setupOf = (state: AiState, entry: AiProviderEntry) =>
+  `${entry.id}\n${entry.kind === "openai" ? entry.address : ""}\n${
+    state.keys[entry.id] ?? ""
+  }`;
 
 const dollars = (amount: number) =>
   new Intl.NumberFormat(undefined, {
@@ -83,105 +103,102 @@ const dollars = (amount: number) =>
     currency: "USD",
   }).format(amount);
 
-const messageOf = (e: unknown, name: string) =>
-  e instanceof AiError ? e.message : aiErrorText("other", name);
+/** Runs a save; a refused one is shown from `unsaved`, as long as it is
+ *  true. */
+const saving = (save: () => void) => {
+  try {
+    save();
+  } catch (e) {
+    if (!(e instanceof AiSaveError)) throw e;
+  }
+};
 
 export function AiSettingsSection() {
   const state = useSyncExternalStore(subscribeAi, aiState);
-  const { key, customKey, settings, connection, unsaved } = state;
-  const service = connection.use;
+  const { providers, settings, unsaved } = state;
   const id = useId();
-  const where = aiAddress(connection.address);
-  const name =
-    service === "openrouter"
-      ? "OpenRouter"
-      : where.ok
-        ? where.host
-        : "the service";
-
-  // A refused save is shown from `unsaved`, for as long as it is true.
-  const saving = (save: () => void) => {
-    try {
-      save();
-    } catch (e) {
-      if (!(e instanceof AiSaveError)) throw e;
-    }
-  };
-
-  // Connect: for OpenRouter, whether it takes the key and what it may still
-  // spend; for another service, whether its list of models answers.
-  const [connect, setConnect] = useState<Record<AiService, Connect>>(() => ({
-    openrouter: found.get(setupOf("openrouter")) ?? { state: "idle" },
-    custom: found.get(setupOf("custom")) ?? { state: "idle" },
-  }));
-  const connecting = useRef<Partial<Record<AiService, AbortController>>>({});
-  const stop = (which: AiService) => {
-    connecting.current[which]?.abort();
-    delete connecting.current[which];
-  };
-  useEffect(
-    () => () => {
-      stop("openrouter");
-      stop("custom");
-    },
-    [],
+  const inUse = aiInUse(state);
+  // Open accordions. At first: the first provider, when none is set up.
+  const [open, setOpen] = useState<Set<string>>(() =>
+    inUse.ready || !providers[0] ? new Set() : new Set([providers[0].id]),
   );
-  const show = (which: AiService, value: Connect) =>
-    setConnect((all) => ({ ...all, [which]: value }));
-  const doConnect = async (which: AiService) => {
-    stop(which);
-    const controller = new AbortController();
-    connecting.current[which] = controller;
-    const setup = setupOf(which);
-    // A key Connect itself just saved is this setup, not a change that
-    // ends the check.
-    before.current = { ...before.current, [which]: setup };
-    show(which, { state: "checking" });
-    let result: Connect;
-    try {
-      if (which === "openrouter") {
-        const { creditLeft } = await aiProvider(which).checkKey(
-          controller.signal,
-        );
-        result = { state: "ok", creditLeft };
-        // The list for the model, at once: it sends no key and no writing.
-        void aiModels(which).catch(() => undefined);
-      } else {
-        await aiModels(which, true);
-        result = { state: "ok", creditLeft: null };
-      }
-      found.set(setup, result);
-    } catch (e) {
-      result = { state: "failed", message: messageOf(e, name) };
-    }
-    if (connecting.current[which] !== controller) return;
-    delete connecting.current[which];
-    show(which, result);
-  };
+  const toggle = (which: string, to = !open.has(which)) =>
+    setOpen((now) => {
+      const next = new Set(now);
+      if (to) next.add(which);
+      else next.delete(which);
+      return next;
+    });
 
-  // A changed key or address is another setup: what was found was about the
-  // one before. It is checked only when the writer presses Connect: nothing
-  // is sent while typing.
-  const setups = {
-    openrouter: setupOf("openrouter"),
-    custom: setupOf("custom"),
-  };
-  const before = useRef(setups);
+  // Moving: the order while a provider is dragged, what a screen reader
+  // hears after a move, and the handle that keeps the focus.
+  const [dragging, setDragging] = useState<{
+    id: string;
+    order: string[];
+  } | null>(null);
+  const [said, setSaid] = useState("");
+  const focusHandle = useRef<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
-    for (const which of ["openrouter", "custom"] as const) {
-      if (before.current[which] === setups[which]) continue;
-      stop(which);
-      show(which, found.get(setups[which]) ?? { state: "idle" });
-    }
-    before.current = setups;
-  }, [setups.openrouter, setups.custom]);
+    const which = focusHandle.current;
+    if (!which) return;
+    focusHandle.current = null;
+    list.current
+      ?.querySelector<HTMLElement>(`[data-handle="${which}"]`)
+      ?.focus();
+  });
+  const order = dragging?.order ?? providers.map((p) => p.id);
+  const shown = order
+    .map((which) => providers.find((p) => p.id === which))
+    .filter((p): p is AiProviderEntry => !!p);
+  const move = (which: string, to: number, keepFocus: boolean) => {
+    if (to < 0 || to >= providers.length) return;
+    saving(() => moveAiProvider(which, to));
+    const name = aiDescribe(
+      providers.find((p) => p.id === which)!,
+      state,
+    ).name;
+    setSaid(`${name} moved to position ${to + 1} of ${providers.length}.`);
+    if (keepFocus) focusHandle.current = which;
+  };
+  // Dragging by the handle, with a mouse, a pen or a finger: the item goes
+  // where the pointer is, between the others' middles; let go to keep it.
+  const startDrag = (which: string, event: ReactPointerEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
+    setDragging({ id: which, order: providers.map((p) => p.id) });
+  };
+  const dragTo = (event: ReactPointerEvent) => {
+    if (!dragging || !list.current) return;
+    const items = [
+      ...list.current.querySelectorAll<HTMLElement>("[data-provider]"),
+    ];
+    const others = items.filter((el) => el.dataset.provider !== dragging.id);
+    const at = others.filter((el) => {
+      const r = el.getBoundingClientRect();
+      return event.clientY > r.top + r.height / 2;
+    }).length;
+    const rest = dragging.order.filter((p) => p !== dragging.id);
+    rest.splice(at, 0, dragging.id);
+    if (rest.join() !== dragging.order.join())
+      setDragging({ ...dragging, order: rest });
+  };
+  const endDrag = () => {
+    if (!dragging) return;
+    const to = dragging.order.indexOf(dragging.id);
+    setDragging(null);
+    if (to !== providers.findIndex((p) => p.id === dragging.id))
+      move(dragging.id, to, false);
+  };
 
-  const status = connect[service];
-  // The key field's text, saved when the writer leaves the field, presses
-  // Enter or Connect, or closes Settings: never a half-typed key.
-  const commitKey = useRef<() => void>(() => {});
-  const [typing, setTyping] = useState(false);
-  const canConnect = service === "openrouter" ? !!key || typing : where.ok;
+  const add = (kind: AiProviderEntry["kind"]) => {
+    let added = "";
+    saving(() => {
+      added = addAiProvider(kind);
+    });
+    if (added) toggle(added, true);
+  };
 
   return (
     <div className="grid grid-cols-1 gap-8">
@@ -203,194 +220,6 @@ export function AiSettingsSection() {
         }
       >
         <fieldset className="grid gap-2 px-4 py-3.5">
-          <legend className="mb-2 text-sm font-medium text-foreground">
-            Service
-          </legend>
-          <div className="grid grid-cols-2 gap-2">
-            {SERVICES.map((choice) => (
-              <label
-                key={choice.value}
-                className={cn(
-                  "flex cursor-pointer flex-col items-center gap-0.5 rounded-md border px-2 py-2.5 text-center motion-safe:transition-colors",
-                  "has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
-                  service === choice.value
-                    ? "border-accent-visible bg-accent text-accent-foreground"
-                    : "border-border hover:bg-accent/60",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`${id}-service`}
-                  value={choice.value}
-                  checked={service === choice.value}
-                  onChange={() =>
-                    saving(() => saveAiConnection({ use: choice.value }))
-                  }
-                  className="sr-only"
-                />
-                <span className="text-sm font-medium">{choice.label}</span>
-                <span className="text-xs text-muted-foreground">
-                  {choice.detail}
-                </span>
-              </label>
-            ))}
-          </div>
-        </fieldset>
-
-        {service === "custom" && (
-          <SettingsRow
-            title="Address"
-            htmlFor={`${id}-address`}
-            stack
-            description={
-              connection.address && !where.ok ? (
-                <span className="text-destructive">{where.reason}</span>
-              ) : undefined
-            }
-            control={
-              <Input
-                id={`${id}-address`}
-                value={connection.address}
-                onChange={(e) =>
-                  saving(() => saveAiConnection({ address: e.target.value }))
-                }
-                placeholder="https://api.example.com/v1"
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono"
-              />
-            }
-          />
-        )}
-
-        <SettingsRow
-          title={service === "openrouter" ? "Key" : "Key (optional)"}
-          htmlFor={`${id}-key-${service}`}
-          stack
-          description={
-            service === "openrouter" ? (
-              <>
-                Get a key at{" "}
-                <a
-                  href="https://openrouter.ai/settings/keys"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline underline-offset-2"
-                >
-                  openrouter.ai
-                </a>
-                .
-              </>
-            ) : undefined
-          }
-          control={
-            <div className="grid gap-2">
-              <KeyField
-                // One field for each service, so neither shows the other's.
-                key={service}
-                id={`${id}-key-${service}`}
-                value={service === "openrouter" ? key : customKey}
-                onSave={(value) => saving(() => saveAiKey(value, service))}
-                commit={commitKey}
-                onTyping={setTyping}
-                placeholder={service === "openrouter" ? "sk-or-…" : ""}
-              />
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={!canConnect || status.state === "checking"}
-                  onClick={() => {
-                    commitKey.current();
-                    void doConnect(service);
-                  }}
-                >
-                  Connect
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={!(service === "openrouter" ? key : customKey)}
-                  onClick={() => saving(() => saveAiKey(null, service))}
-                >
-                  Remove key
-                </Button>
-                <span
-                  role="status"
-                  data-connect={status.state}
-                  className={cn(
-                    "flex items-center gap-1.5 text-xs",
-                    status.state === "failed"
-                      ? "text-destructive"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {status.state === "ok" && (
-                    <Check aria-hidden className="size-3.5 text-primary" />
-                  )}
-                  {status.state === "checking"
-                    ? "Connecting…"
-                    : status.state === "ok"
-                      ? `Connected${
-                          status.creditLeft === null
-                            ? ""
-                            : ` · ${dollars(status.creditLeft)} left`
-                        }`
-                      : status.state === "failed"
-                        ? status.message
-                        : canConnect
-                          ? "Not checked yet"
-                          : "Not connected"}
-                </span>
-              </div>
-            </div>
-          }
-        />
-
-        <SettingsRow
-          title="Model"
-          htmlFor={`${id}-model`}
-          stack
-          control={
-            <Suspense
-              fallback={
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled
-                  className="w-full justify-start font-mono font-normal"
-                >
-                  {(service === "openrouter"
-                    ? settings.model
-                    : connection.model) || "Choose a model"}
-                </Button>
-              }
-            >
-              <ModelPicker
-                key={`${service}\n${service === "custom" ? connection.address : ""}`}
-                id={`${id}-model`}
-                service={service}
-                value={
-                  service === "openrouter" ? settings.model : connection.model
-                }
-                // Another service's list only once its address reads.
-                canList={service === "openrouter" || where.ok}
-                onChange={(model) =>
-                  saving(() =>
-                    service === "openrouter"
-                      ? saveAiSettings({ model })
-                      : saveAiConnection({ model }),
-                  )
-                }
-              />
-            </Suspense>
-          }
-        />
-
-        <fieldset className="grid gap-2 px-4 py-3.5">
           <legend className="float-left mb-1 text-sm font-medium text-foreground">
             Edits
           </legend>
@@ -409,42 +238,484 @@ export function AiSettingsSection() {
                 }
                 className="mt-0.5 size-4 accent-primary"
               />
-              <span className="font-medium text-foreground">
-                {choice.label}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {choice.help}
+              <span className="grid gap-0.5">
+                <span className="font-medium text-foreground">
+                  {choice.label}
+                </span>
+                <span className="text-xs text-muted-foreground">
+                  {choice.help}
+                </span>
               </span>
             </label>
           ))}
         </fieldset>
+      </SettingsSection>
 
-        <p className="px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-          {service === "openrouter"
-            ? "Your text goes to OpenRouter only when you start a proofread, and only to models that don’t keep it."
-            : `Your text goes to ${name} only when you start a proofread. Faden can’t say what that service keeps.`}
+      <SettingsSection
+        title="Providers"
+        description="The first one that is set up proofreads. Drag to change the order."
+      >
+        <ul
+          ref={list}
+          aria-label="Providers"
+          className="divide-y"
+          onPointerMove={dragTo}
+          onPointerUp={endDrag}
+          onPointerCancel={() => setDragging(null)}
+        >
+          {shown.map((entry, index) => (
+            <ProviderItem
+              key={entry.id}
+              entry={entry}
+              state={state}
+              index={index}
+              count={shown.length}
+              inUse={inUse.ready && inUse.id === entry.id}
+              open={open.has(entry.id) && !dragging}
+              dragged={dragging?.id === entry.id}
+              onToggle={() => toggle(entry.id)}
+              onMove={(to, keepFocus) => move(entry.id, to, keepFocus)}
+              onDragStart={(event) => startDrag(entry.id, event)}
+            />
+          ))}
+        </ul>
+        <div className="px-4 py-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" size="sm">
+                <Plus />
+                Add provider
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {!providers.some((p) => p.id === "openrouter") && (
+                <DropdownMenuItem onSelect={() => add("openrouter")}>
+                  OpenRouter
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={() => add("openai")}>
+                OpenAI-compatible
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+        <p aria-live="polite" className="sr-only">
+          {said}
         </p>
       </SettingsSection>
-      {(
-        [
-          [unsaved.key, "The OpenRouter key isn’t saved."],
-          [unsaved.customKey, "The other service’s key isn’t saved."],
-          [unsaved.settings, "The model and edits aren’t saved."],
-          [unsaved.connection, "The service and its address aren’t saved."],
-        ] as const
-      ).map(
-        ([why, what]) =>
-          why && (
-            <p
-              key={what}
-              role="alert"
-              className="px-1 text-sm text-destructive"
-            >
-              {what} {why}
-            </p>
-          ),
-      )}
+      {unsaved.map((u) => (
+        <p
+          key={`${u.what}${u.id ?? ""}`}
+          role="alert"
+          className="px-1 text-sm text-destructive"
+        >
+          {u.what === "key"
+            ? `The key for ${
+                providers.find((p) => p.id === u.id)
+                  ? aiDescribe(
+                      providers.find((p) => p.id === u.id)!,
+                      state,
+                    ).name
+                  : "a provider"
+              } isn’t saved.`
+            : u.what === "settings"
+              ? "The model and edits aren’t saved."
+              : "The list of providers isn’t saved."}{" "}
+          {u.why}
+        </p>
+      ))}
     </div>
+  );
+}
+
+/** One provider: a header that opens and closes it, with its name, its
+ *  state and its model each on a line of its own, and a handle to drag it
+ *  by; inside, what it needs. */
+function ProviderItem({
+  entry,
+  state,
+  index,
+  count,
+  inUse,
+  open,
+  dragged,
+  onToggle,
+  onMove,
+  onDragStart,
+}: {
+  entry: AiProviderEntry;
+  state: AiState;
+  index: number;
+  count: number;
+  inUse: boolean;
+  open: boolean;
+  dragged: boolean;
+  onToggle(): void;
+  onMove(to: number, keepFocus: boolean): void;
+  onDragStart(event: ReactPointerEvent): void;
+}) {
+  const id = useId();
+  const about = aiDescribe(entry, state);
+  const key = state.keys[entry.id] ?? null;
+  const where = entry.kind === "openai" ? aiAddress(entry.address) : null;
+  const setup = setupOf(state, entry);
+
+  // Connect: for OpenRouter, whether it takes the key and what it may still
+  // spend; for an OpenAI-compatible one, whether its list of models
+  // answers.
+  const [connect, setConnect] = useState<Connect>(
+    () => found.get(setup) ?? { state: "idle" },
+  );
+  const connecting = useRef<AbortController | null>(null);
+  const stop = () => {
+    connecting.current?.abort();
+    connecting.current = null;
+  };
+  useEffect(() => stop, []);
+  // A changed key or address is another setup: what was found was about
+  // the one before. It is checked only when the writer presses Connect:
+  // nothing is sent while typing.
+  const before = useRef(setup);
+  useEffect(() => {
+    if (before.current === setup) return;
+    before.current = setup;
+    stop();
+    setConnect(found.get(setup) ?? { state: "idle" });
+  }, [setup]);
+  const doConnect = async () => {
+    stop();
+    const controller = new AbortController();
+    connecting.current = controller;
+    const now = setupOf(aiState(), entry);
+    // A key Connect itself just saved is this setup, not a change.
+    before.current = now;
+    setConnect({ state: "checking" });
+    let result: Connect;
+    try {
+      if (entry.kind === "openrouter") {
+        const { creditLeft } = await aiProvider(entry.id).checkKey(
+          controller.signal,
+        );
+        result = { state: "ok", creditLeft };
+        // The list for the model, at once: it sends no key and no writing.
+        void aiModels(entry.id).catch(() => undefined);
+      } else {
+        await aiModels(entry.id, true);
+        result = { state: "ok", creditLeft: null };
+      }
+      found.set(now, result);
+    } catch (e) {
+      result = {
+        state: "failed",
+        kind: e instanceof AiError ? e.kind : "other",
+        message:
+          e instanceof AiError ? e.message : aiErrorText("other", about.name),
+      };
+    }
+    if (connecting.current !== controller) return;
+    connecting.current = null;
+    setConnect(result);
+  };
+
+  const commitKey = useRef<() => void>(() => {});
+  const [typing, setTyping] = useState(false);
+  const canConnect =
+    entry.kind === "openrouter" ? !!key || typing : !!where?.ok;
+  const [removing, setRemoving] = useState(false);
+
+  const stateText =
+    connect.state === "checking"
+      ? "Connecting…"
+      : connect.state === "ok"
+        ? "Connected"
+        : connect.state === "failed"
+          ? (SHORT[connect.kind] ?? "Couldn’t connect")
+          : about.ready
+            ? "Not checked yet"
+            : "Not set up";
+
+  return (
+    <li
+      data-provider={entry.id}
+      className={cn("grid", dragged && "bg-accent/60")}
+    >
+      <div className="flex items-start gap-1 px-2 py-2">
+        <button
+          type="button"
+          data-handle={entry.id}
+          aria-label={`Move ${about.name}`}
+          aria-description="Drag, or use the up and down arrow keys."
+          title="Drag to change the order"
+          onPointerDown={onDragStart}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              event.preventDefault();
+              onMove(index + (event.key === "ArrowUp" ? -1 : 1), true);
+            }
+          }}
+          className="mt-1 cursor-pointer touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <GripVertical className="size-4" aria-hidden />
+        </button>
+        <button
+          type="button"
+          id={`${id}-header`}
+          data-header
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md px-2 py-1.5 hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <span className="grid min-w-0 justify-items-start gap-0.5">
+            <span className="truncate text-sm font-medium text-foreground">
+              {about.name}
+            </span>
+            <span
+              data-state-of={entry.id}
+              className={cn(
+                "flex items-center gap-1 text-xs",
+                connect.state === "failed"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
+              {connect.state === "ok" && (
+                <Check aria-hidden className="size-3.5 text-primary" />
+              )}
+              {stateText}
+            </span>
+            {about.ready && (
+              <span className="truncate font-mono text-xs text-muted-foreground">
+                {about.model}
+              </span>
+            )}
+            {inUse && (
+              <span className="text-xs font-medium text-foreground">
+                In use
+              </span>
+            )}
+          </span>
+          {open ? (
+            <ChevronUp
+              aria-hidden
+              className="mt-1 size-4 shrink-0 text-muted-foreground"
+            />
+          ) : (
+            <ChevronDown
+              aria-hidden
+              className="mt-1 size-4 shrink-0 text-muted-foreground"
+            />
+          )}
+        </button>
+      </div>
+      {open && (
+        <div
+          id={`${id}-body`}
+          role="region"
+          aria-labelledby={`${id}-header`}
+          className="grid gap-0 border-t"
+        >
+          {entry.kind === "openai" && (
+            <>
+              <SettingsRow
+                title="Name"
+                htmlFor={`${id}-name`}
+                stack
+                control={
+                  <Input
+                    id={`${id}-name`}
+                    value={entry.name}
+                    onChange={(e) =>
+                      saving(() =>
+                        updateAiProvider(entry.id, { name: e.target.value }),
+                      )
+                    }
+                    placeholder={where?.ok ? where.host : "My provider"}
+                    maxLength={80}
+                    autoComplete="off"
+                  />
+                }
+              />
+              <SettingsRow
+                title="Address"
+                htmlFor={`${id}-address`}
+                stack
+                description={
+                  entry.address && where && !where.ok ? (
+                    <span className="text-destructive">{where.reason}</span>
+                  ) : undefined
+                }
+                control={
+                  <Input
+                    id={`${id}-address`}
+                    value={entry.address}
+                    onChange={(e) =>
+                      saving(() =>
+                        updateAiProvider(entry.id, {
+                          address: e.target.value,
+                        }),
+                      )
+                    }
+                    placeholder="https://api.example.com/v1"
+                    inputMode="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                  />
+                }
+              />
+            </>
+          )}
+          <SettingsRow
+            title={entry.kind === "openrouter" ? "Key" : "Key (optional)"}
+            htmlFor={`${id}-key`}
+            stack
+            description={
+              entry.kind === "openrouter" ? (
+                <>
+                  Get a key at{" "}
+                  <a
+                    href="https://openrouter.ai/settings/keys"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="underline underline-offset-2"
+                  >
+                    openrouter.ai
+                  </a>
+                  .
+                </>
+              ) : undefined
+            }
+            control={
+              <KeyField
+                id={`${id}-key`}
+                value={key}
+                onSave={(value) => saving(() => saveAiKey(value, entry.id))}
+                commit={commitKey}
+                onTyping={setTyping}
+                placeholder={entry.kind === "openrouter" ? "sk-or-…" : ""}
+              />
+            }
+          />
+          <SettingsRow
+            title="Model"
+            htmlFor={`${id}-model`}
+            stack
+            control={
+              <Suspense
+                fallback={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled
+                    className="w-full justify-start font-mono font-normal"
+                  >
+                    {about.model || "Choose a model"}
+                  </Button>
+                }
+              >
+                <ModelPicker
+                  key={entry.kind === "openai" ? entry.address : ""}
+                  id={`${id}-model`}
+                  provider={entry.id}
+                  openRouter={entry.kind === "openrouter"}
+                  value={about.model}
+                  // An OpenAI-compatible one's list once its address reads.
+                  canList={entry.kind === "openrouter" || !!where?.ok}
+                  onChange={(model) =>
+                    saving(() =>
+                      entry.kind === "openrouter"
+                        ? saveAiSettings({ model })
+                        : updateAiProvider(entry.id, { model }),
+                    )
+                  }
+                />
+              </Suspense>
+            }
+          />
+          <div className="grid gap-2 px-4 py-3.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={!canConnect || connect.state === "checking"}
+                onClick={() => {
+                  commitKey.current();
+                  void doConnect();
+                }}
+              >
+                Connect
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={!key}
+                onClick={() => saving(() => saveAiKey(null, entry.id))}
+              >
+                Remove key
+              </Button>
+            </div>
+            <div
+              role="status"
+              data-connect={connect.state}
+              className={cn(
+                "grid gap-0.5 text-xs",
+                connect.state === "failed"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )}
+            >
+              {connect.state === "failed" && <span>{connect.message}</span>}
+              {connect.state === "ok" && connect.creditLeft !== null && (
+                <span>{dollars(connect.creditLeft)} left on this key</span>
+              )}
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {entry.kind === "openrouter"
+                ? "Your text goes to OpenRouter only when you start a proofread, and only to models that don’t keep it."
+                : `Your text goes to ${about.name} only when you start a proofread. Faden can’t say what that provider keeps.`}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={index === 0}
+              onClick={() => onMove(index - 1, false)}
+            >
+              Move up
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={index === count - 1}
+              onClick={() => onMove(index + 1, false)}
+            >
+              Move down
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="ml-auto text-destructive"
+              onClick={() => {
+                if (!removing) return setRemoving(true);
+                saving(() => removeAiProvider(entry.id));
+              }}
+              onBlur={() => setRemoving(false)}
+            >
+              {removing
+                ? `Remove ${about.name} and its key`
+                : "Remove provider"}
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 

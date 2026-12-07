@@ -380,11 +380,10 @@ test("the key and settings are kept on this device, and a refused save says so",
   );
   const P = await loadTs("platform/ai.ts");
   assert.deepEqual(P.aiState(), {
-    key: null,
-    customKey: null,
+    providers: [{ id: "openrouter", kind: "openrouter" }],
+    keys: { openrouter: null },
     settings: { model: "a/b", edits: "approve" },
-    connection: { use: "openrouter", address: "", model: "" },
-    unsaved: { key: null, customKey: null, settings: null, connection: null },
+    unsaved: [],
   });
   assert.equal(P.aiState(), P.aiState(), "the same object until it changes");
 
@@ -392,7 +391,7 @@ test("the key and settings are kept on this device, and a refused save says so",
   storage.setItem("faden.ai.settings", JSON.stringify({ edits: "auto" }));
   assert.equal(P.aiState().settings.edits, "auto");
   storage.setItem("faden.ai.key", "sk-or-v1-from-another-tab");
-  assert.equal(P.aiState().key, "sk-or-v1-from-another-tab");
+  assert.equal(P.aiState().keys.openrouter, "sk-or-v1-from-another-tab");
   storage.removeItem("faden.ai.key");
   // A change here goes on top of what is saved now, not of an old read.
   P.saveAiSettings({ model: "a/b" });
@@ -404,7 +403,7 @@ test("the key and settings are kept on this device, and a refused save says so",
 
   P.saveAiKey(`  ${KEY} `);
   assert.equal(storage.getItem(P.AI_KEY_KEY), KEY);
-  assert.equal(P.aiState().key, KEY);
+  assert.equal(P.aiState().keys.openrouter, KEY);
   P.saveAiSettings({ edits: "auto" });
   assert.deepEqual(JSON.parse(storage.getItem(P.AI_SETTINGS_KEY)), {
     model: "a/b",
@@ -437,30 +436,34 @@ test("the key and settings are kept on this device, and a refused save says so",
   );
   // Until the page closes, the writer's last word counts, and says it isn't
   // saved.
-  assert.equal(P.aiState().key, "sk-or-v1-other-key");
-  assert.match(P.aiState().unsaved.key, /storage is full/);
-  assert.equal(P.aiState().unsaved.settings, null);
+  assert.equal(P.aiState().keys.openrouter, "sk-or-v1-other-key");
+  assert.equal(P.aiState().unsaved.length, 1);
+  assert.equal(P.aiState().unsaved[0].what, "key");
+  assert.equal(P.aiState().unsaved[0].id, "openrouter");
+  assert.match(P.aiState().unsaved[0].why, /storage is full/);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   assert.throws(() => P.saveAiSettings({ edits: "approve" }), P.AiSaveError);
   assert.throws(() => P.saveAiKey(null), P.AiSaveError);
   storage.refuse = false;
   // A refused key save stays refused when the settings are saved later.
-  assert.equal(P.aiState().key, null);
+  assert.equal(P.aiState().keys.openrouter, null);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   P.saveAiSettings({ edits: "auto" });
-  assert.equal(P.aiState().key, null, "still the writer's last word");
-  assert.ok(P.aiState().unsaved.key, "and still not saved");
-  assert.equal(P.aiState().unsaved.settings, null);
+  assert.equal(
+    P.aiState().keys.openrouter,
+    null,
+    "still the writer's last word",
+  );
+  assert.deepEqual(
+    P.aiState().unsaved.map((u) => u.what),
+    ["key"],
+    "and still not saved",
+  );
 
   P.saveAiKey(null);
   assert.equal(storage.getItem(P.AI_KEY_KEY), null);
-  assert.equal(P.aiState().key, null);
-  assert.deepEqual(P.aiState().unsaved, {
-    key: null,
-    customKey: null,
-    settings: null,
-    connection: null,
-  });
+  assert.equal(P.aiState().keys.openrouter, null);
+  assert.deepEqual(P.aiState().unsaved, []);
   delete globalThis.localStorage;
 });
 
