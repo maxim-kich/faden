@@ -155,6 +155,14 @@ test("the model and the choice of edits are kept on this device", async ({
   await model.fill("");
   // Emptied while typing, it stays empty until the writer leaves it.
   await expect(model).toHaveValue("");
+  // Spaces typed stay where they are typed, also between words.
+  // "foo b", then back to "foo ": the model saved is "foo" now.
+  await model.pressSequentially("foo b");
+  await model.press("Backspace");
+  await expect(model).toHaveValue("foo ");
+  await model.pressSequentially("c");
+  await expect(model).toHaveValue("foo c");
+  await model.fill("");
   await model.pressSequentially("z-ai/glm-5.3-flash");
   await page.reload();
   await expect(page.locator(".tiptap")).toBeVisible();
