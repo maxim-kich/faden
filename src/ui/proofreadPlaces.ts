@@ -227,10 +227,11 @@ export function editorSelection(
 }
 
 /**
- * A change of plain words, placed by the words themselves where its block
- * doesn't line up exactly: the stretch it replaces is whole characters of
- * one reading block, and the editor holds exactly those characters, with
- * the text around them found exactly once. Null when any of that fails.
+ * A change of plain words where plainEdit can't make it (its block reads a
+ * little differently, or it crosses an escape): the stretch it replaces is
+ * whole characters of one reading block, its block is surely paired with
+ * an editor block (editorMap's locate), and the editor holds exactly those
+ * characters there. Null when any of that fails.
  */
 function findPlain(
   map: ReturnType<typeof editorMap>,
@@ -303,7 +304,7 @@ function marksOf(
 /**
  * Where a change of plain words is typed in the editor, or null: in its
  * block when the editor shows that block as the Markdown reads it, else
- * where its words, and the text around them, are found exactly once.
+ * through the block it is surely paired with (findPlain).
  * The new words keep the marks of those they replace (a link, a comment,
  * bold), when all of them have the same; else it isn't typed here.
  */
@@ -425,8 +426,6 @@ function plan(
     });
     return found;
   };
-  // An empty paragraph (Enter pressed twice) is in the editor, not in the
-  // Markdown.
   for (const [index, needs] of reread) {
     const block = source[index];
     const read = () => {

@@ -631,15 +631,11 @@ test("a paragraph that reads like a list never takes the next paragraph's place"
       return json;
     });
     const md = markdownOf(editor);
-    const listed = content.findIndex((p) =>
-      p.content[0].text.startsWith("1984."),
-    );
     const fix = at(md, "teh", "the");
     // Both read "… teh cat …": which is which can't be told, so the fix
     // is neither drawn nor made.
     assert.equal(editorMap(editor, md).pos(fix.from, 1), null);
     assert.deepEqual(placeableInEditor(editor, md, [fix]), [false]);
-    void listed;
   }
 });
 
@@ -761,8 +757,14 @@ test("the owner's writing takes every fix in the visual editor, whatever spaces 
 });
 
 test("in every short document built from alike paragraphs, a fix lands exactly where it belongs or isn't made", async (t) => {
-  const { open, plainPlaces, placeableInEditor, applyWithUndo } =
-    await setup(t);
+  const {
+    open,
+    plainPlaces,
+    placeableInEditor,
+    applyWithUndo,
+    undoInEditor,
+    editorMap,
+  } = await setup(t);
   const s = "Ich habe das Hause gesehen.";
   const marked = (type, attrs) => [{ type, ...(attrs ? { attrs } : {}) }];
   // Kinds of paragraph that read alike, as pasting and typing leave them.
@@ -907,7 +909,8 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
         ws.includes(seen++) ? "Haus" : x,
       );
     };
-    // Drawn, if at all, exactly on its own word.
+    // Drawn, if at all, exactly on its own word: as the review draws it
+    // (plainPlaces) and as the line beside the text finds it (map.pos).
     const plainFixes = words.map((_, w) => fix(w, 0));
     plainPlaces(editor, md, plainFixes).forEach((place, w) => {
       if (place && (place.from !== shown[w] || place.to !== shown[w] + 5))
@@ -915,6 +918,29 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
           `${name}: word ${w} drawn at ${place.from}, belongs at ${shown[w]}`,
         );
     });
+    const map = editorMap(editor, md);
+    plainFixes.forEach((f, w) => {
+      const from = map.pos(f.from, 1);
+      const to = map.pos(f.to, -1);
+      if (
+        (from !== null && from !== shown[w]) ||
+        (to !== null && to !== shown[w] + 5)
+      )
+        wrong.push(
+          `${name}: word ${w} found at ${from}-${to}, belongs at ${shown[w]}`,
+        );
+    });
+    // Comments and the words they cover, to see they keep their place.
+    const comments = () => {
+      const found = new Map();
+      editor.state.doc.descendants((node) => {
+        for (const m of node.marks)
+          if (m.type.name === "comment")
+            found.set(m.attrs.id, (found.get(m.attrs.id) ?? "") + node.text);
+      });
+      return [...found].map(([id, text]) => `${id}:${text}`).join(",");
+    };
+    const commentsBefore = comments();
     const singles = words.flatMap((_, w) => kinds.map((_, k) => fix(w, k)));
     const alone = new Map(
       singles.map((f) => [f, placeableInEditor(editor, md, [f])[0]]),
@@ -950,12 +976,31 @@ test("in every short document built from alike paragraphs, a fix lands exactly w
       // In the suite, pairs are proven by their places (each as alone);
       // by hand, also made, all at once and one by one.
       if (set.length > 1 && !sweep) continue;
-      // All at once, as Accept all.
-      assert.ok(applyWithUndo(editor, md, ok));
+      // All at once, as Accept all: the very Markdown intended (so marks
+      // such as the italic are right too), comments where they were, and
+      // Undo brings back exactly what was there.
+      const undo = applyWithUndo(editor, md, ok);
+      assert.ok(undo);
+      const label = `${name}: ${ok.map((f) => `${f.w}${f.insert}`)}`;
       if (texts() !== intended(ok.map((f) => f.w)))
+        wrong.push(`${label} made ${texts()}`);
+      let expected = md;
+      for (const f of [...ok].sort((a, b) => b.from - a.from))
+        expected = expected.slice(0, f.from) + f.insert + expected.slice(f.to);
+      if (markdownOf(editor).trimEnd() !== expected.trimEnd())
+        wrong.push(`${label} wrote ${JSON.stringify(markdownOf(editor))}`);
+      // A comment covers the same words, the fixed one fixed.
+      const sameWords = (c) => c.replace(/Haus(?!e)/g, "Hause");
+      if (sameWords(comments()) !== sameWords(commentsBefore))
         wrong.push(
-          `${name}: ${ok.map((f) => `${f.w}${f.insert}`)} made ${texts()}`,
+          `${label} moved comments: ${comments()} were ${commentsBefore}`,
         );
+      if (
+        !undoInEditor(editor, undo) ||
+        markdownOf(editor).trimEnd() !== md.trimEnd() ||
+        comments() !== commentsBefore
+      )
+        wrong.push(`${label} undone to ${JSON.stringify(markdownOf(editor))}`);
       load(name);
       if (ok.length < 2) continue;
       // One by one, as accepting each: the second against the text the
