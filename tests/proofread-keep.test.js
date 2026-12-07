@@ -1,0 +1,440 @@
+// Proofreads kept across a reload (src/core/proofreadKeep.ts and `restore`
+// in src/core/proofreadJobs.ts): what is written, what comes back, and the
+// rules that keep it safe. A memory store stands for the device's, a fake
+// provider for the model, and a second engine for the page after a reload.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { loadTs } from "./load-ts.js";
+
+const P = await loadTs("core/proofread.ts");
+const J = await loadTs("core/proofreadJobs.ts");
+const K = await loadTs("core/proofreadKeep.ts");
+
+/** The device's store, in memory, copying what it is given. */
+function memoryStore() {
+  const map = new Map();
+  return {
+    map,
+    put: async (id, record) => void map.set(id, structuredClone(record)),
+    remove: async (id) => void map.delete(id),
+  };
+}
+
+/** A provider that answers each request with `respond(blocks, signal)`
+ *  and counts the requests. */
+function fakeProvider(respond) {
+  const asked = [];
+  return {
+    asked,
+    provider: {
+      name: "OpenRouter",
+      checkKey: async () => ({ creditLeft: null }),
+      async complete(request) {
+        const blocks = JSON.parse(request.messages[1].content).blocks;
+        asked.push(blocks);
+        const data = await respond(blocks, request.signal);
+        return { text: JSON.stringify(data), data, model: "fake" };
+      },
+    },
+  };
+}
+/** Each block's "teh" made "the". */
+const fixTeh = (blocks) => ({
+  edits: blocks
+    .filter((b) => b.text.includes("teh"))
+    .map((b) => ({
+      block: b.n,
+      original: "teh",
+      replacement: "the",
+      context: "teh",
+      kind: "spelling",
+      reason: "Misspelled.",
+    })),
+});
+/** Never answers; fails when aborted. */
+const hang = (signal) =>
+  new Promise((_, reject) =>
+    signal.addEventListener("abort", () => reject(new Error("aborted"))),
+  );
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
+};
+const env = (provider, extra = {}) => ({
+  provider,
+  hasKey: true,
+  online: true,
+  resume: true,
+  ...extra,
+});
+
+function engine(store, extra) {
+  const proofreads = J.createProofreads({ store, extra });
+  const events = [];
+  proofreads.subscribe((e) => events.push(e));
+  return { proofreads, events };
+}
+
+/** A ready proofread of `md` with every "teh" suggested as "the". */
+async function readyProofread(md, store = memoryStore()) {
+  const { proofreads, events } = engine(store);
+  const { provider } = fakeProvider(fixTeh);
+  const started = proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  assert.equal(started.ok, true);
+  await settle();
+  assert.ok(events.some((e) => e.type === "ready"));
+  return { proofreads, events, store, job: started.job };
+}
+
+test("waiting suggestions are kept, and come back as they were after a reload", async () => {
+  const md = "One teh cat.\n\nTwo teh dogs.\n\nThree teh birds.";
+  const { proofreads, store, job } = await readyProofread(md);
+  const before = proofreads.suggestions("doc");
+  assert.equal(before.length, 3);
+  const record = store.map.get(job.id);
+  assert.equal(record.v, K.KEPT_VERSION);
+  assert.equal(record.kind, "ready");
+  assert.equal(record.markdown, md);
+  assert.equal(record.suggestions.length, 3);
+  assert.equal(K.readKept(record, Date.now())?.id, job.id);
+  // Nothing but the record of the proofread.
+  assert.deepEqual([...store.map.keys()], [job.id]);
+
+  // The page again, from what was kept.
+  const after = engine(store);
+  await after.proofreads.restore(
+    K.readKept(store.map.get(job.id), Date.now()),
+    md,
+    env(fakeProvider(fixTeh).provider),
+  );
+  const restored = after.events.find((e) => e.type === "restored");
+  assert.equal(restored.count, 3);
+  assert.equal(restored.dropped, 0);
+  assert.deepEqual(after.proofreads.suggestions("doc"), before);
+  assert.equal(after.proofreads.jobs("doc")[0].status, "ready");
+  // Accept and reject work as before, and what is kept follows.
+  const [a, b, c] = after.proofreads.suggestions("doc");
+  const made = after.proofreads.accept(a.id, md);
+  assert.equal(made.after, "One the cat.\n\nTwo teh dogs.\n\nThree teh birds.");
+  await settle();
+  assert.deepEqual(
+    store.map.get(job.id).suggestions.map((s) => s.id),
+    [b.id, c.id],
+  );
+  assert.equal(store.map.get(job.id).markdown, made.after);
+  after.proofreads.reject(b.id);
+  after.proofreads.reject(c.id);
+  await settle();
+  // All decided: nothing is kept.
+  assert.equal(store.map.size, 0);
+});
+
+test("text changed while closed drops exactly the suggestions whose words changed", async () => {
+  // Far enough apart that each change is one of its own.
+  const pad = " Some more words to keep the paragraphs well apart.";
+  const md = `One teh cat.${pad}\n\nTwo teh dogs.${pad}\n\nThree teh birds.${pad}`;
+  const { store, job } = await readyProofread(md);
+  const record = K.readKept(store.map.get(job.id), Date.now());
+  // Another tab, another device, or History: the second "teh" is fixed by
+  // hand, the third typed on into another word, and a line added on top.
+  const now = `New line.\n\n${md
+    .replace("Two teh", "Two the")
+    .replace("Three teh", "Three tehh")}`;
+  const after = engine(store);
+  await after.proofreads.restore(
+    record,
+    now,
+    env(fakeProvider(fixTeh).provider),
+  );
+  const restored = after.events.find((e) => e.type === "restored");
+  assert.equal(restored.count, 1);
+  assert.equal(restored.dropped, 2);
+  const [only] = after.proofreads.suggestions("doc");
+  assert.equal(now.slice(only.from, only.to), "teh");
+  assert.equal(only.from, now.indexOf("teh"));
+  await settle();
+  assert.equal(store.map.get(job.id).suggestions.length, 1);
+  assert.equal(store.map.get(job.id).markdown, now);
+
+  // A text rewritten from the start keeps none, and nothing stays kept.
+  const all = await readyProofread(md);
+  const again = engine(all.store);
+  await again.proofreads.restore(
+    K.readKept(all.store.map.get(all.job.id), Date.now()),
+    "Something else entirely.",
+    env(fakeProvider(fixTeh).provider),
+  );
+  const gone = again.events.find((e) => e.type === "restored");
+  assert.equal(gone.count, 0);
+  assert.equal(gone.dropped, 3);
+  assert.deepEqual(again.proofreads.jobs("doc"), []);
+  await settle();
+  assert.equal(all.store.map.size, 0);
+});
+
+test("a record of another format, too old, or that doesn't hold up is not used", async () => {
+  const md = "One teh cat.";
+  const { store, job } = await readyProofread(md);
+  const record = store.map.get(job.id);
+  const now = Date.now();
+  assert.ok(K.readKept(record, now));
+  assert.equal(K.readKept({ ...record, v: 2 }, now), null);
+  assert.equal(K.readKept({ ...record, v: undefined }, now), null);
+  assert.equal(K.readKept("not a record", now), null);
+  assert.equal(K.readKept(null, now), null);
+  assert.equal(K.readKept({ ...record, kind: "other" }, now), null);
+  assert.equal(
+    K.readKept(record, record.savedAt + (K.KEPT_DAYS + 1) * 86400000),
+    null,
+  );
+  // A suggestion whose words aren't at its place in its own text.
+  assert.equal(
+    K.readKept(
+      {
+        ...record,
+        suggestions: [{ ...record.suggestions[0], original: "cat" }],
+      },
+      now,
+    ),
+    null,
+  );
+  assert.equal(
+    K.readKept({ ...record, range: { from: 0, to: 999 } }, now),
+    null,
+  );
+  // The key is never in it.
+  assert.ok(!JSON.stringify(record).includes("key"));
+});
+
+/** Three paragraphs, each sent in a request of its own. */
+const long = ["Alpha", "Beta", "Gamma"]
+  .map((name) => `${name} teh start. ${"word ".repeat(1400)}end.`)
+  .join("\n\n");
+
+/** A proofread of `long` reloaded after its first piece was answered. */
+async function reloadedMidway() {
+  const store = memoryStore();
+  const first = engine(store);
+  const { provider, asked } = fakeProvider((blocks, signal) =>
+    blocks[0].text.startsWith("Alpha") ? fixTeh(blocks) : hang(signal),
+  );
+  const { job } = first.proofreads.start({
+    docId: "doc",
+    markdown: long,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  assert.equal(asked.length, 3);
+  const kept = structuredClone(store.map.get(job.id));
+  assert.equal(kept.kind, "running");
+  assert.equal(kept.pieces, 3);
+  assert.deepEqual(kept.done, [0]);
+  assert.equal(kept.requests, 3);
+  assert.equal(kept.edits.length, 1);
+  // The page goes: what it had in flight is lost with it.
+  first.proofreads.cancel(job.id);
+  await settle();
+  store.map.set(job.id, kept);
+  return { store, job, kept };
+}
+
+test("a proofread reloaded midway asks only the pieces not answered, and finishes", async () => {
+  const { store, job, kept } = await reloadedMidway();
+  const after = engine(store);
+  const { provider, asked } = fakeProvider(fixTeh);
+  await after.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    long,
+    env(provider),
+  );
+  await settle();
+  // Only Beta and Gamma, once each.
+  assert.deepEqual(
+    asked.map((blocks) => blocks[0].text.slice(0, 5)),
+    ["Beta ", "Gamma"],
+  );
+  const ready = after.events.find((e) => e.type === "ready");
+  assert.equal(ready.count, 3);
+  assert.equal(ready.failed, null);
+  assert.equal(
+    after.proofreads.suggestions("doc").length,
+    3,
+    "the answered piece's suggestion is kept too",
+  );
+  // The requests made before count: 3 before, 2 since.
+  const running = after.events.filter((e) => e.type === "restored");
+  assert.equal(running[0].job.status, "running");
+  assert.equal(running[0].job.piecesDone, 1);
+  assert.equal(store.map.get(job.id).kind, "ready");
+});
+
+test("a proofread that went on too often, or made its most requests, ends with what it has", async () => {
+  for (const change of [
+    { resumes: K.MOST_RESUMES },
+    { requests: P.maxRequests(3) },
+  ]) {
+    const { store, kept } = await reloadedMidway();
+    const after = engine(store);
+    const { provider, asked } = fakeProvider(fixTeh);
+    await after.proofreads.restore(
+      K.readKept({ ...kept, ...change }, Date.now()),
+      long,
+      env(provider),
+    );
+    await settle();
+    assert.equal(asked.length, 0, JSON.stringify(change));
+    const ready = after.events.find((e) => e.type === "ready");
+    assert.equal(ready.count, 1);
+    assert.deepEqual(ready.failed, { parts: 2, message: J.STOPPED_TEXT });
+  }
+});
+
+test("the requests made are kept before each is sent, and a resume before it goes on", async () => {
+  const { store, kept } = await reloadedMidway();
+  const counts = [];
+  const watching = {
+    ...store,
+    put: async (id, record) => {
+      counts.push([record.requests, record.resumes]);
+      return store.put(id, record);
+    },
+  };
+  const after = engine(watching);
+  const { provider } = fakeProvider((blocks) => {
+    // When a request is sent, its count is already kept.
+    assert.ok(counts.some(([n]) => n >= 4));
+    return fixTeh(blocks);
+  });
+  await after.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    long,
+    env(provider),
+  );
+  await settle();
+  assert.deepEqual(counts.slice(0, 2), [
+    [3, 0],
+    [3, 1],
+  ]);
+  assert.ok(counts.some(([n]) => n === 5));
+  // A store that refuses: nothing is sent, it ends with what it has.
+  const refusing = {
+    ...memoryStore(),
+    put: async () => Promise.reject(new Error("full")),
+  };
+  const stuck = engine(refusing);
+  const none = fakeProvider(fixTeh);
+  await stuck.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    long,
+    env(none.provider),
+  );
+  await settle();
+  assert.equal(none.asked.length, 0);
+  assert.equal(stuck.events.find((e) => e.type === "ready").failed.parts, 2);
+});
+
+test("no key, offline, another tab, or a changed piece: nothing is sent, and it says why", async () => {
+  const cases = [
+    [{ hasKey: false }, long, "There is no OpenRouter key in Settings → AI."],
+    [{ online: false }, long, "Proofreading needs an internet connection."],
+    [{ resume: false }, long, J.STOPPED_TEXT],
+    [{}, long.replace("Gamma teh", "Gamma the"), J.CHANGED_TEXT],
+  ];
+  for (const [extra, now, message] of cases) {
+    const { store, kept } = await reloadedMidway();
+    const after = engine(store);
+    const { provider, asked } = fakeProvider(fixTeh);
+    await after.proofreads.restore(
+      K.readKept(kept, Date.now()),
+      now,
+      env(provider, extra),
+    );
+    await settle();
+    assert.equal(asked.length, 0, message);
+    const ready = after.events.find((e) => e.type === "ready");
+    assert.deepEqual(ready.failed, { parts: 2, message });
+    // What the answered piece found stands.
+    assert.equal(after.proofreads.suggestions("doc").length, 1);
+  }
+  // A change only in the answered piece doesn't stop it.
+  const { store, kept } = await reloadedMidway();
+  const after = engine(store);
+  const { provider, asked } = fakeProvider(fixTeh);
+  const now = long.replace("Alpha teh start", "Alpha teh beginning");
+  await after.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    now,
+    env(provider),
+  );
+  await settle();
+  assert.equal(asked.length, 2);
+  assert.equal(after.proofreads.suggestions("doc").length, 3);
+});
+
+test("a cancelled proofread stays cancelled: nothing of it is kept", async () => {
+  const store = memoryStore();
+  const { proofreads } = engine(store);
+  const { provider } = fakeProvider((_, signal) => hang(signal));
+  const { job } = proofreads.start({
+    docId: "doc",
+    markdown: long,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  assert.equal(store.map.get(job.id).kind, "running");
+  proofreads.cancel(job.id);
+  await settle();
+  assert.equal(store.map.size, 0);
+});
+
+test("a proofread that finds nothing, or fails, leaves nothing kept", async () => {
+  const store = memoryStore();
+  const { proofreads } = engine(store);
+  const go = (respond) =>
+    proofreads.start({
+      docId: "doc",
+      markdown: "All is well.",
+      range: null,
+      provider: fakeProvider(respond).provider,
+      hasKey: true,
+      online: true,
+    });
+  go(() => ({ edits: [] }));
+  await settle();
+  assert.equal(store.map.size, 0);
+  go(() => Promise.reject(new Error("down")));
+  await settle();
+  assert.equal(store.map.size, 0);
+});
+
+test("the screen's part of a ready proofread is kept with it", async () => {
+  const store = memoryStore();
+  let tally = { accepted: 2 };
+  const { proofreads } = engine(store, () => tally);
+  const { provider } = fakeProvider(fixTeh);
+  const { job } = proofreads.start({
+    docId: "doc",
+    markdown: "One teh cat.\n\nTwo teh dogs.",
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  tally = { accepted: 3 };
+  proofreads.keep(job.id);
+  await settle();
+  assert.deepEqual(store.map.get(job.id).extra, { accepted: 3 });
+});

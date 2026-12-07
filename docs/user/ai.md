@@ -62,8 +62,34 @@ When the answer arrives:
 
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
-it. Its text from before is in History. Running proofreads and waiting suggestions aren't saved: reloading
-Faden drops them and leaves your text as it is.
+it. Its text from before is in History.
+
+## After a reload
+
+Reloading the page, or closing Faden and opening it again, keeps your
+proofreads:
+
+- **Waiting suggestions** come back in the text and the card, in every
+  file that had them, and the card's tally goes on where it was. Faden
+  checks each one against your text as it is now: a suggestion whose
+  words changed meanwhile (in another tab, on another device, by a
+  restore from History or, in the desktop app, in the file itself) goes
+  away and is counted as gone because the text changed. It is never
+  shown or made.
+- **A proofread in progress** goes on. The parts already answered aren't
+  sent again; the rest are, once each. It goes on only if your key is
+  still in Settings → AI, you are online, and the text of the parts left
+  is as it was. Otherwise it ends with what it found, and the note says
+  which parts weren't proofread and why. A proofread you cancelled stays
+  cancelled. However often the page reloads, a proofread never makes
+  more requests than it could have made in one go.
+- **Notes** about finished proofreads come back until you dismiss them.
+  Undo in a note doesn't survive a reload; the note then says the text
+  from before is in History.
+
+With Faden open in two tabs, each proofread belongs to the tab it runs
+or waits in, and the other tab doesn't show it. Once that tab is closed,
+the other tab takes it up the next time it loads.
 
 ## Reviewing suggestions
 
@@ -125,7 +151,8 @@ fit and are dropped; the card says how many.
 ## What is sent where
 
 - Nothing is sent until you start a proofread. **Check key** sends only the
-  key.
+  key. A proofread you started that a reload cut short goes on when Faden
+  opens again, and sends only the parts not yet proofread.
 - When you start a proofread, the text goes from this device straight to
   OpenRouter, which passes it to the model you chose. For a selection, the
   paragraphs it is in are sent; only the selected text is changed. Faden asks OpenRouter
@@ -134,3 +161,11 @@ fit and are dropped; the card says how many.
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
+- While a proofread runs, its suggestions wait, or its note is shown, this
+  device also keeps the suggested corrections with the words they replace,
+  and a copy of the file's text as it was proofread, so Faden can tell
+  whether it changed. They aren't part of your writing, backups, exports
+  or History, and the key is never kept with them. They go when you
+  decide the suggestions, dismiss the note, cancel the proofread or
+  delete the file, and otherwise after 30 days in which Faden didn't open
+  them.

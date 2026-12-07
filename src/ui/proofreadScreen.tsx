@@ -5,8 +5,10 @@
 // (proofreadReview.tsx). Loaded on first use
 // (proofreadHub.ts), with the engine (core/proofreadJobs.ts).
 //
-// Nothing here is saved. A reload drops running proofreads, waiting
-// suggestions and these items, and leaves the text as it is.
+// Running proofreads, waiting suggestions and these items are kept on the
+// device (src/platform/proofreadStore.ts) and come back after a reload,
+// carried over any change of the text meanwhile (`restoreKept`). Undo in
+// an item doesn't: after a reload it points to History.
 import {
   useEffect,
   useLayoutEffect,
@@ -40,7 +42,15 @@ import {
   type TextRange,
 } from "../core/textChanges";
 import type { AiErrorKind } from "../core/ai";
+import { KEPT_VERSION, readKept, type KeptNotice } from "../core/proofreadKeep";
+import { uid } from "../id";
 import { aiProvider, aiState } from "../platform/ai";
+import {
+  discardKept,
+  hold,
+  keptProofreads,
+  proofreadStore,
+} from "../platform/proofreadStore";
 import {
   applyWithUndo,
   blockElement,
@@ -55,7 +65,9 @@ import type { ProofreadHost, ProofreadView } from "./proofreadHub";
 import {
   ReviewCard,
   ReviewMarks,
+  restoreReview,
   reviewChanged,
+  reviewKept,
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
@@ -65,6 +77,8 @@ import "./proofread.css";
  *  is read from Settings → AI when an answer arrives. */
 export const proofreads = createProofreads({
   edits: () => aiState().settings.edits,
+  store: proofreadStore,
+  extra: (jobId) => reviewKept(jobId),
 });
 
 /** What a finished proofread left to say, beside its text. */
@@ -120,7 +134,6 @@ const unseen = new Set<string>();
 const seen = new Map<string, string>();
 let host: ProofreadHost | null = null;
 let stopDocs = () => {};
-let nextNotice = 0;
 
 let version = 0;
 const listeners = new Set<() => void>();
@@ -184,6 +197,125 @@ function sync() {
   if (open && unseen.delete(open)) dirty = true;
   if (releaseUndos()) dirty = true;
   if (dirty) notify();
+  if (!restoring && host.loaded()) {
+    restoring = true;
+    void restoreKept();
+  }
+}
+
+/** Whether what was kept is being, or has been, brought back. */
+let restoring = false;
+
+/**
+ * Brings back what was kept before a reload, once the writing is loaded:
+ * the records this tab can hold (another tab's stay its own), each carried
+ * over any change of its document since. A record that can't be used, or
+ * whose document is gone, is discarded; the writer isn't told.
+ */
+async function restoreKept() {
+  const now = Date.now();
+  const unusable: string[] = [];
+  const records = [];
+  for (const [key, raw] of await keptProofreads()) {
+    const record = readKept(raw, now);
+    if (!record || record.id !== key) {
+      unusable.push(key);
+      continue;
+    }
+    const held = await hold(record.id);
+    if (held === "taken") continue;
+    if (!host?.docs().some((d) => d.id === record.docId)) {
+      unusable.push(key);
+      continue;
+    }
+    records.push({ record, held });
+  }
+  void discardKept(unusable);
+  for (const { record, held } of records) {
+    const markdown = host?.docs().find((d) => d.id === record.docId)?.markdown;
+    if (markdown === undefined) continue;
+    if (record.kind === "notice") restoreNotice(record, markdown);
+    else
+      void proofreads.restore(record, markdown, {
+        provider: aiProvider(),
+        hasKey: !!aiState().key,
+        online: navigator.onLine,
+        resume: held === "held",
+      });
+  }
+  sync();
+  notify();
+}
+
+const NOTICE_KINDS: ProofreadNotice["kind"][] = [
+  "applied",
+  "clean",
+  "failed",
+  "reviewed",
+];
+
+/** An item kept before a reload, back beside its text. */
+function restoreNotice(record: KeptNotice, markdown: string) {
+  const n = record.notice as Partial<Record<keyof ProofreadNotice, unknown>>;
+  const count = (x: unknown) =>
+    typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : 0;
+  if (
+    !n ||
+    typeof n !== "object" ||
+    !NOTICE_KINDS.includes(n.kind as ProofreadNotice["kind"]) ||
+    typeof n.message !== "string"
+  ) {
+    void discardKept([record.id]);
+    return;
+  }
+  const changes = changesBetween(record.markdown, markdown);
+  const at = mapPos(changes, record.range.from, 1);
+  notices.set(record.id, {
+    id: record.id,
+    docId: record.docId,
+    range: record.whole
+      ? { from: 0, to: markdown.length }
+      : (mapGrowing(changes, record.range) ?? { from: at, to: at }),
+    whole: record.whole,
+    kind: n.kind as ProofreadNotice["kind"],
+    count: count(n.count),
+    message: n.message,
+    action: n.action === "again" || n.action === "settings" ? n.action : null,
+    // The editor's own undo is gone with the page: the item points to
+    // History instead.
+    undo: null,
+    closed: n.closed === true,
+    left: count(n.left),
+    stale: count(n.stale),
+  });
+  if (!seen.has(record.docId)) seen.set(record.docId, markdown);
+}
+
+/** Keeps an item for after a reload: all of it but Undo. */
+function keepNotice(n: ProofreadNotice) {
+  const markdown = host?.docs().find((d) => d.id === n.docId)?.markdown;
+  if (markdown === undefined) return;
+  const { id, docId, whole, undo: _, ...notice } = n;
+  const to = Math.min(n.range.to, markdown.length);
+  void proofreadStore
+    .put(id, {
+      v: KEPT_VERSION,
+      kind: "notice",
+      id,
+      docId,
+      savedAt: Date.now(),
+      markdown,
+      whole,
+      range: { from: Math.min(n.range.from, to), to },
+      notice,
+    })
+    .catch(() => {});
+}
+
+/** An item goes, and so does what was kept of it. */
+function dropNotice(id: string) {
+  if (!notices.delete(id)) return;
+  void proofreadStore.remove(id).catch(() => {});
 }
 
 /**
@@ -215,7 +347,7 @@ export function releaseUndos() {
 function forget(docId: string) {
   for (const job of proofreads.jobs(docId)) proofreads.cancel(job.id);
   proofreads.rejectAll(docId);
-  for (const n of noticesOf(docId)) notices.delete(n.id);
+  for (const n of noticesOf(docId)) dropNotice(n.id);
   seen.delete(docId);
   unseen.delete(docId);
 }
@@ -240,7 +372,7 @@ export function addNotice(
   job: { docId: string; range: TextRange; whole: boolean },
   fields: Partial<ProofreadNotice> & Pick<ProofreadNotice, "kind">,
 ) {
-  const id = `notice-${++nextNotice}`;
+  const id = uid();
   notices.set(id, {
     id,
     docId: job.docId,
@@ -258,12 +390,13 @@ export function addNotice(
   const doc = host?.docs().find((d) => d.id === job.docId);
   if (doc && !seen.has(job.docId)) seen.set(job.docId, doc.markdown);
   if (host?.openId() !== job.docId) unseen.add(job.docId);
+  keepNotice(notices.get(id)!);
 }
 
 /** Items about text a new proofread covers go. */
 function dropNotices(docId: string, range: TextRange | null) {
   for (const n of noticesOf(docId))
-    if (!range || n.whole || overlaps(n.range, range)) notices.delete(n.id);
+    if (!range || n.whole || overlaps(n.range, range)) dropNotice(n.id);
 }
 
 const partText = (failed: PartFailure) =>
@@ -311,6 +444,22 @@ function handle(event: ProofreadEvent) {
         action: actionFor(event.kind),
       });
       return;
+    case "restored": {
+      const { job } = event;
+      if (job.status === "running") return;
+      if (event.failed) partFailures.set(job.id, partText(event.failed));
+      readyCounts.set(job.id, { count: event.count, stale: event.stale });
+      // Its review goes on where it was; with none of its suggestions
+      // left, it closes and says why.
+      restoreReview(
+        job,
+        event.stale,
+        event.extra,
+        event.dropped,
+        event.count > 0,
+      );
+      return;
+    }
     case "cancelled":
     case "changed": {
       const docId = event.type === "changed" ? event.docId : event.job.docId;
@@ -670,13 +819,13 @@ export const finished = (docId: string) =>
 export const partFailure = (jobId: string) => partFailures.get(jobId);
 
 function dismiss(id: string) {
-  notices.delete(id);
+  dropNotice(id);
   notify();
 }
 
 function retry(n: ProofreadNotice) {
   const doc = host?.docs().find((d) => d.id === n.docId);
-  notices.delete(n.id);
+  dropNotice(n.id);
   if (doc) begin(n.docId, doc.markdown, n.whole ? null : n.range);
   notify();
 }

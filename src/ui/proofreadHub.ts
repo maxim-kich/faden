@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/react";
 import type { SourceHandle } from "../SourceEditor";
 import type { WritingDoc } from "../types";
+import { proofreadsKept } from "../platform/proofreadKept";
 
 type Screen = typeof import("./proofreadScreen");
 
@@ -26,6 +27,8 @@ export type ProofreadHost = {
   /** Calls `changed` on every change of the documents, however it comes. */
   subscribeDocs(changed: () => void): () => void;
   openId(): string | null;
+  /** Whether the writing is loaded: what was kept is brought back then. */
+  loaded(): boolean;
   /** The open document's editor, once it is ready. */
   view(): ProofreadView | null;
   /** Sets a closed document's Markdown to `after`, as an edit of the
@@ -56,6 +59,8 @@ const subscribe = (listener: () => void) => {
 export function setProofreadHost(next: ProofreadHost) {
   host = next;
   screen?.connect(next);
+  // Proofreads kept from before a reload come back at start.
+  if (proofreadsKept()) prefetchProofreading();
 }
 
 /** Loading the rest failed (offline before it was kept for offline use,
