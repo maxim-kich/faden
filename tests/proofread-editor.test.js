@@ -450,32 +450,32 @@ test("in a paragraph the editor shows a little differently, plain fixes are plac
   ]);
 });
 
-test("blocks that don't line up are paired in order, and words that could be in two of them are left out", async (t) => {
-  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+test("in a text that doesn't line up, a paragraph whose words read the same as another's takes no fix", async (t) => {
+  const { open, placeableInEditor, editorMap } = await setup(t);
   const para = (text) => ({
     type: "paragraph",
     content: [{ type: "text", text }],
   });
-  // Two pasted paragraphs the Markdown reads as one list: in order, each
-  // fix goes to its own paragraph.
+  // Two pasted paragraphs that both read "Карова ушла.": which is which
+  // can't be told, so neither takes a fix; the others still do.
   let editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
     json.content[1] = para("1984. Карова ушла.");
     json.content[2] = para("1985. Карова ушла.");
     return json;
   });
   let md = markdownOf(editor);
-  const second = at(md, "Карова", "Корова", 1);
-  assert.deepEqual(placeableInEditor(editor, md, [second]), [true]);
-  assert.ok(applyWithUndo(editor, md, [second]));
-  const texts = [];
-  editor.state.doc.forEach((node) => texts.push(node.textContent));
-  assert.deepEqual(texts.slice(1, 3), [
-    "1984. Карова ушла.",
-    "1985. Корова ушла.",
-  ]);
+  assert.deepEqual(
+    placeableInEditor(editor, md, [
+      at(md, "сабака", "собака"),
+      at(md, "Карова", "Корова"),
+      at(md, "Карова", "Корова", 1),
+      at(md, "сабака", "собака", 1),
+    ]),
+    [true, false, false, true],
+  );
 
-  // One reading block left over against two editor blocks that both hold
-  // its words: unsure, left out; the others stand.
+  // Only the paragraph that reads "Карова ушла." after its marker can be
+  // that reading block; one that merely holds the words is not it.
   editor = open("Один сабака.\n\nx\n\ny\n\nТри сабака.", (json) => {
     json.content[1] = para("1984. Карова ушла.");
     json.content[2] = para("А потом: Карова ушла.");
@@ -487,7 +487,12 @@ test("blocks that don't line up are paired in order, and words that could be in 
     at(md, "Карова", "Корова"),
     at(md, "сабака", "собака", 1),
   ];
-  assert.deepEqual(placeableInEditor(editor, md, changes), [true, false, true]);
+  assert.deepEqual(placeableInEditor(editor, md, changes), [true, true, true]);
+  const map = editorMap(editor, md);
+  assert.equal(
+    editor.state.doc.resolve(map.pos(changes[1].from, 1)).index(0),
+    1,
+  );
 });
 
 test("paragraphs with line breaks in them take fixes on every line, but never a change of a line break", async (t) => {
@@ -568,12 +573,15 @@ test("a space typed after a line break never sends a fix to another paragraph or
     const md = markdownOf(editor);
     const before = textsOf(editor);
     const first = at(md, "das", "dass");
-    const placed = placeableInEditor(editor, md, [first]);
-    if (placed[0]) {
-      assert.ok(applyWithUndo(editor, md, [first]));
-      assert.equal(textsOf(editor)[1], before[1], "the other paragraph");
-      assert.match(textsOf(editor)[0], /Er sagte dass/);
-    }
+    // The first paragraph doesn't line up (the editor keeps the space after
+    // the break, the Markdown's reading doesn't), but read anew it matches
+    // only itself: the fix is made there, and nowhere else.
+    assert.deepEqual(placeableInEditor(editor, md, [first]), [true]);
+    assert.ok(applyWithUndo(editor, md, [first]));
+    assert.deepEqual(textsOf(editor), [
+      before[0].replace("das", "dass"),
+      before[1],
+    ]);
     // With the other paragraph's own fix too: whatever is placed lands in
     // its own paragraph, and an unsure one never costs the other.
     const fresh = open("a\n\nb", (json) => {
@@ -582,7 +590,7 @@ test("a space typed after a line break never sends a fix to another paragraph or
     });
     const both = [first, at(md, "das", "dass", 1)];
     const placedBoth = placeableInEditor(fresh, md, both);
-    assert.notDeepEqual(placedBoth, null);
+    assert.deepEqual(placedBoth, [true, true]);
     const made = both.filter((_, i) => placedBoth[i]);
     if (made.length) assert.ok(applyWithUndo(fresh, md, made));
     const after = textsOf(fresh);
@@ -599,15 +607,16 @@ test("a space typed after a line break never sends a fix to another paragraph or
   });
   const md = markdownOf(one);
   const change = at(md, "das", "dass");
-  if (placeableInEditor(one, md, [change])[0]) {
-    assert.ok(applyWithUndo(one, md, [change]));
-    assert.match(textsOf(one)[0], /^Er sagte dass/);
-    assert.match(textsOf(one)[0], /Er sagte das gestern\. Ende$/);
-  }
+  assert.deepEqual(placeableInEditor(one, md, [change]), [true]);
+  assert.ok(applyWithUndo(one, md, [change]));
+  assert.match(
+    textsOf(one)[0],
+    /^Er sagte dass\n? gestern\. Dann: Er sagte das gestern\. Ende$/,
+  );
 });
 
 test("a paragraph that reads like a list never takes the next paragraph's place", async (t) => {
-  const { open, placeableInEditor, applyWithUndo, editorMap } = await setup(t);
+  const { open, placeableInEditor, editorMap } = await setup(t);
   for (const content of [
     [P(T("1984. teh cat")), P(T("teh cat"))],
     [
@@ -626,17 +635,11 @@ test("a paragraph that reads like a list never takes the next paragraph's place"
       p.content[0].text.startsWith("1984."),
     );
     const fix = at(md, "teh", "the");
-    // Drawn, if at all, in its own paragraph.
-    const map = editorMap(editor, md);
-    const from = map.pos(fix.from, 1);
-    if (from !== null)
-      assert.equal(editor.state.doc.resolve(from).index(0), listed);
-    if (placeableInEditor(editor, md, [fix])[0]) {
-      assert.ok(applyWithUndo(editor, md, [fix]));
-      const texts = textsOf(editor);
-      assert.match(texts[listed], /the cat/);
-      assert.match(texts[listed + 1], /teh cat/);
-    }
+    // Both read "… teh cat …": which is which can't be told, so the fix
+    // is neither drawn nor made.
+    assert.equal(editorMap(editor, md).pos(fix.from, 1), null);
+    assert.deepEqual(placeableInEditor(editor, md, [fix]), [false]);
+    void listed;
   }
 });
 
@@ -646,8 +649,11 @@ test("a fix that would start a line with list or heading syntax never leaves a p
     const editor = open("q\n\ncat sat here\n\nr");
     const md = markdownOf(editor);
     const fix = at(md, "cat", insert);
-    if (!placeableInEditor(editor, md, [fix])[0]) continue;
+    // Made by reading the paragraph anew, so the editor shows the list
+    // or heading the saved text reads.
+    assert.deepEqual(placeableInEditor(editor, md, [fix]), [true], insert);
     assert.ok(applyWithUndo(editor, md, [fix]), insert);
+    assert.notEqual(editor.state.doc.child(1).type.name, "paragraph", insert);
     // What the editor shows is what the saved text reads.
     const saved = markdownOf(editor);
     const reread = open(saved);
@@ -657,4 +663,135 @@ test("a fix that would start a line with list or heading syntax never leaves a p
       insert,
     );
   }
+});
+
+test("in every short document built from alike paragraphs, a fix lands exactly where it belongs or isn't made", async (t) => {
+  const { open, plainPlaces, placeableInEditor, applyWithUndo } =
+    await setup(t);
+  const s = "Ich habe das Hause gesehen.";
+  const shapes = {
+    X: () => P(T(s)),
+    L: () => P(T(`1984. ${s}`)),
+    E: () => ({ type: "paragraph" }),
+    W: () => P(T("Ich habe das"), BR, T(" Hause gesehen.")),
+    N: () => P(T(`${s}\u00a0`)),
+    C: () =>
+      P(
+        T("Ich "),
+        {
+          type: "text",
+          text: "habe",
+          marks: [{ type: "comment", attrs: { id: "c" } }],
+        },
+        T(" das Hause gesehen."),
+      ),
+    I: () => ({
+      type: "bulletList",
+      content: [{ type: "listItem", content: [P(T(s))] }],
+    }),
+    D: () => P(T("Wir haben das Hause verkauft.")),
+  };
+  const names = Object.keys(shapes);
+  const docs = [];
+  const grow = (prefix) => {
+    if (prefix.length >= 2) docs.push(prefix);
+    if (prefix.length < 4) for (const n of names) grow(prefix + n);
+  };
+  grow("");
+  // One editor, its content set for each document: fast enough to try
+  // them all.
+  const editor = open("a");
+  const load = (name) =>
+    editor.commands.setContent(
+      { type: "doc", content: [...name].map((n) => shapes[n]()) },
+      { emitUpdate: false },
+    );
+  const texts = () => {
+    const all = [];
+    editor.state.doc.descendants((node) => {
+      if (node.isText) all.push(node.text);
+    });
+    return all.join("|");
+  };
+  let cases = 0;
+  let made = 0;
+  const wrong = [];
+  for (const name of docs) {
+    load(name);
+    const md = markdownOf(editor);
+    const original = texts();
+    // Where each "Hause" is in the editor, in order.
+    const shown = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (!node.isText) return;
+      for (
+        let i = node.text.indexOf("Hause");
+        i >= 0;
+        i = node.text.indexOf("Hause", i + 1)
+      )
+        shown.push(pos + i);
+    });
+    const fixes = [];
+    for (let i = md.indexOf("Hause"); i >= 0; i = md.indexOf("Hause", i + 1))
+      fixes.push({ from: i, to: i + 5, insert: "Haus" });
+    if (fixes.length !== shown.length) {
+      wrong.push(
+        `${name}: ${fixes.length} in the Markdown, ${shown.length} shown`,
+      );
+      continue;
+    }
+    // Drawn, if at all, exactly on its own word.
+    plainPlaces(editor, md, fixes).forEach((place, k) => {
+      if (place && (place.from !== shown[k] || place.to !== shown[k] + 5))
+        wrong.push(
+          `${name}: fix ${k} drawn at ${place.from}, belongs at ${shown[k]}`,
+        );
+    });
+    const intended = (ks) => {
+      let seen = 0;
+      return original.replace(/Hause/g, (w) =>
+        ks.includes(seen++) ? "Haus" : w,
+      );
+    };
+    const alone = fixes.map((fix) => placeableInEditor(editor, md, [fix])[0]);
+    const sets = fixes.map((_, k) => [k]);
+    for (let a = 0; a < fixes.length; a++)
+      for (let b = a + 1; b < fixes.length; b++) sets.push([a, b]);
+    // Alone, made for real: only the intended words change. In pairs: a
+    // fix is placed just as it is alone (its place doesn't depend on the
+    // other's), so none is lost or moved because of the other.
+    for (const set of sets) {
+      cases++;
+      const placed = placeableInEditor(
+        editor,
+        md,
+        set.map((k) => fixes[k]),
+      );
+      if (!placed || placed.some((p, i) => p !== alone[set[i]])) {
+        wrong.push(
+          `${name}: ${set} placed ${placed}, alone ${set.map((k) => alone[k])}`,
+        );
+        continue;
+      }
+      const ks = set.filter((_, i) => placed[i]);
+      if (!ks.length) continue;
+      made++;
+      if (set.length > 1) continue;
+      assert.ok(
+        applyWithUndo(
+          editor,
+          md,
+          ks.map((k) => fixes[k]),
+        ),
+      );
+      if (texts() !== intended(ks))
+        wrong.push(`${name}: ${ks} made ${texts()}`);
+      load(name);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  t.diagnostic(`${docs.length} documents, ${cases} cases, ${made} made`);
+  // Not all left out: these texts are made to be hard to tell apart, yet
+  // many fixes are still placed.
+  assert.ok(made > cases / 5, `${made} of ${cases}`);
 });

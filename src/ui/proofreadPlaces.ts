@@ -69,14 +69,27 @@ const placesOf = (markdown: string) => {
   return cached.places;
 };
 
-/** Where `part` is in `text`, when it is there exactly once; else -1. */
-const once = (text: string, part: string) => {
-  const at = text.indexOf(part);
-  return at >= 0 && text.indexOf(part, at + 1) < 0 ? at : -1;
-};
+/** What the Markdown reads as the start of a list item, heading or quote,
+ *  and leaves out of the text. */
+const MARKER = /^[ \t]*(?:\d{1,9}[.)]|[-+*]|#{1,6}|>)[ \t]+$/;
+
+// The same editor text and Markdown are asked about many times while a
+// proofread is drawn and made.
+let lastMap: {
+  doc: PMNode;
+  markdown: string;
+  map: ReturnType<typeof makeMap>;
+} | null = null;
 
 /** The ways between the Markdown and the editor's positions now. */
 export function editorMap(editor: Editor, markdown: string) {
+  const doc = editor.state.doc;
+  if (lastMap?.doc !== doc || lastMap.markdown !== markdown)
+    lastMap = { doc, markdown, map: makeMap(editor, markdown) };
+  return lastMap.map;
+}
+
+function makeMap(editor: Editor, markdown: string) {
   const places = placesOf(markdown);
   const blocks = editorBlocks(editor.state.doc);
   const shown = blocks.map((b) => loose(b.text));
@@ -85,78 +98,49 @@ export function editorMap(editor: Editor, markdown: string) {
     places.texts,
     blocks.map((b) => b.text),
   );
-  // A block lined up with one that reads the same while a block right
-  // beside either is left over and reads alike (a paragraph "1984. teh
-  // cat", which the Markdown reads as "teh cat", before one "teh cat") is
-  // unsure: which of the two it is can't be told from the texts.
-  const matched = new Set(lined.filter((r) => r >= 0));
-  const align = lined.map((r, e) => {
-    if (r < 0) return r;
-    const alike =
-      [r - 1, r + 1].some(
-        (x) =>
-          x >= 0 && x < read.length && !matched.has(x) && read[x] === read[r],
-      ) ||
-      [e - 1, e + 1].some(
-        (x) =>
-          x >= 0 &&
-          x < blocks.length &&
-          lined[x] < 0 &&
-          shown[x].includes(read[r]),
-      );
-    return alike ? -1 : r;
-  });
+  // When every block lines up, in order and one to one, order alone says
+  // which is which, repeated paragraphs too. Otherwise a block is only
+  // sure where its text can't be another's: it reads so in exactly one
+  // reading block and exactly one editor block.
+  const whole = blocks.length === read.length && lined.every((r, e) => r === e);
+  const count = (texts: string[]) => {
+    const n = new Map<string, number>();
+    for (const t of texts) n.set(t, (n.get(t) ?? 0) + 1);
+    return n;
+  };
+  const readCount = count(read);
+  const shownCount = count(shown);
+  const align = lined.map((r, e) =>
+    r >= 0 &&
+    (whole || (readCount.get(read[r]) === 1 && shownCount.get(shown[e]) === 1))
+      ? r
+      : -1,
+  );
   const byReading = new Map<number, number>();
   align.forEach((r, e) => {
     if (r >= 0) byReading.set(r, e);
   });
-  /**
-   * The blocks the editor shows a little differently (a paragraph the
-   * Markdown reads as a list item, a kind of space): between two blocks
-   * that line up, those left over on each side are paired in order, and a
-   * reading block's whole text, its spaces evened out, must be found
-   * exactly once in the editor block it is paired with. When the counts
-   * differ, each must be found exactly once among them, in order. Any
-   * doubt, and the reading block has no place.
-   */
+  // A paragraph the editor shows with a line-start marker the Markdown
+  // reads as syntax ("1984. …" pasted, read as a list item): its reading
+  // text, unique on its side, must be exactly the editor block's text after
+  // that marker, in exactly one editor block, left over too.
   const paired = new Map<number, { e: number; base: number }>();
-  const pairs = [...byReading.entries()].sort((x, y) => x[0] - y[0]);
-  for (let g = 0; g <= pairs.length; g++) {
-    const [r0, e0] = g > 0 ? pairs[g - 1] : [-1, -1];
-    const [r1, e1] = g < pairs.length ? pairs[g] : [read.length, blocks.length];
-    const rs: number[] = [];
-    const es: number[] = [];
-    for (let r = r0 + 1; r < r1; r++) if (read[r].trim()) rs.push(r);
-    for (let e = e0 + 1; e < e1; e++) es.push(e);
-    if (!rs.length || !es.length) continue;
-    if (rs.length === es.length) {
-      rs.forEach((r, i) => {
-        const base = once(shown[es[i]], read[r]);
-        if (base >= 0) paired.set(r, { e: es[i], base });
-      });
-      continue;
-    }
-    const found: { r: number; e: number; base: number }[] = [];
-    let after = { e: -1, base: -1 };
-    for (const r of rs) {
-      const hits = es.flatMap((e) => {
-        const base = once(shown[e], read[r]);
-        return shown[e].includes(read[r]) ? [{ e, base, many: base < 0 }] : [];
-      });
-      const hit = hits.length === 1 && !hits[0].many ? hits[0] : null;
-      if (
-        !hit ||
-        hit.e < after.e ||
-        (hit.e === after.e && hit.base <= after.base)
-      ) {
-        found.length = 0;
-        break;
-      }
-      found.push({ r, e: hit.e, base: hit.base });
-      after = hit;
-    }
-    for (const f of found) paired.set(f.r, { e: f.e, base: f.base });
-  }
+  if (!whole)
+    read.forEach((text, r) => {
+      if (byReading.has(r) || !text.trim() || readCount.get(text) !== 1) return;
+      const holders = shown.flatMap((t, e) =>
+        lined[e] < 0 &&
+        t.endsWith(text) &&
+        MARKER.test(t.slice(0, t.length - text.length))
+          ? [e]
+          : [],
+      );
+      if (holders.length === 1)
+        paired.set(r, {
+          e: holders[0],
+          base: shown[holders[0]].length - text.length,
+        });
+    });
   /** Where reading block `r`'s character `k` is in the editor, or null
    *  where that isn't sure. */
   function locate(r: number, k: number): { e: number; offset: number } | null {
@@ -165,12 +149,20 @@ export function editorMap(editor: Editor, markdown: string) {
     const p = paired.get(r);
     return p ? { e: p.e, offset: p.base + k } : null;
   }
+  /** Whether reading block `r`, or editor block `e`, can be told apart:
+   *  always when every block lines up, else only when no other block on
+   *  its side reads the same. */
+  const sure = {
+    read: (r: number) => whole || readCount.get(read[r]) === 1,
+    shown: (e: number) => whole || shownCount.get(shown[e]) === 1,
+  };
   return {
     places,
     blocks,
     align,
     byReading,
     locate,
+    sure,
     /** The editor position of a Markdown offset, or null where it can't be
      *  found exactly. */
     pos(offset: number, side: -1 | 1): number | null {
@@ -429,24 +421,39 @@ function plan(
   };
   // An empty paragraph (Enter pressed twice) is in the editor, not in the
   // Markdown.
-  const blank = (node: PMNode) =>
-    node.type.name === "paragraph" && node.content.size === 0;
   for (const [index, needs] of reread) {
     const block = source[index];
     const read = () => {
-      // The editor's top-level node where this block starts.
-      const before = parse(markdown.slice(0, block.pos).trimEnd()).length;
-      let first = -1;
-      for (let i = 0, counted = 0; i < doc.childCount; i++) {
-        if (blank(doc.child(i))) continue;
-        if (counted === before) {
-          first = i;
-          break;
-        }
-        counted++;
-      }
+      // The editor's top-level nodes that show this block: found by what
+      // they hold, and only when they are found in exactly one place.
       const old = parse(block.text.trimEnd());
-      if (first < 0 || !old.length || first + old.length > doc.childCount)
+      if (!old.length) return null;
+      const starts: number[] = [];
+      for (let i = 0; i + old.length <= doc.childCount; i++)
+        if (old.every((node, k) => same(doc.child(i + k), node)))
+          starts.push(i);
+      if (starts.length !== 1) return null;
+      const first = starts[0];
+      // In a text that doesn't line up, only blocks that can be told apart:
+      // the Markdown's reading of this block, and what the editor shows.
+      let from0 = 0;
+      for (let i = 0; i < first; i++) from0 += doc.child(i).nodeSize;
+      let end0 = from0;
+      for (let i = 0; i < old.length; i++)
+        end0 += doc.child(first + i).nodeSize;
+      const readHere = map.places.texts
+        .map((_, r) => r)
+        .filter((r) => {
+          const at = map.places.toMarkdown({ block: r, offset: 0 });
+          return at !== null && at >= block.pos && at < block.pos + block.size;
+        });
+      const shownHere = map.blocks
+        .map((b, e) => ({ b, e }))
+        .filter(({ b }) => b.pos >= from0 && b.pos < end0);
+      if (
+        !readHere.every(map.sure.read) ||
+        !shownHere.every(({ e }) => map.sure.shown(e))
+      )
         return null;
       let from = 0;
       for (let i = 0; i < first; i++) from += doc.child(i).nodeSize;
