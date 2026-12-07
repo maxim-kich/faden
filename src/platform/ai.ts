@@ -28,12 +28,18 @@ export type AiState = {
   /** The key, or null when there is none. */
   key: string | null;
   settings: AiSettings;
+  /** Why the key, or the settings, this tab holds aren't saved: a save
+   *  storage refused. Null for each when what it holds is what is saved. */
+  unsaved: { key: string | null; settings: string | null };
 };
 
 // What storage holds is read afresh each time, so a change another tab made
 // counts here too, with or without Settings open. A save storage refused is
 // kept here instead, until the page closes or another tab saves its own.
-let refused: { key?: string | null; settings?: AiSettings } = {};
+let refused: {
+  key?: { value: string | null; why: string };
+  settings?: { value: AiSettings; why: string };
+} = {};
 let last: {
   rawKey: string | null;
   rawSettings: string | null;
@@ -74,8 +80,12 @@ export function aiState(): AiState {
   )
     return last.state;
   const state: AiState = {
-    key: "key" in refused ? refused.key! : rawKey || null,
-    settings: refused.settings ?? settingsOf(rawSettings),
+    key: refused.key ? refused.key.value : rawKey || null,
+    settings: refused.settings?.value ?? settingsOf(rawSettings),
+    unsaved: {
+      key: refused.key?.why ?? null,
+      settings: refused.settings?.why ?? null,
+    },
   };
   last = { rawKey, rawSettings, refused, state };
   return state;
@@ -116,8 +126,9 @@ export function saveAiKey(key: string | null) {
     const { key: _, ...rest } = refused;
     refused = rest;
   } catch (e) {
-    refused = { ...refused, key: value };
-    throw new AiSaveError(e);
+    const error = new AiSaveError(e);
+    refused = { ...refused, key: { value, why: error.message } };
+    throw error;
   } finally {
     changed();
   }
@@ -133,8 +144,9 @@ export function saveAiSettings(change: Partial<AiSettings>) {
     const { settings: _, ...rest } = refused;
     refused = rest;
   } catch (e) {
-    refused = { ...refused, settings };
-    throw new AiSaveError(e);
+    const error = new AiSaveError(e);
+    refused = { ...refused, settings: { value: settings, why: error.message } };
+    throw error;
   } finally {
     changed();
   }

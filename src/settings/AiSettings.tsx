@@ -17,6 +17,7 @@ import {
   type AiEdits,
 } from "../core/ai";
 import {
+  AiSaveError,
   aiProvider,
   aiState,
   saveAiKey,
@@ -53,34 +54,34 @@ const dollars = (amount: number) =>
   }).format(amount);
 
 export function AiSettingsSection() {
-  const { key, settings } = useSyncExternalStore(subscribeAi, aiState);
+  const { key, settings, unsaved } = useSyncExternalStore(subscribeAi, aiState);
   const id = useId();
   const [shown, setShown] = useState(false);
-  // A refused save of the key and of the other settings, apart, so a later
-  // save of one never hides that the other wasn't saved.
-  const [keyError, setKeyError] = useState<string | null>(null);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
   // The key field is left to itself, and its text is set through `.value`:
   // React would also write the key into the field's value attribute, where
-  // a page-wide CSS selector can see it.
+  // a page-wide CSS selector can see it. It always shows the key in use:
+  // what the writer types here is that key already (give or take spaces
+  // around it), so only a change from another tab writes to it.
   const keyField = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const field = keyField.current;
-    if (
-      field &&
-      document.activeElement !== field &&
-      field.value.trim() !== (key ?? "")
-    )
-      field.value = key ?? "";
+    if (field && field.value.trim() !== (key ?? "")) field.value = key ?? "";
   }, [key]);
   const [check, setCheck] = useState<Check>({ state: "idle" });
   const checking = useRef<AbortController | null>(null);
   // The model as typed: empty while the writer types a new one.
   const [model, setModel] = useState(settings.model);
   const modelField = useRef<HTMLInputElement>(null);
-  // A change from another tab shows, but never while the writer types here.
+  // The model in use shows, also when another tab changed it; only a field
+  // emptied here keeps showing empty while the writer types.
   useEffect(() => {
-    if (document.activeElement !== modelField.current) setModel(settings.model);
+    setModel((typed) =>
+      typed.trim() === "" &&
+      settings.model === DEFAULT_AI_MODEL &&
+      document.activeElement === modelField.current
+        ? typed
+        : settings.model,
+    );
   }, [settings.model]);
 
   const stopCheck = () => {
@@ -89,26 +90,22 @@ export function AiSettingsSection() {
   };
   useEffect(() => stopCheck, []);
 
-  const saving = (
-    save: () => void,
-    setError: (error: string | null) => void,
-  ) => {
+  // A refused save is shown from `unsaved`, for as long as it is true.
+  const saving = (save: () => void) => {
     try {
       save();
-      setError(null);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      if (!(e instanceof AiSaveError)) throw e;
     }
   };
   const saveSettings = (change: Parameters<typeof saveAiSettings>[0]) =>
-    saving(() => saveAiSettings(change), setSettingsError);
+    saving(() => saveAiSettings(change));
   // What was found about a key, here or in another tab, is about that key.
   useEffect(() => {
     stopCheck();
     setCheck({ state: "idle" });
   }, [key]);
-  const setKey = (value: string | null) =>
-    saving(() => saveAiKey(value), setKeyError);
+  const setKey = (value: string | null) => saving(() => saveAiKey(value));
 
   const checkKey = async () => {
     stopCheck();
@@ -295,14 +292,14 @@ export function AiSettingsSection() {
           ))}
         </fieldset>
       </SettingsSection>
-      {keyError && (
+      {unsaved.key && (
         <p role="alert" className="px-1 text-sm text-destructive">
-          The key isn’t saved. {keyError}
+          The key isn’t saved. {unsaved.key}
         </p>
       )}
-      {settingsError && (
+      {unsaved.settings && (
         <p role="alert" className="px-1 text-sm text-destructive">
-          The model and edits aren’t saved. {settingsError}
+          The model and edits aren’t saved. {unsaved.settings}
         </p>
       )}
     </div>

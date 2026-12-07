@@ -381,6 +381,7 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.deepEqual(P.aiState(), {
     key: null,
     settings: { model: "a/b", edits: "approve" },
+    unsaved: { key: null, settings: null },
   });
   assert.equal(P.aiState(), P.aiState(), "the same object until it changes");
 
@@ -431,8 +432,11 @@ test("the key and settings are kept on this device, and a refused save says so",
       /storage is full/.test(e.message) &&
       !e.message.includes("sk-or"),
   );
-  // Until the page closes, the writer's last word counts.
+  // Until the page closes, the writer's last word counts, and says it isn't
+  // saved.
   assert.equal(P.aiState().key, "sk-or-v1-other-key");
+  assert.match(P.aiState().unsaved.key, /storage is full/);
+  assert.equal(P.aiState().unsaved.settings, null);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   assert.throws(() => P.saveAiSettings({ edits: "approve" }), P.AiSaveError);
   assert.throws(() => P.saveAiKey(null), P.AiSaveError);
@@ -442,10 +446,13 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   P.saveAiSettings({ edits: "auto" });
   assert.equal(P.aiState().key, null, "still the writer's last word");
+  assert.ok(P.aiState().unsaved.key, "and still not saved");
+  assert.equal(P.aiState().unsaved.settings, null);
 
   P.saveAiKey(null);
   assert.equal(storage.getItem(P.AI_KEY_KEY), null);
   assert.equal(P.aiState().key, null);
+  assert.deepEqual(P.aiState().unsaved, { key: null, settings: null });
   delete globalThis.localStorage;
 });
 

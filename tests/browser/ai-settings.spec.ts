@@ -196,6 +196,50 @@ test("a save this device refuses says so", async ({ page }) => {
   await dialog.getByRole("radio", { name: /Auto/ }).check();
   await expect(alert).toHaveCount(1);
   await expect(alert).toContainText("The key isn’t saved.");
+  // It keeps saying so after leaving the section and coming back.
+  await dialog.getByRole("tab", { name: "About", exact: true }).click();
+  await dialog.getByRole("tab", { name: "AI", exact: true }).click();
+  await expect(alert).toContainText("The key isn’t saved.");
+  await expect(dialog.getByLabel("OpenRouter key")).toHaveValue(KEY);
+
+  // Another tab saves a key of its own: that one is in use here now, and
+  // nothing here is unsaved any more.
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.locator(".tiptap")).toBeVisible();
+  const there = await openAi(other);
+  await there.getByLabel("OpenRouter key").fill(`${KEY}-b`);
+  await expect(there.getByRole("alert")).toHaveCount(0);
+  await other.close();
+  await expect(dialog.getByLabel("OpenRouter key")).toHaveValue(`${KEY}-b`);
+  await expect(alert).toHaveCount(0);
+});
+
+test("with Settings open in two tabs, each key field shows the key in use", async ({
+  page,
+}) => {
+  await start(page);
+  const here = await openAi(page);
+  const field = here.getByLabel("OpenRouter key");
+  // The cursor stays in the field after typing.
+  await field.fill(KEY);
+  await expect(field).toBeFocused();
+
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await expect(other.locator(".tiptap")).toBeVisible();
+  const there = await openAi(other);
+  await expect(there.getByLabel("OpenRouter key")).toHaveValue(KEY);
+  await there.getByRole("button", { name: "Remove key" }).click();
+  await expect(field).toHaveValue("");
+  await expect(here.getByRole("button", { name: "Check key" })).toBeDisabled();
+  await there.getByLabel("OpenRouter key").fill(`${KEY}-b`);
+  await expect(field).toHaveValue(`${KEY}-b`);
+  // Typing here goes on from the key in use.
+  await field.press("End");
+  await field.press("c");
+  await expect(there.getByLabel("OpenRouter key")).toHaveValue(`${KEY}-bc`);
+  await other.close();
 });
 
 test("a change in another tab counts here, also after Settings was closed", async ({
