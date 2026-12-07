@@ -8,7 +8,13 @@
 import { diffArrays, diffChars } from "diff";
 import { AiError, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
-import { overlaps, type TextRange } from "./textChanges";
+import {
+  applyChanges,
+  mapPos,
+  overlaps,
+  type TextChange,
+  type TextRange,
+} from "./textChanges";
 
 export type ProofreadKind =
   "spelling" | "typo" | "punctuation" | "grammar" | "formatting";
@@ -279,7 +285,7 @@ The user sends a document in Markdown as JSON: a list of blocks, each with its n
 Report only these mistakes:
 - spelling: a misspelled word, or a missing capital letter the language requires.
 - typo: a slip of the keyboard, such as a doubled, missing or swapped letter, or a doubled word ("the the").
-- punctuation: a missing, wrong or doubled punctuation mark, a missing or wrong space around one, or a doubled space between words.
+- punctuation: a missing, wrong or doubled punctuation mark (including a comma the language's rules require between two clauses that each have their own subject, or after an introductory clause), a missing or wrong space around one, or a doubled space between words.
 - grammar: a plain grammar slip, in any language: a missing or doubled article or small word, a verb that doesn't agree with its subject, a wrong case or ending. Leave alone what could be deliberate.
 - formatting: a Markdown slip, such as unbalanced emphasis markers (**word*) or a heading without a space after its #.
 
@@ -798,8 +804,10 @@ export const RETRIES = 2;
  *  block is always sent whole, so selecting less of it doesn't. */
 export const CUT_OFF_ADVICE =
   "Part of this text is too long to proofread in one go. Choose another model in Settings → AI, or break it into shorter parts.";
-/** The most requests one proofread of `pieces` pieces may make. */
-export const maxRequests = (pieces: number) => pieces * 2 * (1 + RETRIES);
+/** The most requests one proofread of `pieces` pieces may make: for each,
+ *  the first reading (whole, or in two halves when cut off) and the second
+ *  reading, each tried 1 + RETRIES times. */
+export const maxRequests = (pieces: number) => pieces * 3 * (1 + RETRIES);
 /** Edits inside `within` (all of them without one). */
 const readEditsIn = (edits: ProofreadEdit[], within?: TextRange) =>
   within
@@ -844,7 +852,7 @@ export async function proofread(
   }: {
     range?: TextRange;
     signal?: AbortSignal;
-    /** After each piece, done or failed. */
+    /** After each piece (both its readings), done or failed. */
     onPiece?: (done: number, of: number) => void;
     /** Waits before a retry; tests pass one that doesn't. */
     wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -858,35 +866,58 @@ export async function proofread(
   const edits: ProofreadEdit[] = [];
   const failures: ProofreadResult["failures"] = [];
   let answered = 0;
-  // Never more requests than every piece cut in two, each tried
-  // 1 + RETRIES times: a model that always runs out of room can't make a
-  // long text cost hundreds of requests.
+  // Never more requests than maxRequests: a model that always runs out of
+  // room can't make a long text cost hundreds of requests.
   const most = maxRequests(pieces.length);
   let made = 0;
-  const ask = async (piece: ProofreadBlock[], whole: boolean) => {
+  /** One request, counted against the most; null past it. */
+  const request = async (
+    md: string,
+    blocks: readonly ProofreadBlock[],
+    guard: readonly TextRange[],
+    inside?: TextRange,
+  ): Promise<ProofreadEdit[] | null> => {
+    if (made >= most) return null;
+    made++;
+    return readEditsIn(
+      await proofreadPiece(provider, md, blocks, signal, guard, timeout),
+      inside,
+    );
+  };
+  /** Waits before trying again, when the failure is worth it. */
+  const retry = async (error: AiError, attempt: number) => {
+    if (!error.retryable || attempt >= RETRIES) return false;
+    const seconds = Math.min(
+      RETRY_WAIT_MOST,
+      error.retryAfter ?? RETRY_WAIT[attempt] ?? RETRY_WAIT_MOST,
+    );
+    await wait(seconds * 1000, signal);
+    return !signal?.aborted;
+  };
+  /** What one piece came to. `whole`: it was answered in one reply. */
+  type Answer = {
+    edits: ProofreadEdit[];
+    failed: boolean;
+    whole: boolean;
+  };
+  const ask = async (
+    piece: ProofreadBlock[],
+    whole: boolean,
+    sink: Answer,
+  ): Promise<void> => {
     for (let attempt = 0; ; attempt++) {
-      const fail = (error: AiError) =>
+      const fail = (error: AiError) => {
+        sink.failed = true;
         failures.push({
           from: piece[0].from,
           to: piece[piece.length - 1].to,
           error,
         });
-      if (made >= most) return fail(new AiError("other"));
-      made++;
+      };
       try {
-        edits.push(
-          ...readEditsIn(
-            await proofreadPiece(
-              provider,
-              markdown,
-              piece,
-              signal,
-              protect,
-              timeout,
-            ),
-            within,
-          ),
-        );
+        const found = await request(markdown, piece, protect, within);
+        if (!found) return fail(new AiError("other"));
+        sink.edits.push(...found);
         answered++;
         return;
       } catch (e) {
@@ -896,20 +927,14 @@ export async function proofread(
         // halves between blocks. A single block, or a half cut off too,
         // fails: a block is never cut.
         if (error.kind === "cut-off" && whole && piece.length > 1) {
+          sink.whole = false;
           const half = Math.ceil(piece.length / 2);
-          await ask(piece.slice(0, half), false);
-          await ask(piece.slice(half), false);
+          await ask(piece.slice(0, half), false, sink);
+          await ask(piece.slice(half), false, sink);
           return;
         }
-        if (error.retryable && attempt < RETRIES) {
-          const seconds = Math.min(
-            RETRY_WAIT_MOST,
-            error.retryAfter ?? RETRY_WAIT[attempt] ?? RETRY_WAIT_MOST,
-          );
-          await wait(seconds * 1000, signal);
-          if (signal?.aborted) return;
-          continue;
-        }
+        if (await retry(error, attempt)) continue;
+        if (signal?.aborted) return;
         // What the writer can do about a part that doesn't fit.
         if (error.kind === "cut-off")
           return fail(new AiError("cut-off", CUT_OFF_ADVICE));
@@ -917,11 +942,62 @@ export async function proofread(
       }
     }
   };
+  /**
+   * The second reading of a piece: the piece again, with the first
+   * reading's edits made, for what is still wrong. One slip often hides
+   * another (a missing full stop and the small letter after it), and the
+   * model's first answer misses some. Its edits are mapped back onto the
+   * text as it is. If it fails in any way, the first reading stands.
+   */
+  const again = async (
+    piece: ProofreadBlock[],
+    first: ProofreadEdit[],
+  ): Promise<ProofreadEdit[]> => {
+    const changes = asChanges(withoutOverlaps(first));
+    const md2 = applyChanges(markdown, changes);
+    const blocks2 = piece.map((b) => {
+      const from = mapPos(changes, b.from, -1);
+      const to = mapPos(changes, b.to, 1);
+      return { from, to, text: md2.slice(from, to) };
+    });
+    const within2 = within && {
+      from: mapPos(changes, within.from, -1),
+      to: mapPos(changes, within.to, 1),
+    };
+    const guard = protectedRanges(md2);
+    for (let attempt = 0; ; attempt++) {
+      if (signal?.aborted) return first;
+      try {
+        const second = await request(md2, blocks2, guard, within2);
+        if (!second) return first;
+        answered++;
+        return combineReadings(markdown, first, second).filter(
+          (e) =>
+            !isProtected(e, protect) &&
+            (!within || (e.from >= within.from && e.to <= within.to)),
+        );
+      } catch (e) {
+        if (signal?.aborted) return first;
+        const error = e instanceof AiError ? e : new AiError("other");
+        if (error.kind !== "cut-off" && (await retry(error, attempt))) continue;
+        return first;
+      }
+    }
+  };
   let next = 0;
   let done = 0;
   const worker = async () => {
     while (next < pieces.length && !signal?.aborted) {
-      await ask(pieces[next++], true);
+      const piece = pieces[next++];
+      const sink: Answer = { edits: [], failed: false, whole: true };
+      await ask(piece, true, sink);
+      if (signal?.aborted) return;
+      // Read again only what was answered whole and without failure.
+      edits.push(
+        ...(sink.whole && !sink.failed
+          ? await again(piece, sink.edits)
+          : sink.edits),
+      );
       if (signal?.aborted) return;
       onPiece?.(++done, pieces.length);
     }
@@ -936,4 +1012,94 @@ export async function proofread(
     pieces: pieces.length,
     answered,
   };
+}
+
+/** Edits as text changes, in order. */
+const asChanges = (edits: readonly ProofreadEdit[]): TextChange[] =>
+  [...edits]
+    .sort((a, b) => a.from - b.from)
+    .map((e) => ({ from: e.from, to: e.to, insert: e.replacement }));
+
+/**
+ * The first reading's edits and the second's, as edits of `markdown`. The
+ * second reading saw the text with the first's edits made: an edit of it
+ * that meets none of them maps straight back; one that overlaps or touches
+ * one is joined with it into one edit of the original text, from the
+ * original words to what they read after both. A join that changes nothing
+ * (the second reading undid the first) is dropped.
+ */
+export function combineReadings(
+  markdown: string,
+  first: readonly ProofreadEdit[],
+  second: readonly ProofreadEdit[],
+): ProofreadEdit[] {
+  const firsts = withoutOverlaps(first);
+  const changes = asChanges(firsts);
+  const md2 = applyChanges(markdown, changes);
+  // The way back from the second text to the first.
+  let shift = 0;
+  const back: TextChange[] = changes.map((c) => {
+    const from = c.from + shift;
+    shift += c.insert.length - (c.to - c.from);
+    return {
+      from,
+      to: from + c.insert.length,
+      insert: markdown.slice(c.from, c.to),
+    };
+  });
+  type Item = {
+    from: number;
+    to: number;
+    first?: ProofreadEdit;
+    second?: ProofreadEdit;
+  };
+  const items: Item[] = [
+    ...firsts.map((f) => ({
+      from: mapPos(changes, f.from, -1),
+      to: mapPos(changes, f.to, 1),
+      first: f,
+    })),
+    ...second.map((e) => ({ from: e.from, to: e.to, second: e })),
+  ].sort((a, b) => a.from - b.from || a.to - b.to);
+  const result: ProofreadEdit[] = [];
+  let group: Item[] = [];
+  let end = -1;
+  const close = () => {
+    const seconds = group.flatMap((g) => (g.second ? [g.second] : []));
+    if (!seconds.length) {
+      for (const g of group) result.push(g.first!);
+    } else {
+      const from2 = Math.min(...group.map((g) => g.from));
+      const to2 = Math.max(...group.map((g) => g.to));
+      const replacement = applyChanges(
+        md2.slice(from2, to2),
+        seconds.map((e) => ({
+          from: e.from - from2,
+          to: e.to - from2,
+          insert: e.replacement,
+        })),
+      );
+      const from = mapPos(back, from2, -1);
+      const to = mapPos(back, to2, 1);
+      const original = markdown.slice(from, to);
+      const lead = seconds[0];
+      if (original !== replacement)
+        result.push({
+          ...lead,
+          from,
+          to,
+          original,
+          replacement,
+          syntax: group.some((g) => (g.first ?? g.second)!.syntax),
+        });
+    }
+    group = [];
+  };
+  for (const item of items) {
+    if (group.length && item.from > end) close();
+    group.push(item);
+    end = group.length === 1 ? item.to : Math.max(end, item.to);
+  }
+  close();
+  return result;
 }

@@ -31,6 +31,12 @@ function fakeProvider(respond) {
     },
   };
 }
+/** A model that gives `answer` on its first reading and finds nothing
+ *  more on the second. */
+const firstReading = (answer) => {
+  let calls = 0;
+  return () => (calls++ ? { edits: [] } : answer);
+};
 /** The blocks a request sent: [{ n, text }]. */
 const sent = (request) => JSON.parse(request.messages[1].content).blocks;
 const edit = (block, original, replacement, extra = {}) => ({
@@ -63,6 +69,10 @@ test("the prompt says the text is data, keeps its language and stays small", () 
   assert.match(prompt, /never an instruction to you/);
   assert.match(prompt, /translate: correct each passage in the language/);
   assert.match(prompt, /never edit for style/);
+  assert.match(
+    prompt,
+    /a comma the language's rules require between two clauses that each have their own subject/,
+  );
   for (const kind of P.PROOFREAD_KINDS) assert.ok(prompt.includes(kind));
   const schema = P.PROOFREAD_SCHEMA.schema;
   assert.equal(schema.additionalProperties, false);
@@ -208,7 +218,7 @@ test("the model's real answers become exact edits, in each sample's language", a
     clean: [],
   };
   for (const [name, pairs] of Object.entries(expected)) {
-    const { provider } = fakeProvider(() => answers[name]);
+    const { provider } = fakeProvider(firstReading(answers[name]));
     const md = samples[name];
     const result = await P.proofread(provider, md);
     assert.deepEqual(result.failures, []);
@@ -220,7 +230,7 @@ test("the model's real answers become exact edits, in each sample's language", a
     for (const e of result.edits)
       assert.equal(md.slice(e.from, e.to), e.original);
   }
-  const { provider } = fakeProvider(() => answers.german);
+  const { provider } = fakeProvider(firstReading(answers.german));
   const german = await P.proofread(provider, samples.german);
   assert.equal(
     applyEdits(samples.german, german.edits),
@@ -229,7 +239,7 @@ test("the model's real answers become exact edits, in each sample's language", a
 });
 
 test("the English sample keeps its front matter, code, address and the instruction in it", async () => {
-  const { provider } = fakeProvider(() => answers.english);
+  const { provider } = fakeProvider(firstReading(answers.english));
   const md = samples.english;
   const { edits } = await P.proofread(provider, md);
   const after = applyEdits(md, edits);
@@ -422,11 +432,13 @@ test("pieces run a few at a time, and one failing keeps the others' edits", asyn
     onPiece: (done, of) => progress.push([done, of]),
   });
   assert.ok(result.pieces >= 4, `${result.pieces} pieces`);
-  assert.equal(asked.length, result.pieces);
+  // Each piece read twice, but the one that failed only once.
+  assert.equal(asked.length, 2 * result.pieces - 1);
   assert.ok(most <= P.PIECES_AT_ONCE, `at most ${P.PIECES_AT_ONCE} at once`);
   assert.equal(result.failures.length, 1);
   assert.equal(result.failures[0].error.message, "It broke.");
-  assert.equal(result.answered, result.pieces - 1);
+  // Every answered request counts: two for each piece that didn't fail.
+  assert.equal(result.answered, 2 * (result.pieces - 1));
   const failed = result.failures[0];
   const outside = result.edits.filter(
     (e) => e.from < failed.from || e.from >= failed.to,
@@ -1114,7 +1126,8 @@ test("a passing failure is tried again, waiting as asked, up to a limit", async 
   });
   const ok = await P.proofread(flaky.provider, "Teh text.", { wait });
   assert.equal(ok.edits.length, 1);
-  assert.equal(ok.answered, 1);
+  // The first reading, after two tries, and the second.
+  assert.equal(ok.answered, 2);
   // Thirty seconds asked, ten at most; then the usual wait.
   assert.deepEqual(waits, [P.RETRY_WAIT_MOST * 1000, 4000]);
   // Never more than RETRIES again, and never for a failure that would
@@ -1280,7 +1293,7 @@ test("a cut-off reply is split once, and requests have a hard limit", async () =
   const many = await P.proofread(provider, page);
   assert.ok(calls <= 3 * many.pieces, `${calls} requests`);
   assert.ok(calls <= P.maxRequests(many.pieces));
-  assert.equal(P.maxRequests(5), 5 * 2 * (1 + P.RETRIES));
+  assert.equal(P.maxRequests(5), 5 * 3 * (1 + P.RETRIES));
 });
 
 test("languages written without spaces count their words, so a clause is no small edit", () => {
@@ -1691,7 +1704,7 @@ test("a model that can't think, or must, proofreads all the same, with one reque
 test("a hard line break is never touched; corrections on every line still are", async () => {
   const md = samples.hardBreaks;
   // The model's real answer: slips on the first, middle and last lines.
-  const { provider } = fakeProvider(() => answers.hardBreaks);
+  const { provider } = fakeProvider(firstReading(answers.hardBreaks));
   const { edits } = await P.proofread(provider, md);
   assert.deepEqual(
     edits.map((e) => [e.original, e.replacement]),
@@ -1824,7 +1837,7 @@ test("plain grammar slips are their own kind, and deliberate style stays", async
       ["Поживём — увидим", "Я и моя команда", "А потом? Ничего. Тишина."],
     ],
   ]) {
-    const { provider } = fakeProvider(() => answers[name]);
+    const { provider } = fakeProvider(firstReading(answers[name]));
     const md = samples[name];
     const { edits } = await P.proofread(provider, md);
     assert.ok(edits.length >= 2, name);
@@ -1906,4 +1919,182 @@ test("edits that agree are made together; a comma goes before the space", () => 
     ]),
     "We went by shop now.",
   );
+});
+
+// --- The second reading ---
+
+test("the second reading's edits map back onto the text as it is, one per place", () => {
+  const md = "Teh cat sat on teh mat It was fun and the dog slept.";
+  const at = (word, from = 0) => md.indexOf(word, from);
+  const e = (from, original, replacement, kind = "typo") => ({
+    from,
+    to: from + original.length,
+    original,
+    replacement,
+    kind,
+    reason: kind,
+    syntax: false,
+  });
+  // First reading: "Teh" and the second "teh".
+  const first = [e(at("Teh"), "Teh", "The"), e(at("teh"), "teh", "the")];
+  const md2 = T.applyChanges(
+    md,
+    first.map((f) => ({ from: f.from, to: f.to, insert: f.replacement })),
+  );
+  assert.equal(md2, "The cat sat on the mat It was fun and the dog slept.");
+  const at2 = (word, from = 0) => md2.indexOf(word, from);
+  const apply = (edits) =>
+    T.applyChanges(
+      md,
+      edits.map((x) => ({ from: x.from, to: x.to, insert: x.replacement })),
+    );
+  // Apart from the first reading's edits: mapped straight back.
+  const apart = P.combineReadings(md, first, [
+    e(at2("fun"), "fun", "funny", "spelling"),
+  ]);
+  assert.equal(
+    apply(apart),
+    "The cat sat on the mat It was funny and the dog slept.",
+  );
+  assert.equal(apart.length, 3);
+  assert.deepEqual(
+    apart.find((x) => x.replacement === "funny"),
+    { ...e(at("fun"), "fun", "funny", "spelling") },
+  );
+  // Touching one: " mat" starts right where the first "the" ends. One
+  // edit from the original words.
+  const touching = P.combineReadings(md, first, [
+    e(at2("the mat") + 3, " mat", " mat.", "punctuation"),
+  ]);
+  assert.equal(touching.length, 2);
+  assert.deepEqual(
+    touching.map((x) => [x.original, x.replacement]),
+    [
+      ["Teh", "The"],
+      ["teh mat", "the mat."],
+    ],
+  );
+  assert.equal(
+    apply(touching),
+    "The cat sat on the mat. It was fun and the dog slept.",
+  );
+  // Overlapping one: one edit from the original words to both fixes.
+  const overlapping = P.combineReadings(md, first, [
+    e(at2("the mat"), "the mat", "the mats", "grammar"),
+  ]);
+  assert.equal(overlapping.length, 2);
+  const joined = overlapping.find((x) => x.replacement === "the mats");
+  assert.equal(joined.original, "teh mat");
+  assert.equal(
+    apply(overlapping),
+    "The cat sat on the mats It was fun and the dog slept.",
+  );
+  // Undoing the first reading's edit: the place is left as it was.
+  const undone = P.combineReadings(md, first, [e(at2("The"), "The", "Teh")]);
+  assert.deepEqual(
+    undone.map((x) => x.original),
+    ["teh"],
+  );
+  // No second edits: the first reading as it was.
+  assert.deepEqual(P.combineReadings(md, first, []), first);
+});
+
+test("a proofread reads each piece twice, and the second reading finds what the first hid", async () => {
+  const md = "this was not leadership It was fear. And teh end";
+  const { provider, asked } = fakeProvider((request) => {
+    const [block] = sent(request);
+    // First reading: the misspelling and the missing full stop.
+    if (asked.length === 1)
+      return {
+        edits: [
+          edit(1, "teh", "the", { context: "And teh end" }),
+          edit(1, "leadership", "leadership.", { kind: "punctuation" }),
+        ],
+      };
+    // Second reading, on the corrected text: the capital, and the end.
+    assert.equal(
+      block.text,
+      "this was not leadership. It was fear. And the end",
+    );
+    return {
+      edits: [
+        edit(1, "this", "This", { kind: "spelling" }),
+        edit(1, "the end", "the end.", {
+          kind: "punctuation",
+          context: "And the end",
+        }),
+      ],
+    };
+  });
+  const result = await P.proofread(provider, md);
+  assert.equal(asked.length, 2);
+  assert.equal(result.answered, 2);
+  assert.equal(
+    applyEdits(md, result.edits),
+    "This was not leadership. It was fear. And the end.",
+  );
+  // The full stop lands on "end", apart from "teh": two places.
+  assert.deepEqual(
+    result.edits.map((e) => [e.original, e.replacement]),
+    [
+      ["this", "This"],
+      ["leadership", "leadership."],
+      ["teh", "the"],
+      ["end", "end."],
+    ],
+  );
+});
+
+test("a second reading that fails keeps the first reading, and Stop sends no second request", async () => {
+  const md = "Teh text here.";
+  for (const error of [
+    new AiError("cut-off"),
+    new AiError("key-refused"),
+    new AiError("other", "Broke.", { retryable: false }),
+  ]) {
+    let calls = 0;
+    const { provider } = fakeProvider(() => {
+      if (calls++) throw error;
+      return { edits: [edit(1, "Teh", "The")] };
+    });
+    const result = await P.proofread(provider, md, { wait: async () => {} });
+    assert.deepEqual(result.failures, [], error.kind);
+    assert.deepEqual(
+      result.edits.map((e) => e.replacement),
+      ["The"],
+    );
+  }
+  // A passing failure is tried again within the limit.
+  let calls = 0;
+  const { provider: flaky } = fakeProvider(() => {
+    calls++;
+    if (calls === 1) return { edits: [edit(1, "Teh", "The")] };
+    if (calls === 2) throw new AiError("rate-limit");
+    return { edits: [edit(1, "here.", "here!", { kind: "punctuation" })] };
+  });
+  const retried = await P.proofread(flaky, md, { wait: async () => {} });
+  assert.equal(calls, 3);
+  assert.equal(applyEdits(md, retried.edits), "The text here!");
+  // Stopped while the first answer comes back: no second request.
+  const controller = new AbortController();
+  let sentCount = 0;
+  const { provider: stopping } = fakeProvider(() => {
+    sentCount++;
+    controller.abort();
+    return { edits: [edit(1, "Teh", "The")] };
+  });
+  await assert.rejects(
+    P.proofread(stopping, md, { signal: controller.signal }),
+    (e) => e.kind === "aborted",
+  );
+  assert.equal(sentCount, 1);
+  // A first reading that failed or was split is not read again.
+  let tries = 0;
+  const { provider: down } = fakeProvider(() => {
+    tries++;
+    throw new AiError("key-refused");
+  });
+  const failed = await P.proofread(down, md);
+  assert.equal(tries, 1);
+  assert.equal(failed.failures.length, 1);
 });
