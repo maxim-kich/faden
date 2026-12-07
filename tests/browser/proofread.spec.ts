@@ -60,7 +60,7 @@ async function fakeModel(page: Page): Promise<Model> {
         .catch(() => {});
     const edits = blocks.flatMap((text, i) => [
       // A formatting slip, for edits of Markdown syntax.
-      ...(text.includes("bold me")
+      ...(text.includes("bold me") && !text.includes("**bold me**")
         ? [
             {
               block: i + 1,
@@ -73,9 +73,15 @@ async function fakeModel(page: Page): Promise<Model> {
           ]
         : []),
       ...Object.entries(SLIPS)
-        // Whole words, in any alphabet.
-        .filter(([wrong]) =>
-          new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "u").test(text),
+        // Whole words, in any alphabet, not already fixed: the second
+        // reading sees the first's fixes made.
+        .filter(([wrong, right]) =>
+          [
+            ...text.matchAll(new RegExp(`(?<!\\p{L})${wrong}(?!\\p{L})`, "gu")),
+          ].some((m) => {
+            const at = m.index - right.indexOf(wrong);
+            return text.slice(at, at + right.length) !== right;
+          }),
         )
         .map(([wrong, right]) => ({
           block: i + 1,
@@ -247,7 +253,8 @@ test("the whole page is proofread from the formatting bar; Approve shows the cou
   );
   await pageButton(page).click();
   await expect(item(page)).toContainText("3 suggestions");
-  expect(model.asked).toEqual([["I recieve teh letter.", "A wierd day."]]);
+  // The first of its two readings.
+  expect(model.asked[0]).toEqual(["I recieve teh letter.", "A wierd day."]);
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
   await item(page).getByRole("button", { name: "Discard" }).click();
@@ -637,7 +644,10 @@ test("Try again proofreads the same text in a file whose title is underlined", a
   model.fail(null);
   await item(page).getByRole("button", { name: "Try again" }).click();
   await expect(item(page)).toContainText("1 edit made");
-  expect(model.asked.at(-1)).toEqual(["Second para with teh typo."]);
+  // Each time the same paragraph, read twice once it works.
+  expect(model.asked.flat().map((t) => t.slice(0, 16))).toEqual(
+    Array(model.asked.length).fill("Second para with"),
+  );
   await expect(editor(page).locator("p").last()).toHaveText(
     "Second para with the typo.",
   );
@@ -744,7 +754,8 @@ test("a whole-page proofread runs in the file it was started in, even when its c
   await expect(
     page.getByRole("img", { name: "AI proofread finished" }),
   ).toHaveCount(1);
-  expect(model.asked).toEqual([["I recieve teh letter."]]);
+  expect(model.asked[0]).toEqual(["I recieve teh letter."]);
+  expect(model.asked.flat()).not.toContain("A wierd day.");
   await expect(editor(page)).toHaveText("A wierd day.");
   await page.getByRole("button", { name: "Untitled", exact: true }).click();
   await expect(editor(page)).toHaveText("I receive the letter.");
