@@ -2455,49 +2455,70 @@ test("accented letters: placed in one form, between whole characters, in the tex
   assert.equal(k.after, "Grüße " + NFD("schön") + " und " + NFC("Füße") + ".");
 });
 
-test("an emoji with its skin tone is one character, with or without the segmenter", async () => {
-  const md = "Nice\u{1F44D}\u{1F3FD} day.";
-  const read = (Pm) =>
-    Pm.readEdits(
-      {
-        edits: [
-          edit(1, "\u{1F44D}", "\u{1F44E}", { context: "Nice\u{1F44D}" }),
-        ],
-      },
-      md,
-      Pm.proofreadBlocks(md),
-      [],
+test("emoji, flags, joiners and parts of a syllable are never edited, with or without the segmenter", async () => {
+  // Each case: text, original, replacement, context, and whether it is kept.
+  const cases = [
+    // A skin tone after the emoji.
+    [
+      "Nice\u{1F44D}\u{1F3FD} day.",
+      "\u{1F44D}",
+      "\u{1F44E}",
+      "Nice\u{1F44D}",
+      0,
+    ],
+    // Extended Hangul vowel and final after a syllable's start.
+    ["First ᄀힰ x.", "ᄀ", "ᄂ", "First ᄀ", 0],
+    ["First 가ퟋ x.", "가", "나", "First 가", 0],
+    // Half of a flag, after eight flags and alone.
+    [
+      "\u{1F1E8}\u{1F1E6}".repeat(8) + "\u{1F1FA}\u{1F1F8} ok",
+      "\u{1F1F8}",
+      "\u{1F1E8}",
+      "\u{1F1FA}\u{1F1F8} ok",
+      0,
+    ],
+    ["Flag \u{1F1FA}\u{1F1F8}.", "\u{1F1FA}", "\u{1F1E8}", "Flag \u{1F1FA}", 0],
+    // A joiner at the paragraph's end.
+    ["First word‍", "word‍", "words", "First word‍", 0],
+    // An ordinary fix next to an emoji is kept.
+    ["teh \u{1F44D} here", "teh", "the", "teh \u{1F44D}", 1],
+  ];
+  const kept = (Pm) =>
+    cases.map(
+      ([md, o, r, c]) =>
+        Pm.readEdits(
+          {
+            edits: [
+              {
+                block: 1,
+                original: o,
+                replacement: r,
+                context: c,
+                kind: "typo",
+                reason: "x",
+              },
+            ],
+          },
+          md,
+          Pm.proofreadBlocks(md),
+          [],
+        ).length,
     );
-  assert.deepEqual(read(P), []);
-  assert.equal(P.wholeCharacters(md, 4, 8), true);
-  assert.equal(P.wholeCharacters(md, 4, 6), false);
+  const expected = cases.map((c) => c[4]);
+  assert.deepEqual(kept(P), expected, "with the segmenter");
   // Without Intl.Segmenter, in a process of its own.
   const { spawnSync } = await import("node:child_process");
   const code = `
     delete Intl.Segmenter;
     const { loadTs } = await import(${JSON.stringify(new URL("./load-ts.js", import.meta.url).href)});
     const P = await loadTs("core/proofread.ts");
-    const md = "Nice\\u{1F44D}\\u{1F3FD} day.";
-    const block = P.proofreadBlocks(md);
-    const one = (o, r, c) => P.readEdits({ edits: [{ block: 1, original: o, replacement: r, context: c, kind: "typo", reason: "x" }] }, md, block, []).length;
-    const hangul = "\\u1100\\u1161\\u11A8 x";
-    console.log(JSON.stringify({
-      emoji: one("\\u{1F44D}", "\\u{1F44E}", "Nice\\u{1F44D}"),
-      word: one("Nice", "Nicer", "Nice"),
-      hangulSplit: P.wholeCharacters(hangul, 0, 1),
-      hangulWhole: P.wholeCharacters(hangul, 0, 3),
-      joiner: P.wholeCharacters("a\\u200Db", 0, 2),
-    }));
+    const cases = ${JSON.stringify(cases)};
+    console.log(JSON.stringify(cases.map(([md, o, r, c]) =>
+      P.readEdits({ edits: [{ block: 1, original: o, replacement: r, context: c, kind: "typo", reason: "x" }] }, md, P.proofreadBlocks(md), []).length)));
   `;
   const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     encoding: "utf8",
   });
   assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(JSON.parse(run.stdout), {
-    emoji: 0,
-    word: 1,
-    hangulSplit: false,
-    hangulWhole: true,
-    joiner: false,
-  });
+  assert.deepEqual(JSON.parse(run.stdout), expected, "without the segmenter");
 });

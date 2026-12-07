@@ -473,7 +473,8 @@ export function readEdits(
     if (
       from0 === undefined ||
       to0 === undefined ||
-      !wholeCharacters(where.text, from0, to0)
+      !wholeCharacters(where.text, from0, to0) ||
+      UNTOUCHED.test(replacement)
     )
       continue;
     const at = from0;
@@ -540,6 +541,11 @@ export function readEdits(
         !!startSyntax(edit.original) ||
         !!startSyntax(edit.replacement);
       if (isProtected({ from, to }, protect)) continue;
+      if (
+        !wholeCharacters(where.text, edit.from, edit.to) ||
+        UNTOUCHED.test(edit.replacement)
+      )
+        continue;
       found.push({
         from,
         to,
@@ -566,34 +572,29 @@ const graphemes = (text: string): string[] =>
     ? Array.from(GRAPHEMES.segment(text), (s) => s.segment)
     : (text.match(/\P{M}\p{M}*|\p{M}+/gsu) ?? []);
 
-// What can't begin a character: a mark, a variation selector, a joiner,
-// a skin tone, a Hangul vowel or final.
-const NOT_A_START =
-  /^(?:\p{M}|[\uFE0E\uFE0F\u200D\u1160-\u11FF]|\p{Emoji_Modifier})/u;
+// What a proofreader never edits, nor edits beside: emoji and pictographs,
+// flags' letters, skin tones, joiners, variation selectors, and the parts
+// of a Hangul syllable written apart.
+const UNTOUCHED =
+  /[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}‌‍︀-️ᄀ-ᇿꥠ-꥿ힰ-퟿]|[\u{E0100}-\u{E01EF}]/u;
+// What can't stand at either edge of an edit: the same, and a mark.
+const NOT_AN_EDGE = new RegExp(`${UNTOUCHED.source}|\\p{M}`, "u");
 
 /**
- * Whether `from` and `to` both fall between whole characters of `text`.
- * With Intl.Segmenter, by its own boundaries around each place; without
- * it, by what follows each place, which may refuse a little too much.
+ * Whether `from`–`to` of `text` can be edited as whole characters: it
+ * holds nothing of UNTOUCHED, doesn't begin with a mark, and the character
+ * just before it and just after it is neither a mark nor any of UNTOUCHED.
+ * One rule, the same in every browser; it may refuse a little too much.
  */
 export function wholeCharacters(text: string, from: number, to: number) {
-  const between = (at: number) => {
-    if (at <= 0 || at >= text.length) return true;
-    // Never between the two halves of one character.
-    const code = text.charCodeAt(at);
-    if (code >= 0xdc00 && code <= 0xdfff) return false;
-    if (text[at - 1] === "\u200D") return false;
-    if (!GRAPHEMES) return !NOT_A_START.test(text.slice(at, at + 2));
-    const start = Math.max(0, at - 32);
-    let edge = start;
-    for (const g of GRAPHEMES.segment(text.slice(start, at + 32))) {
-      if (edge === at) return true;
-      if (edge > at) return false;
-      edge += g.segment.length;
-    }
-    return edge === at;
-  };
-  return between(from) && between(to);
+  const inside = text.slice(from, to);
+  if (UNTOUCHED.test(inside) || /^\p{M}/u.test(inside)) return false;
+  const before = Array.from(text.slice(Math.max(0, from - 2), from)).pop();
+  const after = String.fromCodePoint(text.codePointAt(to) ?? 32);
+  // Never between the two halves of one character.
+  const code = text.charCodeAt(from);
+  if (from > 0 && code >= 0xdc00 && code <= 0xdfff) return false;
+  return !(before && NOT_AN_EDGE.test(before)) && !NOT_AN_EDGE.test(after);
 }
 
 /**
