@@ -769,6 +769,34 @@ test("an Auto answer that arrives after another file is opened changes nothing i
   );
 });
 
+for (const fromSource of [true, false])
+  test(`a file typed in the source view with a final line break keeps its proofread from ${fromSource ? "the source view to the visual editor" : "the visual editor to the source view"}`, async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await toSource(page);
+    await page.locator(".cm-content").click();
+    await page.keyboard.type("A first line.\n\nI recieve teh letter.\n");
+    if (!fromSource) await toVisual(page);
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("2 suggestions");
+    await (fromSource ? toVisual(page) : toSource(page));
+    await expect(item(page)).toContainText("2 suggestions");
+    await expect(page.locator(".proofread-line")).toHaveCount(1);
+    await item(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText("2 edits made");
+    if (fromSource)
+      await expect(editor(page).locator("p")).toHaveText([
+        "A first line.",
+        "I receive the letter.",
+      ]);
+    else
+      await expect(page.locator(".cm-content")).toHaveText(
+        "A first line.I receive the letter.",
+      );
+  });
+
 test("in a file whose two forms are the same, suggestions are shown and accepted in both views", async ({
   page,
 }) => {
