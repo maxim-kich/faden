@@ -68,7 +68,8 @@ export type ProofreadNotice = {
   /** The text it was about, in the document's Markdown now. */
   range: TextRange;
   whole: boolean;
-  kind: "applied" | "clean" | "failed";
+  /** "ended": a change of view ended the file's proofreads. */
+  kind: "applied" | "clean" | "failed" | "ended";
   /** Edits made. */
   count: number;
   /** The failure, or a part that failed. */
@@ -114,16 +115,10 @@ const seen = new Map<string, string>();
 /** Which text a document's proofreads follow: the visual editor's writing
  *  of it, or the stored text (the source view, or the file closed). */
 type Form = "editor" | "stored";
-/**
- * For each document with proofreads: the form of the text they follow and
- * that text as last seen. Where the two forms of a file differ (a file
- * opened from elsewhere and not yet edited, say), its proofreads stay with
- * the view they started in: in the other view they aren't followed, drawn
- * or accepted, and on the way back they follow the text as it is then.
- */
-const home = new Map<string, { form: Form; text: string }>();
-/** Auto edits that wait for their file's own view. */
-const waitingAuto = new Set<string>();
+/** Each document's text as its proofreads last followed it, and its form. */
+const held = new Map<string, { form: Form; text: string }>();
+/** Proofreads ended by a change of view, whose answer makes nothing. */
+const ended = new Set<string>();
 
 const formNow = (docId: string): Form => {
   const view = host?.view();
@@ -131,26 +126,44 @@ const formNow = (docId: string): Form => {
 };
 
 /**
- * The view a document's proofreads belong to while another one shows it
- * in another form, else null. Nothing of them is drawn, placed or
- * accepted there.
+ * Brings the document's proofreads to `text`, the document as the view
+ * that shows it writes it now. When the view changed and writes the file
+ * otherwise (a file opened from elsewhere and not yet rewritten, say),
+ * no place in one text is carried to the other: every proofread of the
+ * file ends, and one item says so.
  */
-export function elsewhere(docId: string): "visual" | "source" | null {
-  const kept = home.get(docId);
-  const doc = host?.docs().find((d) => d.id === docId);
-  if (!kept || !doc || !proofreads.tracked().has(docId)) return null;
-  if (formNow(docId) === kept.form || textFor(doc) === kept.text) return null;
-  return kept.form === "editor" ? "visual" : "source";
+function follow(docId: string, text: string) {
+  const form = formNow(docId);
+  const was = held.get(docId);
+  if (was && was.form !== form && was.text !== text) endAll(docId, text);
+  else proofreads.edited(docId, text);
+  held.set(docId, { form, text });
 }
 
-/** Brings the document's proofreads to `text`, the document as the view
- *  that shows it writes it now; false where they belong to another view. */
-function follow(docId: string, text: string) {
-  if (elsewhere(docId)) return false;
-  proofreads.edited(docId, text);
-  home.set(docId, { form: formNow(docId), text });
-  return true;
+function endAll(docId: string, text: string) {
+  const jobs = proofreads.jobs(docId);
+  const failed = noticesOf(docId).filter((n) => n.kind === "failed");
+  // Items of finished proofreads only move with the text.
+  if (!jobs.length && !failed.length) {
+    proofreads.edited(docId, text);
+    return;
+  }
+  for (const job of jobs) {
+    ended.add(job.id);
+    proofreads.cancel(job.id);
+    partFailures.delete(job.id);
+    readyCounts.delete(job.id);
+  }
+  proofreads.rejectAll(docId);
+  for (const n of failed) notices.delete(n.id);
+  addNotice(
+    { docId, range: { from: 0, to: text.length }, whole: true },
+    { kind: "ended", message: ENDED, action: "again" },
+  );
 }
+
+/** The item of proofreads a change of view ended. */
+const ENDED = "The proofread ended because the view changed.";
 
 /** The place of each proofread whose suggestions were last accepted, in
  *  the text they were accepted on, for its item. */
@@ -158,7 +171,7 @@ const acceptedAt = new Map<string, TextRange>();
 
 /** Accepts a document's waiting suggestions on `text`, the document now. */
 function acceptAll(docId: string, text: string, jobId: string) {
-  if (!follow(docId, text)) return null;
+  follow(docId, text);
   const job = proofreads.jobs(docId).find((j) => j.id === jobId);
   if (job) acceptedAt.set(jobId, job.range);
   return proofreads.acceptAll(docId, text, jobId);
@@ -217,14 +230,7 @@ function sync() {
       continue;
     }
     const text = textFor(doc);
-    // Belonging to another view: neither they nor their items move until
-    // that view shows the file again.
-    if (!follow(id, text)) continue;
-    if (!proofreads.tracked().has(id)) home.delete(id);
-    // Auto edits that waited for this view.
-    for (const job of proofreads.jobs(id))
-      if (waitingAuto.delete(job.id) && job.status === "ready")
-        void Promise.resolve(job).then(applyJob);
+    follow(id, text);
     const before = seen.get(id);
     if (before !== undefined && before !== text) {
       move(id, before, text);
@@ -274,9 +280,10 @@ export function releaseUndos() {
  */
 function textFor(doc: { id: string; markdown: string }) {
   const view = host?.view();
-  return view?.docId === doc.id && view.kind === "visual"
+  if (view?.docId !== doc.id) return doc.markdown;
+  return view.kind === "visual"
     ? textOf(view.editor)
-    : doc.markdown;
+    : view.source.getMarkdown();
 }
 
 /** The text proofreads in a document follow, for drawing and placing. */
@@ -292,7 +299,7 @@ function forget(docId: string) {
   for (const n of noticesOf(docId)) notices.delete(n.id);
   seen.delete(docId);
   unseen.delete(docId);
-  home.delete(docId);
+  held.delete(docId);
 }
 
 function move(docId: string, before: string, after: string) {
@@ -385,6 +392,8 @@ function handle(event: ProofreadEvent) {
       });
       return;
     case "cancelled":
+      ended.delete(event.job.id);
+    // falls through
     case "changed":
       for (const id of partFailures.keys())
         if (
@@ -555,17 +564,12 @@ function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
 /** Applies a ready proofread (Auto, or "Accept all"), and says how it went
  *  beside its text. */
 async function applyJob(job: ProofreadJob) {
-  // Its suggestions are made only in the view they belong to, or with the
-  // file closed when that is the same text.
-  if (elsewhere(job.docId)) {
-    waitingAuto.add(job.id);
-    if (host?.openId() !== job.docId) unseen.add(job.docId);
-    notify();
-    return;
-  }
   const part = partFailures.get(job.id) ?? "";
   const counts = readyCounts.get(job.id) ?? { count: 0, stale: 0 };
   const result = await apply(job.docId, job.id);
+  // A change of view ended it meanwhile: nothing was made, and its item
+  // says so already.
+  if (ended.delete(job.id)) return;
   partFailures.delete(job.id);
   readyCounts.delete(job.id);
   // Its place now: the text may have moved to another view's form while
@@ -633,8 +637,6 @@ export function refusal(
   online: boolean,
 ): string | null {
   if (!online) return REFUSAL_TEXT.offline;
-  const away = elsewhere(docId);
-  if (away) return AWAY[away];
   const jobs = proofreads.jobs(docId);
   if (!jobs.length) return null;
   const asked = range && wholeWords(markdown, range);
@@ -664,8 +666,6 @@ export function selectionRefusal(
   online: boolean,
 ): string | null {
   if (!online) return REFUSAL_TEXT.offline;
-  const away = elsewhere(docId);
-  if (away) return AWAY[away];
   if (!view || !proofreads.jobs(docId).length) return null;
   const { from, to } =
     view.kind === "visual"
@@ -686,7 +686,7 @@ export function selectionRefusal(
 }
 
 function begin(docId: string, markdown: string, range: TextRange | null) {
-  if (!follow(docId, markdown)) return;
+  follow(docId, markdown);
   const result = proofreads.start({
     docId,
     markdown,
@@ -737,12 +737,6 @@ export function startProofread({
   if (!whole && !range) return;
   begin(doc.id, markdown, range);
 }
-
-/** Where a file's proofreads are, when another view shows it. */
-const AWAY = {
-  visual: "This file’s proofread is in the visual editor.",
-  source: "This file’s proofread is in the Markdown source.",
-};
 
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);
@@ -919,7 +913,6 @@ export function ProofreadLayer({
   useVersion();
   // The text the view shows, which its proofreads follow.
   const markdown = proofreadText(docId) ?? stored;
-  const away = elsewhere(docId);
   const layer = useRef<HTMLDivElement>(null);
   const items = useRef(new Map<string, HTMLDivElement>());
   const entries = entriesOf(docId);
@@ -977,12 +970,12 @@ export function ProofreadLayer({
         markdown,
       ));
     const at: Record<string, Place | null> = {};
-    // Nothing is drawn where the proofreads belong to another view.
-    const here = view && !elsewhere(docId) ? view : null;
     for (const entry of entries)
-      at[entry.key] = here
-        ? placeOf(here, markdown, entry, origin, mapOf)
-        : null;
+      // The item of ended proofreads stands for no text.
+      at[entry.key] =
+        view && entry.notice?.kind !== "ended"
+          ? placeOf(view, markdown, entry, origin, mapOf)
+          : null;
     setPlaces((old) =>
       JSON.stringify(old) === JSON.stringify({ wide, at }) ? old : { wide, at },
     );
@@ -1105,7 +1098,6 @@ export function ProofreadLayer({
             )}
             <Item
               entry={entry}
-              away={away}
               itemRef={(el) => {
                 if (el) items.current.set(entry.key, el);
                 else items.current.delete(entry.key);
@@ -1123,36 +1115,18 @@ export function ProofreadLayer({
 
 function Item({
   entry,
-  away,
   itemRef: ref,
   compact,
   opened,
   open,
 }: {
   entry: Entry;
-  /** The view the proofread belongs to, when another one shows the file. */
-  away: "visual" | "source" | null;
   itemRef: (el: HTMLDivElement | null) => void;
   compact: boolean;
   opened: boolean;
   open: (on: boolean) => void;
 }) {
   const { job, notice } = entry;
-  if (job && away)
-    return (
-      <div ref={ref} className="proofread-item away" role="status">
-        <span className="proofread-text">{AWAY[away]}</span>
-        <div className="proofread-actions">
-          <button
-            type="button"
-            className="proofread-action"
-            onClick={() => host?.toggleView()}
-          >
-            {away === "visual" ? "Open visual editor" : "Open Markdown source"}
-          </button>
-        </div>
-      </div>
-    );
   if (job?.status === "running") {
     const progress =
       job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : "";
@@ -1223,7 +1197,9 @@ function Item({
   if (!notice) return null;
   const canUndo = notice.count > 0 && !!undoView(notice);
   const text =
-    notice.kind === "failed" ? notice.message : noticeText(notice, canUndo);
+    notice.kind === "failed" || notice.kind === "ended"
+      ? notice.message
+      : noticeText(notice, canUndo);
   return (
     <div
       ref={ref}
@@ -1232,9 +1208,9 @@ function Item({
     >
       <span className="proofread-text">
         {text}
-        {notice.kind !== "failed" && notice.message && (
-          <small>{notice.message}</small>
-        )}
+        {notice.kind !== "failed" &&
+          notice.kind !== "ended" &&
+          notice.message && <small>{notice.message}</small>}
       </span>
       <div className="proofread-actions">
         {canUndo && (
@@ -1266,7 +1242,7 @@ function Item({
             onClick={thenWriting(() => retry(notice))}
           >
             <RotateCcw size={13} aria-hidden />
-            Try again
+            {notice.kind === "ended" ? "Proofread again" : "Try again"}
           </button>
         )}
         {notice.action === "settings" && (
