@@ -380,8 +380,10 @@ test("the key and settings are kept on this device, and a refused save says so",
   const P = await loadTs("platform/ai.ts");
   assert.deepEqual(P.aiState(), {
     key: null,
+    customKey: null,
     settings: { model: "a/b", edits: "approve" },
-    unsaved: { key: null, settings: null },
+    connection: { use: "openrouter", address: "", model: "" },
+    unsaved: { key: null, customKey: null, settings: null, connection: null },
   });
   assert.equal(P.aiState(), P.aiState(), "the same object until it changes");
 
@@ -452,15 +454,24 @@ test("the key and settings are kept on this device, and a refused save says so",
   P.saveAiKey(null);
   assert.equal(storage.getItem(P.AI_KEY_KEY), null);
   assert.equal(P.aiState().key, null);
-  assert.deepEqual(P.aiState().unsaved, { key: null, settings: null });
+  assert.deepEqual(P.aiState().unsaved, {
+    key: null,
+    customKey: null,
+    settings: null,
+    connection: null,
+  });
   delete globalThis.localStorage;
 });
 
-test("the desktop app may connect to OpenRouter, and nowhere else beyond itself", () => {
-  const page = readFileSync(
-    new URL("../desktop/page.js", import.meta.url),
-    "utf8",
-  );
-  const connect = page.match(/connect-src ([^;"]+)/)[1];
-  assert.equal(connect, "'self' https://openrouter.ai");
+test("the app may connect to any https address and to a server on this computer, and nowhere over plain http elsewhere", () => {
+  // The writer's AI service: OpenRouter, or the address they typed.
+  for (const file of ["../desktop/page.js", "../public/_headers"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8");
+    const connect = text.match(/connect-src ([^;"]+)/)[1];
+    assert.equal(
+      connect,
+      "'self' https: http://localhost:* http://127.0.0.1:*",
+      file,
+    );
+  }
 });

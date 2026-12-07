@@ -52,6 +52,14 @@ export type AiKeyCheck = {
   creditLeft: number | null;
 };
 
+/** A model the provider offers, for the list in Settings → AI. */
+export type AiModel = {
+  /** As the provider names it in a request. */
+  id: string;
+  /** As a writer reads it, when the provider says. */
+  name?: string;
+};
+
 export interface AiProvider {
   /** The provider's name as a writer reads it: who receives the text. */
   readonly name: string;
@@ -59,6 +67,9 @@ export interface AiProvider {
   complete(request: AiRequest): Promise<AiReply>;
   /** Asks the provider whether the key is valid. Fails with an AiError. */
   checkKey(signal?: AbortSignal): Promise<AiKeyCheck>;
+  /** The models it offers that can answer in a given shape, as far as it
+   *  says. Sends no writing. Fails with an AiError. */
+  models?(signal?: AbortSignal): Promise<AiModel[]>;
 }
 
 export type AiErrorKind =
@@ -158,5 +169,37 @@ export function readAiSettings(value: unknown): AiSettings {
     model:
       typeof model === "string" && model.trim() ? model.trim() : fallback.model,
     edits: edits === "auto" || edits === "approve" ? edits : fallback.edits,
+  };
+}
+
+/** Which service answers: OpenRouter, or another service that speaks the
+ *  OpenAI API ("OpenAI-compatible"), elsewhere or on this computer. */
+export type AiService = "openrouter" | "custom";
+
+/** The service in use, and the other service's address and model as the
+ *  writer typed them. OpenRouter's key and model are kept where they were
+ *  before there was a choice (AiSettings and its own key). */
+export type AiConnection = {
+  use: AiService;
+  address: string;
+  model: string;
+};
+
+export const defaultAiConnection = (): AiConnection => ({
+  use: "openrouter",
+  address: "",
+  model: "",
+});
+
+/** The connection as stored, with anything missing or unknown at its
+ *  default. */
+export function readAiConnection(value: unknown): AiConnection {
+  const fallback = defaultAiConnection();
+  if (!value || typeof value !== "object") return fallback;
+  const { use, address, model } = value as Record<string, unknown>;
+  return {
+    use: use === "custom" || use === "openrouter" ? use : fallback.use,
+    address: typeof address === "string" ? address.trim() : fallback.address,
+    model: typeof model === "string" ? model.trim() : fallback.model,
   };
 }

@@ -4,9 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { SpellCheck } from "lucide-react";
 import { roomForBar } from "../phoneBars";
 import { cn } from "@/lib/utils";
+import { aiInUse } from "../platform/ai";
 import {
   OFFLINE,
-  PROVIDER,
   prefetchProofreading as prefetch,
   startProofreading as start,
   useOnline,
@@ -42,7 +42,8 @@ export default function ProofreadSelection({
   hidden: boolean;
 }) {
   const screen = useProofreading();
-  const online = useOnline();
+  // A model on this computer needs no internet connection.
+  const online = useOnline() || aiInUse().local;
   const probe = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ top: number; phone: boolean } | null>(null);
@@ -128,7 +129,7 @@ export default function ProofreadSelection({
         : null;
   const beside = besideComment && view?.kind === "visual";
   const title =
-    reason ?? `Proofread selection with AI: sends it to ${PROVIDER}`;
+    reason ?? `Proofread selection with AI: sends it to ${aiInUse().name}`;
   return (
     <>
       <span ref={probe} hidden />

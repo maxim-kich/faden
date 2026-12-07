@@ -41,6 +41,8 @@ test("stored writing keeps its keys", () => {
 test("Settings → AI keeps its keys on this device", () => {
   assert.equal(A.AI_KEY_KEY, "faden.ai.key");
   assert.equal(A.AI_SETTINGS_KEY, "faden.ai.settings");
+  assert.equal(A.AI_CONNECTION_KEY, "faden.ai.provider");
+  assert.equal(A.AI_CUSTOM_KEY_KEY, "faden.ai.customKey");
 });
 
 test("records keep their keys, made and read back by the code's own builders", () => {

@@ -8,6 +8,7 @@ import {
   withoutKey,
   type AiErrorKind,
   type AiKeyCheck,
+  type AiModel,
   type AiProvider,
   type AiReply,
   type AiRequest,
@@ -23,6 +24,9 @@ export type AiHttp = (
     headers: Record<string, string>;
     body?: string;
     signal?: AbortSignal;
+    /** "error": a redirect fails the request instead of being followed,
+     *  so the key never goes to another address. */
+    redirect?: "error";
   },
 ) => Promise<{
   status: number;
@@ -209,6 +213,40 @@ export function openRouter({
       }
       return answer;
     },
+    // The public list, without the key: only models with a provider that
+    // can follow a reply's shape, as proofreading asks for one.
+    async models(signal?: AbortSignal): Promise<AiModel[]> {
+      let status: number;
+      let text: string;
+      try {
+        const response = await http(
+          `${OPENROUTER_API}/models?supported_parameters=structured_outputs`,
+          { method: "GET", headers: {}, ...(signal ? { signal } : {}) },
+        );
+        status = response.status;
+        text = await response.text();
+      } catch {
+        throw new AiError(signal?.aborted ? "aborted" : "offline");
+      }
+      let body: unknown = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        // Judged by its status alone.
+      }
+      const failure = errorOf(status, body);
+      if (failure) throw new AiError(failure[0], aiErrorText(failure[0], NAME));
+      return modelsOf(body, (item) => {
+        const out = (item.architecture as { output_modalities?: unknown })
+          ?.output_modalities;
+        const id = String(item.id);
+        // A batch variant answers hours later, not while the writer waits.
+        return (
+          !id.endsWith(":batch") &&
+          (!Array.isArray(out) || out.includes("text"))
+        );
+      });
+    },
     async checkKey(signal?: AbortSignal): Promise<AiKeyCheck> {
       const body = (await send("/key", { method: "GET", signal })) as {
         data?: { limit_remaining?: unknown };
@@ -224,7 +262,7 @@ export function openRouter({
 
 /** A failed answer's kind and the provider's own words, or null when it
  *  succeeded. OpenRouter can also fail inside a 200 answer, with `error`. */
-function errorOf(
+export function errorOf(
   status: number,
   body: unknown,
 ): [AiErrorKind, string, number] | null {
@@ -249,7 +287,7 @@ function errorOf(
 }
 
 /** Retry-After as seconds: a number of seconds, or a date. */
-function secondsOf(value: string | null) {
+export function secondsOf(value: string | null) {
   if (!value) return null;
   const seconds = Number(value);
   if (Number.isFinite(seconds)) return Math.max(0, seconds);
@@ -257,4 +295,32 @@ function secondsOf(value: string | null) {
   return Number.isNaN(at)
     ? null
     : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** The models in a list in the OpenAI shape (`{data: [{id, name?}]}`), in
+ *  order of their names, each once. `keep` leaves some out. */
+export function modelsOf(
+  body: unknown,
+  keep: (item: Record<string, unknown>) => boolean = () => true,
+): AiModel[] {
+  const list =
+    (body as { data?: unknown; models?: unknown } | null)?.data ??
+    (body as { models?: unknown } | null)?.models;
+  if (!Array.isArray(list)) return [];
+  const seen = new Map<string, AiModel>();
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const { id, name } = item as Record<string, unknown>;
+    if (typeof id !== "string" || !id.trim() || seen.has(id.trim())) continue;
+    if (!keep(item as Record<string, unknown>)) continue;
+    seen.set(id.trim(), {
+      id: id.trim(),
+      ...(typeof name === "string" && name.trim() && name.trim() !== id.trim()
+        ? { name: name.trim() }
+        : {}),
+    });
+  }
+  return [...seen.values()].sort((a, b) =>
+    (a.name ?? a.id).localeCompare(b.name ?? b.id),
+  );
 }

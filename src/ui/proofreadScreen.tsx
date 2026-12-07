@@ -40,7 +40,7 @@ import {
   type TextRange,
 } from "../core/textChanges";
 import type { AiErrorKind } from "../core/ai";
-import { aiProvider, aiState } from "../platform/ai";
+import { aiInUse, aiProvider, aiState } from "../platform/ai";
 import {
   applyWithUndo,
   blockElement,
@@ -613,8 +613,9 @@ function begin(docId: string, markdown: string, range: TextRange | null) {
     markdown,
     range,
     provider: aiProvider(),
-    hasKey: !!aiState().key,
-    online: navigator.onLine,
+    // Set up enough to ask: a key, or the other service's address and model.
+    hasKey: aiInUse().ready,
+    online: navigator.onLine || aiInUse().local,
   });
   if (!result.ok) {
     addNotice(
@@ -642,7 +643,7 @@ export function startProofread({
   docId?: string;
 }) {
   if (!host) return;
-  if (!aiState().key) {
+  if (!aiInUse().ready) {
     host.openAiSettings();
     return;
   }
@@ -660,6 +661,11 @@ export function startProofread({
 }
 
 /** Whether a proofread runs in the document (the file panel). */
+/** Who receives the text: the service in use in Settings → AI. */
+export const receiver = () => aiInUse().name;
+/** Whether that service is a server on this computer. */
+export const local = () => aiInUse().local;
+
 export const running = (docId: string) => proofreads.running(docId);
 /** Whether a proofread ended in the document while it wasn't open, or
  *  its suggestions wait there while it isn't. */

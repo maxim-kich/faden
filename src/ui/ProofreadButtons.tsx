@@ -28,7 +28,8 @@ export function ProofreadTool({
   markdown: string;
 }) {
   const screen = useProofreading();
-  const online = useOnline();
+  // A model on this computer needs no internet connection.
+  const online = useOnline() || !!screen?.local();
   const reason = !online
     ? OFFLINE
     : (screen?.refusal(docId, markdown, null, online) ?? null);
@@ -37,7 +38,7 @@ export function ProofreadTool({
     reason ??
     (!screen && loadFailed()
       ? LOAD_FAILED
-      : `Proofread the whole page with AI: sends it to ${PROVIDER}`);
+      : `Proofread the whole page with AI: sends it to ${screen?.receiver() ?? PROVIDER}`);
   return (
     <Tool
       title={title}

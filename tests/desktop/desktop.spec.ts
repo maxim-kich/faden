@@ -2114,7 +2114,7 @@ test("the page keeps its address, so what it stores is found again after a resta
     await rm(directory, { recursive: true, force: true });
   }
 });
-test("the page may ask OpenRouter, the writer's AI provider, and no other site", async () => {
+test("the page may ask the writer's AI service over https or on this computer, and nothing over plain http elsewhere", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-connect-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;
   try {
@@ -2144,17 +2144,29 @@ test("the page may ask OpenRouter, the writer's AI provider, and no other site",
           document.addEventListener("securitypolicyviolation", (event) =>
             resolve(event.blockedURI),
           );
-          fetch("https://example.com/", { cache: "no-store" }).catch(() => {});
+          fetch("http://example.com/", { cache: "no-store" }).catch(() => {});
         }),
     );
-    expect(await refused).toMatch(/^https:\/\/example\.com/);
+    expect(await refused).toMatch(/^http:\/\/example\.com/);
     // Allowed: the request reaches the main process, which stops it.
+    // OpenRouter, or another service at the address the writer typed.
     await page.evaluate(() =>
       fetch("https://openrouter.ai/api/v1/models", { cache: "no-store" }).catch(
         () => {},
       ),
     );
     await expect.poll(left).toEqual(["https://openrouter.ai/api/v1/models"]);
+    await page.evaluate(() =>
+      fetch("https://api.example.com/v1/models", { cache: "no-store" }).catch(
+        () => {},
+      ),
+    );
+    await expect
+      .poll(left)
+      .toEqual([
+        "https://openrouter.ai/api/v1/models",
+        "https://api.example.com/v1/models",
+      ]);
   } finally {
     await closeApp(app);
     await rm(directory, { recursive: true, force: true });

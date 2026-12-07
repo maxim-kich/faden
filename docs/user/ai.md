@@ -4,24 +4,82 @@ AI proofreading finds typos, spelling mistakes, and slips in punctuation and
 formatting. It doesn't rewrite your text. Settings → AI is where you set it
 up.
 
-You bring your own key. Faden uses [OpenRouter](https://openrouter.ai), a
-service that passes requests on to many AI models. You pay OpenRouter for
-what you use; Faden doesn't charge for it and never sees your text.
+You bring your own AI service: [OpenRouter](https://openrouter.ai), which
+passes requests on to many AI models with one key, or another service that
+speaks the OpenAI API, or a model on your own computer. You pay the service
+for what you use; Faden doesn't charge for it and never sees your text.
 
 ## Setting it up
 
-Open Settings → AI.
+Open Settings → AI and choose a **Service**. Each service keeps its own key
+and model, so you can switch between them without typing them again. The
+one chosen is the one that proofreads.
 
-- **OpenRouter key**: make a key at openrouter.ai and paste it here. It is
-  hidden while you type; the eye button shows it. **Check key** asks
-  OpenRouter whether it accepts the key and, if the key has a spending
-  limit, how much it can still spend. **Remove key** deletes it from this
-  device.
-- **Model**: the OpenRouter model that proofreads. Small, fast models suit
-  proofreading. Left empty, it is `anthropic/claude-haiku-5.5`.
-- **Edits**: **Approve**, the default, keeps the AI's edits waiting for
-  your decision. **Auto** lets the AI make its edits in your text straight
-  away.
+### OpenRouter
+
+- **Key**: make a key at openrouter.ai and paste it here. It is hidden
+  while you type; the eye button shows it.
+- **Connect** asks OpenRouter whether it accepts the key and, if the key has
+  a spending limit, how much it can still spend: "Connected · $4.20 left".
+  **Remove key** deletes it from this device.
+- **Model**: click it for OpenRouter's list, with a few small, fast and cheap
+  models first under "Recommended". Type to search by name. The list holds
+  only models that can answer in the form proofreading needs. A model that
+  isn't listed can be typed: choose "Use “…”". The default is Claude Haiku
+  5.5 (`anthropic/claude-haiku-5.5`).
+
+### Another service (OpenAI-compatible)
+
+Many AI services, and programs that run a model on your own computer, accept
+requests in the shape of the OpenAI API. Their guides call this
+"OpenAI-compatible" and give a "base URL".
+
+- **Address**: the base URL from the service's guide, usually ending in
+  `/v1`, such as `https://api.example.com/v1`. It has to start with
+  `https://`; only a server on your own computer (`localhost` or
+  `127.0.0.1`) can use `http://`.
+- **Key (optional)**: the service's key, if it needs one.
+- **Connect** asks the service for its list of models, which says whether it
+  can be reached and takes the key.
+- **Model**: choose from the service's list, or type the model's name.
+
+Services differ in what they understand. Faden asks for the answer's form
+in the most exact way first and, if the service refuses that, in simpler
+ways, then remembers what worked for that model until Faden closes. Every
+answer is checked the same way, however it came. Some models can't follow
+the form at all; the proofread then says the reply couldn't be read, and
+another model is the way out.
+
+Many services don't accept requests from a web page. Then **Connect** says
+that it couldn't reach the service and that it may not accept requests
+from a browser.
+
+### Use a model on your own computer
+
+A program that runs AI models on your computer and offers an
+OpenAI-compatible server works too, with no key and no internet connection.
+
+1. Start the program's server and note its address, such as
+   `http://localhost:1234/v1`.
+2. Allow requests from Faden in the program's settings, often called CORS
+   or "allowed origins": add the address Faden runs at, `faden://app` for
+   the desktop app or the web app's address.
+3. In Settings → AI, choose **Other service**, enter the address and press
+   **Connect**. The browser may ask whether Faden may reach devices on your
+   network or computer: allow it.
+4. Choose a model.
+
+Some browsers don't let a web page reach a server on your computer at all.
+Then use another browser, or the desktop app.
+
+Small local models may miss slips or answer in a form Faden can't read; a
+larger one usually does better.
+
+### Edits
+
+**Approve**, the default, keeps the AI's edits waiting for your decision.
+**Auto** lets the AI make its edits in your text straight away. This choice
+counts for every service.
 
 ## Proofreading
 
@@ -30,8 +88,9 @@ Open Settings → AI.
 - **The whole page**: click the proofread button in the formatting bar at
   the bottom.
 
-The buttons say on hover who receives the text. Without a key, they open
-Settings → AI instead and send nothing.
+The buttons say on hover who receives the text. Until a service is set up
+(a key for OpenRouter; an address and a model for another service), they
+open Settings → AI instead and send nothing.
 
 While a proofread runs, a line at the right side of its text and a soft
 moving shade over its paragraphs show what is being proofread, and a note
@@ -124,13 +183,19 @@ fit and are dropped; the card says how many.
 
 ## What is sent where
 
-- Nothing is sent until you start a proofread. **Check key** sends only the
-  key.
+- Nothing is sent until you start a proofread, press **Connect** or open
+  the list of models. **Connect** and the list send no writing: for
+  OpenRouter, **Connect** sends only the key, and its list of models is
+  asked without the key; another service's list is asked with its key.
 - When you start a proofread, the text goes from this device straight to
-  OpenRouter, which passes it to the model you chose. For a selection, the
-  paragraphs it is in are sent; only the selected text is changed. Faden asks OpenRouter
-  to use only providers that don't keep or train on what they are sent.
-- The key and these settings are kept on this device only, in this browser
+  the service you chose. For a selection, the paragraphs it is in are sent;
+  only the selected text is changed.
+- With OpenRouter, Faden asks it to use only providers that don't keep or
+  train on what they are sent. With another service, Faden can't promise
+  anything about what it keeps: its own terms apply.
+- Faden sends the key and the text only to the address you entered, and
+  never follows a redirect to another one.
+- The keys and these settings are kept on this device only, in this browser
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.

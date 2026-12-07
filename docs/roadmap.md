@@ -57,8 +57,10 @@ server that holds your text.
   be accepted or rejected on its own, and there is an "accept all". Auto,
   only by the writer's own choice: AI makes its changes in the text. No
   whole-paragraph rewrites unless asked for.
-- The writer pays their own provider: their own API key, an OpenRouter
-  sign-in, or "Sign in with ChatGPT" in the desktop app. Faden does not pay
+- The writer pays their own provider: their own API key (for OpenRouter
+  or any service that speaks the OpenAI API, or none for a model on their
+  own computer), an OpenRouter sign-in, or "Sign in with ChatGPT" in the
+  desktop app. Faden does not pay
   for AI and runs no AI proxy.
 - Requests go from the device straight to the provider the writer chose.
   Faden's server never sees the text. The app says which provider receives
