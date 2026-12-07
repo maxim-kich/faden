@@ -114,8 +114,9 @@ export function wholeWords(markdown: string, range: TextRange): TextRange {
  * The blocks of `markdown` that hold text to proofread and share text with
  * `range`: runs of lines between blank lines, trimmed. A block is always
  * sent whole, never cut at a selection's ends, so the model never sees half
- * of a bold or a link and "mends" it. Code blocks (fenced, or indented
- * past a list item's text) and front matter are left out and never sent.
+ * of a bold or a link and "mends" it. Code blocks (fenced, indented past a
+ * list item's text, or indented inside a quote, which leaves out the whole
+ * quote) and front matter are never sent.
  */
 export function proofreadBlocks(
   markdown: string,
@@ -169,13 +170,19 @@ export function proofreadBlocks(
       at = next;
       continue;
     }
+    // Code indented inside a quote: the whole quote stays unsent.
+    const quoted = /^[ \t]*(?:>[ \t]?)+/.exec(line);
+    const inQuoteCode = !!quoted && indentOf(line.slice(quoted[0].length)) >= 4;
     if (!run)
       run = {
         from: at,
         to: lineEnd,
-        code: indentOf(line) >= codeIndent(markdown, at),
+        code: inQuoteCode || indentOf(line) >= codeIndent(markdown, at),
       };
-    else run.to = lineEnd;
+    else {
+      run.to = lineEnd;
+      if (inQuoteCode) run.code = true;
+    }
     at = next;
   }
   end();
@@ -295,7 +302,7 @@ export function proofreadMessage(blocks: readonly ProofreadBlock[]) {
 /** Room for the reply: plenty for a page full of mistakes. A reply cut
  *  short can't be read, and the whole piece would fail. */
 const replyTokens = (blocks: readonly ProofreadBlock[]) =>
-  Math.min(16000, 2000 + blocks.reduce((n, b) => n + b.text.length, 0));
+  Math.min(16000, 2000 + 2 * blocks.reduce((n, b) => n + b.text.length, 0));
 
 /** How long one request may take before it counts as failed (and is
  *  tried again, within RETRIES). */
@@ -382,9 +389,12 @@ export function readEdits(
       const to = where.from + edit.to;
       // At the start of a line, a space, - + * = # > or "1." makes a list,
       // heading, quote or code: syntax there, whatever the characters.
+      // Judged with the rest of the line: "l" → "1" before ". Buy" makes
+      // "1. Buy", a list item.
       const lineStart = /(?:^|\n)[ \t]*$/.test(where.text.slice(0, edit.from));
+      const rest = where.text.slice(edit.to).split(/[\r\n]/)[0];
       const startSyntax = (t: string) =>
-        lineStart ? (LINE_START_SYNTAX.exec(t)?.[0] ?? "") : "";
+        lineStart ? (LINE_START_SYNTAX.exec(t + rest)?.[0] ?? "") : "";
       const changesSyntax =
         SYNTAX.test(changedPart(edit.original, edit.replacement)) ||
         startSyntax(edit.original) !== startSyntax(edit.replacement);
@@ -658,31 +668,11 @@ const pause = (ms: number, signal?: AbortSignal) =>
   });
 
 /**
- * One block cut in two near its middle, between sentences or lines, for a
- * reply that was cut off. Null when there is no such place.
- */
-export function halveBlock(block: ProofreadBlock): ProofreadBlock[] | null {
-  const middle = block.text.length / 2;
-  let best = -1;
-  for (const m of block.text.matchAll(/[.!?…]["”’)\]]*\s+|\n/g)) {
-    const at = m.index + m[0].length;
-    if (at >= block.text.length) continue;
-    if (best < 0 || Math.abs(at - middle) < Math.abs(best - middle)) best = at;
-  }
-  if (best <= 0) return null;
-  const head = block.text.slice(0, best).trimEnd();
-  const tail = block.text.slice(best);
-  return [
-    { from: block.from, to: block.from + head.length, text: head },
-    { from: block.from + best, to: block.to, text: tail },
-  ];
-}
-
-/**
  * Proofreads `range` of `markdown` (all of it by default): the blocks in
  * it, in pieces, at most PIECES_AT_ONCE requests at a time. A request
- * that fails for a passing reason is tried again up to RETRIES times; one
- * whose reply was cut off is sent again in two halves. A part that still
+ * that fails for a passing reason is tried again up to RETRIES times. A
+ * piece of several blocks whose reply was cut off is sent again once, in
+ * two halves split between blocks; a block is never cut. A part that still
  * fails is listed in `failures`, and the rest stand. Aborting `signal`
  * stops every request and rejects with an AiError of kind "aborted".
  */
@@ -746,20 +736,14 @@ export async function proofread(
       } catch (e) {
         if (signal?.aborted) return;
         const error = e instanceof AiError ? e : new AiError("other");
-        // Cut off: asked again once, in two halves. A half cut off too
-        // fails.
-        if (error.kind === "cut-off" && whole) {
-          const halves =
-            piece.length > 1
-              ? [
-                  piece.slice(0, Math.ceil(piece.length / 2)),
-                  piece.slice(Math.ceil(piece.length / 2)),
-                ]
-              : halveBlock(piece[0])?.map((b) => [b]);
-          if (halves) {
-            for (const half of halves) await ask(half, false);
-            return;
-          }
+        // Cut off: a piece of several blocks is asked again once, in two
+        // halves between blocks. A single block, or a half cut off too,
+        // fails: a block is never cut.
+        if (error.kind === "cut-off" && whole && piece.length > 1) {
+          const half = Math.ceil(piece.length / 2);
+          await ask(piece.slice(0, half), false);
+          await ask(piece.slice(half), false);
+          return;
         }
         if (error.retryable && attempt < RETRIES) {
           const seconds = Math.min(

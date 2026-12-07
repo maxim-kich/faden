@@ -1097,7 +1097,7 @@ test("a passing failure is tried again, waiting as asked, up to a limit", async 
   assert.equal(calls, 1);
 });
 
-test("a reply cut off at its limit is asked again in halves", async () => {
+test("a reply cut off at its limit is asked again in halves, between blocks only", async () => {
   const typos = {
     teh: "the",
     tihs: "this",
@@ -1130,21 +1130,13 @@ test("a reply cut off at its limit is asked again in halves", async () => {
   assert.deepEqual(result.failures, []);
   assert.equal(result.edits.length, 5);
   assert.deepEqual(sizes, [5, 3, 2]);
-  // One long block is cut between sentences.
+  // A single block is never cut: cut off, it fails.
   const long =
     "First sentence has teh typo. Second has tihs one. Third has wrod in it.";
-  const halves = P.halveBlock({ from: 10, to: 10 + long.length, text: long });
-  assert.equal(halves.length, 2);
-  for (const h of halves)
-    assert.equal(long.slice(h.from - 10, h.to - 10), h.text);
   const single = await P.proofread(provider, long);
-  assert.deepEqual(single.failures, []);
-  assert.equal(single.edits.length, 3);
-  // Nowhere to cut: it fails with the reason.
-  const word = "x".repeat(80);
-  const none = await P.proofread(provider, word);
-  assert.equal(none.failures[0].error.kind, "cut-off");
-  assert.equal(P.halveBlock({ from: 0, to: 80, text: word }), null);
+  assert.equal(single.failures[0].error.kind, "cut-off");
+  assert.equal(single.edits.length, 0);
+  assert.equal(P.halveBlock, undefined);
 });
 
 // --- Rules added after review ---
@@ -1222,14 +1214,22 @@ test("a cut-off reply is split once, and requests have a hard limit", async () =
     calls++;
     throw new AiError("cut-off");
   });
-  // One block of 80 sentences: asked once, then in two halves, then given up.
+  // One block of 80 sentences: asked once, never cut, given up.
   const block = Array.from(
     { length: 80 },
     (_, i) => `Sentence ${i} is here.`,
   ).join(" ");
   const one = await P.proofread(provider, block);
+  assert.equal(calls, 1);
+  assert.equal(one.failures.length, 1);
+  // Several blocks: split once between blocks, then given up.
+  calls = 0;
+  const three = await P.proofread(
+    provider,
+    "One teh.\n\nTwo teh.\n\nThree teh.",
+  );
   assert.equal(calls, 3);
-  assert.equal(one.failures.length, 2);
+  assert.equal(three.failures.length, 2);
   assert.ok(one.failures.every((f) => f.error.kind === "cut-off"));
   assert.equal(one.answered, 0);
   // A long page: never more than every piece split once.
@@ -1395,4 +1395,44 @@ test("a suggestion is dropped when the text around it could have moved it out of
   // one the suggestion was for.
   proofreads.edited("doc", "Teh dog.");
   assert.deepEqual(proofreads.suggestions("doc"), []);
+});
+
+test("a line-start edit is judged with the rest of its line", () => {
+  for (const [md, original, replacement, kind] of [
+    ["Steps to take\nl. Buy milk", "l", "1", "spelling"],
+    ["Steps to take\nO) Buy milk", "O", "1", "spelling"],
+    ["Shopping list\nx- milk", "x-", "-", "typo"],
+  ]) {
+    const blocks = P.proofreadBlocks(md);
+    const kept = P.readEdits(
+      {
+        edits: [
+          edit(1, original, replacement, { kind, context: md.split("\n")[1] }),
+        ],
+      },
+      md,
+      blocks,
+      [],
+    );
+    assert.deepEqual(kept, [], `${original} → ${replacement}`);
+  }
+  // Mended as formatting, it is kept and marked as syntax.
+  const md = "Steps to take\nl. Buy milk";
+  const [mended] = P.readEdits(
+    { edits: [edit(1, "l", "1", { kind: "formatting", context: "l. Buy" })] },
+    md,
+    P.proofreadBlocks(md),
+    [],
+  );
+  assert.equal(mended.syntax, true);
+});
+
+test("a quote holding indented code is not sent", () => {
+  const md = "> quote\n>\n>     code in qoute\n\nAfter teh quote.";
+  const texts = P.proofreadBlocks(md).map((b) => b.text);
+  assert.deepEqual(texts, ["After teh quote."]);
+  assert.deepEqual(
+    P.proofreadBlocks("> A plain quote with teh typo.").map((b) => b.text),
+    ["> A plain quote with teh typo."],
+  );
 });
