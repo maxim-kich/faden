@@ -2184,6 +2184,7 @@ test("the page reaches a model server on this computer, as Settings → AI's oth
     const allow = {
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     };
     if (request.method === "OPTIONS") {
       response.writeHead(204, allow).end();
@@ -2201,20 +2202,36 @@ test("the page reaches a model server on this computer, as Settings → AI's oth
     const page = await app.firstWindow();
     await expect(page.locator(".tiptap")).toBeVisible();
     for (const host of ["127.0.0.1", "localhost"]) {
+      // As a proofread asks: a POST with JSON and a key, which the browser
+      // first asks the server about (a preflight).
       const answer = await page.evaluate(
         (url) =>
-          fetch(url, { cache: "no-store", redirect: "error" }).then(
+          fetch(url, {
+            method: "POST",
+            cache: "no-store",
+            redirect: "error",
+            headers: {
+              Authorization: "Bearer local-key",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ model: "here-small", messages: [] }),
+          }).then(
             (r) => r.json(),
             (e) => `failed: ${e}`,
           ),
-        `http://${host}:${port}/v1/models`,
+        `http://${host}:${port}/v1/chat/completions`,
       );
       expect(answer, host).toEqual({
         object: "list",
         data: [{ id: "here-small" }],
       });
     }
-    expect(asked.filter((r) => r.startsWith("GET"))).toHaveLength(2);
+    expect(asked).toEqual([
+      "OPTIONS /v1/chat/completions",
+      "POST /v1/chat/completions",
+      "OPTIONS /v1/chat/completions",
+      "POST /v1/chat/completions",
+    ]);
   } finally {
     await closeApp(app);
     await new Promise((done) => server.close(done));

@@ -151,6 +151,9 @@ export function AiSettingsSection() {
     const controller = new AbortController();
     connecting.current[which] = controller;
     const setup = setupOf(which);
+    // A key Connect itself just saved is this setup, not a change that
+    // ends the check.
+    before.current = { ...before.current, [which]: setup };
     show(which, { state: "checking" });
     let result: Connect;
     try {

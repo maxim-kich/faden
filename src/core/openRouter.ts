@@ -43,7 +43,8 @@ export function openRouter({
   model,
 }: {
   http: AiHttp;
-  /** Read at each request, so a changed key counts at once. */
+  /** Read at each request. Platform code gives the key as it was when the
+   *  provider was made (src/platform/ai.ts). */
   key: () => string | null;
   model: () => string;
 }): AiProvider {

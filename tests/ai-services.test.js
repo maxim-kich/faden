@@ -525,6 +525,12 @@ test("OpenRouter's list is asked without the key, and holds only models that ans
     "https://openrouter.ai/api/v1/models?supported_parameters=structured_outputs",
   );
   assert.deepEqual(sent[0].headers, {}, "no key");
+  assert.equal(sent[0].redirect, "error");
+  // Its other requests refuse redirects too.
+  await ai.checkKey().catch(() => {});
+  await ai.complete({ messages: [] }).catch(() => {});
+  assert.equal(sent.length, 3);
+  assert.ok(sent.every((r) => r.redirect === "error"));
   const down = openRouter({
     http: fakeHttp(() => ({ fail: true })).http,
     key: () => null,
@@ -773,17 +779,21 @@ test("a reply in another shape, or cut off, is never read as one that found noth
 });
 
 test("a proofread never sends more requests than the engine's cap, however the service refuses", async () => {
-  // Every piece refused in every way: each step down is one of the
-  // engine's tries, so the requests that carry the text stay within its
-  // cap.
+  // Each request refused as it was put until no form is left, and then
+  // a passing failure (503), which the engine tries again: each step down
+  // is one of the engine's tries, so the requests that carry the text stay
+  // within its cap. (Stepping down inside one call made several requests
+  // for each of the engine's, about four times its cap.)
   const markdown = Array.from(
     { length: 40 },
     (_, i) => `Paragraph ${i} ${"word ".repeat(120)}`,
   ).join("\n\n");
   const pieces = P.proofreadPieces(P.proofreadBlocks(markdown)).length;
   assert.ok(pieces > 1, "several pieces");
-  const { ai, sent } = other(() =>
-    refuse("max_tokens and response_format are not supported"),
+  const { ai, sent } = other((url, init) =>
+    JSON.parse(init.body).response_format
+      ? refuse("response_format is not supported")
+      : { status: 503, body: { error: { message: "Overloaded" } } },
   );
   const result = await P.proofread(ai, markdown, { wait: async () => {} });
   assert.equal(result.answered, 0);
@@ -791,7 +801,8 @@ test("a proofread never sends more requests than the engine's cap, however the s
   assert.ok(sent.every((r) => r.url.endsWith("/chat/completions")));
 });
 
-test("stopped while stepping down, nothing more is sent", async () => {
+// A guard, not a change: it held before steps down became the engine's tries.
+test("a proofread stopped after a refusal sends nothing more", async () => {
   const controller = new AbortController();
   const { ai, sent } = other(() => {
     controller.abort();

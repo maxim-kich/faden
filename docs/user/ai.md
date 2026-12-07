@@ -52,7 +52,9 @@ closes. These tries count toward the same limit on requests as any other
 retry. Every answer is checked the same way, however it came, and an answer
 in another form counts as unreadable, never as "no slips found". Some
 models can't follow the form at all; the proofread then says the reply
-couldn't be read, and another model is the way out.
+couldn't be read, and another model is the way out. The first proofread
+with a new service or model may fail in part while Faden finds what the
+service accepts; **Try again** then works.
 
 Many services don't accept requests from a web page. Then **Connect** says
 that it couldn't reach the service and that it may not accept requests

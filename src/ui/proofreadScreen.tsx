@@ -666,7 +666,6 @@ export const receiver = () => aiInUse().name;
 export const local = () => aiInUse().local;
 
 /** Whether a proofread runs in the document (the file panel). */
-
 export const running = (docId: string) => proofreads.running(docId);
 /** Whether a proofread ended in the document while it wasn't open, or
  *  its suggestions wait there while it isn't. */
