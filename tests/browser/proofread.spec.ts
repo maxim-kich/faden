@@ -22,6 +22,7 @@ const SLIPS: Record<string, string> = {
 
 /** Formatting slips the model finds as they are written, and fixes. */
 const FORMATTING: Record<string, string> = {
+  "\\**watering plan*": "**watering plan**",
   "**watering plan*": "**watering plan**",
   "plan*s": "plans",
 };
@@ -147,7 +148,10 @@ async function fakeModel(page: Page): Promise<Model> {
         })),
       ...Object.entries(FORMATTING)
         .filter(
-          ([wrong]) => text.includes(wrong) && !text.includes(`${wrong}*`),
+          ([wrong]) =>
+            text.includes(wrong) &&
+            !text.includes(`${wrong}*`) &&
+            !text.includes(`\\${wrong}`),
         )
         .map(([wrong, right]) => ({
           block: i + 1,
@@ -1164,6 +1168,28 @@ test("a formatting suggestion is accepted in the visual editor", async ({
   await expect(editor(page)).toHaveText("Please bold me now.");
 });
 
+test("a fix for a bold that isn't closed is made in the visual editor", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  // The editor shows the first `*` as a character and writes it escaped,
+  // as `\**watering plan*`: that is what the model is sent and fixes, in
+  // two places.
+  await writeMarkdown(page, "Check the **watering plan* today.\n");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("1 of 2 suggestions");
+  await expect(card(page)).toContainText("The bold isn’t closed.");
+  await expect(card(page)).not.toContainText("can’t be made");
+  // The escape that goes isn't a character in the text, so it isn't drawn.
+  await expect(card(page)).toContainText(
+    "Not shown in the text; Accept still makes it.",
+  );
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(editor(page).locator("strong")).toHaveText("watering plan");
+  await expect(editor(page)).toHaveText("Check the watering plan today.");
+});
+
 test("the diff and accepting work in a file written in its own Markdown style", async ({
   page,
 }) => {
@@ -1203,6 +1229,17 @@ test("the diff and accepting work in a file written in its own Markdown style", 
 /** Puts a comment on `words` in the visual editor, once the editor has
  *  taken the selection (a slow browser may not have it at once). */
 async function addComment(page: Page, words: string, note: string) {
+  const field = await newComment(page, words);
+  await field.fill(note);
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toHaveCount(0);
+  // Its card, still open after sending, is closed.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".comment-margin > .comment-card")).toHaveCount(0);
+}
+
+/** Opens a new comment on `words` by its shortcut; gives its field. */
+async function newComment(page: Page, words: string) {
   await select(page, words);
   await expect
     .poll(() =>
@@ -1217,10 +1254,7 @@ async function addComment(page: Page, words: string, note: string) {
     )
     .toBe(true);
   await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-  const field = page.getByRole("textbox", { name: "Comment", exact: true });
-  await field.fill(note);
-  await field.press("ControlOrMeta+Enter");
-  await expect(field).toHaveCount(0);
+  return page.getByRole("textbox", { name: "Comment", exact: true });
 }
 
 /** Two animation frames: what the page places on scroll is placed. */
@@ -1286,12 +1320,7 @@ test.describe("with comments", () => {
     await editor(page).fill("Please bold me now. It is a good day.");
     // A formatting fix in a passage with a comment isn't made in the
     // visual editor, which would pull the comment out of the text.
-    await select(page, "good day");
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill("Nice.");
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
+    await addComment(page, "good day", "Nice.");
     await pageButton(page).click();
     // The fix comes as two suggestions: "bold" → "**bold", "me" → "me**".
     await expect(card(page)).toContainText("1 of 2 suggestions");
@@ -1314,12 +1343,7 @@ test.describe("with comments", () => {
     await start(page);
     await editor(page).fill("I saw teh letter.");
     // A comment over part of the word: its marks differ inside the word.
-    await select(page, "eh");
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill("Hm.");
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
+    await addComment(page, "eh", "Hm.");
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 1 suggestions");
     await expect(card(page)).toContainText(
@@ -1334,12 +1358,7 @@ test.describe("with comments", () => {
     await fakeModel(page);
     await start(page);
     await editor(page).fill("Please bold me now. It is a good day.");
-    await select(page, "good day");
-    await page.keyboard.press("ControlOrMeta+Alt+KeyM");
-    const field = page.getByRole("textbox", { name: "Comment", exact: true });
-    await field.fill("Nice.");
-    await field.press("ControlOrMeta+Enter");
-    await expect(field).toHaveCount(0);
+    await addComment(page, "good day", "Nice.");
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 2 suggestions");
     await expect(card(page)).toContainText(
@@ -2101,139 +2120,95 @@ test("the shortcut does nothing from a dialog's field", async ({ page }) => {
   expect(model.asked).toEqual([]);
 });
 
-test.describe("with comments beside it", () => {
+test.describe("with a comment open beside it", () => {
   test.use({ flags: "comments" });
 
-  const comment = addComment;
   const lines = (n: number) =>
     Array.from(
       { length: n },
       (_, i) => `Line ${i + 1} has teh slip in it.`,
     ).join("\n\n");
-  /** The review card is there to use, and no comment card lies under it. */
-  async function shared(page: Page, overlapAllowed = false) {
-    await expect(
-      card(page).getByRole("button", { name: "Accept all" }),
-    ).toBeInViewport();
-    if (overlapAllowed) return;
+  const tab = (page: Page) =>
+    page.getByRole("button", { name: /^Show the \d+ suggestions$/ });
+  const opened = (page: Page) =>
+    page.locator(".comment-margin > .comment-card:not(.leaving)");
+  /** The review is folded to its tab, and the tab is clear of the open
+   *  comment card. */
+  async function folded(page: Page) {
+    await expect(card(page)).toHaveCount(0);
+    await expect(tab(page)).toBeInViewport();
     await expect
       .poll(async () => {
-        const a = (await card(page).boundingBox())!;
-        for (const c of await page
-          .locator(".comment-margin > .comment-card")
-          .all()) {
-          const b = await c.boundingBox();
-          if (b && a.y < b.y + b.height - 1 && b.y < a.y + a.height - 1)
-            return false;
-        }
-        return true;
+        const a = (await tab(page).boundingBox())!;
+        const b = (await opened(page).boundingBox())!;
+        return a.y >= b.y + b.height || b.y >= a.y + a.height;
       })
       .toBe(true);
   }
 
-  test("the review card keeps clear of a comment at the end of the page as it scrolls by", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 700 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(
+  for (const height of [900, 420])
+    test(`a comment opened by shortcut or by click folds the review to its tab, which comes back open when the comment closes (${height}px)`, async ({
       page,
-      `${lines(30)}\n\nA quiet last line to remark on.\n`,
-    );
-    await comment(page, "quiet last line", "Note.");
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 30 suggestions");
-    const scroller = page.locator(".document-scroll");
-    for (const to of [0, 1000, 1400, 1800, 99999]) {
-      await scroller.evaluate((el, to) => el.scrollTo(0, to), to);
-      await shared(page);
-    }
-  });
+    }) => {
+      await page.setViewportSize({ width: 1400, height });
+      await fakeModel(page);
+      await start(page);
+      await writeMarkdown(page, `${lines(12)}\n`);
+      await pageButton(page).click();
+      await expect(card(page)).toContainText("1 of 12 suggestions");
+      // A new comment, by its shortcut.
+      const field = await newComment(page, "Line 1 has");
+      await expect(field).toBeFocused();
+      await folded(page);
+      await field.fill("Noted.");
+      await field.press("ControlOrMeta+Enter");
+      await expect(field).toHaveCount(0);
+      // Sent, the comment's card stays open until the writer goes on in
+      // another paragraph.
+      await folded(page);
+      await editor(page).locator("p", { hasText: "Line 2 has" }).click();
+      await expect(opened(page)).toHaveCount(0);
+      await expect(card(page)).toContainText("of 12 suggestions");
+      // An existing one, by a click on its passage.
+      await page.locator(".tiptap .comment-anchor").click();
+      await expect(opened(page)).toHaveCount(1);
+      await folded(page);
+      await page.keyboard.press("Escape");
+      await expect(opened(page)).toHaveCount(0);
+      await expect(card(page)).toContainText("of 12 suggestions");
+    });
 
-  test("with a comment on the first paragraph, at the top of the page, the review card is there and clear of it", async ({
+  test("a review the writer hid stays hidden past a comment; reopened from its tab, it shows over the comment", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1400, height: 700 });
     await fakeModel(page);
     await start(page);
-    await writeMarkdown(page, `${lines(12)}\n`);
-    await comment(page, "Line 1 has", "First.");
+    await writeMarkdown(page, `${lines(6)}\n`);
     await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 12 suggestions");
-    await shared(page);
-  });
-
-  test("with two comments close together, the review card is there and clear of both", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 700 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(page, `${lines(12)}\n`);
-    await comment(page, "Line 1 has", "First.");
-    await comment(page, "Line 2 has", "Second.");
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 12 suggestions");
-    await shared(page);
-  });
-
-  test("while the page scrolls in small steps beside comments, the card stays the same, in view and clear of them", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 700 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(page, `${lines(14)}\n`);
-    await comment(page, "Line 1 has", "First.");
-    await comment(page, "Line 7 has", "Seventh.");
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 14 suggestions");
-    await shared(page);
-    const scroller = page.locator(".document-scroll");
-    const accept = card(page).getByRole("button", { name: "Accept all" });
-    let before: { y: number; height: number } | null = null;
-    for (let step = 0; step < 6; step++) {
-      await scroller.evaluate((el) => el.scrollBy(0, 3));
-      await settled(page);
-      // Not polled: after every step, as it is.
-      const box = (await card(page).boundingBox())!;
-      const view = (await scroller.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual(view.y + view.height + 1);
-      await expect(accept).toBeInViewport();
-      for (const c of await page
-        .locator(".comment-margin > .comment-card")
-        .all()) {
-        const b = (await c.boundingBox())!;
-        expect(
-          box.y >= b.y + b.height - 1 || b.y >= box.y + box.height - 1,
-        ).toBe(true);
-      }
-      // Shortened to the room beside the comments, it follows the step;
-      // it never jumps between short and full height.
-      if (before) expect(Math.abs(box.height - before.height)).toBeLessThan(5);
-      before = box;
-    }
-  });
-
-  test("beside a comment taller than the view, the review card stays in view to use", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 520 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(page, `${lines(12)}\n`);
-    await comment(
-      page,
-      "Line 1 has",
-      Array.from({ length: 40 }, () => "A long thought about this line.").join(
-        " ",
-      ),
-    );
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 12 suggestions");
-    // No clear place in view: it lies over the comment rather than leave.
-    await shared(page, true);
+    await expect(card(page)).toContainText("1 of 6 suggestions");
+    await card(page).getByRole("button", { name: "Hide for now" }).click();
+    await expect(tab(page)).toBeVisible();
+    await addComment(page, "Line 1 has", "Noted.");
+    await page.locator(".tiptap .comment-anchor").click();
+    await expect(opened(page)).toHaveCount(1);
+    await folded(page);
+    await page.keyboard.press("Escape");
+    await expect(opened(page)).toHaveCount(0);
+    await expect(tab(page)).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+    // Opened again while a comment is open: the review shows, over it.
+    await tab(page).click();
+    await expect(card(page)).toContainText("1 of 6 suggestions");
+    await page.locator(".tiptap .comment-anchor").click();
+    await expect(opened(page)).toHaveCount(1);
+    await folded(page);
+    await tab(page).click();
+    await expect(card(page)).toContainText("1 of 6 suggestions");
+    await expect(opened(page)).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(opened(page)).toHaveCount(0);
+    await expect(card(page)).toContainText("1 of 6 suggestions");
   });
 });
 
@@ -2466,6 +2441,8 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
+    // Opened, it folds the review to its tab while the writer deletes it.
+    await page.locator(".tiptap .comment-anchor").click();
     const note = page.getByRole("article", { name: "Comment: Noted." });
     await note
       .getByRole("button", { name: "More actions", exact: true })
@@ -2477,6 +2454,9 @@ test.describe("with suggestions the visual editor can't make", () => {
     await editor(page).locator("p", { hasText: "A last line." }).click();
     await page.keyboard.press("End");
     await page.keyboard.type(" More.");
+    await expect(card(page)).not.toContainText(
+      "None of these can be made in this view.",
+    );
     await expect(card(page)).not.toContainText("can’t be made");
     await expect.poll(() => drawn(page, ".tiptap")).toHaveLength(2);
   });

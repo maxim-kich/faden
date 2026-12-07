@@ -100,6 +100,9 @@ export stay as you wrote them until you accept.
 - **Hide for now** (–) folds the card to a small tab that says how many
   suggestions wait; the marks stay in the text. Click the tab to open the
   card again. Reloading Faden drops the suggestions, as before.
+- **Beside a comment**: while a comment is open next to your text, the
+  card folds to its tab, and comes back as you left it once the comment
+  closes. Click the tab to open the card over the comment.
 - **When the visual editor can't make some**: where Faden can't be sure
   of a suggestion's place in the visual editor (a stray `*` makes the
   paragraph read differently, say), it isn't drawn in the text and its

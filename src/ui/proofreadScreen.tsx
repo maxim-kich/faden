@@ -47,6 +47,7 @@ import {
 import type { ProofreadHost, ProofreadView } from "./proofreadHub";
 import {
   ReviewCard,
+  commentCardOpen,
   ReviewMarks,
   reviewChanged,
   startReview,
@@ -899,8 +900,6 @@ function placeOf(
 /** Room the items take to the right of the text: the line and the column
  *  of the selection buttons, the item, and a little space after it. */
 const ITEM_ROOM = 272;
-/** The least height a review card is made, to fit beside comment cards. */
-const MIN_CARD = 180;
 /** While the writer types, places are read again at most this often. */
 const MEASURE_MS = 150;
 
@@ -1078,31 +1077,16 @@ export function ProofreadLayer({
         const end = scroller.getBoundingClientRect().bottom;
         return (bar && bar.height && bar.top < end ? bar.top : end) - origin;
       };
-      // Comment cards in the same column, looked up only for a review card.
-      let comments:
-        { top: number; bottom: number; focused: boolean }[] | undefined;
-      const commentCards = () =>
-        [
-          ...(el.parentElement?.querySelectorAll(
-            ".comment-margin > .comment-card",
-          ) ?? []),
-        ].map((c) => {
-          const r = c.getBoundingClientRect();
-          return {
-            top: r.top - origin,
-            bottom: r.bottom - origin,
-            focused: c.contains(document.activeElement),
-          };
-        });
+      // The open comment card in the same column, if any.
+      const comment = el.parentElement
+        ?.querySelector(".comment-margin > .comment-card:not(.leaving)")
+        ?.getBoundingClientRect();
       const sorted = entries
         .map((e) => ({ e, p: places.at[e.key] }))
         .sort((a, b) => (a.p?.top ?? 0) - (b.p?.top ?? 0));
       for (const { e, p } of sorted) {
         const item = items.current.get(e.key);
         if (!item) continue;
-        // Its full height: a cut made to fit beside comments last time is
-        // undone first.
-        if (item.style.maxHeight) item.style.maxHeight = "";
         const height = item.offsetHeight;
         const top = p ? p.top : 0;
         const bottom = p ? p.bottom : 0;
@@ -1126,75 +1110,48 @@ export function ProofreadLayer({
                 )
               : bottom + 6;
         let at = Math.max(wanted, below + 8);
-        // A pinned review card shares the margin with comment cards. It
-        // must always be there to use, so it never leaves the view and
-        // never goes above its own text: where comment cards are at its
-        // place, it takes the nearest clear place in view, above or below
-        // them, made shorter (its list scrolls) if that is what fits; with
-        // no clear place in view at all, it keeps its own and lies over
-        // them.
-        if (places.wide && item.classList.contains("review")) {
-          const cards = (comments ??= commentCards());
-          const clear = (y: number, h: number) =>
-            cards.every((c) => c.bottom <= y || c.top >= y + h);
-          if (!clear(at, height)) {
-            const floor = Math.max(top, viewTop);
-            const end = scroller.getBoundingClientRect().bottom - origin - 8;
-            const choices = cards
-              .flatMap((c) => [c.top - height - 8, c.bottom + 8])
-              .filter(
-                (y) => y >= floor && y + height <= end && clear(y, height),
-              )
-              .sort((p, q) => Math.abs(p - at) - Math.abs(q - at));
-            if (choices.length) at = choices[0];
-            else {
-              // Shorter, in the largest free stretch of the view: from its
-              // top, or below a comment.
-              const room = (y: number) =>
-                Math.min(
-                  end,
-                  ...cards.filter((c) => c.top >= y).map((c) => c.top - 8),
-                ) - y;
-              const below = [floor, ...cards.map((c) => c.bottom + 8)]
-                .filter(
-                  (y) =>
-                    y >= floor && room(y) >= MIN_CARD && clear(y, MIN_CARD),
-                )
-                .sort((p, q) => room(q) - room(p))[0];
-              if (below !== undefined) {
-                at = below;
-                item.style.maxHeight = `${room(below)}px`;
-              } else {
-                // No room anywhere in view: as short as it gets, over the
-                // comments, but never over one the writer is typing in;
-                // below that one, until it is left.
-                item.style.maxHeight = `${MIN_CARD}px`;
-                const typing = cards.find((c) => c.focused);
-                if (typing && typing.top < at + MIN_CARD && typing.bottom > at)
-                  at = typing.bottom + 8;
-              }
-            }
-          }
-        }
+        // A review folded to its tab keeps out from under the open
+        // comment card: just above it, or below it when there is no room
+        // above in view.
+        if (
+          places.wide &&
+          comment &&
+          item.classList.contains("folded") &&
+          at < comment.bottom - origin &&
+          at + height > comment.top - origin
+        )
+          at =
+            comment.top - origin - height - 8 >= viewTop
+              ? comment.top - origin - height - 8
+              : comment.bottom - origin + 8;
         item.style.top = `${at}px`;
-        below =
-          at + Math.min(height, parseFloat(item.style.maxHeight) || height);
+        below = at + height;
       }
     };
     position();
-    // Comment cards that move (opened, answered, resolved) move the review
-    // card's clear place with them.
-    const margin = el.parentElement?.querySelector(".comment-margin");
-    const moved = margin && new MutationObserver(() => position());
+    // A comment card opened or closed folds the review or brings it back;
+    // one that moves takes the tab with it.
+    const article = el.parentElement!;
+    let margin: Element | null = null;
+    const comments = () => {
+      const now = article.querySelector(".comment-margin");
+      if (now && now !== margin)
+        moved.observe(now, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ["style", "class"],
+        });
+      margin = now;
+      commentCardOpen(!!now?.querySelector(".comment-card:not(.leaving)"));
+      position();
+    };
+    const moved = new MutationObserver(comments);
+    moved.observe(article, { childList: true });
+    comments();
     // A window made taller or shorter moves the view's bottom.
     const resized = new ResizeObserver(() => position());
     resized.observe(scroller);
-    moved?.observe(margin!, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["style", "class"],
-    });
     // While the page scrolls the items keep their place on screen at once,
     // not gliding after it, so a button under the pointer stays there.
     let still = 0;
@@ -1207,7 +1164,7 @@ export function ProofreadLayer({
     scroller.addEventListener("scroll", scrolled, { passive: true });
     return () => {
       clearTimeout(still);
-      moved?.disconnect();
+      moved.disconnect();
       resized.disconnect();
       scroller.removeEventListener("scroll", scrolled);
     };
