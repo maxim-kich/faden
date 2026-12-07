@@ -485,7 +485,14 @@ test("in a text that doesn't line up, paragraphs whose words read alike take the
     at(md, "Карова", "Корова"),
     at(md, "сабака", "собака", 1),
   ];
-  assert.deepEqual(placeableInEditor(editor, md, changes), [true, true, true]);
+  // The editor holds a paragraph this Markdown lacks, so the paragraphs
+  // around it can't be paired by count: their fixes are left out. The
+  // "1984." one is still found by its exact marker form.
+  assert.deepEqual(placeableInEditor(editor, md, changes), [
+    false,
+    true,
+    false,
+  ]);
   const map = editorMap(editor, md);
   assert.equal(
     editor.state.doc.resolve(map.pos(changes[1].from, 1)).index(0),
@@ -1210,4 +1217,165 @@ test("a fix that can't be made in the visual editor says why, with where the two
   // Formatting: its own rule.
   const bold = whyNotPlaced(editor, odd, at(odd, "Hause", "**Hause**"));
   assert.match(bold.rule, /formatting/);
+
+  // In a footnote definition, which the Markdown reader doesn't read as
+  // text: said so, and not drawn at the next paragraph's start.
+  const { editorMap } = await setup(t);
+  const file = "Erst hier.\n\n[^1]: Ein Fusnote steht.\n\nDanach kommt mehr.\n";
+  const notes = open(file);
+  const fix = at(file, "Fusnote", "Fußnote");
+  assert.match(
+    whyNotPlaced(notes, file, fix).rule,
+    /aren’t read as text|aren't read as text/,
+  );
+  assert.equal(editorMap(notes, file).pos(fix.from, 1), null);
+});
+
+test("in documents opened from a file, a fix lands exactly where it belongs or isn't made", async (t) => {
+  const { open, plainPlaces, placeableInEditor, applyWithUndo, editorMap } =
+    await setup(t);
+  // Paragraphs as a file from elsewhere has them, where the app's Markdown
+  // reader and the editor each see something the other doesn't.
+  const shapes = {
+    X: "Ich habe das Hause gesehen.",
+    F: "Ich habe[^1] das Hause gesehen.",
+    D: "[^1]: Ich habe das Hause gesehen.",
+    T: "Ich <Name> habe das Hause gesehen.",
+    S: "Die Lehrer*innen haben das Hause gesehen.",
+    U: "Ich habe https://e.com das Hause gesehen.",
+    W: "Ich habe [[Ziel|Wort]] das Hause gesehen.",
+    R: "Ich habe [x][ref] das Hause gesehen.",
+    N: "Ich habe&nbsp;das Hause gesehen.",
+    B: "Ich habe<br>das Hause gesehen.",
+    K: "Ich habe ~x~ das Hause gesehen.",
+    E: "Wir haben das Hause verkauft.",
+  };
+  const names = Object.keys(shapes);
+  const sweep = process.env.PROOFREAD_SWEEP;
+  const docs = [];
+  for (const a of names)
+    for (const b of names) {
+      docs.push(a + b);
+      for (const c of names) docs.push(a + b + c);
+    }
+  // In the suite, every second-paragraph document and a sample of the
+  // longer ones; by hand (PROOFREAD_SWEEP=wide) all of them.
+  const tried = docs.filter(
+    (name, i) => sweep === "wide" || name.length === 2 || i % 20 === 0,
+  );
+  const editor = open("a");
+  const { EditorState } = await import("@tiptap/pm/state");
+  const load = (md) =>
+    editor.view.updateState(
+      EditorState.create({
+        doc: editor.schema.nodeFromJSON(editor.markdown.parse(md)),
+        plugins: editor.state.plugins,
+      }),
+    );
+  // Each top-level node's text.
+  const nodes = () => {
+    const all = [];
+    editor.state.doc.forEach((node) => all.push(node.textContent));
+    return all;
+  };
+  let cases = 0;
+  let made = 0;
+  const wrong = [];
+  for (const name of tried) {
+    const md = [...name].map((n) => shapes[n]).join("\n\n") + "\n";
+    load(md);
+    const before = nodes();
+    // Only documents whose paragraphs are one node each in the editor.
+    if (before.length !== name.length) continue;
+    const fixes = [];
+    // The k-th "Hause" of the file is in paragraph p, its n-th there.
+    const starts = [];
+    let at = 0;
+    for (const n of name) {
+      starts.push(at);
+      at += shapes[n].length + 2;
+    }
+    for (let i = md.indexOf("Hause"); i >= 0; i = md.indexOf("Hause", i + 1)) {
+      const p = starts.filter((s) => s <= i).length - 1;
+      fixes.push({ from: i, to: i + 5, insert: "Haus", p });
+    }
+    const intended = (f) =>
+      before.map((text, p) =>
+        p === f.p ? text.replace("Hause", "Haus") : text,
+      );
+    const map = editorMap(editor, md);
+    const places = plainPlaces(editor, md, fixes);
+    const alone = fixes.map((f) => placeableInEditor(editor, md, [f])[0]);
+    fixes.forEach((f, k) => {
+      cases++;
+      // Drawn, if at all, in its own paragraph.
+      for (const pos of [places[k]?.from, map.pos(f.from, 1)])
+        if (pos != null && editor.state.doc.resolve(pos).index(0) !== f.p)
+          wrong.push(
+            `${name}: ${k} drawn in paragraph ${editor.state.doc.resolve(pos).index(0)}, belongs in ${f.p}`,
+          );
+      if (!alone[k]) return;
+      made++;
+      assert.ok(applyWithUndo(editor, md, [f]));
+      if (JSON.stringify(nodes()) !== JSON.stringify(intended(f)))
+        wrong.push(`${name}: ${k} made ${nodes().join("|")}`);
+      load(md);
+    });
+    // In pairs, each placed as alone.
+    for (let a = 0; a < fixes.length; a++)
+      for (let b = a + 1; b < fixes.length; b++) {
+        cases++;
+        const both = placeableInEditor(editor, md, [fixes[a], fixes[b]]);
+        if (!both || both[0] !== alone[a] || both[1] !== alone[b])
+          wrong.push(
+            `${name}: ${a},${b} placed ${both}, alone ${alone[a]},${alone[b]}`,
+          );
+      }
+  }
+  t.diagnostic(
+    `${tried.length} documents, ${cases} cases, ${made} made, ${wrong.length} wrong`,
+  );
+  assert.deepEqual(wrong.slice(0, 20), []);
+});
+
+test("a fix in a file never lands in a footnote or a twin the Markdown reader can't see the same way", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  for (const [file, word, fixed, which] of [
+    [
+      "Sie sagte[^1] das gestern.\n\nAnderes hier.\n\n[^1]: Sie sagte das gestern.\n",
+      "gestern",
+      "heute",
+      0,
+    ],
+    [
+      "Die Lehrer*innen kommen morgen.\n\nWeiter.\n\n[^1]: Die Lehrerinnen kommen morgen.\n",
+      "kommen",
+      "gehen",
+      0,
+    ],
+    [
+      "Er nickte* leise.\n\nEr nickte leise.\n\nEr nickte leise.\n\nEr nickte<br>leise.\n",
+      "leise",
+      "laut",
+      1,
+    ],
+  ]) {
+    const editor = open(file);
+    const before = [];
+    editor.state.doc.forEach((node) => before.push(node.textContent));
+    let from = -1;
+    for (let n = 0; n <= which; n++) from = file.indexOf(word, from + 1);
+    const fix = { from, to: from + word.length, insert: fixed };
+    if (!placeableInEditor(editor, file, [fix])[0]) continue;
+    assert.ok(applyWithUndo(editor, file, [fix]), file);
+    const after = [];
+    editor.state.doc.forEach((node) => after.push(node.textContent));
+    // Only the paragraph the fix is in changed.
+    const p = file.slice(0, from).split("\n\n").length - 1;
+    assert.deepEqual(
+      after,
+      before.map((text, i) => (i === p ? text.replace(word, fixed) : text)),
+      file,
+    );
+  }
 });
