@@ -146,8 +146,8 @@ test("a character typed with AltGr never fires a shortcut", () => {
   assert.ok(!matchesBinding(altGr("ó", "KeyO"), "mod+alt+o", false));
   assert.ok(!matchesBinding(altGr("ł", "KeyL"), "mod+alt+l", false));
   // The real shortcut still works: Ctrl+Alt+P on Windows and Linux, ⌘⌥P on
-  // a Mac (⌥P alone types π and is no shortcut), and Ctrl+Alt+з on a
-  // Russian layout, by the key's position.
+  // a Mac (⌥P alone types π and is no shortcut), and Ctrl+Alt+π on a
+  // Greek layout, by the key's position: a letter of another alphabet.
   assert.ok(matchesBinding(altGr("p", "KeyP"), "mod+alt+p", false));
   assert.ok(
     matchesBinding(
@@ -159,7 +159,7 @@ test("a character typed with AltGr never fires a shortcut", () => {
   assert.ok(
     !matchesBinding(press("π", "KeyP", { altKey: true }), "mod+alt+p", true),
   );
-  assert.ok(matchesBinding(altGr("з", "KeyP"), "mod+alt+p", false));
+  assert.ok(matchesBinding(altGr("π", "KeyP"), "mod+alt+p", false));
 });
 
 test("on a Mac every ⌥ shortcut works, even when the browser reports AltGraph", () => {

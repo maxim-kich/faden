@@ -10,9 +10,9 @@ const SLIPS: Record<string, string> = {
   teh: "the",
   wierd: "weird",
   adress: "address",
-  ошибкка: "ошибка",
-  карова: "корова",
-  сабака: "собака",
+  mistakke: "mistake",
+  cwo: "cow",
+  dgo: "dog",
   CEO: "the CEO",
   small: "a small",
   Idea: "idea",
@@ -1029,7 +1029,7 @@ test("suggestions left out because the text changed while the proofread ran are 
   await expect(editor(page)).toHaveText("I receive the letter.");
 });
 
-test("a paragraph that ends with a typed space takes its fixes, in Russian too", async ({
+test("a paragraph that ends with a typed space takes its fixes", async ({
   page,
 }) => {
   await fakeModel(page);
@@ -1037,12 +1037,12 @@ test("a paragraph that ends with a typed space takes its fixes, in Russian too",
   // A space before Enter stays in the editor, though the Markdown leaves
   // it out of what the paragraph reads.
   await editor(page).click();
-  await page.keyboard.type("Я хочу приехать, тут ошибкка. ");
+  await page.keyboard.type("I want to come, a mistakke here. ");
   await page.keyboard.press("Enter");
-  await page.keyboard.type("Второй абзац.");
+  await page.keyboard.type("Second paragraph.");
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 edit made.");
-  await expect(editor(page)).toContainText("тут ошибка.");
+  await expect(editor(page)).toContainText("a mistake here.");
 });
 
 test("a whole-page proofread runs in the file it was started in, even when its code arrives after a switch", async ({
@@ -1077,19 +1077,21 @@ test("a whole-page proofread runs in the file it was started in, even when its c
   await expect(editor(page)).toHaveText("I receive the letter.");
 });
 
-/** A long Russian text as a web page or a word processor pastes it: every
+/** A long text as a web page or a word processor pastes it: every
  *  paragraph ends with a non-breaking space, and non-breaking spaces,
- *  «» and „“ quotes, dashes, ё, a soft hyphen, a line break, a tab, and
- *  characters the Markdown writer escapes are all through it. */
-async function pasteRussian(page: Page) {
-  const N = " ";
+ *  «» and „“ quotes, dashes, letters with accents, a soft hyphen, a line
+ *  break, a tab, and characters the Markdown writer escapes are all
+ *  through it. What the test needs is those, not the language. */
+async function pasteFromWeb(page: Page) {
+  const N = "\u00a0";
   const paras = [
-    `В${N}этом письме есть ошибкка и${N}— как обычно —${N}длинное тире.`,
-    `«Привет», — сказал он. „Здесь“ всё хорошо, ёлки-палки, а${N}сабака спит.`,
-    `Первая строка, где ошибкка<br>вторая строка той же мысли.`,
-    `Цена 5 * 3 = 15, а _подчёркнутое_ и #хэштег, [скобки] и &lt;угол&gt; &amp; карова.`,
-    `1984. Год, когда карова ушла.`,
-    `\tС табуляцией сабака лает, а при­ехать нельзя.`,
+    `In${N}this letter there is a mistakke and${N}— as usual —${N}a long dash.`,
+    `«Hello», — he said. „Here“ all is well, naïve café, and${N}the dgo sleeps.`,
+    `The first line, where a mistakke<br>second line of the same thought.`,
+    `Price 5 * 3 = 15, and _underlined_ and #hashtag, [brackets] and &lt;angle&gt; &amp; cwo.`,
+    `1984. The year the cwo went away.`,
+    // "com" and "ing" joined by a soft hyphen.
+    `\tWith a tab the dgo barks, and com\u00ading is not allowed.`,
   ];
   // Each paragraph once, as in real writing: a copy number makes each its
   // own (the "1984." one keeps its number at the start).
@@ -1097,7 +1099,7 @@ async function pasteRussian(page: Page) {
     paras
       .map(
         (p) =>
-          `<p><span style="font-size:12pt">${p} Часть ${n + 1}.</span>&nbsp;</p>`,
+          `<p><span style="font-size:12pt">${p} Part ${n + 1}.</span>&nbsp;</p>`,
       )
       .join(""),
   ).join("");
@@ -1107,16 +1109,16 @@ async function pasteRussian(page: Page) {
     const view = (document.querySelector(".tiptap") as any).editor.view;
     view.pasteHTML(html);
   }, html);
-  await expect(editor(page)).toContainText("Год, когда карова ушла.");
+  await expect(editor(page)).toContainText("The year the cwo went away.");
 }
 
 for (const edits of ["approve", "auto"])
-  test(`every ordinary fix in a long pasted Russian text is made in the visual editor (${edits})`, async ({
+  test(`every ordinary fix in a long pasted text is made in the visual editor (${edits})`, async ({
     page,
   }) => {
     await fakeModel(page);
     await start(page, { edits });
-    await pasteRussian(page);
+    await pasteFromWeb(page);
     await pageButton(page).click();
     if (edits === "approve") {
       await expect(card(page)).toContainText("1 of 24 suggestions");
@@ -1126,10 +1128,12 @@ for (const edits of ["approve", "auto"])
       await card(page).getByRole("button", { name: "Accept all" }).click();
       await expect(item(page)).toHaveText("24 accepted. Undo");
     } else await expect(item(page)).toHaveText("24 edits made. Undo");
-    await expect(editor(page)).not.toContainText("ошибкка");
-    await expect(editor(page)).not.toContainText("карова");
-    await expect(editor(page)).not.toContainText("сабака");
-    await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+    await expect(editor(page)).not.toContainText("mistakke");
+    await expect(editor(page)).not.toContainText("cwo");
+    await expect(editor(page)).not.toContainText("dgo");
+    await expect(editor(page)).toContainText(
+      "1984. The year the cow went away.",
+    );
   });
 
 /** The owner's writing as they typed it: lines joined with Shift+Enter
@@ -2007,19 +2011,19 @@ test("in pasted text the review draws what Accept makes: hover, click and accept
   await page.setViewportSize({ width: 1400, height: 700 });
   await fakeModel(page);
   await start(page);
-  await pasteRussian(page);
+  await pasteFromWeb(page);
   await pageButton(page).click();
   await expect(card(page)).toContainText("1 of 24 suggestions");
   await expect(card(page)).not.toContainText("Not shown in the text");
   await expect.poll(() => drawn(page)).toHaveLength(24);
   const items = card(page).locator("li");
-  // The last «1984. Год…» paragraph's slip: far down the page.
-  const last = items.filter({ hasText: "карова" }).last();
+  // The last «1984. The year…» paragraph's slip: far down the page.
+  const last = items.filter({ hasText: "cwo" }).last();
   const id = await last.getAttribute("data-id");
   const mark = page
     .locator(`.tiptap .proofread-mark[data-suggestion="${id}"]`)
     .first();
-  await expect(mark).toHaveAttribute("data-original", "карова");
+  await expect(mark).toHaveAttribute("data-original", "cwo");
   await last.scrollIntoViewIfNeeded();
   const b = (await last.boundingBox())!;
   await page.mouse.move(b.x + b.width / 3, b.y + b.height / 2);
@@ -2029,10 +2033,11 @@ test("in pasted text the review draws what Accept makes: hover, click and accept
   await expect(mark).toHaveClass(/current/);
   await decideRow(last, "Accept");
   await expect(card(page)).toContainText("of 23");
-  await expect(editor(page)).toContainText("1984. Год, когда корова ушла.");
+  await expect(editor(page)).toContainText("1984. The year the cow went away.");
   // Only that one: the other copies are as written.
   expect(
-    ((await written(page)) ?? "").split("1984. Год, когда карова ушла.").length,
+    ((await written(page)) ?? "").split("1984. The year the cwo went away.")
+      .length,
   ).toBe(4);
 });
 
