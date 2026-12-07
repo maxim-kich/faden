@@ -88,13 +88,17 @@ proofreads:
   and line breaks at its very end aside). If the text changed at all
   meanwhile (in another tab, on another device, by a restore from History
   or, in the desktop app, in the file itself), they don't come back.
-- **A proofread in progress** goes on, on the same condition. The parts
-  already answered aren't sent again; the rest are sent as in any
-  proofread. It goes on only if your key is still in Settings → AI, you
-  are online, and the model it was started with (and, where you set one,
-  the provider and its address) is still the one in Settings → AI.
-  Otherwise it ends with what it found, and the note says which parts
-  weren't proofread and why. A proofread you cancelled stays cancelled.
+- **A proofread in progress** goes on, on the same condition, if you
+  haven't changed the file at all since it started. The parts already
+  answered aren't sent again; the rest are sent as in any proofread. It
+  goes on only if the model it was started with (and, where you set one,
+  the provider and its address) is still the one in Settings → AI, a key
+  is still there if that provider needs one, and the provider can be
+  reached (online, for one on the internet). If you changed the file
+  since it started, what it found stays, nothing more is sent, and a note
+  says it stopped at the reload, with **Proofread again**. Otherwise it
+  ends with what it found, and the note says which parts weren't
+  proofread and why. A proofread you cancelled stays cancelled.
   However often the page reloads, a proofread never makes more requests
   than it could have made in one go.
 - **Notes** about finished proofreads come back until you dismiss them,
@@ -193,8 +197,8 @@ bottom of the screen, above the formatting bar, while its text is in view.
   device, add the key again.
 - While a proofread runs, its suggestions wait, or its note is shown,
   this device also keeps the suggested corrections with the words they
-  replace, the note, and a copy of the file's text as you last left it,
-  so Faden can tell whether it changed. They go when you decide the
+  replace, the note, and a fingerprint of the file's text as you last
+  left it (not the text), so Faden can tell whether it changed. They go when you decide the
   suggestions, cancel the proofread, dismiss the note or delete the
   file, and otherwise after 30 days in which Faden didn't open them. None
   of this is part of your writing, backups, exports or History, and the

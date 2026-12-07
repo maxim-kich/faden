@@ -68,7 +68,9 @@ const env = (provider, extra = {}) => ({
 });
 
 function engine(store, extra) {
-  const proofreads = J.createProofreads({ store, extra });
+  // Records written as soon as anything changes (the app waits for the
+  // writer to pause).
+  const proofreads = J.createProofreads({ store, extra, quiet: 0 });
   const events = [];
   proofreads.subscribe((e) => events.push(e));
   return { proofreads, events };
@@ -100,7 +102,9 @@ test("waiting suggestions are kept, and come back as they were after a reload", 
   const record = store.map.get(job.id);
   assert.equal(record.v, K.KEPT_VERSION);
   assert.equal(record.kind, "ready");
-  assert.equal(record.markdown, md);
+  // Its text's fingerprint, never the text.
+  assert.deepEqual(record.text, K.fingerprint(md));
+  assert.ok(!JSON.stringify(record).includes("cat."));
   assert.equal(record.suggestions.length, 3);
   assert.equal(K.readKept(record, Date.now())?.id, job.id);
   // Nothing but the record of the proofread.
@@ -127,7 +131,7 @@ test("waiting suggestions are kept, and come back as they were after a reload", 
     store.map.get(job.id).suggestions.map((s) => s.id),
     [b.id, c.id],
   );
-  assert.equal(store.map.get(job.id).markdown, made.after);
+  assert.deepEqual(store.map.get(job.id).text, K.fingerprint(made.after));
   after.proofreads.reject(b.id);
   after.proofreads.reject(c.id);
   await settle();
@@ -221,21 +225,28 @@ test("a record of another format, too old, or that doesn't hold up is not used",
     K.readKept(record, record.savedAt + (K.KEPT_DAYS + 1) * 86400000),
     null,
   );
-  // A suggestion whose words aren't at its place in its own text.
+  // A suggestion whose words can't fit its place, or past the text.
   assert.equal(
     K.readKept(
       {
         ...record,
-        suggestions: [{ ...record.suggestions[0], original: "cat" }],
+        suggestions: [{ ...record.suggestions[0], original: "cat!" }],
       },
       now,
     ),
     null,
   );
   assert.equal(
-    K.readKept({ ...record, range: { from: 0, to: 999 } }, now),
+    K.readKept(
+      {
+        ...record,
+        suggestions: [{ ...record.suggestions[0], from: 99, to: 102 }],
+      },
+      now,
+    ),
     null,
   );
+  assert.equal(K.readKept({ ...record, range: { from: 5, to: 2 } }, now), null);
   // The key is never in it.
   assert.ok(!JSON.stringify(record).includes("key"));
 });
@@ -352,10 +363,8 @@ test("the requests made are kept before each is sent, and a resume before it goe
     env(provider),
   );
   await settle();
-  assert.deepEqual(counts.slice(0, 2), [
-    [4, 0],
-    [4, 1],
-  ]);
+  // That it goes on is kept before anything is sent.
+  assert.deepEqual(counts[0], [4, 1]);
   assert.ok(counts.some(([n]) => n === 8));
   // A store that refuses: nothing is sent, it ends with what it has.
   const refusing = {
@@ -671,6 +680,7 @@ test("a count of requests that can't be kept stops the proofread; with no storag
 
   // No storage at all (a private window, say): it runs as before.
   const none = J.createProofreads({
+    quiet: 0,
     store: {
       put: async () => Promise.reject(new Error("none")),
       remove: async () => {},
@@ -696,6 +706,7 @@ test("a count of requests that can't be kept stops the proofread; with no storag
   const stuck = J.createProofreads({
     store: { put: () => new Promise(() => {}), remove: async () => {} },
     keepWait: 20,
+    quiet: 0,
   });
   const stuckEvents = [];
   stuck.subscribe((e) => stuckEvents.push(e));
@@ -716,8 +727,8 @@ test("a count of requests that can't be kept stops the proofread; with no storag
     J.UNCOUNTED_TEXT,
   );
 
-  // The first write lands, then the store stops answering: the kept count
-  // (0) would let a reload ask everything again, so nothing is sent now.
+  // The first write lands, then the store stops answering: nothing more
+  // is sent once a count can't be kept.
   const landed = memoryStore();
   let writes = 0;
   const half = J.createProofreads({
@@ -727,6 +738,7 @@ test("a count of requests that can't be kept stops the proofread; with no storag
         ++writes === 1 ? landed.put(id, record) : new Promise(() => {}),
     },
     keepWait: 20,
+    quiet: 0,
   });
   const halfEvents = [];
   half.subscribe((e) => halfEvents.push(e));
@@ -741,10 +753,15 @@ test("a count of requests that can't be kept stops the proofread; with no storag
   });
   await new Promise((r) => setTimeout(r, 100));
   await settle();
-  assert.equal(halfModel.asked.length, 0);
-  // It ended, so nothing of it is kept to go on with.
-  assert.equal(landed.map.has(job.id), false);
-  assert.ok(halfEvents.some((e) => e.type === "failed"));
+  // Only the request whose count landed is sent; the kept count never
+  // falls behind what was sent, so a reload can't send more than the most.
+  assert.equal(halfModel.asked.length, 1);
+  assert.ok(landed.map.get(job.id).requests >= halfModel.asked.length);
+  assert.ok(
+    halfEvents.some(
+      (e) => e.type === "ready" && e.failed?.message === J.UNCOUNTED_TEXT,
+    ),
+  );
 });
 
 test("an unchanged reload brings back every suggestion, also those that take characters away", async () => {
@@ -808,7 +825,7 @@ test("an unchanged reload brings back every suggestion, also those that take cha
       id: `made-${original}`,
       docId: "made",
       savedAt: Date.now(),
-      markdown: before,
+      text: K.fingerprint(before),
       form: "stored",
       whole: true,
       range: { from: 0, to: before.length },
@@ -995,19 +1012,22 @@ test("records of the format before this one are dropped, notes too", async () =>
     id: "n",
     docId: "doc",
     savedAt: now,
-    markdown: md,
+    text: K.fingerprint(md),
     form: "stored",
     whole: true,
     range: { from: 0, to: md.length },
     notice: { kind: "clean", message: "" },
   };
   assert.ok(K.readKept(notice, now));
-  assert.equal(K.readKept({ ...notice, writtenFrom: "x" }, now), null);
-  // One rule for every kind: a note without its form or text is dropped.
+  // One rule for every kind: a note without its form or its text's
+  // fingerprint is dropped, and so is one of the format that held the
+  // text itself, or only its length.
   const { form: _f, ...noticeNoForm } = notice;
   assert.equal(K.readKept(noticeNoForm, now), null);
-  const { markdown: _m, ...noticeNoText } = notice;
+  const { text: _t, ...noticeNoText } = notice;
   assert.equal(K.readKept({ ...noticeNoText, length: md.length }, now), null);
+  assert.equal(K.readKept({ ...notice, markdown: md }, now), null);
+  assert.equal(K.readKept({ ...record, markdown: md }, now), null);
 });
 
 test("a tab takes a record up from what is stored once it holds its lock, never from what it read before", async () => {
@@ -1052,7 +1072,7 @@ test("the record follows the text: an edit elsewhere before a reload keeps the s
   proofreads.edited("doc", edited);
   await settle();
   const record = K.readKept(store.map.get(job.id), Date.now());
-  assert.equal(record.markdown, edited);
+  assert.deepEqual(record.text, K.fingerprint(edited));
   const after = engine(store);
   await after.proofreads.restore(
     record,
@@ -1075,7 +1095,7 @@ test("accepting one of two suggestions leaves the other kept on the new text", a
   const made = proofreads.accept(first.id, md).after;
   await settle();
   const record = K.readKept(store.map.get(job.id), Date.now());
-  assert.equal(record.markdown, made);
+  assert.deepEqual(record.text, K.fingerprint(made));
   assert.equal(record.suggestions.length, 1);
   assert.equal(
     made.slice(record.suggestions[0].from, record.suggestions[0].to),
@@ -1093,28 +1113,67 @@ test("accepting one of two suggestions leaves the other kept on the new text", a
   );
 });
 
-test("a running proofread edited outside its selection before a reload goes on", async () => {
-  const md = "Alpha teh start.\n\nBeta stays as it is.";
+test("a running proofread whose text changed since it started sends nothing more after a reload, and its correction never lands elsewhere", async () => {
+  // The reviewer's case: "One teh cat." is proofread above "Two teh dogs.";
+  // the writer deletes the first paragraph and writes "One teh cat." in
+  // place of the second, which was never selected.
+  const md = "One teh cat.\n\nTwo teh dogs.";
   const store = memoryStore();
   const first = engine(store);
   const { provider } = fakeProvider((_, signal) => hang(signal));
-  const range = { from: 0, to: "Alpha teh start.".length };
   const { job } = first.proofreads.start({
     docId: "doc",
     markdown: md,
-    range,
+    range: { from: 0, to: "One teh cat.".length },
     provider,
     hasKey: true,
     online: true,
   });
   await settle();
-  // Typing in the other paragraph; then the page goes.
-  const edited = "Alpha teh start.\n\nBeta stays as it is, mostly.";
+  first.proofreads.edited("doc", "Two teh dogs.");
+  first.proofreads.edited("doc", "One teh cat.");
+  await settle();
+  const kept = structuredClone(store.map.get(job.id));
+  assert.deepEqual(kept.text, K.fingerprint("One teh cat."));
+  assert.deepEqual(kept.started, K.fingerprint(md));
+  first.proofreads.cancel(job.id);
+  await settle();
+  const after = engine(memoryStore());
+  const again = fakeProvider(fixTeh);
+  await after.proofreads.restore(
+    K.readKept(kept, Date.now()),
+    "One teh cat.",
+    env(again.provider),
+  );
+  await settle();
+  assert.equal(again.asked.length, 0);
+  assert.deepEqual(after.proofreads.suggestions("doc"), []);
+  const ended = after.events.find((e) => e.type === "failed");
+  assert.equal(ended.message, J.RELOAD_EDITED_TEXT);
+});
+
+test("after an edit elsewhere, a reloaded running proofread keeps what it found and sends nothing more", async () => {
+  const store = memoryStore();
+  const first = engine(store);
+  const { provider } = fakeProvider((blocks, signal) =>
+    blocks[0].text.startsWith("Alpha") ? fixTeh(blocks) : hang(signal),
+  );
+  const { job } = first.proofreads.start({
+    docId: "doc",
+    markdown: long,
+    range: null,
+    provider,
+    hasKey: true,
+    online: true,
+  });
+  await settle();
+  // Alpha is answered; the writer edits Gamma; the page goes.
+  const edited = long.replace("Gamma teh start", "Gamma teh beginning");
   first.proofreads.edited("doc", edited);
   await settle();
   const kept = structuredClone(store.map.get(job.id));
-  assert.equal(kept.markdown, edited);
-  assert.equal(kept.asked, md);
+  assert.deepEqual(kept.text, K.fingerprint(edited));
+  assert.equal(kept.edits.length, 1);
   first.proofreads.cancel(job.id);
   await settle();
   const after = engine(memoryStore());
@@ -1125,7 +1184,45 @@ test("a running proofread edited outside its selection before a reload goes on",
     env(again.provider),
   );
   await settle();
-  assert.ok(again.asked.length > 0);
+  assert.equal(again.asked.length, 0);
   const [s] = after.proofreads.suggestions("doc");
   assert.equal(edited.slice(s.from, s.to), "teh");
+  assert.equal(s.from, edited.indexOf("teh"));
+  const ready = after.events.find((e) => e.type === "ready");
+  assert.deepEqual(ready.failed, { parts: 1, message: J.RELOAD_EDITED_TEXT });
+});
+
+test("typing fifty characters with a suggestion waiting writes its record once", async () => {
+  const records = memoryStore();
+  let writes = 0;
+  const store = {
+    ...records,
+    put: (id, record) => {
+      writes++;
+      return records.put(id, record);
+    },
+  };
+  const proofreads = J.createProofreads({ store, quiet: 300 });
+  const md = "One teh cat.\n\nAll is well.";
+  proofreads.start({
+    docId: "doc",
+    markdown: md,
+    range: null,
+    provider: fakeProvider(fixTeh).provider,
+    hasKey: true,
+    online: true,
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(proofreads.suggestions("doc").length, 1);
+  writes = 0;
+  let text = md;
+  for (let i = 0; i < 50; i++) {
+    text += "x";
+    proofreads.edited("doc", text);
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  await new Promise((r) => setTimeout(r, 600));
+  assert.equal(writes, 1);
+  const [record] = records.map.values();
+  assert.deepEqual(record.text, K.fingerprint(text));
 });

@@ -27,8 +27,11 @@ import {
   KEPT_VERSION,
   MOST_RESUMES,
   type KeptForm,
+  fingerprint,
+  isText,
   keptTextEnd,
-  sameKeptText,
+  sameFingerprint,
+  type Fingerprint,
   type KeptReady,
   type KeptRecord,
   type KeptRunning,
@@ -138,9 +141,15 @@ export type ProofreadEvent =
 /** Why a kept running proofread couldn't go on, for its parts not done. */
 export const STOPPED_TEXT =
   "Proofreading stopped when Faden was reloaded, and couldn’t go on.";
+/** Why a running proofread stopped at a reload: its text had changed
+ *  since it started, so its parts can't be cut again. */
+export const RELOAD_EDITED_TEXT =
+  "The proofread stopped at the reload, as the text had changed since it started.";
 /** Why a proofread stopped when its count of requests couldn't be kept. */
 export const UNCOUNTED_TEXT =
   "Proofreading stopped because Faden couldn’t save its progress on this device.";
+/** How long after the writer's last change a record is written again. */
+export const KEEP_QUIET_MS = 1000;
 /** How long a write to the store may take before it counts as failed. */
 export const KEEP_WAIT_MS = 5000;
 
@@ -189,6 +198,8 @@ type Running = {
   /** The most requests it may make: what it was allowed when it started,
    *  never more after a reload. */
   most: number;
+  /** The text it started on; taken at its first write. */
+  started: Fingerprint | null;
   resumes: number;
   /** Whether its record is kept: unknown until the first write before a
    *  request answers; "unkept" when this device can't keep it at all. */
@@ -213,6 +224,7 @@ export function createProofreads({
   store,
   extra = () => null,
   formOf = () => "stored",
+  quiet = KEEP_QUIET_MS,
   now = Date.now,
   keepWait = KEEP_WAIT_MS,
 }: {
@@ -225,6 +237,8 @@ export function createProofreads({
   extra?: (jobId: string) => unknown;
   /** Which text the document's proofreads follow now (KeptForm). */
   formOf?: (docId: string) => KeptForm;
+  /** How long after the last change a record is written. */
+  quiet?: number;
   now?: () => number;
   /** How long a write to `store` may take before it counts as failed. */
   keepWait?: number;
@@ -262,30 +276,54 @@ export function createProofreads({
       docId: job.docId,
       savedAt: now(),
       whole: job.whole,
+      // The text it follows now, told by its fingerprint: every place
+      // below is in it, as the engine has it at this moment.
+      text: fingerprint(doc.markdown),
+      form: formOf(job.docId),
+      range: job.range,
     } as const;
     const state = running.get(job.id);
-    if (state)
+    if (state) {
+      // What its answered pieces found, carried to the text now by the
+      // changes the engine saw (as when its answer arrives); one whose
+      // words changed is left out.
+      const carry = (range: TextRange, exact: boolean) => {
+        let at: TextRange | null = range;
+        for (const changes of state.log) {
+          if (!at) break;
+          at = exact
+            ? mapExact(changes, at)
+            : {
+                from: mapPos(changes, at.from, 1),
+                to: Math.max(
+                  mapPos(changes, at.from, 1),
+                  mapPos(changes, at.to, -1),
+                ),
+              };
+        }
+        return at;
+      };
+      const edits: ProofreadEdit[] = [];
+      for (const e of [
+        ...state.before.edits,
+        ...[...state.answers.values()].flatMap((a) => a.edits),
+      ]) {
+        const at = carry(e, true);
+        if (at && doc.markdown.slice(at.from, at.to) === e.original)
+          edits.push({ ...e, ...at });
+      }
       return {
         ...base,
         kind: "running",
-        // The text it follows now, which a reload must find; what it
-        // sent, which its answers and pieces are places in.
-        markdown: doc.markdown,
-        asked: state.asked,
-        form: formOf(job.docId),
-        range: state.range ?? { from: 0, to: state.asked.length },
+        started: (state.started ??= fingerprint(state.asked)),
         pieces: state.pieces,
         done: [...state.done],
-        edits: [
-          ...state.before.edits,
-          ...[...state.answers.values()].flatMap((a) => a.edits),
-        ],
+        edits,
         failures: [
           ...state.before.failures,
           ...[...state.answers.values()].flatMap((a) => a.failures),
         ].map((f) => ({
-          from: f.from,
-          to: f.to,
+          ...carry(f, false)!,
           kind: f.error.kind,
           message: f.error.message,
         })),
@@ -297,13 +335,11 @@ export function createProofreads({
         most: state.most,
         resumes: state.resumes,
       } satisfies KeptRunning;
+    }
     const info = readyInfo.get(job.id);
     return {
       ...base,
       kind: "ready",
-      markdown: doc.markdown,
-      form: formOf(job.docId),
-      range: job.range,
       suggestions: [...doc.suggestions.values()]
         .filter((s) => s.jobId === job.id)
         .map(({ docId: _d, jobId: _j, ...s }) => s),
@@ -324,6 +360,7 @@ export function createProofreads({
    *  that fails is let be: the proofread goes on in memory. */
   function put(job: ProofreadJob, doc: Doc): Promise<WriteEnd> {
     if (!store) return Promise.resolve("refused");
+    due.delete(job.id);
     kept.set(job.id, {
       docId: job.docId,
       sign: signOf(job, doc),
@@ -350,12 +387,15 @@ export function createProofreads({
     for (const job of doc?.jobs.values() ?? []) {
       if (running.get(job.id)?.kept === "unkept") continue;
       // Written again whenever its suggestions or the text it follows
-      // change, the places with the text they are in: a reload finds the
-      // text as it is now. The store writes only the latest of those
-      // waiting, so typing doesn't queue a write per key.
+      // change, the places with the text they are in, once the writer
+      // pauses (`quiet`), or at once when the page goes (`flush`).
       const was = kept.get(job.id);
       if (was?.sign !== signOf(job, doc!) || was.text !== doc!.markdown)
-        void put(job, doc!);
+        due.add(job.id);
+    }
+    if (due.size) {
+      clearTimeout(quietTimer);
+      quietTimer = setTimeout(flush, quiet);
     }
     for (const [id, k] of kept)
       if (k.docId === docId && !doc?.jobs.has(id)) {
@@ -363,6 +403,18 @@ export function createProofreads({
         readyInfo.delete(id);
         void store.remove(id).catch(() => {});
       }
+  }
+  /** Jobs whose record waits to be written, and when it will be. */
+  const due = new Set<string>();
+  let quietTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Writes every record that waits, now. */
+  function flush() {
+    clearTimeout(quietTimer);
+    for (const id of [...due]) {
+      const job = findJob(id);
+      if (job) void put(job, docs.get(job.docId)!);
+      else due.delete(id);
+    }
   }
   const forget = (docId: string) => {
     const doc = docs.get(docId);
@@ -456,6 +508,7 @@ export function createProofreads({
       answers: new Map(),
       requests: 0,
       most: maxRequests(pieceCount),
+      started: null,
       resumes: 0,
       kept: "unknown",
       writes: [],
@@ -775,11 +828,16 @@ export function createProofreads({
   ) {
     if (findJob(record.id)) return;
     const { docId } = record;
-    // Only onto the very text it was kept for, up to the line breaks and
-    // spaces at its very end (as a change of view is judged). Nothing is
-    // carried across a change: a suggestion on any other text could land
-    // in the wrong sentence.
-    if (!sameKeptText(record.markdown, markdown)) {
+    // Only onto the very text it was written for (its fingerprint): every
+    // place in it is then where the engine had it. Any other text drops
+    // it; nothing is carried across a change.
+    if (!isText(record.text, markdown)) {
+      void store?.remove(record.id).catch(() => {});
+      return;
+    }
+    const textEnd = keptTextEnd(markdown);
+    const places = record.kind === "ready" ? record.suggestions : record.edits;
+    if (places.some((e) => markdown.slice(e.from, e.to) !== e.original)) {
       void store?.remove(record.id).catch(() => {});
       return;
     }
@@ -789,21 +847,12 @@ export function createProofreads({
       doc = { markdown, jobs: new Map(), suggestions: new Map() };
       docs.set(docId, doc);
     }
-    // Every place before the text's very end is where it was. A running
-    // proofread's range is in the text it sent: it is carried to the text
-    // it followed, as while the page was open.
-    const textEnd = keptTextEnd(markdown);
-    const sent =
-      record.kind === "running" ? changesBetween(record.asked, markdown) : [];
-    const at = mapPos(sent, record.range.from, 1);
     const range = record.whole
       ? { from: 0, to: markdown.length }
-      : record.kind === "running"
-        ? (mapGrowing(sent, record.range) ?? { from: at, to: at })
-        : {
-            from: Math.min(record.range.from, markdown.length),
-            to: Math.min(record.range.to, markdown.length),
-          };
+      : {
+          from: Math.min(record.range.from, markdown.length),
+          to: Math.min(record.range.to, markdown.length),
+        };
     // Never two proofreads on the same text, as for a new one: one the
     // writer started on it since the page opened stands, and this one is
     // let go.
@@ -833,7 +882,6 @@ export function createProofreads({
       for (const s of record.suggestions) {
         if (
           s.to > textEnd ||
-          markdown.slice(s.from, s.to) !== s.original ||
           !inside(s, range) ||
           isProtected(s, protect) ||
           [...taken, ...found].some((t) => overlaps(t, s))
@@ -862,30 +910,34 @@ export function createProofreads({
       });
       return;
     }
-    const pieces = piecesOf(record.asked, record.whole ? null : record.range);
+    // Its pieces can be cut again only from the very text it started on:
+    // the writer changed nothing since. Else what it found stays, and the
+    // rest isn't sent.
+    const unchanged = sameFingerprint(record.started, record.text);
+    const pieces = unchanged
+      ? piecesOf(markdown, record.whole ? null : range)
+      : [];
     const left = pieces
       .map((piece, i) => ({ piece, i }))
       .filter(({ i }) => !record.done.includes(i));
     const failures = record.failures.map((f) => ({
-      from: f.from,
-      to: f.to,
+      from: Math.min(f.from, markdown.length),
+      to: Math.min(f.to, markdown.length),
       error: new AiError(f.kind as AiError["kind"], f.message),
     }));
-    const edits = record.edits;
     const state: Running = {
       controller: new AbortController(),
-      asked: record.asked,
-      // Every change since it sent its text, as while the page was open.
-      log: sent.length ? [sent] : [],
-      range: record.whole ? null : record.range,
-      pieces: pieces.length,
-      before: { edits, failures, answered: record.answered },
+      // What it found is in the text now, which is the text it sends.
+      asked: markdown,
+      log: [],
+      range: record.whole ? null : range,
+      pieces: unchanged ? pieces.length : record.pieces,
+      before: { edits: record.edits, failures, answered: record.answered },
       done: new Set(record.done),
       answers: new Map(),
       requests: record.requests,
-      // As allowed when it started, never more: a record kept before a
-      // piece was read twice says 6 a piece (readKept).
-      most: Math.min(record.most, maxRequests(pieces.length)),
+      most: Math.min(record.most, maxRequests(record.pieces)),
+      started: record.started,
       resumes: record.resumes,
       kept: "kept",
       writes: [],
@@ -903,6 +955,22 @@ export function createProofreads({
       failed: null,
       extra: null,
     });
+    const end = (error: AiError | null) =>
+      finish(job.id, {
+        edits: [],
+        failures: !error
+          ? []
+          : unchanged
+            ? left.map(({ piece }) => ({
+                from: piece[0].from,
+                to: piece[piece.length - 1].to,
+                error,
+              }))
+            : [{ ...range, error }],
+        pieces: state.pieces,
+        answered: 0,
+      });
+    if (!unchanged) return end(new AiError("other", RELOAD_EDITED_TEXT));
     const stop = !left.length
       ? null
       : !env.hasKey
@@ -912,23 +980,9 @@ export function createProofreads({
           : !env.resume ||
               !store ||
               record.resumes >= MOST_RESUMES ||
-              record.requests >=
-                Math.min(record.most, maxRequests(pieces.length))
+              record.requests >= state.most
             ? new AiError("other", STOPPED_TEXT)
             : null;
-    const end = (error: AiError | null) =>
-      finish(job.id, {
-        edits: [],
-        failures: error
-          ? left.map(({ piece }) => ({
-              from: piece[0].from,
-              to: piece[piece.length - 1].to,
-              error,
-            }))
-          : [],
-        pieces: pieces.length,
-        answered: 0,
-      });
     if (!left.length || stop) return end(stop);
     // That it goes on is kept before anything is sent.
     state.resumes++;
@@ -944,6 +998,9 @@ export function createProofreads({
     cancel,
     edited,
     restore,
+    /** Writes every record that waits for the writer to pause, now: the
+     *  page is going. */
+    flush,
     /** Writes a ready job's record again (the screen's part changed). */
     keep(jobId: string) {
       const job = findJob(jobId);
