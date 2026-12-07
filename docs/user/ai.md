@@ -36,8 +36,9 @@ it shows the provider's name, its state ("Connected", "Not checked yet",
 ### OpenRouter
 
 - **Key**: make a key at openrouter.ai and paste it here. It is hidden
-  while you type; the eye button shows it. It is saved when you leave the
-  field, press Enter or press **Connect**.
+  while you type. It is saved when you leave the field, press Enter or
+  press **Connect**. Once saved, the field says "A key is saved"; the eye
+  button shows it.
 - **Connect** asks OpenRouter whether it accepts the key. If the key has a
   spending limit, it also says how much it can still spend, such as
   "$4.20 left on this key".
@@ -227,3 +228,8 @@ fit and are dropped; the card says how many.
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
+- Keys are stored encrypted, so they aren't in plain text in the browser's
+  files. Faden itself can still read them, to send each to its provider. If
+  the browser's data for Faden is partly cleared, a key can't be read any
+  more: the provider says so, and you enter the key again. A browser that
+  can't encrypt keys keeps them as plain text, and Settings → AI says so.

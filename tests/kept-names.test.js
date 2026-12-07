@@ -24,6 +24,7 @@ const R = await loadTs("store/records.ts");
 const S = await loadTs("store/saved.ts");
 const F = await loadTs("flags.ts");
 const A = await loadTs("platform/ai.ts");
+const AS = await loadTs("platform/aiSecrets.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
 test("stored writing keeps its keys", () => {
@@ -45,6 +46,8 @@ test("Settings → AI keeps its keys on this device", () => {
   assert.equal(A.AI_CUSTOM_KEY_KEY, "faden.ai.customKey");
   assert.equal(A.AI_PROVIDERS_KEY, "faden.ai.providers");
   assert.equal(A.AI_KEY_PREFIX, "faden.ai.key.");
+  assert.equal(A.AI_SECRET_PREFIX, "faden.ai.secret.");
+  assert.equal(AS.SECRETS_DB, "faden-ai");
 });
 
 test("records keep their keys, made and read back by the code's own builders", () => {

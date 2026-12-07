@@ -45,14 +45,14 @@ export function openRouter({
   http: AiHttp;
   /** Read at each request. Platform code gives the key as it was when the
    *  provider was made (src/platform/ai.ts). */
-  key: () => string | null;
+  key: () => string | null | Promise<string | null>;
   model: () => string;
 }): AiProvider {
   const send = async (
     path: string,
     init: { method: "GET" | "POST"; body?: string; signal?: AbortSignal },
   ) => {
-    const secret = key()?.trim();
+    const secret = (await key())?.trim();
     if (!secret) throw new AiError("no-key", aiErrorText("no-key", NAME));
     // A header can't carry it, so fetch would fail before sending: a
     // typographic dash or quote pasted with the key, or a space inside it.

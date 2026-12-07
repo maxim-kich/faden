@@ -329,6 +329,9 @@ test("no network is offline, and a stopped request is aborted", async () => {
       ),
   );
   const pending = late.ai.complete({ messages: [], signal: controller.signal });
+  // Once the request is out (the key is read first, which may take a
+  // moment).
+  while (!late.sent.length) await new Promise((r) => setTimeout(r, 0));
   controller.abort();
   await failsWith(pending, "aborted");
   assert.equal(late.sent[0].signal, controller.signal);
@@ -382,6 +385,10 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.deepEqual(P.aiState(), {
     providers: [{ id: "openrouter", kind: "openrouter" }],
     keys: { openrouter: null },
+    // Without WebCrypto's store (Node has no IndexedDB): plain text, and
+    // the screen says so. tests/ai-secrets.test.js encrypts.
+    lost: [],
+    plain: true,
     settings: { model: "a/b", edits: "approve" },
     unsaved: [],
   });
@@ -427,8 +434,8 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.equal(sent[0].cache, "no-store");
 
   storage.refuse = true;
-  assert.throws(
-    () => P.saveAiKey("sk-or-v1-other-key"),
+  await assert.rejects(
+    P.saveAiKey("sk-or-v1-other-key"),
     (e) =>
       e instanceof P.AiSaveError &&
       /storage is full/.test(e.message) &&
@@ -443,7 +450,7 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.match(P.aiState().unsaved[0].why, /storage is full/);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   assert.throws(() => P.saveAiSettings({ edits: "approve" }), P.AiSaveError);
-  assert.throws(() => P.saveAiKey(null), P.AiSaveError);
+  await assert.rejects(P.saveAiKey(null), P.AiSaveError);
   storage.refuse = false;
   // A refused key save stays refused when the settings are saved later.
   assert.equal(P.aiState().keys.openrouter, null);

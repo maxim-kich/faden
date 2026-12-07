@@ -15,6 +15,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import {
@@ -37,6 +38,8 @@ import { aiAddress } from "../core/aiAddress";
 import {
   AiSaveError,
   addAiProvider,
+  aiCheckKeys,
+  aiKey,
   aiDescribe,
   aiInUse,
   aiModels,
@@ -105,11 +108,15 @@ const dollars = (amount: number) =>
 
 /** Runs a save; a refused one is shown from `unsaved`, as long as it is
  *  true. */
-const saving = (save: () => void) => {
-  try {
-    save();
-  } catch (e) {
+const saving = (save: () => void | Promise<void>): Promise<void> => {
+  const refused = (e: unknown) => {
     if (!(e instanceof AiSaveError)) throw e;
+  };
+  try {
+    return Promise.resolve(save()).catch(refused);
+  } catch (e) {
+    refused(e);
+    return Promise.resolve();
   }
 };
 
@@ -118,6 +125,8 @@ export function AiSettingsSection() {
   const { providers, settings, unsaved } = state;
   const id = useId();
   const inUse = aiInUse(state);
+  // Whether each saved key can still be read, to say which can't.
+  useEffect(() => void aiCheckKeys().catch(() => {}), []);
   // Open accordions. At first: the first provider, when none is set up.
   const [open, setOpen] = useState<Set<string>>(() =>
     inUse.ready || !providers[0] ? new Set() : new Set([providers[0].id]),
@@ -192,12 +201,24 @@ export function AiSettingsSection() {
       move(dragging.id, to, false);
   };
 
+  // A provider added opens, and its first field takes the focus.
+  const focusNew = useRef<string | null>(null);
+  useEffect(() => {
+    const which = focusNew.current;
+    if (!which) return;
+    focusNew.current = null;
+    list.current
+      ?.querySelector<HTMLElement>(`[data-provider="${which}"] input`)
+      ?.focus();
+  });
   const add = (kind: AiProviderEntry["kind"]) => {
     let added = "";
-    saving(() => {
+    void saving(() => {
       added = addAiProvider(kind);
     });
-    if (added) toggle(added, true);
+    if (!added) return;
+    focusNew.current = added;
+    toggle(added, true);
   };
 
   return (
@@ -287,7 +308,11 @@ export function AiSettingsSection() {
                 Add provider
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
+            <DropdownMenuContent
+              align="start"
+              // The focus goes to the provider added, not back here.
+              onCloseAutoFocus={(event) => event.preventDefault()}
+            >
               {!providers.some((p) => p.id === "openrouter") && (
                 <DropdownMenuItem onSelect={() => add("openrouter")}>
                   OpenRouter
@@ -417,14 +442,16 @@ function ProviderItem({
     setConnect(result);
   };
 
-  const commitKey = useRef<() => void>(() => {});
+  const commitKey = useRef<() => Promise<void>>(async () => {});
   const [typing, setTyping] = useState(false);
   const canConnect =
     entry.kind === "openrouter" ? !!key || typing : !!where?.ok;
   const [removing, setRemoving] = useState(false);
 
-  const stateText =
-    connect.state === "checking"
+  const lost = state.lost.includes(entry.id);
+  const stateText = lost
+    ? "Not connected"
+    : connect.state === "checking"
       ? "Connecting…"
       : connect.state === "ok"
         ? "Connected"
@@ -522,13 +549,11 @@ function ProviderItem({
                 htmlFor={`${id}-name`}
                 stack
                 control={
-                  <Input
+                  <TextField
                     id={`${id}-name`}
                     value={entry.name}
-                    onChange={(e) =>
-                      saving(() =>
-                        updateAiProvider(entry.id, { name: e.target.value }),
-                      )
+                    onSave={(name) =>
+                      saving(() => updateAiProvider(entry.id, { name }))
                     }
                     placeholder={where?.ok ? where.host : "My provider"}
                     maxLength={80}
@@ -546,15 +571,11 @@ function ProviderItem({
                   ) : undefined
                 }
                 control={
-                  <Input
+                  <TextField
                     id={`${id}-address`}
                     value={entry.address}
-                    onChange={(e) =>
-                      saving(() =>
-                        updateAiProvider(entry.id, {
-                          address: e.target.value,
-                        }),
-                      )
+                    onSave={(address) =>
+                      saving(() => updateAiProvider(entry.id, { address }))
                     }
                     placeholder="https://api.example.com/v1"
                     inputMode="url"
@@ -571,25 +592,36 @@ function ProviderItem({
             htmlFor={`${id}-key`}
             stack
             description={
-              entry.kind === "openrouter" ? (
+              (entry.kind === "openrouter" || state.plain) && (
                 <>
-                  Get a key at{" "}
-                  <a
-                    href="https://openrouter.ai/settings/keys"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="underline underline-offset-2"
-                  >
-                    openrouter.ai
-                  </a>
-                  .
+                  {entry.kind === "openrouter" && (
+                    <span className="block">
+                      Get a key at{" "}
+                      <a
+                        href="https://openrouter.ai/settings/keys"
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline underline-offset-2"
+                      >
+                        openrouter.ai
+                      </a>
+                      .
+                    </span>
+                  )}
+                  {state.plain && (
+                    <span className="block">
+                      This browser can’t encrypt the key. It is kept as plain
+                      text on this device.
+                    </span>
+                  )}
                 </>
-              ) : undefined
+              )
             }
             control={
               <KeyField
                 id={`${id}-key`}
-                value={key}
+                stored={key}
+                reveal={() => aiKey(entry.id)}
                 onSave={(value) => saving(() => saveAiKey(value, entry.id))}
                 commit={commitKey}
                 onTyping={setTyping}
@@ -640,10 +672,7 @@ function ProviderItem({
                 variant="outline"
                 size="sm"
                 disabled={!canConnect || connect.state === "checking"}
-                onClick={() => {
-                  commitKey.current();
-                  void doConnect();
-                }}
+                onClick={() => void commitKey.current().then(() => doConnect())}
               >
                 Connect
               </Button>
@@ -667,6 +696,12 @@ function ProviderItem({
                   : "text-muted-foreground",
               )}
             >
+              {lost && connect.state !== "checking" && (
+                <span>
+                  The saved key can’t be read here any more. Enter the key
+                  again.
+                </span>
+              )}
               {connect.state === "failed" && <span>{connect.message}</span>}
               {connect.state === "ok" && connect.creditLeft !== null && (
                 <span>{dollars(connect.creditLeft)} left on this key</span>
@@ -719,56 +754,111 @@ function ProviderItem({
   );
 }
 
-/** A key's field, hidden until shown. It is left to itself and its text is
- *  set through `.value`: React would also write the key into the field's
- *  value attribute, where a page-wide CSS selector can see it. What is
- *  typed is saved when the writer leaves the field, presses Enter, or the
- *  field goes (Settings closed, another service chosen), and by `commit`,
- *  so a half-typed key is never saved or sent. Until then the field keeps
- *  what was typed; otherwise it shows the key in use, also when another
- *  tab changed it. */
+/** A text field saved as it is typed. While it has the focus it shows
+ *  what was typed, whatever storage says meanwhile; otherwise what is
+ *  saved, also when another tab changed it. */
+function TextField({
+  value,
+  onSave,
+  ...props
+}: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & {
+  value: string;
+  onSave(value: string): unknown;
+}) {
+  const [text, setText] = useState(value);
+  const focused = useRef(false);
+  useEffect(() => {
+    if (!focused.current) setText(value);
+  }, [value]);
+  return (
+    <Input
+      {...props}
+      value={text}
+      onFocus={() => {
+        focused.current = true;
+      }}
+      onBlur={() => {
+        focused.current = false;
+        setText(value);
+      }}
+      onChange={(e) => {
+        setText(e.target.value);
+        onSave(e.target.value);
+      }}
+    />
+  );
+}
+
+/** A key's field. A saved key isn't put in it: the field says that one is
+ *  saved, and the eye button decrypts it and shows it, on request. What is
+ *  typed is saved (encrypted) when the writer leaves the field, presses
+ *  Enter, or the field goes (Settings closed, the provider closed), and by
+ *  `commit`, so a half-typed key is never saved or sent. Its text is set
+ *  through `.value`: React would also write it into the field's value
+ *  attribute, where a page-wide CSS selector can see it. */
 function KeyField({
   id,
-  value,
+  stored,
+  reveal,
   onSave,
   commit,
   onTyping,
   placeholder,
 }: {
   id: string;
-  value: string | null;
-  onSave(value: string): void;
-  commit: { current: () => void };
+  /** The key as stored (encrypted), or null: to know when it changes. */
+  stored: string | null;
+  reveal(): Promise<string | null>;
+  onSave(value: string): Promise<void>;
+  commit: { current: () => Promise<void> };
   onTyping(typing: boolean): void;
   placeholder: string;
 }) {
   const [shown, setShown] = useState(false);
   const field = useRef<HTMLInputElement>(null);
-  const saved = useRef(value);
-  saved.current = value;
   // What was typed and isn't saved yet, or null: kept here, as the field
   // may already be gone when Settings closes.
   const typed = useRef<string | null>(null);
-  const save = useRef(() => {});
-  save.current = () => {
+  const save = useRef(async () => {});
+  save.current = async () => {
     const value = typed.current;
     if (value === null) return;
     typed.current = null;
     onTyping(false);
-    if (value.trim() !== (saved.current ?? "")) onSave(value);
+    if (value.trim()) await onSave(value);
   };
   useEffect(() => {
     commit.current = () => save.current();
     return () => {
-      save.current();
-      commit.current = () => {};
+      void save.current();
+      commit.current = async () => {};
     };
   }, [commit]);
+  // Another key saved (here or in another tab): the field no longer holds
+  // the one shown.
   useEffect(() => {
     const input = field.current;
-    if (input && typed.current === null && input.value.trim() !== (value ?? ""))
-      input.value = value ?? "";
-  }, [value]);
+    if (input && typed.current === null) {
+      input.value = "";
+      setShown(false);
+    }
+  }, [stored]);
+  const toggle = async () => {
+    const input = field.current;
+    if (!input) return;
+    if (shown) {
+      setShown(false);
+      // A key shown from storage goes from the page again.
+      if (typed.current === null) input.value = "";
+      return;
+    }
+    if (typed.current === null && stored) {
+      const key = await reveal();
+      if (key === null || typed.current !== null) return;
+      input.value = key;
+    }
+    setShown(true);
+  };
   return (
     <div className="flex gap-2">
       <Input
@@ -779,11 +869,11 @@ function KeyField({
           typed.current = e.target.value;
           onTyping(!!e.target.value.trim());
         }}
-        onBlur={() => save.current()}
+        onBlur={() => void save.current()}
         onKeyDown={(e) => {
-          if (e.key === "Enter") save.current();
+          if (e.key === "Enter") void save.current();
         }}
-        placeholder={placeholder}
+        placeholder={stored ? "A key is saved" : placeholder}
         autoComplete="off"
         // Not a password to offer to save: for the browser's own and
         // common password managers.
@@ -799,7 +889,9 @@ function KeyField({
         size="icon"
         aria-label={shown ? "Hide key" : "Show key"}
         aria-pressed={shown}
-        onClick={() => setShown(!shown)}
+        // Keeps what is typed from being saved by leaving the field.
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => void toggle()}
       >
         {shown ? <EyeOff /> : <Eye />}
       </Button>

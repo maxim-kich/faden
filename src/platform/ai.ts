@@ -14,10 +14,13 @@
 //   "openrouter"} | {id, kind: "openai", name, address, model}]. Until the
 //   writer changes the list it isn't stored, and is read from what came
 //   before it (see aiProvidersBefore).
-// - faden.ai.key.<id>: an OpenAI-compatible provider's key.
-// - faden.ai.provider, faden.ai.customKey: the choice of one of two that came
-//   first: read, never written again, except that the provider read from it
-//   (id "custom") keeps its key in faden.ai.customKey.
+// - faden.ai.secret.<id>: each provider's key, encrypted (aiSecrets.ts).
+// - faden.ai.key, faden.ai.customKey, faden.ai.key.<id>: a key in plain text,
+//   as earlier versions kept it, or as kept here in a browser that can't
+//   encrypt (then the screen says so). Read; where it can be, encrypted into
+//   faden.ai.secret.<id> and removed, the first time this code reads it.
+// - faden.ai.provider: the choice of one of two that came first: read, never
+//   written again.
 import {
   aiProvidersBefore,
   readAiConnection,
@@ -31,6 +34,7 @@ import {
 import { aiAddress } from "../core/aiAddress";
 import { openAiCompatible, type AiAsked } from "../core/openAiCompatible";
 import { openRouter, type AiHttp } from "../core/openRouter";
+import { canEncrypt, seal, unseal } from "./aiSecrets";
 
 // New names: see tests/kept-names.test.js.
 export const AI_KEY_KEY = "faden.ai.key";
@@ -39,8 +43,13 @@ export const AI_PROVIDERS_KEY = "faden.ai.providers";
 export const AI_KEY_PREFIX = "faden.ai.key.";
 export const AI_CONNECTION_KEY = "faden.ai.provider";
 export const AI_CUSTOM_KEY_KEY = "faden.ai.customKey";
+export const AI_SECRET_PREFIX = "faden.ai.secret.";
 
-/** Where a provider's key is kept. */
+/** Where a provider's encrypted key is kept. */
+export const secretName = (id: string) => `${AI_SECRET_PREFIX}${id}`;
+
+/** Where a provider's key is kept in plain text, by earlier versions or in
+ *  a browser that can't encrypt. */
 export const keyName = (id: string) =>
   id === "openrouter"
     ? AI_KEY_KEY
@@ -65,8 +74,15 @@ export class AiSaveError extends Error {
 export type AiState = {
   /** The providers, in the writer's order. */
   providers: AiProviderEntry[];
-  /** Each provider's key by its id, or null when it has none. */
+  /** Each provider's key as stored, by its id: encrypted, or in plain text
+   *  (from earlier versions, or a browser that can't encrypt); null when it
+   *  has none. aiKey reads it. */
   keys: Record<string, string | null>;
+  /** Providers whose stored key can't be read any more: the key that
+   *  encrypted it is gone (site data partly cleared). Enter it again. */
+  lost: string[];
+  /** This browser can't encrypt keys: they are kept in plain text. */
+  plain: boolean;
   /** OpenRouter's model, and Approve or Auto for every provider. */
   settings: AiSettings;
   /** Why what this tab holds isn't saved: a save storage refused, by what
@@ -116,13 +132,24 @@ export function aiState(): AiState {
     readAiProviders(json(rawProviders)) ??
     aiProvidersBefore(readAiConnection(json(rawBefore)));
   const keys: Record<string, string | null> = {};
-  for (const p of providers) keys[p.id] = read(keyName(p.id)) || null;
+  for (const p of providers)
+    keys[p.id] = read(secretName(p.id)) || read(keyName(p.id)) || null;
+  // Keys in plain text are encrypted, once, as soon as this code reads
+  // them (never at start: this code loads with Settings or a proofread).
+  if (
+    providers.some((p) => {
+      const plain = read(keyName(p.id));
+      return plain && !unsealable.has(plain);
+    })
+  )
+    void sealPlain();
   const raw = JSON.stringify([
     rawProviders,
     rawBefore,
     rawSettings,
     keys,
     refused,
+    [...lost],
   ]);
   if (last?.raw === raw) return last.state;
   const what = (name: string): AiState["unsaved"][number] => {
@@ -130,15 +157,25 @@ export function aiState(): AiState {
     if (name === AI_SETTINGS_KEY) return { what: "settings", why };
     if (name === AI_PROVIDERS_KEY) return { what: "providers", why };
     const id =
-      providers.find((p) => keyName(p.id) === name)?.id ??
-      name.slice(AI_KEY_PREFIX.length);
+      providers.find((p) => keyName(p.id) === name || secretName(p.id) === name)
+        ?.id ?? name.slice(name.lastIndexOf(".") + 1);
     return { what: "key", id, why };
   };
   const state: AiState = {
     providers,
     keys,
+    lost: providers
+      .filter((p) => keys[p.id] && lost.has(keys[p.id]!))
+      .map((p) => p.id),
+    plain: !canEncrypt(),
     settings: readAiSettings(json(rawSettings)),
-    unsaved: Object.keys(refused).map(what),
+    // One for each thing, though a key may be refused under two names.
+    unsaved: Object.keys(refused)
+      .map(what)
+      .filter(
+        (u, i, all) =>
+          all.findIndex((v) => v.what === u.what && v.id === u.id) === i,
+      ),
   };
   last = { raw, state };
   return state;
@@ -181,12 +218,100 @@ function save(name: string, text: string | null) {
   }
 }
 
-/** Saves a provider's key, or removes it with null or "". Throws
- *  AiSaveError when storage refuses; the key still counts until the page
- *  closes. */
-export function saveAiKey(key: string | null, id = "openrouter") {
+/** Saves a provider's key, encrypted, or removes it with null or "".
+ *  Rejects with AiSaveError when storage refuses; the key still counts
+ *  until the page closes. Where keys can't be encrypted, it is kept in
+ *  plain text, as the screen says. */
+export async function saveAiKey(key: string | null, id = "openrouter") {
   const value = key?.trim() || null;
-  save(keyName(id), value);
+  if (!value) {
+    // Both copies: a refusal of either is kept (as no key) and reported.
+    let refusal: unknown = null;
+    for (const name of [keyName(id), secretName(id)])
+      try {
+        save(name, null);
+      } catch (e) {
+        refusal = e;
+      }
+    if (refusal) throw refusal;
+    return;
+  }
+  let sealed: string | null = null;
+  if (canEncrypt())
+    try {
+      sealed = await seal(value);
+    } catch {
+      // Can't be encrypted after all (no IndexedDB here): plain text.
+    }
+  if (sealed === null) {
+    save(keyName(id), value);
+    return;
+  }
+  save(secretName(id), sealed);
+  // The plain copy, from before, goes once the encrypted one is saved.
+  remove(keyName(id));
+}
+
+/** Removes an entry, without a fuss if storage refuses: it is only a copy. */
+function remove(name: string) {
+  try {
+    localStorage.removeItem(name);
+  } catch {
+    // Kept: it is read after the encrypted one, which wins.
+  }
+}
+
+// Stored values found unreadable while the page is open.
+const lost = new Set<string>();
+
+/** A provider's key, decrypted; null when it has none, or it can't be read
+ *  (then the screen says to enter it again). */
+export async function aiKey(id: string): Promise<string | null> {
+  const stored = aiState().keys[id];
+  if (!stored) return null;
+  const key = await unseal(stored);
+  if (key === null && !lost.has(stored)) {
+    lost.add(stored);
+    changed();
+  }
+  return key;
+}
+
+/** Checks that every stored key can still be read, so the screen can say
+ *  which can't. Opens the encryption's store: only for Settings → AI. */
+export async function aiCheckKeys() {
+  await Promise.all(aiState().providers.map((p) => aiKey(p.id)));
+}
+
+// Encrypts the keys kept in plain text: whenever this code finds one (also
+// one an older tab wrote later), one round at a time. A key that couldn't be
+// encrypted isn't tried again while the page is open.
+let sealing: Promise<void> | null = null;
+const unsealable = new Set<string>();
+function sealPlain() {
+  if (sealing || !canEncrypt()) return sealing;
+  sealing = (async () => {
+    // After this function returns, so `sealing` is set and the read below
+    // doesn't start it again.
+    await Promise.resolve();
+    for (const p of aiState().providers) {
+      const plain = read(keyName(p.id));
+      if (!plain || unsealable.has(plain)) continue;
+      try {
+        const sealed = await seal(plain);
+        // Unless it changed meanwhile.
+        if (read(keyName(p.id)) !== plain) continue;
+        save(secretName(p.id), sealed);
+        remove(keyName(p.id));
+      } catch {
+        // Stays as it is, and is used as it is.
+        unsealable.add(plain);
+      }
+    }
+  })().finally(() => {
+    sealing = null;
+  });
+  return sealing;
 }
 
 /** Saves a change to OpenRouter's model or to Approve and Auto, on top of
@@ -246,7 +371,7 @@ export function moveAiProvider(id: string, to: number) {
 /** Removes a provider, and its key from this device. */
 export function removeAiProvider(id: string) {
   saveAiProviders(aiState().providers.filter((p) => p.id !== id));
-  saveAiKey(null, id);
+  void saveAiKey(null, id).catch(() => {});
 }
 
 /** A provider as a writer reads it: its name, the model asked, whether it
@@ -259,7 +384,7 @@ export function aiDescribe(entry: AiProviderEntry, state = aiState()) {
       name: "OpenRouter",
       model: state.settings.model,
       local: false,
-      ready: !!state.keys[entry.id],
+      ready: !!state.keys[entry.id] && !state.lost.includes(entry.id),
     };
   const where = aiAddress(entry.address);
   return {
@@ -314,12 +439,13 @@ const asked = new Map<string, Map<string, AiAsked>>();
 export function aiProvider(id = aiInUse().id): AiProvider {
   const state = aiState();
   const entry = state.providers.find((p) => p.id === id);
-  const key = state.keys[id] ?? null;
+  // Decrypted once, now: the same key for every request of this provider.
+  const key = entry ? aiKey(id) : Promise.resolve(null);
   if (!entry || entry.kind === "openrouter") {
     const model = state.settings.model;
     return openRouter({
       http,
-      key: () => (entry ? key : null),
+      key: () => key,
       model: () => model,
     });
   }

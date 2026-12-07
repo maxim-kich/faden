@@ -52,7 +52,7 @@ export function openAiCompatible({
   name?: string;
   /** Empty or null sends no key (a local server). Platform code gives
    *  the key set up with `address`. */
-  key: () => string | null;
+  key: () => string | null | Promise<string | null>;
   model: () => string;
   /** This app's own address, as a server must allow it (CORS). */
   origin?: string;
@@ -77,7 +77,7 @@ export function openAiCompatible({
     init: { method: "GET" | "POST"; body?: string; signal?: AbortSignal },
   ): Promise<{ status: number; body: unknown; message: string }> => {
     if (!where.ok) throw new AiError("other", where.reason);
-    const secret = key()?.trim() || null;
+    const secret = (await key())?.trim() || null;
     if (secret && !/^[\x21-\x7e]+$/.test(secret))
       throw new AiError(
         "key-refused",

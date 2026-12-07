@@ -2201,6 +2201,16 @@ test("the page reaches a model server on this computer, as Settings → AI's oth
     app = await launch(directory);
     const page = await app.firstWindow();
     await expect(page.locator(".tiptap")).toBeVisible();
+    // Settings → AI keeps keys encrypted with WebCrypto and IndexedDB:
+    // both are there for this page's address.
+    expect(
+      await page.evaluate(
+        () =>
+          isSecureContext &&
+          typeof crypto.subtle?.encrypt === "function" &&
+          typeof indexedDB === "object",
+      ),
+    ).toBe(true);
     for (const host of ["127.0.0.1", "localhost"]) {
       // As a proofread asks: a POST with JSON and a key, which the browser
       // first asks the server about (a preflight).
