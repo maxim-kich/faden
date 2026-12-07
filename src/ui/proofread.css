@@ -59,7 +59,7 @@
     transition: opacity var(--motion-fast) var(--motion-ease);
   }
   .tree-proofread.running {
-    animation: tree-proofread 1.6s ease-in-out infinite;
+    color: var(--primary);
   }
   .tree-proofread.finished::before {
     content: "";
@@ -72,17 +72,6 @@
   .tree-row:hover > .tree-proofread,
   .tree-row:has(> .icon-button:focus-visible) > .tree-proofread {
     opacity: 0;
-  }
-  @keyframes tree-proofread {
-    50% {
-      opacity: 0.35;
-      transform: scale(0.88);
-    }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .tree-proofread.running {
-      animation: none;
-    }
   }
   .proofread-layer {
     position: absolute;
@@ -212,7 +201,15 @@
   .proofread-spin {
     flex-shrink: 0;
     color: var(--primary);
-    animation: proofread-turn 1.1s linear infinite;
+  }
+  /* A running proofread's icon: the wavy mark draws in, then the tick. */
+  .proofread-running .proofread-wave,
+  .proofread-running .proofread-tick {
+    stroke-dasharray: 1 1;
+    animation: proofread-draw 2.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+  .proofread-running .proofread-tick {
+    animation-name: proofread-tick;
   }
 
   /* No room in the margin (phones, narrow windows): at the text's right
@@ -546,9 +543,13 @@
       animation: none;
       background: color-mix(in srgb, var(--primary) 7%, transparent);
     }
-    .proofread-line.running,
-    .proofread-spin {
+    .proofread-line.running {
       animation: none;
+    }
+    .proofread-running .proofread-wave,
+    .proofread-running .proofread-tick {
+      animation: none;
+      stroke-dasharray: none;
     }
     .proofread-item {
       transition: none;
@@ -575,8 +576,38 @@
     opacity: 0.45;
   }
 }
-@keyframes proofread-turn {
-  to {
-    transform: rotate(1turn);
+@keyframes proofread-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  40% {
+    stroke-dashoffset: 0;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.25;
+  }
+}
+@keyframes proofread-tick {
+  0%,
+  40% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  60% {
+    stroke-dashoffset: 0;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.25;
   }
 }

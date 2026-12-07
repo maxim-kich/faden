@@ -98,6 +98,13 @@ export const startProofreading = (whole: boolean, docId?: string) =>
     (screen) => screen.startProofread({ whole, docId }),
     () => {},
   );
+/** The shortcut: proofreads the selection, or else the whole open page,
+ *  as the buttons would. */
+export const proofreadFromKeys = () =>
+  void loadProofreading().then(
+    (screen) => screen.startProofreadFromKeys(),
+    () => {},
+  );
 /** Fetches the rest before the click, so the proofread starts at once. */
 export const prefetchProofreading = () =>
   void loadProofreading().catch(() => {});

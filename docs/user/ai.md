@@ -30,9 +30,14 @@ Open Settings → AI.
   selection, below the comment button if comments are on. Click it.
 - **The whole page**: click the proofread button in the formatting bar at
   the bottom.
+- **From the keyboard**: Ctrl+Alt+P (⌘⌥P on a Mac) proofreads the
+  selected text, or the whole page when nothing is selected, in the visual
+  editor and in the Markdown source. Settings → Keybindings can change it.
 
-The buttons say on hover who receives the text. Without a key, they open
-Settings → AI instead and send nothing.
+Settings → AI says which service receives the text. Without a key, the
+buttons and the shortcut open Settings → AI instead and send nothing. A
+proofread that can't start says why: on hover over a button, and beside the
+text for the shortcut.
 
 While a proofread runs, a line at the right side of its text and a soft
 moving shade over its paragraphs show what is being proofread, and a note

@@ -2,18 +2,57 @@
 // from the first load. The button beside a selection loads with the first
 // selection (ProofreadSelection.tsx), the rest on first use (proofreadHub.ts).
 import { useEffect, useState, type ComponentProps } from "react";
-import { SpellCheck } from "lucide-react";
 import {
   LOAD_FAILED,
   OFFLINE,
   loadFailed,
-  PROVIDER,
   prefetchProofreading as prefetch,
   startProofreading as start,
   useOnline,
   useProofreading,
 } from "./proofreadHub";
 import { Tool } from "./Tool";
+
+/** Proofreading's icon: a line of text, a wavy slip mark and a tick. While
+ *  a proofread runs (`running`), the mark draws in, then the tick
+ *  (proofread.css). Drawn on the app's 24-unit grid. */
+export function ProofreadIcon({
+  size,
+  running,
+  className,
+}: {
+  size: number;
+  running?: boolean;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={running ? `proofread-running ${className ?? ""}` : className}
+    >
+      <path d="M3 5.5h18" />
+      <path
+        className="proofread-wave"
+        pathLength={1}
+        d="M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0"
+      />
+      <path
+        className="proofread-tick"
+        pathLength={1}
+        d="m14 15.5 2.75 2.75 5-5.5"
+      />
+    </svg>
+  );
+}
+import { useShortcutLabel, withShortcut } from "../useKeybindings";
 
 /**
  * The formatting bar's button: proofreads the whole page. Always shown;
@@ -29,6 +68,7 @@ export function ProofreadTool({
 }) {
   const screen = useProofreading();
   const online = useOnline();
+  const shortcut = useShortcutLabel("proofread");
   const reason = !online
     ? OFFLINE
     : (screen?.refusal(docId, markdown, null, online) ?? null);
@@ -37,11 +77,11 @@ export function ProofreadTool({
     reason ??
     (!screen && loadFailed()
       ? LOAD_FAILED
-      : `Proofread the whole page with AI: sends it to ${PROVIDER}`);
+      : withShortcut("Proofread", shortcut));
   return (
     <Tool
       title={title}
-      label="Proofread the whole page with AI"
+      label="Proofread the page"
       aria-disabled={reason ? true : undefined}
       className="aria-disabled:cursor-default aria-disabled:opacity-50"
       onPointerEnter={prefetch}
@@ -50,7 +90,7 @@ export function ProofreadTool({
         if (!reason) start(true, docId);
       }}
     >
-      <SpellCheck size={16} />
+      <ProofreadIcon size={16} />
     </Tool>
   );
 }
@@ -68,7 +108,7 @@ export function ProofreadMark({ docId }: { docId: string }) {
         aria-label="AI proofread in progress"
         title="AI proofread in progress"
       >
-        <SpellCheck size={13} aria-hidden />
+        <ProofreadIcon size={13} running />
       </span>
     );
   if (screen.finished(docId))

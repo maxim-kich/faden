@@ -222,10 +222,13 @@ async function select(page: Page, text: string) {
 }
 
 const selectionButton = (page: Page) =>
-  page.getByRole("button", { name: "Proofread selection with AI" });
+  page.getByRole("button", { name: "Proofread the selection" });
 const pageButton = (page: Page) =>
-  page.getByRole("button", { name: "Proofread the whole page with AI" });
+  page.getByRole("button", { name: "Proofread the page" });
 const item = (page: Page) => page.locator(".proofread-item");
+/** Both buttons' hover text: what they do, and the shortcut. */
+const HOVER = /^Proofread \((Ctrl\+Alt\+P|⌘⌥P)\)$/;
+const SHORTCUT = "ControlOrMeta+Alt+KeyP";
 
 async function tooltipOf(page: Page, button: ReturnType<typeof pageButton>) {
   // From elsewhere, so a tooltip a click closed opens again.
@@ -245,10 +248,7 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   await select(page, "I recieve teh letter.");
   const button = selectionButton(page);
   await expect(button).toBeVisible();
-  await expect(button).toHaveAttribute(
-    "title",
-    "Proofread selection with AI: sends it to OpenRouter",
-  );
+  await expect(button).toHaveAttribute("title", HOVER);
   const release = model.hold();
   await button.click();
 
@@ -301,9 +301,7 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   await editor(page).fill("I recieve teh letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
-    "Proofread the whole page with AI: sends it to OpenRouter",
-  );
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(HOVER);
   await pageButton(page).click();
   await expect(item(page)).toContainText("Suggestion 1 of 3");
   expect(model.asked).toEqual([["I recieve teh letter.", "A wierd day."]]);
@@ -2055,4 +2053,58 @@ test("a suggestion that can't be made here says why, in text to read or copy tha
   await expect(
     card(page).locator(".proofread-review-explain pre"),
   ).toContainText("plan* → plan**");
+});
+
+test("the shortcut proofreads the selection, or else the whole page, in both views", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page);
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  // A selection: only its paragraph is sent.
+  await select(page, "A wierd day.");
+  await page.keyboard.press(SHORTCUT);
+  await expect(card(page)).toContainText("Suggestion 1 of 1");
+  expect(model.asked).toEqual([["A wierd day."]]);
+  // That text is waiting: the shortcut on it again is refused, and says why
+  // beside the text. (Its paragraph, as a whole: the drawn suggestion
+  // splits its words in the page.)
+  await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelectorAll(".tiptap p")[1]);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await page.keyboard.press(SHORTCUT);
+  await expect(
+    item(page).filter({ hasText: "waiting for your decision" }),
+  ).toHaveCount(1);
+  expect(model.asked).toHaveLength(1);
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await item(page).getByRole("button", { name: "Dismiss" }).first().click();
+
+  // In the source view, with nothing selected: the whole page.
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  const source = page.locator(".cm-content");
+  await source.click();
+  await page.keyboard.press(SHORTCUT);
+  await expect(card(page)).toContainText("Suggestion 1 of 3");
+  expect(model.asked.at(-1)).toEqual(["I recieve teh letter.", "A wierd day."]);
+});
+
+test("with no key the shortcut opens Settings → AI and sends nothing", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { key: false });
+  await editor(page).fill("I recieve teh letter.");
+  await page.keyboard.press(SHORTCUT);
+  await expect(
+    page
+      .getByRole("dialog", { name: "Settings" })
+      .getByRole("heading", { name: "AI proofreading" }),
+  ).toBeVisible();
+  expect(model.asked).toEqual([]);
 });

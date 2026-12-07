@@ -14,14 +14,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import {
-  History,
-  LoaderCircle,
-  RotateCcw,
-  Settings,
-  Undo2,
-  X,
-} from "lucide-react";
+import { History, RotateCcw, Settings, Undo2, X } from "lucide-react";
 import {
   createProofreads,
   REFUSAL_TEXT,
@@ -59,6 +52,7 @@ import {
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
+import { ProofreadIcon } from "./ProofreadButtons";
 import "./proofread.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
@@ -659,6 +653,20 @@ export function startProofread({
   begin(doc.id, doc.markdown, range);
 }
 
+/** The shortcut: the selection, or else the whole open page, with the
+ *  buttons' rules (no key opens Settings → AI; a refusal is said beside
+ *  the text). */
+export function startProofreadFromKeys() {
+  if (!host) return;
+  if (!aiState().key) {
+    host.openAiSettings();
+    return;
+  }
+  const doc = host.docs().find((d) => d.id === host!.openId());
+  if (!doc) return;
+  begin(doc.id, doc.markdown, selectionOf(host.view(), doc.markdown));
+}
+
 /** Whether a proofread runs in the document (the file panel). */
 export const running = (docId: string) => proofreads.running(docId);
 /** Whether a proofread ended in the document while it wasn't open, or
@@ -1090,13 +1098,13 @@ function Item({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => open(true)}
           >
-            <LoaderCircle size={16} className="proofread-spin" />
+            <ProofreadIcon size={16} running className="proofread-spin" />
           </button>
         </div>
       );
     return (
       <div ref={ref} className="proofread-item running" role="status">
-        <LoaderCircle size={14} className="proofread-spin" aria-hidden />
+        <ProofreadIcon size={14} running className="proofread-spin" />
         <span className="proofread-text">{text}</span>
         <ItemButton
           label="Cancel proofread"

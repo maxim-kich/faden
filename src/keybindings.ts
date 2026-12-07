@@ -23,7 +23,8 @@ export type CommandId =
   | "focusMode"
   | "typewriter"
   | "fullscreen"
-  | "history";
+  | "history"
+  | "proofread";
 
 export type KeybindingOverrides = Partial<Record<CommandId, string | null>>;
 export type ResolvedKeybindings = Record<CommandId, string | null>;
@@ -127,6 +128,15 @@ export const COMMANDS: CommandInfo[] = [
     label: "Version history",
     group: "Writing",
     defaults: same("mod+alt+shift+h"),
+  },
+  {
+    id: "proofread",
+    label: "Proofread",
+    group: "Writing",
+    description: "The selected text, or else the whole page, with AI.",
+    // Free in browsers and in the editor on a Mac, Windows and Linux;
+    // ⌘⇧P opens a private window in Firefox, ⌘P prints.
+    defaults: same("mod+alt+p"),
   },
 ];
 
