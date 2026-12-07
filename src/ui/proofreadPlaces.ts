@@ -135,93 +135,134 @@ const strip = (node: Record<string, unknown>): Record<string, unknown> => ({
 
 /**
  * The editor steps that make `changes` (positions in `markdown`, the text
- * the editor shows now), or null when they can't all be made exactly.
- * A change of plain text is typed in place, keeping the formatting and
- * comments around it. A change of Markdown syntax (a missing `*`, say)
- * reads the top-level block it is in anew, but only after checking that
- * the editor shows exactly that block there now.
+ * the editor shows now), and for each change whether its place is
+ * confirmed; one that isn't gets no step. Null when the steps would
+ * overlap. A change of plain text is typed in place, keeping the
+ * formatting and comments around it. A change of Markdown syntax (a
+ * missing `*`, say) reads the top-level block it is in anew, but only
+ * after checking that the editor shows exactly that block there now.
  */
 function plan(
   editor: Editor,
   markdown: string,
   changes: readonly TextChange[],
-): Op[] | null {
+): { ops: Op[]; placed: boolean[] } | null {
   const map = editorMap(editor, markdown);
   const source = parseSourceBlocks(markdown);
   const blockOf = (c: TextChange) =>
     source.findIndex((b) => b.pos <= c.from && c.to <= b.pos + b.size);
-  const plain: { change: TextChange; op: Op; block: number }[] = [];
-  const reread = new Set<number>();
-  for (const change of changes) {
-    const block = blockOf(change);
+  // Each change: typed in place, read anew with its block, or not placed.
+  const plain = new Map<number, Op>();
+  const reread = new Map<number, number[]>();
+  const placed = changes.map(() => false);
+  changes.forEach((change, i) => {
     const edit = map.places.plainEdit(change);
     const e = edit ? map.byReading.get(edit.block) : undefined;
     const b = e === undefined ? null : map.blocks[e];
-    if (edit && b && comparable(b.text) === comparable(edit.text))
-      plain.push({
-        change,
-        block,
-        op: { from: b.at[edit.from], to: b.at[edit.to], insert: edit.insert },
+    if (edit && b && comparable(b.text) === comparable(edit.text)) {
+      plain.set(i, {
+        from: b.at[edit.from],
+        to: b.at[edit.to],
+        insert: edit.insert,
       });
-    else if (block < 0) return null;
-    else reread.add(block);
-  }
-  const ops: Op[] = plain.filter((p) => !reread.has(p.block)).map((p) => p.op);
-  if (reread.size) {
-    const parse = (text: string) =>
-      (editor.markdown!.parse(text).content ?? []).map((n) =>
-        editor.schema.nodeFromJSON(n),
-      );
-    const doc = editor.state.doc;
-    for (const index of reread) {
-      const block = source[index];
-      // The editor's top-level nodes before this block, and this block's.
+      placed[i] = true;
+      return;
+    }
+    const block = blockOf(change);
+    if (block >= 0) reread.set(block, [...(reread.get(block) ?? []), i]);
+  });
+  const ops: Op[] = [];
+  const doc = editor.state.doc;
+  const parse = (text: string) =>
+    (editor.markdown!.parse(text).content ?? []).map((n) =>
+      editor.schema.nodeFromJSON(n),
+    );
+  // Compared without ids and comment marks, with text pieces merged.
+  const same = (a: PMNode, b: PMNode) =>
+    editor.schema
+      .nodeFromJSON(strip(a.toJSON()))
+      .eq(editor.schema.nodeFromJSON(strip(b.toJSON())));
+  // An empty paragraph (Enter pressed twice) is in the editor, not in the
+  // Markdown.
+  const blank = (node: PMNode) =>
+    node.type.name === "paragraph" && node.content.size === 0;
+  for (const [index, needs] of reread) {
+    const block = source[index];
+    const read = () => {
+      // The editor's top-level node where this block starts.
       const before = parse(markdown.slice(0, block.pos).trimEnd()).length;
+      let first = -1;
+      for (let i = 0, counted = 0; i < doc.childCount; i++) {
+        if (blank(doc.child(i))) continue;
+        if (counted === before) {
+          first = i;
+          break;
+        }
+        counted++;
+      }
       const old = parse(block.text.trimEnd());
-      if (!old.length || before + old.length > doc.childCount) return null;
+      if (first < 0 || !old.length || first + old.length > doc.childCount)
+        return null;
       let from = 0;
-      for (let i = 0; i < before; i++) from += doc.child(i).nodeSize;
+      for (let i = 0; i < first; i++) from += doc.child(i).nodeSize;
       let to = from;
       for (let i = 0; i < old.length; i++) {
-        const shown = doc.child(before + i);
-        if (
-          JSON.stringify(strip(shown.toJSON())) !==
-          JSON.stringify(strip(old[i].toJSON()))
-        )
-          return null;
+        const shown = doc.child(first + i);
+        if (!same(shown, old[i])) return null;
         to += shown.nodeSize;
       }
+      // Every change in the block, plain ones too, goes in its new text.
       const inside = changes
-        .filter((c) => blockOf(c) === index)
-        .map((c) => ({ ...c, from: c.from - block.pos, to: c.to - block.pos }));
+        .map((c, i) => ({ c, i }))
+        .filter(({ c }) => blockOf(c) === index);
       let text = block.text;
-      for (const c of [...inside].reverse())
-        text = text.slice(0, c.from) + c.insert + text.slice(c.to);
+      for (const { c } of [...inside].reverse())
+        text =
+          text.slice(0, c.from - block.pos) +
+          c.insert +
+          text.slice(c.to - block.pos);
       const made = parse(text.trimEnd());
       if (!made.length) return null;
       // The first block keeps its id, so what refers to it still finds it.
-      const firstId = doc.child(before).attrs.id;
-      if (firstId && made[0].type === doc.child(before).type)
+      const firstId = doc.child(first).attrs.id;
+      if (firstId && made[0].type === doc.child(first).type)
         made[0] = made[0].type.create(
           { ...made[0].attrs, id: firstId },
           made[0].content,
           made[0].marks,
         );
-      ops.push({ from, to, insert: Fragment.from(made) });
+      return { op: { from, to, insert: Fragment.from(made) }, inside };
+    };
+    const done = read();
+    if (!done) continue; // Its plain changes are still typed in place.
+    ops.push(done.op);
+    for (const { i } of done.inside) {
+      plain.delete(i);
+      placed[i] = true;
     }
+    for (const i of needs) placed[i] = true;
   }
+  ops.push(...plain.values());
   ops.sort((a, b) => b.from - a.from);
   for (let i = 1; i < ops.length; i++)
     if (ops[i].to > ops[i - 1].from) return null;
-  return ops;
+  return { ops, placed };
 }
 
-/** Whether `changes` can be made in the editor now. */
+/** For each of `changes`, whether its place in the editor is confirmed,
+ *  so it can be made; null when they can't be made together at all. */
+export const placeableInEditor = (
+  editor: Editor,
+  markdown: string,
+  changes: readonly TextChange[],
+) => plan(editor, markdown, changes)?.placed ?? null;
+
+/** Whether all of `changes` can be made in the editor now. */
 export const canApplyInEditor = (
   editor: Editor,
   markdown: string,
   changes: readonly TextChange[],
-) => !!plan(editor, markdown, changes);
+) => !!plan(editor, markdown, changes)?.placed.every(Boolean);
 
 /**
  * Makes `changes` in the visual editor as one undo step of its own, as the
@@ -247,8 +288,9 @@ export function applyWithUndo(
   markdown: string,
   changes: readonly TextChange[],
 ): EditorUndo | null {
-  const ops = plan(editor, markdown, changes);
-  if (!ops) return null;
+  const planned = plan(editor, markdown, changes);
+  if (!planned?.placed.every(Boolean)) return null;
+  const ops = planned.ops;
   const tr = editor.state.tr;
   try {
     for (const op of ops)

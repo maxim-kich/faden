@@ -30,6 +30,7 @@ import {
   type ProofreadJob,
 } from "../core/proofreadJobs";
 import { wholeWords } from "../core/proofread";
+import { noticeText } from "../core/proofreadWords";
 import {
   changesBetween,
   mapGrowing,
@@ -41,13 +42,12 @@ import {
 import type { AiErrorKind } from "../core/ai";
 import { aiProvider, aiState } from "../platform/ai";
 import {
-  applyInEditor,
   applyWithUndo,
   blockElement,
   canUndoInEditor,
   undoInEditor,
   type EditorUndo,
-  canApplyInEditor,
+  placeableInEditor,
   editorMap,
   editorSelection,
 } from "./proofreadPlaces";
@@ -80,11 +80,21 @@ export type ProofreadNotice = {
    *  reverse changes, positions in `text`; in the visual editor the
    *  editor's own inverted steps, while its content is as they left it. */
   undo:
-    | { view: "source"; text: string; changes: TextChange[] }
-    | { view: "visual"; text: string; editor: EditorUndo }
+    | {
+        view: "source";
+        text: string;
+        changes: TextChange[];
+        /** The source view that made them. */
+        owner: unknown;
+      }
+    | { view: "visual"; text: string; editor: EditorUndo; owner: unknown }
     | null;
   /** The edits were made while the file was closed. */
   closed: boolean;
+  /** Suggestions not made: their place in the editor couldn't be confirmed. */
+  left: number;
+  /** Suggestions left out because the text changed while it ran. */
+  stale: number;
 };
 
 const CANT_APPLY =
@@ -94,6 +104,9 @@ const GONE = "The text changed before the edits could be made.";
 const notices = new Map<string, ProofreadNotice>();
 /** Ready proofreads some of whose parts failed: what to say about it. */
 const partFailures = new Map<string, string>();
+/** Ready proofreads: how many suggestions they had, and how many were
+ *  left out already because the text changed meanwhile. */
+const readyCounts = new Map<string, { count: number; stale: number }>();
 /** Documents whose proofread ended while they weren't open. */
 const unseen = new Set<string>();
 /** Each followed document's Markdown, as last seen, to move notices. */
@@ -162,7 +175,33 @@ function sync() {
   }
   const open = host.openId();
   if (open && unseen.delete(open)) dirty = true;
+  if (releaseUndos()) dirty = true;
   if (dirty) notify();
+}
+
+/**
+ * Lets go of what Undo in an item holds (a whole editor document and its
+ * steps) once Undo can't be offered again: the file was closed, or another
+ * view shows it. True when anything was let go.
+ */
+export function releaseUndos() {
+  if (!host) return false;
+  const open = host.openId();
+  const view = host.view();
+  let released = false;
+  for (const n of notices.values()) {
+    const u = n.undo;
+    if (!u) continue;
+    const gone =
+      open !== n.docId ||
+      (view?.docId === n.docId &&
+        (view.kind !== u.view ||
+          (view.kind === "visual" ? view.editor : view.source) !== u.owner));
+    if (!gone) continue;
+    notices.set(n.id, { ...n, undo: null });
+    released = true;
+  }
+  return released;
 }
 
 /** A document is gone: so are its proofreads. */
@@ -205,6 +244,8 @@ function addNotice(
     action: null,
     undo: null,
     closed: false,
+    left: 0,
+    stale: 0,
     ...fields,
   });
   const doc = host?.docs().find((d) => d.id === job.docId);
@@ -239,6 +280,10 @@ function handle(event: ProofreadEvent) {
       return;
     case "ready":
       if (event.failed) partFailures.set(event.job.id, partText(event.failed));
+      readyCounts.set(event.job.id, {
+        count: event.count,
+        stale: event.stale,
+      });
       // After the engine has told everyone, not in the middle of it.
       if (event.auto) void Promise.resolve(event.job).then(applyJob);
       else if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
@@ -247,6 +292,7 @@ function handle(event: ProofreadEvent) {
       addNotice(event.job, {
         kind: "clean",
         message: event.failed ? partText(event.failed) : "",
+        stale: event.stale,
       });
       return;
     case "failed":
@@ -276,16 +322,18 @@ type Applied =
       changes: TextChange[];
       undo: ProofreadNotice["undo"];
       closed: boolean;
+      /** Suggestions not made: their place couldn't be confirmed. */
+      left: number;
     }
   | { ok: false; message: string };
 
 /** The suggestions `acceptAll` would make now, to check them first. */
 function pending(docId: string, jobId: string) {
-  const changes: TextChange[] = [];
+  const changes: (TextChange & { id: string })[] = [];
   for (const s of proofreads.suggestions(docId)) {
     if (s.jobId !== jobId) continue;
     if (changes.length && changes[changes.length - 1].to > s.from) continue;
-    changes.push({ from: s.from, to: s.to, insert: s.replacement });
+    changes.push({ from: s.from, to: s.to, insert: s.replacement, id: s.id });
   }
   return changes;
 }
@@ -325,7 +373,13 @@ async function readyView(docId: string): Promise<ProofreadView | null | false> {
 async function apply(docId: string, jobId: string): Promise<Applied> {
   const view = await readyView(docId);
   if (view === false || !host) return { ok: false, message: CANT_APPLY };
-  const none = { ok: true as const, changes: [], undo: null, closed: false };
+  const none = {
+    ok: true as const,
+    changes: [],
+    undo: null,
+    closed: false,
+    left: 0,
+  };
   if (view?.kind === "visual") {
     const editor = view.editor;
     // The file's text as the app holds it, which the editor's every edit
@@ -335,10 +389,15 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     const markdown = host.docs().find((d) => d.id === docId)?.markdown;
     if (markdown === undefined) return { ok: false, message: GONE };
     proofreads.edited(docId, markdown);
-    if (!canApplyInEditor(editor, markdown, pending(docId, jobId)))
-      return { ok: false, message: CANT_APPLY };
+    // An edit whose place in the editor can't be confirmed is left out,
+    // never made somewhere unsure; the others are made.
+    const asked = pending(docId, jobId);
+    const placed = placeableInEditor(editor, markdown, asked);
+    if (!placed) return { ok: false, message: CANT_APPLY };
+    const left = asked.filter((_, i) => !placed[i]);
+    for (const s of left) proofreads.reject(s.id);
     const done = proofreads.acceptAll(docId, markdown, jobId);
-    if (!done) return none;
+    if (!done) return { ...none, left: left.length };
     // The text from before is in History too: switching views drops the
     // editor's own undo.
     host.keepVersion(docId);
@@ -350,8 +409,14 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     return {
       ok: true,
       changes: done.changes,
-      undo: { view: "visual", text: textOf(editor), editor: made },
+      undo: {
+        view: "visual",
+        text: textOf(editor),
+        editor: made,
+        owner: editor,
+      },
       closed: false,
+      left: left.length,
     };
   }
   if (view?.kind === "source") {
@@ -374,8 +439,14 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     return {
       ok: true,
       changes: done.changes,
-      undo: { view: "source", text: view.source.getMarkdown(), changes: back },
+      undo: {
+        view: "source",
+        text: view.source.getMarkdown(),
+        changes: back,
+        owner: view.source,
+      },
       closed: false,
+      left: 0,
     };
   }
   const doc = host.docs().find((d) => d.id === docId);
@@ -387,7 +458,7 @@ async function apply(docId: string, jobId: string): Promise<Applied> {
     proofreads.edited(docId, doc.markdown);
     return { ok: false, message: GONE };
   }
-  return { ok: true, changes: done.changes, undo: null, closed: true };
+  return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
 }
 
 // The visual editor's own Markdown, once per version of its text.
@@ -406,8 +477,10 @@ function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
  *  beside its text. */
 async function applyJob(job: ProofreadJob) {
   const part = partFailures.get(job.id) ?? "";
+  const counts = readyCounts.get(job.id) ?? { count: 0, stale: 0 };
   const result = await apply(job.docId, job.id);
   partFailures.delete(job.id);
+  readyCounts.delete(job.id);
   if (!result.ok) {
     proofreads.rejectAll(job.docId, job.id);
     addNotice(job, {
@@ -427,6 +500,13 @@ async function applyJob(job: ProofreadJob) {
         message: part,
         undo: result.changes.length ? result.undo : null,
         closed: result.closed,
+        left: result.left,
+        // Those it had that are neither made nor left out for their place
+        // went stale as the writer typed, as did those before it was ready.
+        stale: Math.max(
+          0,
+          counts.stale + counts.count - result.left - result.changes.length,
+        ),
       },
     );
   }
@@ -792,6 +872,10 @@ export function ProofreadLayer({
   };
   // A proofread or an item came or went, or the editor changed: at once.
   useLayoutEffect(measure, [keys, view]);
+  // Another editor: Undo that belonged to the one before is let go.
+  useEffect(() => {
+    if (releaseUndos()) notify();
+  }, [view]);
   // The text changed.
   useLayoutEffect(() => {
     const before = measured.current.markdown;
@@ -983,19 +1067,9 @@ function Item({
     );
   }
   if (!notice) return null;
-  const canUndo = notice.kind === "applied" && !!undoView(notice);
+  const canUndo = notice.count > 0 && !!undoView(notice);
   const text =
-    notice.kind === "applied"
-      ? plural(
-          notice.count,
-          notice.closed ? "edit made while this file was closed" : "edit made",
-          notice.closed
-            ? "edits made while this file was closed"
-            : "edits made",
-        ) + (canUndo ? "" : ". The text from before is in History.")
-      : notice.kind === "clean"
-        ? "No slips found."
-        : notice.message;
+    notice.kind === "failed" ? notice.message : noticeText(notice, canUndo);
   return (
     <div
       ref={ref}
@@ -1020,7 +1094,7 @@ function Item({
             Undo
           </button>
         )}
-        {notice.kind === "applied" && !canUndo && (
+        {notice.count > 0 && !canUndo && (
           <button
             type="button"
             className="proofread-action"

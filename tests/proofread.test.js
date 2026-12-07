@@ -760,6 +760,8 @@ test("edits while a proofread runs carry its answer over; touched words are drop
   );
   await tick();
   assert.equal(events.find((e) => e.type === "ready").count, 2);
+  // The screen says how many were left out because the text changed.
+  assert.equal(events.find((e) => e.type === "ready").stale, 1);
   const kept = proofreads.suggestions("doc");
   assert.deepEqual(
     kept.map((s) => md.slice(s.from, s.to)),
@@ -1464,4 +1466,41 @@ test("a line inside a quote or list item starts after its markers", () => {
     assert.equal(kept.length, 1, md);
     assert.equal(kept[0].syntax, false, md);
   }
+});
+
+test("a finished proofread's item says what was made, what was left out and why, and where the way back is", async () => {
+  const { noticeText } = await loadTs("core/proofreadWords.ts");
+  const n = (fields) => ({
+    count: 0,
+    closed: false,
+    left: 0,
+    stale: 0,
+    ...fields,
+  });
+  assert.equal(noticeText(n({ count: 2 }), true), "2 edits made.");
+  assert.equal(
+    noticeText(n({ count: 2 }), false),
+    "2 edits made. The text from before is in History.",
+  );
+  assert.equal(
+    noticeText(n({ count: 1, closed: true }), false),
+    "1 edit made while this file was closed. The text from before is in History.",
+  );
+  assert.equal(
+    noticeText(n({ count: 3, left: 2 }), true),
+    "3 edits made. 2 suggestions couldn’t be made here.",
+  );
+  assert.equal(
+    noticeText(n({ count: 1, stale: 1 }), true),
+    "1 edit made. 1 suggestion was left out because the text changed while the proofread ran.",
+  );
+  assert.equal(noticeText(n({}), false), "No slips found.");
+  assert.equal(
+    noticeText(n({ stale: 2 }), false),
+    "No edits made. 2 suggestions were left out because the text changed while the proofread ran.",
+  );
+  assert.equal(
+    noticeText(n({ left: 1 }), false),
+    "No edits made. 1 suggestion couldn’t be made here.",
+  );
 });

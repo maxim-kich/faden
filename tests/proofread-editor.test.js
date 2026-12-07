@@ -80,9 +80,10 @@ async function setup(t) {
   });
   const { baseExtensions } = await load("richExtensions.tsx");
   const places = await load("ui/proofreadPlaces.ts");
+  const { CommentMark } = await load("commentMark.ts");
   const { Editor } = await import("@tiptap/core");
   const { default: UniqueID } = await import("@tiptap/extension-unique-id");
-  const open = (markdown) => {
+  const open = (markdown, change = (json) => json) => {
     // Every block gets its id from the start, as a saved file has them.
     const parser = new Editor({
       extensions: baseExtensions(),
@@ -97,12 +98,13 @@ async function setup(t) {
         : {}),
       ...(node.content ? { content: node.content.map(withIds) } : {}),
     });
-    const json = withIds(parser.getJSON());
+    const json = change(withIds(parser.getJSON()));
     parser.destroy();
     const editor = new Editor({
       extensions: [
         ...baseExtensions(),
         UniqueID.configure({ types: ["paragraph", "heading", "codeBlock"] }),
+        CommentMark.configure({ hub: null }),
       ],
       content: json,
     });
@@ -248,4 +250,56 @@ test("Undo takes back exactly the edits, in text the editor writes in its own fo
   assert.ok(undoInEditor(editor, undo));
   // The editor adds an empty paragraph after a list at its first edit.
   assert.equal(markdownOf(editor).trimEnd(), shown.trimEnd());
+});
+
+test("an edit whose place can't be confirmed is left out; the others are made", async (t) => {
+  const { open, placeableInEditor, applyWithUndo } = await setup(t);
+  // Read alone, "[site][1]" is plain text, while the editor shows a link:
+  // a syntax fix in that paragraph can't be confirmed.
+  const file =
+    "See [site][1] and bold me.\n\nAnother adress here.\n\n[1]: http://x.y\n";
+  const editor = open(file);
+  const changes = [
+    at(file, "bold me", "**bold me**"),
+    at(file, "adress", "address"),
+  ];
+  assert.deepEqual(placeableInEditor(editor, file, changes), [false, true]);
+  assert.equal(applyWithUndo(editor, file, changes), null, "not all of them");
+  assert.ok(applyWithUndo(editor, file, [changes[1]]));
+  assert.match(markdownOf(editor), /Another address here\./);
+  assert.match(markdownOf(editor), /bold me\./);
+});
+
+test("a syntax fix in a paragraph with a comment, or below an empty paragraph, is made", async (t) => {
+  const { open, applyWithUndo } = await setup(t);
+  // A comment on "important" splits the paragraph's text into pieces.
+  const commented = open("The important words here.\n\nLast one.", (json) => {
+    const p = json.content[0];
+    p.content = [
+      { type: "text", text: "The " },
+      {
+        type: "text",
+        text: "important",
+        marks: [{ type: "comment", attrs: { id: "c1" } }],
+      },
+      { type: "text", text: " words here." },
+    ];
+    return json;
+  });
+  let md = markdownOf(commented);
+  assert.ok(applyWithUndo(commented, md, [at(md, "words", "**words**")]));
+  assert.equal(
+    markdownOf(commented).trimEnd(),
+    "The important **words** here.\n\nLast one.",
+  );
+
+  // Enter pressed twice: an empty paragraph the Markdown doesn't have.
+  const spaced = open("First.\n\nThe second one.", (json) => {
+    json.content.splice(1, 0, { type: "paragraph" });
+    return json;
+  });
+  md = markdownOf(spaced);
+  assert.ok(applyWithUndo(spaced, md, [at(md, "second", "*second*")]));
+  assert.match(markdownOf(spaced), /The \*second\* one\./);
+  assert.equal(spaced.state.doc.child(1).content.size, 0, "still there");
 });

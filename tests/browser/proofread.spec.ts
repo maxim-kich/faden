@@ -50,8 +50,21 @@ async function fakeModel(page: Page): Promise<Model> {
           body: JSON.stringify({ error: { code: failing, message: "No." } }),
         })
         .catch(() => {});
-    const edits = blocks.flatMap((text, i) =>
-      Object.entries(SLIPS)
+    const edits = blocks.flatMap((text, i) => [
+      // A formatting slip, for edits of Markdown syntax.
+      ...(text.includes("bold me")
+        ? [
+            {
+              block: i + 1,
+              original: "bold me",
+              replacement: "**bold me**",
+              context: "bold me",
+              kind: "formatting",
+              reason: "Missing bold.",
+            },
+          ]
+        : []),
+      ...Object.entries(SLIPS)
         .filter(([wrong]) => new RegExp(`\\b${wrong}\\b`).test(text))
         .map(([wrong, right]) => ({
           block: i + 1,
@@ -61,7 +74,7 @@ async function fakeModel(page: Page): Promise<Model> {
           kind: "spelling",
           reason: "Misspelled word.",
         })),
-    );
+    ]);
     await route
       .fulfill({
         status: 200,
@@ -556,4 +569,23 @@ test("after an item's button is used from the keyboard, the focus goes back to t
   await page.keyboard.press("Enter");
   await expect(item(page)).toHaveCount(0);
   await expect(editor(page)).toBeFocused();
+});
+
+test("suggestions left out because the text changed while the proofread ran are counted in the item", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("AI proofread in progress");
+  // The writer fixes one of the slips by hand meanwhile.
+  await select(page, "teh");
+  await page.keyboard.type("the");
+  release();
+  await expect(item(page)).toContainText(
+    "1 edit made. 1 suggestion was left out because the text changed while the proofread ran.",
+  );
+  await expect(editor(page)).toHaveText("I receive the letter.");
 });

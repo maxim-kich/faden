@@ -51,7 +51,9 @@ When the answer arrives:
   while the text is still as the edits left it, in the view that made
   them. Otherwise the note says that the text from before is in History,
   where you can bring it back. If nothing was wrong, it says "No slips
-  found."
+  found." A suggestion for words you changed while the proofread ran is
+  left out, and so is one Faden can't place exactly; the note says how
+  many.
 - With **Approve**, the note says how many suggestions there are, with
   **Accept all** and **Discard**.
 - If it failed (the key was refused, the account is out of credit, there

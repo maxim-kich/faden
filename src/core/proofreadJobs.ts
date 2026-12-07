@@ -86,9 +86,17 @@ export type ProofreadEvent =
       count: number;
       auto: boolean;
       failed: PartFailure | null;
+      /** Suggestions left out because the text changed meanwhile. */
+      stale: number;
     }
   /** Finished with nothing to suggest (or all of it went stale). */
-  | { type: "done"; job: ProofreadJob; failed: PartFailure | null }
+  | {
+      type: "done";
+      job: ProofreadJob;
+      failed: PartFailure | null;
+      /** Suggestions left out because the text changed meanwhile. */
+      stale: number;
+    }
   /** Every request failed. */
   | { type: "failed"; job: ProofreadJob; message: string; kind: string }
   | { type: "cancelled"; job: ProofreadJob }
@@ -301,6 +309,8 @@ export function createProofreads({
         continue;
       found.push({ ...edit, ...range, id: newId(), docId: job.docId, jobId });
     }
+    // With no change since it was asked, nothing was left out for that.
+    const stale = state.log.length ? result.edits.length - found.length : 0;
     const ready = {
       ...job,
       status: "ready" as const,
@@ -309,7 +319,7 @@ export function createProofreads({
     if (!found.length) {
       doc.jobs.delete(jobId);
       forget(job.docId);
-      emit({ type: "done", job: ready, failed });
+      emit({ type: "done", job: ready, failed, stale });
       return;
     }
     doc.jobs.set(jobId, ready);
@@ -320,6 +330,7 @@ export function createProofreads({
       count: found.length,
       auto: edits() === "auto",
       failed,
+      stale,
     });
   }
 

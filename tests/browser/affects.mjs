@@ -244,7 +244,7 @@ export default [
   // suggestions, how places follow edits, and the screen that shows them.
   // The app loads all of it on first use only.
   [
-    /^src\/core\/(proofread|proofreadJobs|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofreadPlaces\.ts|proofread\.css)$/,
+    /^src\/core\/(proofread|proofreadJobs|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofreadPlaces\.ts|proofread\.css)$/,
     ["proofread"],
   ],
   // The proofread button beside a selection: it loads with the first
