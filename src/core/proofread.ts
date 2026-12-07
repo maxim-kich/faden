@@ -391,7 +391,12 @@ export function readEdits(
       // heading, quote or code: syntax there, whatever the characters.
       // Judged with the rest of the line: "l" → "1" before ". Buy" makes
       // "1. Buy", a list item.
-      const lineStart = /(?:^|\n)[ \t]*$/.test(where.text.slice(0, edit.from));
+      // A line starts after any quote and list markers too: "1." after
+      // "> " or "- " is a list inside the quote or item.
+      const lineStart =
+        /(?:^|[\r\n])[ \t]*(?:(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+)[ \t]*)*$/.test(
+          where.text.slice(0, edit.from),
+        );
       const rest = where.text.slice(edit.to).split(/[\r\n]/)[0];
       const startSyntax = (t: string) =>
         lineStart ? (LINE_START_SYNTAX.exec(t + rest)?.[0] ?? "") : "";

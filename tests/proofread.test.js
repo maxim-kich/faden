@@ -1436,3 +1436,25 @@ test("a quote holding indented code is not sent", () => {
     ["> A plain quote with teh typo."],
   );
 });
+
+test("a line inside a quote or list item starts after its markers", () => {
+  const read = (md, original, replacement, kind = "spelling") =>
+    P.readEdits(
+      { edits: [edit(1, original, replacement, { kind, context: md })] },
+      md,
+      P.proofreadBlocks(md),
+      [],
+    );
+  assert.deepEqual(read("> l. Buy milk", "l", "1"), []);
+  assert.deepEqual(read("- l. Buy milk", "l", "1"), []);
+  assert.deepEqual(read("> > l. Buy milk", "l", "1"), []);
+  assert.deepEqual(read("> O) Buy milk", "O", "0"), []);
+  assert.deepEqual(read("> x- milk", "x-", "-", "typo"), []);
+  assert.deepEqual(read("- x# milk", "x#", "#", "typo"), []);
+  // An ordinary slip there is still kept, as plain text.
+  for (const md of ["> Teh cat.", "- Teh cat.", "1. Teh cat.", "# Teh cat."]) {
+    const kept = read(md, "Teh", "The", "typo");
+    assert.equal(kept.length, 1, md);
+    assert.equal(kept[0].syntax, false, md);
+  }
+});
