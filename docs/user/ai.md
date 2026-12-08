@@ -21,9 +21,12 @@ one that proofreads, "Ready" on one set up and waiting its turn, "Not set
 up", or what went wrong, such as "Key refused". An OpenRouter row also
 shows what its key can still spend, such as "$4.50 left", once OpenRouter
 has said: Faden asks it once, the first time the row is shown with a key
-saved (or the key changes), and when you press **Connect**. Open, a row has
-the key with **Connect** beside it, the model, and at the bottom the
-provider's name, which you can change, and **Remove provider**.
+saved (or the key changes), and when you press **Connect**. Open, a row has its name (which you can change), the key, the
+address for an OpenAI-compatible one, and the model, by its name with its
+id beside it. **Connect** shows only while the provider isn't connected (no
+key yet, a key not checked, a failure, or a change since the last check);
+Enter in the key field saves the key and checks it. **Remove provider** is
+alone at the bottom.
 
 - **Add provider** adds OpenRouter or an OpenAI-compatible provider, as
   many as you like: several OpenRouter keys, say. A new OpenRouter gets a
@@ -55,9 +58,9 @@ provider's name, which you can change, and **Remove provider**.
   press **Connect**. Once saved, the field says "A key is saved"; the eye
   button shows it.
 - **Connect** asks OpenRouter whether it accepts the key. If the key has a
-  spending limit, it also says how much it can still spend, such as
-  "$4.20 left on this key".
-  **Remove key** deletes it from this device.
+  spending limit, the row says how much it can still spend, such as
+  "$4.20 left". **Remove key**, under the field once a key is saved,
+  deletes it from this device.
 - **Model**: click it for OpenRouter's list, with a few small, fast and cheap
   models first under "Recommended". Type to search by name. The list holds
   only models that can answer in the form proofreading needs. A model that
