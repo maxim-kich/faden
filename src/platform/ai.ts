@@ -284,6 +284,18 @@ export async function saveAiKey(key: string | null, id = "openrouter") {
   remove(keyName(id));
 }
 
+/** Stores an entry the writer didn't just save (a key encrypted on the
+ *  way): true when stored, false when storage refused, without saying so. */
+function quietly(name: string, text: string) {
+  try {
+    localStorage.setItem(name, text);
+    changed();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** Removes an entry, without a fuss if storage refuses: it is only a copy. */
 function remove(name: string) {
   try {
@@ -372,8 +384,11 @@ function sealPlain() {
         const sealed = await seal(plain, owner.id);
         // Unless it changed meanwhile.
         if (read(name) !== plain) continue;
-        save(secretName(owner.id), sealed);
-        remove(name);
+        // Only once the encrypted copy is stored; if storage refuses it,
+        // the plain one stays and is used, and nothing is reported as
+        // unsaved: the writer didn't save anything just now.
+        if (quietly(secretName(owner.id), sealed)) remove(name);
+        else unsealable.add(plain);
       } catch {
         unsealable.add(plain);
       }
@@ -389,7 +404,8 @@ function sealPlain() {
           continue;
         }
         const sealed = await seal(key, p.id);
-        if (read(secretName(p.id)) === stored) save(secretName(p.id), sealed);
+        if (read(secretName(p.id)) === stored)
+          quietly(secretName(p.id), sealed);
       } catch {
         unsealable.add(stored);
       }

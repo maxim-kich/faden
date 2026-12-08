@@ -94,24 +94,11 @@
       color-mix(in srgb, var(--primary) 4%, transparent);
     animation: proofread-sweep 2.6s ease-in-out infinite;
   }
-  .proofread-line {
-    position: absolute;
-    left: calc(100% - var(--document-gutter) + 12px);
-    width: 2px;
-    border-radius: 2px;
-    background: color-mix(in srgb, var(--primary) 70%, transparent);
-  }
-  .proofread-line.running {
-    animation: proofread-breathe 1.8s ease-in-out infinite;
-  }
-  .proofread-line.notice {
-    background: var(--border);
-  }
   .proofread-item {
     position: absolute;
     /* Right of the column where the comment and proofread buttons show
        beside a selection, so it never covers them. */
-    left: calc(100% - var(--document-gutter) + 48px);
+    left: calc(100% - var(--document-gutter) + var(--proofread-left, 48px));
     z-index: 5;
     display: flex;
     flex-wrap: wrap;
@@ -250,10 +237,6 @@
   /* No room in the margin (phones, narrow windows): at the text's right
      edge, as comments are there. A running proofread shows only its icon
      until tapped. */
-  .proofread-layer.compact .proofread-line {
-    left: auto;
-    right: calc(var(--document-gutter) - 10px);
-  }
   .proofread-layer.compact .proofread-item {
     left: auto;
     right: 2px;
@@ -516,9 +499,10 @@
   .proofread-row.blk:not(.current) .proofread-word {
     color: var(--muted-foreground);
   }
-  /* The current row opens: its kind in words, its reason, and a labelled
-     Accept and Reject. */
+  /* The current row opens: its kind in words, its reason, and icons to
+     accept and reject it. */
   .proofread-row.current {
+    position: relative;
     display: flex;
     flex-direction: column;
     align-items: stretch;
@@ -543,6 +527,7 @@
   }
   .proofread-kindline {
     order: -1;
+    margin-right: 48px;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -556,14 +541,41 @@
   .proofread-srcnote {
     font-size: 11.5px;
   }
+  /* Accept and Reject: icons at the row's top right, as a comment card's. */
   .proofread-decide {
+    position: absolute;
+    top: 4px;
+    right: 4px;
     display: flex;
-    gap: 6px;
-    margin-top: 5px;
+    gap: 2px;
   }
-  .proofread-decide .proofread-action {
-    flex: 1;
+  .proofread-decide-icon {
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .proofread-decide-icon:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .proofread-decide-icon:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+  }
+  .proofread-decide-icon[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .proofread-decide-icon[aria-disabled="true"]:hover {
+    background: none;
+    color: var(--muted-foreground);
   }
   .proofread-review-note {
     color: var(--muted-foreground);
@@ -586,19 +598,6 @@
   .proofread-review-frow {
     display: flex;
     gap: 6px;
-  }
-  .proofread-review-frow > .proofread-action,
-  .proofread-action.wide {
-    flex: 1;
-    justify-content: center;
-  }
-  .proofread-action.quiet {
-    border-color: transparent;
-    color: var(--muted-foreground);
-  }
-  .proofread-action.quiet:hover {
-    background: var(--accent);
-    color: var(--foreground);
   }
   .proofread-review-fnote {
     display: flex;
@@ -735,9 +734,6 @@
       background: none;
       outline: 1px dashed CanvasText;
     }
-    .proofread-line {
-      background: Highlight;
-    }
     .proofread-mark.current,
     .proofread-mark.pointed,
     .proofread-ins.current,
@@ -751,7 +747,6 @@
       animation: none;
       background: color-mix(in srgb, var(--primary) 7%, transparent);
     }
-    .proofread-line.running,
     .proofread-bar.waiting > span {
       animation: none;
     }
@@ -778,11 +773,6 @@
     background-position:
       0 0,
       0 0;
-  }
-}
-@keyframes proofread-breathe {
-  50% {
-    opacity: 0.45;
   }
 }
 @keyframes proofread-wait {

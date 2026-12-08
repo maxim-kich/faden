@@ -63,7 +63,7 @@ export function FormatBar({
   /** The link button's tooltip, with its keys. */
   linkTitle: string;
   openLinkDialog: () => void;
-  /** The AI proofread button, after the link button. */
+  /** The AI proofread button, after Undo and Redo. */
   proofread?: ReactNode;
 }) {
   const stylePicked = useRef(false);
@@ -85,7 +85,10 @@ export function FormatBar({
       >
         Md
       </Tool>
-      <Separator orientation="vertical" className="mx-1 h-4 w-px shrink-0" />
+      <Separator
+        orientation="vertical"
+        className="mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+      />
       {phone ? (
         <PhoneTextStyle
           level={textLevel}
@@ -182,10 +185,9 @@ export function FormatBar({
       >
         <Link2 size={16} />
       </Tool>
-      {proofread}
       <Separator
         orientation="vertical"
-        className="mx-1 h-4 w-px shrink-0 history-control"
+        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
       />
       <Tool
         title="Undo"
@@ -211,6 +213,11 @@ export function FormatBar({
       >
         <Redo2 size={16} />
       </Tool>
+      <Separator
+        orientation="vertical"
+        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+      />
+      {proofread}
     </div>
   );
 }

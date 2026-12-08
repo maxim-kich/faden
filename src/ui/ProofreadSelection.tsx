@@ -5,13 +5,13 @@ import { roomForBar } from "../phoneBars";
 import { cn } from "@/lib/utils";
 import {
   OFFLINE,
+  buttonTitle,
   prefetchProofreading as prefetch,
   startProofreading as start,
   useOnline,
   useProofreading,
   type ProofreadView,
 } from "./proofreadHub";
-import { useShortcutLabel, withShortcut } from "../useKeybindings";
 import { ProofreadIcon } from "./ProofreadButtons";
 import "./proofread.css";
 
@@ -130,8 +130,6 @@ export default function ProofreadSelection({
         ? null
         : OFFLINE;
   const beside = besideComment && view?.kind === "visual";
-  const shortcut = useShortcutLabel("proofread");
-  const title = reason ?? withShortcut("Proofread", shortcut);
   return (
     <>
       <span ref={probe} hidden />
@@ -148,7 +146,7 @@ export default function ProofreadSelection({
           aria-label="Proofread the selection"
           aria-description={reason ?? undefined}
           aria-disabled={reason ? true : undefined}
-          title={title}
+          title={buttonTitle(reason)}
           onPointerEnter={prefetch}
           onMouseDown={(event) => event.preventDefault()}
           onBlur={() => setAt(null)}

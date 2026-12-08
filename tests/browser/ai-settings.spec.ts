@@ -401,6 +401,11 @@ test("the model, the choice of edits and the order of providers work from the ke
   await modelButton(item).focus();
   await page.keyboard.press("Enter");
   await expect(searchModels(page)).toBeFocused();
+  // Once OpenRouter's list is there (Enter before then uses the text as
+  // typed, as for a model that isn't listed).
+  await expect(
+    page.getByRole("option", { name: /GPT-5\.4 Mini/ }),
+  ).toBeVisible();
   await page.keyboard.type("gpt");
   await page.keyboard.press("Enter");
   await expect(modelButton(item)).toBeFocused();
@@ -562,6 +567,13 @@ test("a save this device refuses says so", async ({ page }) => {
   await expect(other.locator(".tiptap")).toBeVisible();
   const there = await openAi(other);
   await typeKey(await openProvider(there, "OpenRouter"), `${KEY}-b`);
+  // The save is encrypted first, which takes a moment: closing the tab
+  // before it lands would leave nothing saved.
+  await expect
+    .poll(() =>
+      other.evaluate(() => localStorage.getItem("faden.ai.secret.openrouter")),
+    )
+    .not.toBeNull();
   await expect(there.getByRole("alert")).toHaveCount(0);
   await other.close();
   await expect(alert).toHaveCount(0);
