@@ -41,6 +41,7 @@ import {
   type DiffMark,
 } from "./proofreadMarks";
 import type { ProofreadView } from "./proofreadHub";
+import { droppedText as leftOutText } from "../core/proofreadWords";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -62,6 +63,9 @@ type Review = {
   stale: number;
   /** Of those, the ones dropped before the answer arrived. */
   readyStale: number;
+  /** Changes the model made that weren't offered (too big, beside a
+   *  formatting mark and the like): said on the card and in the tally. */
+  dropped: number;
   /** A decision is being made: what goes meanwhile is counted by it. */
   busy: boolean;
   /** An accept is still waiting for the editor to take its edits: the
@@ -84,7 +88,7 @@ const idsOf = (job: { docId: string; id: string }) =>
       .filter((s) => s.jobId === job.id)
       .map((s) => s.id),
   );
-const reviewOf = (job: ProofreadJob, stale = 0) => {
+const reviewOf = (job: ProofreadJob, stale = 0, dropped = 0) => {
   let r = reviews.get(job.id);
   if (!r) {
     r = {
@@ -97,6 +101,7 @@ const reviewOf = (job: ProofreadJob, stale = 0) => {
       left: 0,
       stale,
       readyStale: stale,
+      dropped,
       busy: false,
       applying: false,
       kept: false,
@@ -133,8 +138,8 @@ export function commentCardOpen(open: boolean) {
 
 /** A proofread's suggestions arrived in Approve mode: its review starts,
  *  counting those already left out because the text changed. */
-export function startReview(job: ProofreadJob, stale: number) {
-  reviewOf(job, stale);
+export function startReview(job: ProofreadJob, stale: number, dropped = 0) {
+  reviewOf(job, stale, dropped);
 }
 
 const TALLY = ["accepted", "rejected", "left", "stale", "readyStale"] as const;
@@ -214,6 +219,17 @@ function tally(r: {
   rejected: number;
   left: number;
   stale: number;
+  dropped: number;
+}) {
+  const told = tallyOf(r);
+  return r.dropped ? `${told} ${leftOutText(r.dropped)}` : told;
+}
+
+function tallyOf(r: {
+  accepted: number;
+  rejected: number;
+  left: number;
+  stale: number;
 }) {
   const { accepted, rejected, left, stale } = r;
   const again = "To try again, proofread it in the Markdown source view.";
@@ -258,6 +274,7 @@ function close(
     // What wasn't made, so the note stays until closed.
     left: r.left,
     stale: r.stale,
+    dropped: r.dropped,
     ...made,
   });
 }
@@ -1030,6 +1047,7 @@ export function ReviewCard({
       </div>
       {(part ||
         stale > 0 ||
+        !!r?.dropped ||
         r?.applying ||
         r?.problem ||
         r?.note ||
@@ -1040,6 +1058,11 @@ export function ReviewCard({
             <small className="proofread-review-note">
               {plural(stale, "suggestion was", "suggestions were")} left out
               because the text changed while the proofread ran.
+            </small>
+          )}
+          {!!r?.dropped && (
+            <small className="proofread-review-note">
+              {leftOutText(r.dropped)}
             </small>
           )}
           {sourceFailed && shown?.view.kind === "source" && (

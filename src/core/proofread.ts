@@ -389,10 +389,11 @@ export function proofreadMessage(sentences: readonly ProofreadSentence[]) {
 }
 
 /**
- * A kind for an edit, guessed from what it changes: only punctuation or
- * spaces, "punctuation"; letters within the same number of words (counted
- * between spaces, so a changed character in Chinese or Japanese is one
- * word), "spelling"; words added or removed, "grammar".
+ * A kind for an edit, guessed from what it changes, and only as sure as
+ * it can be without asking: only punctuation or spaces, "punctuation";
+ * each word a close slip of its letters (a letter or two wrong, missing,
+ * doubled or swapped, or a capital), "spelling"; anything else (another
+ * ending, another word, words added or removed), "grammar".
  */
 export function guessKind(
   original: string,
@@ -400,9 +401,50 @@ export function guessKind(
 ): ProofreadKind {
   const letters = (t: string) => t.replace(/[^\p{L}\p{N}\p{M}]/gu, "");
   if (letters(original) === letters(replacement)) return "punctuation";
-  const words = (t: string) =>
-    t.split(/\s+/).filter((w) => WORD.test(w)).length;
-  return words(original) === words(replacement) ? "spelling" : "grammar";
+  const words = (t: string) => t.split(/\s+/).filter((w) => WORD.test(w));
+  const was = words(original);
+  const now = words(replacement);
+  if (was.length !== now.length) return "grammar";
+  return was.every((w, i) => slipOf(letters(w), letters(now[i])))
+    ? "spelling"
+    : "grammar";
+}
+
+// Endings that make another form of the same word: "walk" → "walks".
+const ENDING = /^(?:s|es|ed|d|ing|er|est|ly)$/;
+
+/** Whether `b` is `a` with a slip of its letters mended: a capital, or a
+ *  letter or two (a quarter of a long word) wrong, missing, doubled or
+ *  swapped; never another ending of the same word. */
+function slipOf(a: string, b: string) {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  if (long.startsWith(short) && ENDING.test(long.slice(short.length)))
+    return false;
+  return (
+    swapDistance(a.toLowerCase(), b.toLowerCase()) <=
+    Math.max(1, Math.floor([...a].length / 4))
+  );
+}
+
+/** Edit distance where swapping two letters side by side counts one. */
+function swapDistance(a: string, b: string) {
+  const x = [...a];
+  const y = [...b];
+  const d = Array.from({ length: x.length + 1 }, (_, i) =>
+    Array.from({ length: y.length + 1 }, (_, j) => (i ? (j ? 0 : i) : j)),
+  );
+  for (let i = 1; i <= x.length; i++)
+    for (let j = 1; j <= y.length; j++) {
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1),
+      );
+      if (i > 1 && j > 1 && x[i - 1] === y[j - 2] && x[i - 2] === y[j - 1])
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[x.length][y.length];
 }
 
 /**
@@ -421,7 +463,7 @@ export function readFixes(
   protect: readonly TextRange[],
 ): PieceReading {
   const items = (data as { fixes?: unknown } | null)?.fixes;
-  if (!Array.isArray(items)) return { edits: [], echoed: false };
+  if (!Array.isArray(items)) return { edits: [], echoed: false, dropped: 0 };
   // Each number once. The same number with two different texts: the model
   // contradicts itself, and nothing of that sentence is kept.
   const texts = new Map<number, string | null>();
@@ -438,13 +480,22 @@ export function readFixes(
     texts.set(n, before === undefined || before === fixed ? fixed : null);
   }
   const found: ProofreadEdit[] = [];
+  let dropped = 0;
   for (const [n, fixed] of texts) {
-    if (fixed === null || BROKEN.test(fixed)) continue;
-    found.push(...sentenceEdits(sentences[n - 1], fixed, protect));
+    if (fixed === null || BROKEN.test(fixed)) {
+      dropped++;
+      continue;
+    }
+    const sentence = sentenceEdits(sentences[n - 1], fixed, protect);
+    found.push(...sentence.edits);
+    dropped += sentence.dropped;
   }
+  const edits = withoutOverlaps(found);
   return {
-    edits: withoutOverlaps(found),
+    edits,
     echoed: items.length > 0 && same === items.length,
+    // Those that overlapped another are left out too.
+    dropped: dropped + found.length - edits.length,
   };
 }
 
@@ -462,13 +513,13 @@ function sentenceEdits(
   sentence: ProofreadSentence,
   fixed: string,
   protect: readonly TextRange[],
-): ProofreadEdit[] {
+): { edits: ProofreadEdit[]; dropped: number } {
   // Compared composed (an accented letter can be one character or a
   // letter and a mark, and the model may answer in the other form), with
   // a way back to the writer's characters.
   const space = composedWithMap(sentence.text);
   // The sentence as it was sent: nothing corrected.
-  if (fixed === space.text) return [];
+  if (fixed === space.text) return { edits: [], dropped: 0 };
   let runs = changedRuns(tokens(space.text), tokens(fixed));
   // Too much changed in all: dropped whole, however small each change.
   const changed = runs.reduce(
@@ -479,7 +530,7 @@ function sentenceEdits(
     changed >
     Math.max(SENTENCE_CHANGE_FLOOR, SENTENCE_CHANGE * [...space.text].length)
   )
-    return [];
+    return { edits: [], dropped: runs.length };
   // A word taken out in one place and put in at another is a move: its
   // two halves are one change, or none ("what is it" → "what it is"
   // accepted in part would lose the word).
@@ -487,10 +538,13 @@ function sentenceEdits(
   runs = joined.runs;
   const { moved } = joined;
   const found: ProofreadEdit[] = [];
+  // The changes the model made that aren't offered: each run that came to
+  // no edit, and each part of a run left out.
+  let dropped = 0;
   runs.forEach((run, i) => {
     const from0 = space.back.get(run.from);
     const to0 = space.back.get(run.to);
-    if (from0 === undefined || to0 === undefined) return;
+    if (from0 === undefined || to0 === undefined) return void dropped++;
     const was = sentence.text.slice(from0, to0);
     // The fix in the form of the words it replaces: decomposed only when
     // they are wholly decomposed, else composed.
@@ -505,12 +559,15 @@ function sentenceEdits(
       whole = false,
     ) => placeSmall(sentence.block, from, original, insert, protect, whole);
     if (moved.has(i)) {
-      found.push(...place(at, was, now, true));
+      const made = place(at, was, now, true);
+      if (!made.length) dropped++;
+      found.push(...made);
       return;
     }
     // The whole run must be small: a rewrite of several words is not
     // let through as many small edits.
-    if (!smallEdits(sentence.block.text, at, was, now).length) return;
+    if (!smallEdits(sentence.block.text, at, was, now).length)
+      return void dropped++;
     // Its changes apart, where unchanged text with a space in it lies
     // between them ("recieve teh" is two slips, and an unchanged "_"
     // between two fixes doesn't take them both down). Apart only when
@@ -521,14 +578,22 @@ function sentenceEdits(
     const changes = spacedChanges(was, now);
     const apart = changes.every((c) => c.original && c.insert);
     const parts = apart
-      ? changes.flatMap((c) => place(at + c.from, c.original, c.insert))
+      ? changes.map((c) => place(at + c.from, c.original, c.insert))
       : [];
-    const clash = parts.some((a, k) =>
-      parts.some((b, j) => k < j && a.from < b.to && b.from < a.to),
+    const flat = parts.flat();
+    const clash = flat.some((a, k) =>
+      flat.some((b, j) => k < j && a.from < b.to && b.from < a.to),
     );
-    found.push(...(!apart || clash ? place(at, was, now) : parts));
+    if (!apart || clash) {
+      const made = place(at, was, now);
+      if (!made.length) dropped++;
+      found.push(...made);
+    } else {
+      dropped += parts.filter((p) => !p.length).length;
+      found.push(...flat);
+    }
   });
-  return found;
+  return { edits: found, dropped };
 }
 
 type Run = { from: number; to: number; insert: string };
@@ -643,7 +708,13 @@ function spacedChanges(original: string, insert: string) {
 /** What one reply came to: its edits, and whether every sentence it
  *  returned was the sentence as sent, which some models do when they
  *  find mistakes they don't correct. */
-export type PieceReading = { edits: ProofreadEdit[]; echoed: boolean };
+export type PieceReading = {
+  edits: ProofreadEdit[];
+  echoed: boolean;
+  /** Changes the model made that aren't offered: too big, beside a mark,
+   *  in an address and the like. */
+  dropped: number;
+};
 
 /** Room for the reply: plenty for a page full of mistakes, and for a
  *  model that thinks before it answers although asked not to. A reply cut
@@ -1154,6 +1225,8 @@ export type ProofreadResult = {
   pieces: number;
   /** How many requests were answered; 0 when every one failed. */
   answered: number;
+  /** Changes the model made that aren't offered (see PieceReading). */
+  dropped?: number;
 };
 
 /** What one piece came to: its edits, its parts that failed, and how many
@@ -1253,6 +1326,7 @@ export async function proofread(
   const edits: ProofreadEdit[] = [];
   const failures: ProofreadResult["failures"] = [];
   let answered = 0;
+  let dropped = 0;
   // Never more requests than maxRequests: a model that always runs out of
   // room can't make a long text cost hundreds of requests.
   const most = Math.min(maxRequests(pieces.length), allowed ?? Infinity);
@@ -1329,6 +1403,8 @@ export async function proofread(
           continue;
         }
         sink.edits.push(...found.edits);
+        sink.dropped = (sink.dropped ?? 0) + found.dropped;
+        dropped += found.dropped;
         answered++;
         sink.answered++;
         return;
@@ -1375,6 +1451,7 @@ export async function proofread(
       edits.push(...sink.edits);
       onAnswer?.(index, {
         edits: sink.edits,
+        dropped: sink.dropped ?? 0,
         failures: sink.failures,
         answered: sink.answered,
       });
@@ -1390,5 +1467,6 @@ export async function proofread(
     failures,
     pieces: pieces.length,
     answered,
+    dropped,
   };
 }

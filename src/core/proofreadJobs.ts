@@ -110,6 +110,9 @@ export type ProofreadEvent =
       failed: PartFailure | null;
       /** Suggestions left out because the text changed meanwhile. */
       stale: number;
+      /** Changes the model made that weren't offered (too big, beside a
+       *  formatting mark and the like). */
+      dropped: number;
     }
   /** Finished with nothing to suggest (or all of it went stale). */
   | {
@@ -118,6 +121,9 @@ export type ProofreadEvent =
       failed: PartFailure | null;
       /** Suggestions left out because the text changed meanwhile. */
       stale: number;
+      /** Changes the model made that weren't offered (too big, beside a
+       *  formatting mark and the like). */
+      dropped: number;
     }
   /** Every request failed. */
   | {
@@ -622,8 +628,10 @@ export function createProofreads({
             failures: [...before.failures, ...answer.failures],
             pieces: answer.pieces,
             answered: before.answered + answer.answered,
+            dropped: (before.dropped ?? 0) + (answer.dropped ?? 0),
           }
         : answer;
+    const dropped = result.dropped ?? 0;
     const job = findJob(jobId);
     if (!job) return;
     const doc = docs.get(job.docId)!;
@@ -678,7 +686,7 @@ export function createProofreads({
     if (!found.length) {
       doc.jobs.delete(jobId);
       forget(job.docId);
-      emit({ type: "done", job: ready, failed, stale });
+      emit({ type: "done", job: ready, failed, stale, dropped });
       return;
     }
     doc.jobs.set(jobId, ready);
@@ -691,6 +699,7 @@ export function createProofreads({
       auto: edits() === "auto",
       failed,
       stale,
+      dropped,
     });
   }
 

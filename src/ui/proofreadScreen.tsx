@@ -136,6 +136,9 @@ export type ProofreadNotice = {
   left: number;
   /** Suggestions left out because the text changed while it ran. */
   stale: number;
+  /** Changes the model made that weren't offered (too big, beside a
+   *  formatting mark, in an address). */
+  dropped?: number;
   /** The provider that finished it, when it wasn't the first in the
    *  order (the first failed, and the next took over). */
   via?: string;
@@ -150,7 +153,10 @@ const notices = new Map<string, ProofreadNotice>();
 const partFailures = new Map<string, string>();
 /** Ready proofreads: how many suggestions they had, and how many were
  *  left out already because the text changed meanwhile. */
-const readyCounts = new Map<string, { count: number; stale: number }>();
+const readyCounts = new Map<
+  string,
+  { count: number; stale: number; dropped?: number }
+>();
 /** Documents whose proofread ended while they weren't open. */
 const unseen = new Set<string>();
 /** Each followed document's Markdown, as last seen, to move notices. */
@@ -709,10 +715,11 @@ function handle(event: ProofreadEvent) {
       readyCounts.set(event.job.id, {
         count: event.count,
         stale: event.stale,
+        dropped: event.dropped,
       });
       // After the engine has told everyone, not in the middle of it.
       if (event.auto) void Promise.resolve(event.job).then(applyJob);
-      else startReview(event.job, event.stale);
+      else startReview(event.job, event.stale, event.dropped);
       if (event.auto) return;
       if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
       return;
@@ -721,6 +728,7 @@ function handle(event: ProofreadEvent) {
         kind: "clean",
         message: event.failed ? partText(event.failed) : "",
         stale: event.stale,
+        dropped: event.dropped,
       });
       return;
     case "failed": {
@@ -983,6 +991,7 @@ export async function applyJob(job: ProofreadJob) {
           0,
           counts.stale + counts.count - result.left - result.changes.length,
         ),
+        dropped: counts.dropped ?? 0,
       },
     );
   }
@@ -1696,7 +1705,8 @@ export function goesByItself(n: ProofreadNotice, canUndo: boolean) {
       ((n.kind === "applied" || n.kind === "clean") && !n.message)) &&
     !n.action &&
     n.left === 0 &&
-    n.stale === 0;
+    n.stale === 0 &&
+    !n.dropped;
   if (!outcome) return 0;
   if (n.count === 0) return NOTE_SECONDS;
   return canUndo ? UNDO_NOTE_SECONDS : 0;

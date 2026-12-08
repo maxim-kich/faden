@@ -450,6 +450,7 @@ test("a corrected sentence becomes edits at its own place, and a returned senten
   assert.deepEqual(read([{ n: 1, text: "Teh cat sat." }]), {
     edits: [],
     echoed: true,
+    dropped: 0,
   });
   const mixed = read([
     { n: 1, text: "Teh cat sat." },
@@ -490,7 +491,15 @@ test("a kind is guessed from what changes: punctuation, spelling or grammar", ()
   assert.equal(P.guessKind("a  ", "a "), "punctuation");
   assert.equal(P.guessKind("teh", "the"), "spelling");
   assert.equal(P.guessKind("monday", "Monday"), "spelling");
-  assert.equal(P.guessKind("want", "wants"), "spelling");
+  // Spelling only for a close slip of a word's letters; another ending or
+  // another word is grammar.
+  assert.equal(P.guessKind("recieve", "receive"), "spelling");
+  assert.equal(P.guessKind("writting", "writing"), "spelling");
+  assert.equal(P.guessKind("definately", "definitely"), "spelling");
+  assert.equal(P.guessKind("want", "wants"), "grammar");
+  assert.equal(P.guessKind("walk", "walks"), "grammar");
+  assert.equal(P.guessKind("was", "were"), "grammar");
+  assert.equal(P.guessKind("went", "gone"), "grammar");
   // A changed character in a language without spaces is one word.
   assert.equal(P.guessKind("开新", "开心"), "spelling");
   assert.equal(P.guessKind("CEO", "the CEO"), "grammar");
@@ -2086,16 +2095,16 @@ test("plain grammar slips are corrected, and deliberate style stays", async () =
     for (const phrase of kept)
       assert.ok(after.includes(phrase), `${name}: ${phrase}`);
   }
-  // A missing word is grammar; a changed ending is spelling, as guessed.
+  // A missing word is grammar, and so is a changed ending or another word.
   const { provider } = fakeProvider(() => answers.grammarEnglish);
   const { edits } = await P.proofread(provider, samples.grammarEnglish);
   assert.deepEqual(
     edits.map((e) => [e.original, e.kind]),
     [
       ["CEO", "grammar"],
-      ["want", "spelling"],
+      ["want", "grammar"],
       ["small", "grammar"],
-      ["were", "spelling"],
+      ["were", "grammar"],
     ],
   );
   // A heading with nothing to fix is a sentence like any other.
@@ -2167,7 +2176,7 @@ test("text with accents written as a letter and a mark is compared in either for
       sentences,
       [],
     ),
-    { edits: [], echoed: true },
+    { edits: [], echoed: true, dropped: 0 },
   );
 });
 
@@ -2494,4 +2503,57 @@ test("a correction that would make or change a web or mail address is left out; 
     pairsOf(fixesFor("A last word .", [{ n: 1, text: "A last word." }])),
     [["word ", "word"]],
   );
+});
+
+test("what the model changed but Faden left out is counted", () => {
+  const md = "The cat sat on the mat while it rained outside all day.";
+  const sentences = P.proofreadSentences(P.proofreadBlocks(md));
+  // A rewrite isn't let through as small edits: it is counted as left out.
+  const rewrite = P.readFixes(
+    {
+      fixes: [
+        {
+          n: 1,
+          text: "A kitten rested upon a rug while it rained outside all day.",
+        },
+      ],
+    },
+    sentences,
+    [],
+  );
+  assert.deepEqual(rewrite.edits, []);
+  assert.ok(rewrite.dropped > 0);
+  // A plain slip mended: nothing left out.
+  const plain = P.readFixes(
+    { fixes: [{ n: 1, text: "The cat sat on the mat." }] },
+    P.proofreadSentences(P.proofreadBlocks("The cat sat on teh mat.")),
+    [],
+  );
+  assert.equal(plain.edits.length, 1);
+  assert.equal(plain.dropped, 0);
+});
+
+test('the note says how many corrections were left out, never "No slips found" then', async () => {
+  const W = await loadTs("core/proofreadWords.ts");
+  const base = { count: 0, closed: false, left: 0, stale: 0 };
+  assert.equal(W.noticeText(base, false), "No slips found.");
+  assert.equal(
+    W.noticeText({ ...base, dropped: 2 }, false),
+    "No edits made. 2 corrections were left out: a proofread makes only small changes it can place safely.",
+  );
+  assert.equal(
+    W.noticeText({ ...base, count: 3, dropped: 1 }, true),
+    "3 edits made. 1 correction was left out: a proofread makes only small changes it can place safely.",
+  );
+  // Through the engine: an answer that rewrites every sentence.
+  const md = "The cat sat on the mat. The dog lay by the door.";
+  const { provider } = fakeProvider(() => ({
+    fixes: [
+      { n: 1, text: "A kitten rested upon a rug." },
+      { n: 2, text: "Our hound slept near an entrance." },
+    ],
+  }));
+  const result = await P.proofread(provider, md);
+  assert.deepEqual(result.edits, []);
+  assert.equal(result.dropped, 2);
 });
