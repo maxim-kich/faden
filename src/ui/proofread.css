@@ -121,10 +121,11 @@
   .proofread-layer[data-scrolling] .proofread-item {
     transition: none;
   }
-  /* A note that goes by itself, fading as it goes. */
-  .proofread-item.going {
-    opacity: 0;
-    transition: opacity 0.4s;
+  /* A note going, by itself, closed or replaced: a copy of it leaves the
+     way notes come in (leaveBehind in proofreadScreen.tsx). */
+  .proofread-item.leaving {
+    animation: side-out var(--motion-slow) var(--motion-ease-exit) both;
+    pointer-events: none;
   }
   /* A note: what it says, with any action as a link in it, and × at the
      top right. While a proofread runs, a thin bar along its foot. */

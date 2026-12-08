@@ -1631,48 +1631,81 @@ export function ProofreadLayer({
 }
 
 /** How long a note that only reports an outcome stays, in seconds, while
- *  the pointer and the focus are elsewhere. */
+ *  the pointer and the focus are elsewhere; one with Undo a little longer.
+ *  Once it goes, the editor's Undo and History still take the edits back. */
 export const NOTE_SECONDS = 6;
-/** Its fade as it goes, in milliseconds. */
-const NOTE_FADE = 400;
+export const UNDO_NOTE_SECONDS = 10;
+/** How long a note takes to go, in milliseconds (the proofreading
+ *  styles' `.proofread-item.leaving`). */
+const NOTE_LEAVING = 240;
 
 /**
- * Whether a note only reports an outcome and offers nothing to do, so it
- * goes by itself: corrections decided one by one, none found, which
- * provider finished it. A failure, a proofread a change of view ended, a
- * note with Undo, History or Try again, and one saying suggestions
- * couldn't be made or went away stay until closed.
+ * A note's element is about to leave the page (it went by itself, was
+ * closed, or a new card took its place): a copy stays where it was for a
+ * moment and goes the way notes come in, so it never just vanishes. Not
+ * with reduced motion. The copy is hidden from screen readers and can't
+ * be used.
  */
-export const goesByItself = (n: ProofreadNotice) =>
-  (n.kind === "reviewed" ||
-    ((n.kind === "applied" || n.kind === "clean") && !n.message)) &&
-  !n.action &&
-  n.count === 0 &&
-  n.left === 0 &&
-  n.stale === 0;
+function leaveBehind(el: HTMLElement) {
+  const layer = el.closest(".proofread-layer");
+  if (!layer || !el.isConnected) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const at = el.getBoundingClientRect();
+  const from = layer.getBoundingClientRect();
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.classList.add("leaving");
+  copy.removeAttribute("role");
+  copy.setAttribute("aria-hidden", "true");
+  copy.inert = true;
+  Object.assign(copy.style, {
+    left: `${at.left - from.left}px`,
+    top: `${at.top - from.top}px`,
+    width: `${at.width}px`,
+  });
+  layer.append(copy);
+  window.setTimeout(() => copy.remove(), NOTE_LEAVING + 60);
+}
 
 /**
- * A note that goes by itself (goesByItself): after NOTE_SECONDS, paused
+ * How many seconds a note stays before it goes by itself, or 0 when it
+ * stays until closed. It goes when it only reports an outcome: corrections
+ * decided one by one, none found, which provider finished it (NOTE_SECONDS),
+ * or edits made with Undo in it (UNDO_NOTE_SECONDS). A failure, a proofread
+ * a change of view ended, a note with History, Try again or Settings → AI,
+ * and one saying suggestions couldn't be made or went away stay.
+ */
+export function goesByItself(n: ProofreadNotice, canUndo: boolean) {
+  const outcome =
+    (n.kind === "reviewed" ||
+      ((n.kind === "applied" || n.kind === "clean") && !n.message)) &&
+    !n.action &&
+    n.left === 0 &&
+    n.stale === 0;
+  if (!outcome) return 0;
+  if (n.count === 0) return NOTE_SECONDS;
+  return canUndo ? UNDO_NOTE_SECONDS : 0;
+}
+
+/**
+ * A note that goes by itself (goesByItself): after `seconds`, paused
  * while the pointer is over it or the focus is in it, then a short fade
  * (none with reduced motion). Gives the note's handlers and whether it is
  * fading. Its going isn't announced: the note was said once already.
  */
-function useGoing(notice: ProofreadNotice | undefined, goes: boolean) {
-  const [fading, setFading] = useState(false);
+function useGoing(notice: ProofreadNotice | undefined, seconds: number) {
+  const goes = seconds > 0;
   const control = useRef<{
     hold: (what: "pointer" | "focus", on: boolean) => void;
   }>({ hold: () => {} });
   const id = notice?.id;
   useEffect(() => {
-    setFading(false);
     if (!id || !goes) {
       control.current = { hold: () => {} };
       return;
     }
-    let left = NOTE_SECONDS * 1000;
+    let left = seconds * 1000;
     let since = 0;
     let timer: number | undefined;
-    let fade: number | undefined;
     const held = { pointer: false, focus: false };
     const run = () => {
       if (timer !== undefined || held.pointer || held.focus) return;
@@ -1680,10 +1713,7 @@ function useGoing(notice: ProofreadNotice | undefined, goes: boolean) {
       timer = window.setTimeout(
         () => {
           timer = undefined;
-          if (matchMedia("(prefers-reduced-motion: reduce)").matches)
-            return dismiss(id);
-          setFading(true);
-          fade = window.setTimeout(() => dismiss(id), NOTE_FADE);
+          dismiss(id);
         },
         Math.max(0, left),
       );
@@ -1697,25 +1727,14 @@ function useGoing(notice: ProofreadNotice | undefined, goes: boolean) {
           timer = undefined;
           left -= Date.now() - since;
         }
-        // Caught while fading: it stays, with a moment more.
-        if (fade !== undefined) {
-          clearTimeout(fade);
-          fade = undefined;
-          left = NOTE_FADE * 2;
-        }
-        setFading(false);
       },
     };
     run();
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(fade);
-    };
-  }, [id, goes]);
+    return () => clearTimeout(timer);
+  }, [id, goes, seconds]);
   const hold = (what: "pointer" | "focus", on: boolean) =>
     control.current.hold(what, on);
   return {
-    fading,
     handlers: goes
       ? {
           onPointerEnter: () => hold("pointer", true),
@@ -1744,7 +1763,22 @@ function Item({
   open: (on: boolean) => void;
 }) {
   const { job, notice } = entry;
-  const going = useGoing(notice, !job && !!notice && goesByItself(notice));
+  // The note drawn last: when it leaves, it goes gently (leaveBehind).
+  // One callback for the item's life, so a redraw doesn't count as leaving.
+  const outer = useRef(ref);
+  outer.current = ref;
+  const noteEl = useRef<HTMLDivElement | null>(null);
+  const [noteRef] = useState(() => (el: HTMLDivElement | null) => {
+    if (!el && noteEl.current) leaveBehind(noteEl.current);
+    noteEl.current = el;
+    outer.current(el);
+  });
+  const going = useGoing(
+    notice,
+    !job && notice
+      ? goesByItself(notice, notice.count > 0 && !!undoView(notice))
+      : 0,
+  );
   if (job?.status === "running") {
     const text = `Proofreading${
       job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : ""
@@ -1811,8 +1845,8 @@ function Item({
       : noticeText(notice, canUndo);
   return (
     <div
-      ref={ref}
-      className={cn("proofread-item", notice.kind, going.fading && "going")}
+      ref={noteRef}
+      className={cn("proofread-item", notice.kind)}
       role={notice.kind === "failed" ? "alert" : "status"}
       {...going.handlers}
     >

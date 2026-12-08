@@ -338,7 +338,7 @@ test("Connect says in the header whether OpenRouter takes the key, with what it 
   await expect(stateOf(item)).toHaveText("In use");
   await expect(connect).toHaveCount(0);
   // Connected: the model, which a new provider has by default.
-  await expect(modelButton(item)).toContainText("anthropic/claude-haiku-5.5");
+  await expect(modelButton(item)).toContainText("google/gemma-4-26b-a4b-it");
   await expect(status).toHaveCount(0);
   await expect(item.locator("[data-credit]")).toHaveText("$4.50 left");
   await expect(item.getByText("left on this key")).toHaveCount(0);
@@ -1075,7 +1075,7 @@ test("when the first provider fails, the next one takes over: the note says whic
     first.filter((path) => path.endsWith("/chat/completions")),
   ).toHaveLength(1);
   expect(proofreads().length).toBeGreaterThan(0);
-  await expect(page.locator(".proofread-item")).toContainText(
+  await expect(page.locator(".proofread-item:not(.leaving)")).toContainText(
     "Proofread with Second",
   );
   const dialog = await openAi(page);
@@ -1179,7 +1179,9 @@ test.describe("kept across a reload (keepProofreads)", () => {
       )
       .toContain(long.join("\n\n"));
     await page.getByRole("button", { name: "Proofread the page" }).click();
-    await expect(page.locator(".proofread-item")).toContainText("1 of 3 parts");
+    await expect(page.locator(".proofread-item:not(.leaving)")).toContainText(
+      "1 of 3 parts",
+    );
 
     // The provider's address changed while parts were out; then a reload.
     dialog = await openAi(page);
@@ -1189,7 +1191,7 @@ test.describe("kept across a reload (keepProofreads)", () => {
     await expect(dialog).toHaveCount(0);
     const before = asked.length;
     await page.reload();
-    await expect(page.locator(".proofread-item")).toContainText(
+    await expect(page.locator(".proofread-item:not(.leaving)")).toContainText(
       "isn’t set up in Settings → AI",
     );
     expect(asked.slice(before)).toEqual([]);

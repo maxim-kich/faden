@@ -263,7 +263,9 @@ const selectionButton = (page: Page) =>
   page.getByRole("button", { name: "Proofread the selection" });
 const pageButton = (page: Page) =>
   page.getByRole("button", { name: "Proofread the page" });
-const item = (page: Page) => page.locator(".proofread-item");
+/** The notes and cards beside the text; not the copy a note leaves for a
+ *  moment as it goes. */
+const item = (page: Page) => page.locator(".proofread-item:not(.leaving)");
 /** Both buttons' hover text: what they do, and the shortcut. */
 const HOVER = "Proofread";
 
@@ -3387,7 +3389,7 @@ test("by default nothing about a proofread is kept: after a reload no suggestion
 
 // --- Notes that go by themselves, and an accept that waits ---
 
-test("a note that only reports an outcome goes by itself, not while pointed at; a failure stays", async ({
+test("a note that only reports an outcome goes by itself, one with Undo a little later, not while pointed at; a failure stays", async ({
   page,
 }) => {
   await page.clock.install();
@@ -3407,6 +3409,21 @@ test("a note that only reports an outcome goes by itself, not while pointed at; 
   await expect(item(page)).toContainText("3 rejected.");
   await page.clock.fastForward(4_000);
   await expect(item(page)).toHaveCount(0);
+
+  // After Accept all, the note with Undo stays longer, then goes; the
+  // editor's Undo still takes the edits back.
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("1 of 3 suggestions");
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(item(page)).toHaveText("3 accepted. Undo");
+  await page.clock.fastForward(7_000);
+  await expect(item(page)).toHaveText("3 accepted. Undo");
+  await page.clock.fastForward(4_000);
+  await expect(item(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
+  await editor(page).click();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 
   // A failure stays until closed.
   model.fail(402);
@@ -3445,4 +3462,30 @@ test("an accept that waits for the editor says it is applying, then makes the ed
   await page.evaluate(() => ((window as any).composing = false));
   await expect(item(page)).toContainText("3 accepted.");
   await expect(editor(page)).toContainText("I receive the letter.");
+});
+
+test("a note closed by hand goes with a short transition, and with reduced motion at once", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("3 rejected.");
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  // A copy leaves the way notes come in, hidden from screen readers, then
+  // it is gone too.
+  const leaving = page.locator(".proofread-item.leaving");
+  await expect(leaving).toHaveCount(1);
+  await expect(leaving).toHaveAttribute("aria-hidden", "true");
+  await expect(item(page)).toHaveCount(0);
+  await expect(leaving).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pageButton(page).click();
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("3 rejected.");
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(item(page)).toHaveCount(0);
+  expect(await leaving.count()).toBe(0);
 });

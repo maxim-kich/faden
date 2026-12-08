@@ -248,9 +248,10 @@ what became of the rest: suggestions whose words you changed go away, and
 an edit that couldn't be placed exactly in your text isn't made. If you
 decided none of them, it says whether your text changed. After
 **Accept all** it also offers Undo. A note that only says what came of a
-proofread, with nothing in it to do, goes by itself after a few seconds,
-unless you point at it or move into it; a failure, or a note with Undo or
-Try again, stays until you close it.
+proofread goes by itself after a few seconds, a little later when it
+offers Undo, unless you point at it or move into it; once it has gone, Undo
+in the editor or History still takes the edits back. A failure, or a note
+with Try again or History, stays until you close it.
 
 You can go on writing while suggestions wait. A suggestion whose words
 you change goes away; the others stay where they are. While suggestions
