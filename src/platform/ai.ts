@@ -467,6 +467,7 @@ export function updateAiProvider(
     change = rest;
     if (!Object.keys(change).length) return;
   }
+  const before = aiState().providers.find((p) => p.id === id);
   saveAiProviders(
     aiState().providers.map((p) => {
       if (p.id !== id) return p;
@@ -475,6 +476,22 @@ export function updateAiProvider(
       return { ...p, ...own };
     }),
   );
+  // Another service (scheme, host or port) at the new address: its key
+  // goes, so it is never sent there; the writer enters the right one. A
+  // change of path keeps it.
+  if (
+    before?.kind === "openai" &&
+    change.address !== undefined &&
+    originOf(before.address) !== originOf(change.address) &&
+    aiState().keys[id]
+  )
+    void saveAiKey(null, id).catch(() => {});
+}
+
+/** Where an address sends, without its path: scheme, host and port. */
+function originOf(address: string) {
+  const where = aiAddress(address);
+  return where.ok ? new URL(where.base).origin : address.trim();
 }
 
 /** Moves a provider to `to` in the list (0 is first). */
@@ -609,9 +626,9 @@ export function aiProvider(id = aiInUse().id): AiProvider {
  *  trouble, too slow) gets on one provider before the next takes over: as
  *  many as the engine gives a piece (RETRIES in src/core/proofread.ts). */
 const TRIES_BEFORE_NEXT = 2;
-/** How long one request to a provider may take before it counts as too
- *  slow, here. */
-const LATE_MS = 55_000;
+/** How long one request to one provider may take before it counts as too
+ *  slow: as long as the engine gives a request (REQUEST_SECONDS). */
+const PER_PROVIDER_MS = 60_000;
 
 // Why a provider last failed in a proofread, by id, while the page is open:
 // its row in Settings → AI says so. Gone when it answers again.
@@ -639,13 +656,40 @@ export const aiFailures = () => failedLast;
  *  the list. */
 export function aiChain() {
   const state = aiState();
-  const links = state.providers
-    .map((p) => aiDescribe(p, state))
-    .filter((p) => p.ready)
-    .map((about) => ({ about, provider: aiProvider(about.id) }));
-  let at = 0;
+  // The order as it is at the start, and where each OpenAI-compatible one
+  // sends: a change to the list counts from the next proofread on.
+  const order = state.providers.map((p) => ({
+    id: p.id,
+    address: p.kind === "openai" ? p.address : null,
+    ready: aiDescribe(p, state).ready,
+    hadKey: !!state.keys[p.id],
+  }));
+  type Link = {
+    at: number;
+    about: ReturnType<typeof aiDescribe>;
+    provider: AiProvider;
+  };
+  // A provider is made when it is first asked, from what is stored then:
+  // never one removed since, one whose address changed, or one whose key
+  // is gone; with the key as it is stored now.
+  const make = (from: number): Link | null => {
+    const now = aiState();
+    for (let at = from; at < order.length; at++) {
+      const was = order[at];
+      if (!was.ready) continue;
+      const entry = now.providers.find((p) => p.id === was.id);
+      if (!entry) continue;
+      if (entry.kind === "openai" && entry.address !== was.address) continue;
+      if (was.hadKey && !now.keys[entry.id]) continue;
+      const about = aiDescribe(entry, now);
+      if (!about.ready) continue;
+      return { at, about, provider: aiProvider(entry.id) };
+    }
+    return null;
+  };
+  let link = make(0);
+  const first = link;
   let streak = 0;
-  const current = () => links[Math.min(at, links.length - 1)];
   const chain: AiProvider & {
     /** The provider that answers now; null with none set up. */
     finisher(): { id: string; name: string } | null;
@@ -653,22 +697,25 @@ export function aiChain() {
     moved(): boolean;
   } = {
     get name() {
-      return current()?.about.name ?? "the AI provider";
+      return link?.about.name ?? "the AI provider";
     },
     get id() {
-      return current()?.about.id;
+      return link?.about.id;
     },
     get target() {
-      return current()?.provider.target;
+      return link?.provider.target;
     },
+    // The engine's limit for one request (src/core/proofread.ts): room for
+    // each provider set up to take its own full time, one after another.
+    timeout:
+      Math.max(1, order.filter((o) => o.ready).length) * PER_PROVIDER_MS +
+      5_000,
     async complete(request) {
-      if (!links.length) throw new AiError("no-key");
       for (;;) {
-        const i = Math.min(at, links.length - 1);
-        const link = links[i];
-        // Its own deadline, a little before the engine's (REQUEST_SECONDS
-        // in src/core/proofread.ts, 60 s): one too slow is a failure here,
-        // tried again and then passed on, where the engine's would end it.
+        const mine = link;
+        if (!mine) throw new AiError("no-key");
+        // Its own deadline for each provider: one too slow is a failure
+        // here, tried again and then passed on, and the next has as long.
         const own = new AbortController();
         const stop = () => own.abort();
         request.signal?.addEventListener("abort", stop);
@@ -677,21 +724,21 @@ export function aiChain() {
         const timer = setTimeout(() => {
           late = true;
           own.abort();
-        }, LATE_MS);
+        }, PER_PROVIDER_MS);
         try {
-          const reply = await link.provider.complete({
+          const reply = await mine.provider.complete({
             ...request,
             signal: own.signal,
           });
-          if (i === at) streak = 0;
-          markFailed(link.about.id, null);
+          if (mine === link) streak = 0;
+          markFailed(mine.about.id, null);
           return reply;
         } catch (caught) {
           const e =
             late && !request.signal?.aborted
               ? new AiError(
                   "other",
-                  `${link.about.name} took too long to answer.`,
+                  `${mine.about.name} took too long to answer.`,
                   { retryable: true },
                 )
               : caught;
@@ -705,12 +752,15 @@ export function aiChain() {
             throw e;
           // Another request moved on meanwhile: this one goes to the
           // provider in use now.
-          if (i !== at) continue;
+          if (mine !== link) continue;
+          // Several failures in a row on this provider (from any pieces),
+          // or one no retry mends: on to the next.
           const over = !e.retryable || ++streak > TRIES_BEFORE_NEXT;
           if (!over) throw e;
-          markFailed(link.about.id, e);
-          if (at + 1 >= links.length) throw e;
-          at++;
+          markFailed(mine.about.id, e);
+          const next = make(mine.at + 1);
+          if (!next) throw e;
+          link = next;
           streak = 0;
         } finally {
           clearTimeout(timer);
@@ -718,12 +768,13 @@ export function aiChain() {
         }
       }
     },
-    checkKey: (signal) => current().provider.checkKey(signal),
+    checkKey: (signal) =>
+      link
+        ? link.provider.checkKey(signal)
+        : Promise.reject(new AiError("no-key")),
     finisher: () =>
-      links.length
-        ? { id: current().about.id, name: current().about.name }
-        : null,
-    moved: () => at > 0,
+      link ? { id: link.about.id, name: link.about.name } : null,
+    moved: () => !!link && link !== first,
   };
   return chain;
 }

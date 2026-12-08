@@ -196,6 +196,10 @@ export function openRouter({
       const cutOff =
         finishReason === "length" ||
         /max_tokens|length/i.test(String(choice?.native_finish_reason ?? ""));
+      // Cut off before any text came: the piece is too long for the room
+      // left (it is halved), not this provider failing.
+      if (typeof content !== "string" && cutOff)
+        throw new AiError("cut-off", aiErrorText("cut-off", NAME));
       if (typeof content !== "string")
         throw new AiError(
           "other",
