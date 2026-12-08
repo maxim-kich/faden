@@ -764,7 +764,7 @@ export function aiChain() {
             ...request,
             signal: own.signal,
           });
-          if (mine === link) streak = 0;
+          if (mine.at === link?.at) streak = 0;
           markFailed(mine.about.id, null);
           return reply;
         } catch (caught) {
@@ -784,9 +784,11 @@ export function aiChain() {
             e.stepDown
           )
             throw e;
-          // Another request moved on meanwhile: this one goes to the
-          // provider in use now.
-          if (mine !== link) continue;
+          // Another request moved on to a later provider meanwhile: this
+          // one goes to that one. (The same provider made anew, for a key
+          // changed meanwhile, is not a move: its failure counts as its
+          // own, and nothing is sent again for it.)
+          if (link && mine.at !== link.at) continue;
           // Several failures in a row on this provider (from any pieces),
           // or one no retry mends: on to the next.
           const over = !e.retryable || ++streak > TRIES_BEFORE_NEXT;
