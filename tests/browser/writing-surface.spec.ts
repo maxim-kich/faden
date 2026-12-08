@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./test";
-import { holdFrames, keys } from "./helpers";
+import { appOnMac, holdFrames, keys } from "./helpers";
 
 async function openWriter(page: Page) {
   await page.goto("/");
@@ -255,6 +255,102 @@ test("Enter in the title saves the name at once, Esc drops it", async ({
   await expect(title).toHaveAttribute("title", "Renamed.md");
 });
 
+test("one list button applies the kind it shows, and its menu changes the kind", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Lists.md": "# Title\n\nFirst line\n\nSecond line\n\n## Gap\n\nThird line",
+  });
+  const button = (name: string) => page.getByRole("button", { name });
+  const kinds = page.getByRole("button", { name: "List kinds" });
+  const menu = page.getByRole("menu", { name: "List kinds" });
+  const first = page.locator(".tiptap p", { hasText: "First line" });
+  await first.click();
+  // The button starts as a bullet list and applies it, then removes it.
+  await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "false");
+  await button("Bullet list").click();
+  await expect(page.locator(".tiptap ul li")).toHaveText("First line");
+  await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "true");
+  await button("Bullet list").click();
+  await expect(page.locator(".tiptap ul")).toHaveCount(0);
+  // From the keyboard: the arrow opens the menu, arrow keys move in it,
+  // Escape closes it and gives the focus back to the arrow.
+  await kinds.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Bullet list" }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(kinds).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(
+    menu.getByRole("menuitemradio", { name: "Numbered list" }),
+  ).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveCount(0);
+  // Choosing applies the kind, and the writing has the focus back.
+  await expect(page.locator(".tiptap ol li")).toHaveText("First line");
+  await expect(page.locator(".tiptap")).toBeFocused();
+  await expect(button("Numbered list")).toHaveAttribute("aria-pressed", "true");
+  // Choosing the kind already there keeps the list.
+  await kinds.click();
+  await menu.getByRole("menuitemradio", { name: "Numbered list" }).click();
+  await expect(page.locator(".tiptap ol li")).toHaveText("First line");
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator(".tiptap")).toBeFocused();
+  // Elsewhere, the button shows the kind chosen last and applies it.
+  await page.locator(".tiptap p", { hasText: "Second line" }).click();
+  await expect(button("Numbered list")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await button("Numbered list").click();
+  await expect(page.locator(".tiptap ol li")).toHaveText([
+    "First line",
+    "Second line",
+  ]);
+  // In a bullet list made by its shortcut, the button shows a bullet list,
+  // and the numbered list shortcut turns it into a numbered one.
+  await page.locator(".tiptap p", { hasText: "Third line" }).click();
+  // The caret has left the numbered list before the shortcut is pressed.
+  await expect(button("Numbered list")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  const mod = (await appOnMac(page)) ? "Meta" : "Control";
+  await page.keyboard.press(`${mod}+Shift+Digit8`);
+  await expect(page.locator(".tiptap ul li")).toHaveText("Third line");
+  await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press(`${mod}+Shift+Digit7`);
+  await expect(page.locator(".tiptap ul")).toHaveCount(0);
+  await expect(button("Numbered list")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("in a list inside a list of the other kind, the list button follows the inner list", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Nested.md": "1. Outer one\n   - Inner\n2. Outer two\n",
+  });
+  await page.locator(".tiptap ul p", { hasText: "Inner" }).click();
+  const bullets = page.getByRole("button", { name: "Bullet list" });
+  await expect(bullets).toHaveAttribute("aria-pressed", "true");
+  await bullets.click();
+  // Only the inner bullet goes; the numbered list stays.
+  await expect(page.locator(".tiptap ul")).toHaveCount(0);
+  await expect(page.locator(".tiptap ol > li")).toHaveCount(3);
+  await expect(
+    page.getByRole("button", { name: "Numbered list" }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
 test("formatting buttons follow the caret, not only text selections", async ({
   page,
 }) => {
@@ -266,11 +362,14 @@ test("formatting buttons follow the caret, not only text selections", async ({
   await expect(bold).toHaveAttribute("aria-pressed", "true");
   await page.keyboard.press(keys.lineStart);
   await expect(bold).toHaveAttribute("aria-pressed", "false");
-  await expect(style).toHaveText("Normal text");
+  await expect(style).toHaveText("Aa");
+  await expect(style).toHaveAccessibleName("Text style: Normal text");
   await page.keyboard.press("ArrowUp");
-  await expect(style).toHaveText("Heading 1");
+  await expect(style).toHaveText("H1");
+  await expect(style).toHaveAccessibleName("Text style: Heading 1");
   await page.keyboard.press("ArrowDown");
-  await page.getByRole("button", { name: "Numbered list" }).click();
+  await page.getByRole("button", { name: "List kinds" }).click();
+  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
   await expect(page.locator(".tiptap ol li")).toHaveText("plain strong tail");
   await expect(
     page.getByRole("button", { name: "Numbered list" }),
@@ -395,8 +494,17 @@ test("numbered list and quote also format Markdown source", async ({
     .click();
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await source.click();
-  await page.getByRole("button", { name: "Numbered list" }).click();
+  await page.getByRole("button", { name: "List kinds" }).click();
+  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
   await expect(source).toContainText("1. One line.");
+  await expect(source).toBeFocused();
+  // Choosing the kind the line already is keeps it.
+  await page.getByRole("button", { name: "List kinds" }).click();
+  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(source).toBeFocused();
+  await expect(source).toContainText("1. One line.");
+  // The button now applies the kind chosen last.
   await page.getByRole("button", { name: "Numbered list" }).click();
   await page.getByRole("button", { name: "Quote", exact: true }).click();
   await expect(source).toContainText("> One line.");

@@ -963,6 +963,43 @@
   }
 }
 
+/* Unlayered on purpose, to beat the toolbar buttons' sizes and colours. The
+   list button and the arrow that opens its kinds are two buttons that look
+   like one toggle: every state, pressed (the caret is in a list), hovered,
+   held down, open or focused, shades the whole pair, as Bold's does. */
+.list-button:is(
+  :hover,
+  :active,
+  :has(> [aria-pressed="true"], > [data-state="open"])
+),
+.list-button:has(> :focus-visible) {
+  background: var(--accent);
+}
+/* One keyboard ring around the pair, inside the bar, whichever part has the
+   focus. */
+.list-button:has(> :focus-visible) {
+  outline: 2px solid var(--ring);
+}
+.list-button > :focus-visible {
+  outline: none;
+}
+.formatbar .list-button .icon-button {
+  width: 23px;
+  padding: 0 0 0 7px;
+  justify-content: flex-start;
+}
+/* The chevron sits centred in its part, a few pixels from the icon. */
+.formatbar .list-button .list-kinds {
+  width: 14px;
+  padding: 0;
+}
+/* On phones the arrow is wider to tap. */
+@media (max-width: 759px) {
+  .formatbar .list-button .list-kinds {
+    width: 18px;
+  }
+}
+
 /* Unlayered on purpose: these narrow-screen overrides must beat the shadcn
    size utilities on the toolbar buttons. */
 @media (max-width: 759px) {

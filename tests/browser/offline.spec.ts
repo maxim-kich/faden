@@ -347,15 +347,21 @@ test("with the file panel out of view the update shows as a notice instead, clea
   const bar = (await page.locator(".formatbar").boundingBox())!;
   const box = (await notice.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
-  // Narrower, the bar wraps onto two rows, and the notice still clears it.
-  await page.setViewportSize({ width: 320, height: 700 });
-  await expect
-    .poll(async () => {
-      const bar = (await page.locator(".formatbar").boundingBox())!;
-      const box = (await notice.boundingBox())!;
-      return box.y + box.height <= bar.y && bar.height > 60;
-    })
-    .toBe(true);
+  // On a small phone the bar still fits on one row; narrower still, it
+  // wraps onto two. Either way the notice clears it.
+  for (const { width, rows } of [
+    { width: 320, rows: 1 },
+    { width: 260, rows: 2 },
+  ]) {
+    await page.setViewportSize({ width, height: 700 });
+    await expect
+      .poll(async () => {
+        const bar = (await page.locator(".formatbar").boundingBox())!;
+        const box = (await notice.boundingBox())!;
+        return box.y + box.height <= bar.y && bar.height > 60 === rows > 1;
+      })
+      .toBe(true);
+  }
   // Opened, the file panel shows the button.
   await page.getByRole("button", { name: "Show files" }).click();
   await expect(

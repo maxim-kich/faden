@@ -1,16 +1,7 @@
 import { useRef } from "react";
 import type { Editor } from "@tiptap/react";
-import {
-  Bold,
-  Italic,
-  Link2,
-  List,
-  ListOrdered,
-  Quote,
-  Redo2,
-  Undo2,
-} from "lucide-react";
-import type { SourceFormat, SourceHandle } from "../SourceEditor";
+import { Bold, Italic, Link2, Quote, Redo2, Undo2 } from "lucide-react";
+import type { SourceHandle } from "../SourceEditor";
 import { PhoneTextStyle } from "../PhoneTextStyle";
 import {
   Select,
@@ -21,6 +12,14 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Tool } from "./Tool";
+import { ListButton } from "./ListButton";
+import type { ListKind } from "../core/lists";
+
+/** A text style's full name, as the open list and assistive technology say it. */
+const styleName = (level: number) =>
+  level ? `Heading ${level}` : "Normal text";
+/** Its short label, as the closed picker shows it. */
+const styleShort = (level: number) => (level ? `H${level}` : "Aa");
 
 /** The formatting bar above the writing. Whether it shows at all is decided
     by the caller. */
@@ -54,7 +53,8 @@ export function FormatBar({
   format: {
     bold: boolean;
     italic: boolean;
-    bulletList: boolean;
+    list: ListKind | null;
+    blockquote: boolean;
     link: string | null;
     canUndo: boolean;
     canRedo: boolean;
@@ -64,6 +64,27 @@ export function FormatBar({
   openLinkDialog: () => void;
 }) {
   const stylePicked = useRef(false);
+  const markTool = ({
+    name,
+    icon: Icon,
+    format: kind,
+    run,
+  }: {
+    name: string;
+    icon: typeof Bold;
+    format: "bold" | "italic" | "blockquote";
+    run: () => void;
+  }) => (
+    <Tool
+      key={name}
+      title={name}
+      disabled={!ready}
+      active={!usingSource && !!format?.[kind]}
+      onClick={() => (usingSource ? source?.format(kind) : run())}
+    >
+      <Icon size={16} />
+    </Tool>
+  );
   return (
     <div
       className="formatbar"
@@ -105,10 +126,10 @@ export function FormatBar({
           }}
         >
           <SelectTrigger
-            aria-label="Text style"
-            className="h-8 w-[112px] gap-1 border-0 bg-transparent px-2 text-xs shadow-none max-[759px]:w-[100px]"
+            aria-label={`Text style: ${styleName(textLevel)}`}
+            className="h-8 w-[50px] gap-1 border-0 bg-transparent px-2 text-xs shadow-none"
           >
-            <SelectValue />
+            <SelectValue>{styleShort(textLevel)}</SelectValue>
           </SelectTrigger>
           <SelectContent
             side="top"
@@ -116,10 +137,9 @@ export function FormatBar({
               if (stylePicked.current) event.preventDefault();
             }}
           >
-            <SelectItem value="0">Normal text</SelectItem>
-            {[1, 2, 3, 4, 5, 6].map((n) => (
+            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
               <SelectItem key={n} value={String(n)}>
-                Heading {n}
+                {styleName(n)}
               </SelectItem>
             ))}
           </SelectContent>
@@ -129,48 +149,39 @@ export function FormatBar({
         {
           name: "Bold",
           icon: Bold,
-          format: "bold",
+          format: "bold" as const,
           run: () => editor?.chain().focus().toggleBold().run(),
         },
         {
           name: "Italic",
           icon: Italic,
-          format: "italic",
+          format: "italic" as const,
           run: () => editor?.chain().focus().toggleItalic().run(),
         },
-        {
-          name: "Bullet list",
-          icon: List,
-          format: "bulletList",
-          run: () => editor?.chain().focus().toggleBulletList().run(),
-        },
-        {
-          name: "Numbered list",
-          icon: ListOrdered,
-          format: "orderedList",
-          run: () => editor?.chain().focus().toggleOrderedList().run(),
-        },
-        {
-          name: "Quote",
-          icon: Quote,
-          format: "blockquote",
-          run: () => editor?.chain().focus().toggleBlockquote().run(),
-        },
-      ].map(({ name, icon: Icon, format: kind, run }) => (
-        <Tool
-          key={name}
-          title={name}
-          disabled={!ready}
-          active={
-            !usingSource && !!format?.[kind as "bold" | "italic" | "bulletList"]
-          }
-          onClick={() =>
-            usingSource ? source?.format(kind as SourceFormat) : run()
-          }
-        >
-          <Icon size={16} />
-        </Tool>
-      ))}
+      ].map(markTool)}
+      <ListButton
+        phone={phone}
+        disabled={!ready}
+        current={usingSource ? null : (format?.list ?? null)}
+        // The source keeps no list state: it reads the selected lines.
+        isAlready={(list) => usingSource && !!source?.isList(list)}
+        apply={(list) =>
+          usingSource
+            ? source?.format(list)
+            : list === "orderedList"
+              ? editor?.chain().focus().toggleOrderedList().run()
+              : editor?.chain().focus().toggleBulletList().run()
+        }
+        focusWriting={() =>
+          usingSource ? source?.focus() : editor?.commands.focus()
+        }
+      />
+      {markTool({
+        name: "Quote",
+        icon: Quote,
+        format: "blockquote",
+        run: () => editor?.chain().focus().toggleBlockquote().run(),
+      })}
       <Tool
         title={linkTitle}
         active={!usingSource && !!format?.link}

@@ -22,8 +22,12 @@ import { parseArgs } from "node:util";
 // save, so it has to be there from the start. Raised in December 2026 to
 // 406.2 kB for keeping the text still as the banners above the writing wrap
 // anew: it moves the writing as a banner shows, so it has to be there when
-// one does.
-export const BUDGET = { js: 406.2, css: 18.5 };
+// one does. Raised in December 2026 to 406.8 kB for the formatting bar's
+// list button with its menu of list kinds: the bar is there from the start,
+// the button alone without its menu already went past 406.2 kB, and loading
+// the menu on demand saved less than sharing its parts with the first load
+// cost.
+export const BUDGET = { js: 406.8, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;
