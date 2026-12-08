@@ -158,6 +158,19 @@ export default function SettingsDialog({
     const scroller = document.querySelector("[data-settings-scroll]");
     if (scroller) scroller.scrollTop = 0;
   }, [open, requested]);
+  // The section's tab in view: on a phone the tabs scroll along, and one
+  // opened by name (AI, from a proofread with nothing set up) may be past
+  // the edge.
+  useEffect(() => {
+    if (!open) return;
+    // A frame later: the dialog's tabs are drawn by then.
+    const frame = requestAnimationFrame(() =>
+      document
+        .querySelector('[aria-label="Settings sections"] [data-state="active"]')
+        ?.scrollIntoView?.({ block: "nearest", inline: "nearest" }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, [open, section]);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   // An edit waiting to be saved is marked on the page, so tests can wait
   // for the save instead of sleeping.

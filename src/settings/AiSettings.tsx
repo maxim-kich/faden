@@ -106,6 +106,14 @@ const setupOf = (state: AiState, entry: AiProviderEntry) =>
     state.keys[entry.id] ?? ""
   }`;
 
+/** A failure's words as said inside Settings → AI: without pointing to
+ *  Settings → AI ("didn't accept the key in Settings → AI." → "didn't
+ *  accept the key."). */
+const hereInSettings = (message: string) =>
+  message
+    .replace(/Add it in Settings → AI\./g, "Add it here.")
+    .replace(/ (?:set )?in Settings → AI(?=[.:])/g, "");
+
 const dollars = (amount: number) =>
   new Intl.NumberFormat(undefined, {
     style: "currency",
@@ -755,7 +763,9 @@ function ProviderItem({
                     again.
                   </span>
                 )}
-                {shown.state === "failed" && <span>{shown.message}</span>}
+                {shown.state === "failed" && (
+                  <span>{hereInSettings(shown.message)}</span>
+                )}
               </div>
             )}
             {entry.kind === "openrouter" && !key && (

@@ -309,9 +309,8 @@ test("Connect says in the header whether OpenRouter takes the key, with what it 
   expect(openRouter.asked()).toEqual([]);
   await keyField(item).press("Enter");
   await expect(stateOf(item)).toHaveText("Key refused");
-  await expect(status).toHaveText(
-    "OpenRouter didn’t accept the key in Settings → AI.",
-  );
+  // Said inside Settings → AI, so without pointing there.
+  await expect(status).toHaveText("OpenRouter didn’t accept the key.");
   // Never connected: no model to choose yet.
   await expect(modelButton(item)).toHaveCount(0);
   // A key saved: no link to get one; Remove key, quietly.
@@ -949,7 +948,7 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   await item.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(stateOf(item)).toHaveText("Needs a key");
   await expect(item.getByRole("status")).toHaveText(
-    "api.example.com needs a key. Add it in Settings → AI.",
+    "api.example.com needs a key. Add it here.",
   );
   // Enter saves the key and checks it.
   await typeKey(item, "other-key-1");

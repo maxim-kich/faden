@@ -78,7 +78,11 @@ export const buttonTitle = (reason: string | null, failed = false) =>
       ? "Offline"
       : reason.includes("progress")
         ? "Proofreading"
-        : "AI proofread";
+        : reason.includes("waiting for your decision")
+          ? "Suggestions waiting"
+          : reason.includes("nothing here to proofread")
+            ? "Nothing to proofread"
+            : "AI proofread";
 
 export const LOAD_FAILED =
   "Proofreading couldn’t be loaded. Check your internet connection and try again.";

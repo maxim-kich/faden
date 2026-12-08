@@ -13,6 +13,11 @@ here in the same pull request.
 before it goes anywhere. The server stores and passes on what it cannot
 open. No stage below adds a way for the server to hold readable writing.
 
+The promise is about Faden and its server. When the writer starts an AI
+action, such as a proofread, the text it concerns goes in readable form
+straight from their device to the AI provider they set up, never through
+Faden.
+
 Until Stage 2 ships, the present promise also holds: no accounts and no
 server that holds your text.
 
@@ -63,7 +68,10 @@ server that holds your text.
   desktop app. Faden does not pay for AI and runs no AI proxy.
 - Requests go from the device straight to the provider the writer chose.
   Faden's server never sees the text. The app says which provider receives
-  the text, and sends nothing in the background.
+  the text, and sends no writing in the background: the only requests it
+  makes by itself are, when Settings → AI shows a saved OpenRouter key,
+  one asking OpenRouter about that key and its credit, and OpenRouter's
+  list of models.
 - The key and the AI settings stay on the device. They are never part of
   the writing, a backup or an export.
 - No sign-in with Claude or Gemini subscriptions: their terms forbid it for

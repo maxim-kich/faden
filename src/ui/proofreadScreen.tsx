@@ -1559,8 +1559,10 @@ export function ProofreadLayer({
           : item.classList.contains("round")
             ? Math.max(top, Math.min(viewTop, bottom - height))
             : item.classList.contains("review")
-              ? Math.min(
-                  bottom + 6,
+              ? // Below the whole paragraph, so no line of the text being
+                // judged is under it; up from the view's bottom no higher.
+                Math.min(
+                  Math.max(bottom, p?.blockBottom ?? bottom) + 6,
                   Math.max(
                     top + 24,
                     (viewBottom ??= reviewBottom()) - height - 8,

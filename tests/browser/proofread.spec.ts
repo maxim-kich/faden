@@ -385,10 +385,11 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   expect(model.asked).toEqual([["I recieve teh letter.", "A wierd day."]]);
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  // Its hover text: the button was just clicked, so from the writing.
+  // Its hover text says why, in a word or two (the button was just
+  // clicked, so from the writing).
   await editor(page).click();
   await expect(await tooltipOf(page, pageButton(page))).toHaveText(
-    "AI proofread",
+    "Suggestions waiting",
   );
   // The foot's pair is the dialogs' own: Accept all the primary button,
   // Reject all the quiet one beside it.
@@ -1774,6 +1775,45 @@ test("on a phone the review card stays above the formatting bar", async ({
       return box!.y + box!.height;
     })
     .toBeLessThanOrEqual(bar!.y);
+});
+
+test("on a phone with nothing set up, Proofread opens Settings with its AI tab in view", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeModel(page);
+  await start(page, { key: false });
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const tab = dialog.getByRole("tab", { name: "AI", exact: true });
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  const list = dialog.getByRole("tablist", { name: "Settings sections" });
+  await expect
+    .poll(async () => {
+      const t = (await tab.boundingBox())!;
+      const l = (await list.boundingBox())!;
+      return t.x >= l.x - 0.5 && t.x + t.width <= l.x + l.width + 0.5;
+    })
+    .toBe(true);
+});
+
+test("on a narrow phone the review card leaves the whole paragraph being judged readable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await fakeModel(page);
+  await start(page);
+  // Two lines at this width; the slip on the first.
+  await editor(page).fill("I recieve the letter today. They was late again.");
+  await select(page, "I recieve the letter today. They was late again.");
+  await selectionButton(page).click();
+  await expect(card(page)).toContainText("1 of 1 suggestions");
+  const paragraph = (await editor(page).locator("p").first().boundingBox())!;
+  expect(paragraph.height).toBeGreaterThan(40);
+  await expect
+    .poll(async () => (await card(page).boundingBox())!.y)
+    .toBeGreaterThanOrEqual(paragraph.y + paragraph.height);
 });
 
 test("when the source view's diff can't be loaded, the card says so, and it is tried again", async ({
