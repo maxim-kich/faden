@@ -5,10 +5,11 @@
 // (proofreadReview.tsx). Loaded on first use
 // (proofreadHub.ts), with the engine (core/proofreadJobs.ts).
 //
-// Running proofreads, waiting suggestions and these items are kept on the
-// device (src/platform/proofreadStore.ts) and come back after a reload,
-// carried over any change of the text meanwhile (`restoreKept`). Undo in
-// an item doesn't: after a reload it points to History.
+// Nothing here is stored: a reload drops running proofreads, waiting
+// suggestions and these items. Behind a hidden flag (keepProofreads, off
+// for everyone) they are kept on the device (src/platform/proofreadStore.ts)
+// and come back after a reload onto the very text they were kept for
+// (`restoreKept`).
 import {
   useEffect,
   useLayoutEffect,
@@ -46,6 +47,7 @@ import {
   type KeptRecord,
 } from "../core/proofreadKeep";
 import { uid } from "../id";
+import { flagOn } from "../flags";
 import { aiProvider, aiState } from "../platform/ai";
 import {
   claimKept,
@@ -80,9 +82,14 @@ import "./proofread.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
  *  is read from Settings → AI when an answer arrives. */
+/** Whether proofreads are kept across a reload: a hidden flag, off for
+ *  everyone. Off, nothing about a proofread is written or read back, no
+ *  lock is taken, and what an earlier test build kept is left alone. */
+const keeping = flagOn("keepProofreads");
+
 export const proofreads = createProofreads({
   edits: () => aiState().settings.edits,
-  store: proofreadStore,
+  store: keeping ? proofreadStore : undefined,
   extra: (jobId) => reviewKept(jobId),
   formOf: (docId) => held.get(docId)?.form ?? "stored",
 });
@@ -317,7 +324,7 @@ function sync() {
   if (dirty) notify();
   // Once the writing is loaded: it always has a file then, and none
   // before. (A workspace with no file has nothing kept to bring back.)
-  if (!restoring && docs.length) {
+  if (keeping && !restoring && docs.length) {
     restoring = true;
     void restoreKept();
   }
@@ -478,7 +485,7 @@ function keepNotice(
   now = current(n.docId) ?? stored(n.docId),
 ) {
   // The note of a proofread a change of view ended isn't kept.
-  if (n.kind === "ended" || !now) return;
+  if (!keeping || n.kind === "ended" || !now) return;
   dueNotices.set(n.id, { n, now });
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(flushNotices, KEEP_QUIET_MS);
@@ -522,10 +529,12 @@ function flushKept() {
   proofreads.flush();
   flushNotices();
 }
-addEventListener("pagehide", flushKept);
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden") flushKept();
-});
+if (keeping) {
+  addEventListener("pagehide", flushKept);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushKept();
+  });
+}
 
 /** A document's stored text, as the text its proofreads follow while it
  *  isn't open. */
@@ -537,7 +546,7 @@ function stored(docId: string) {
 /** An item goes, and so does what was kept of it. */
 function dropNotice(id: string) {
   dueNotices.delete(id);
-  if (!notices.delete(id)) return;
+  if (!notices.delete(id) || !keeping) return;
   void proofreadStore.remove(id).catch(() => {});
 }
 

@@ -14,7 +14,6 @@
 // asked for. A write asked for before a removal never lands after it.
 import { createStore, type UseStore } from "idb-keyval";
 import type { KeptRecord, ProofreadStore } from "../core/proofreadKeep";
-import { PROOFREADS_KEPT_KEY } from "./proofreadKept";
 
 // New names: see tests/kept-names.test.js.
 export const PROOFREADS_DATABASE = "faden-proofreads";
@@ -25,7 +24,6 @@ export type KeptRecords = {
   get(id: string): Promise<unknown>;
   set(id: string, value: unknown): Promise<void>;
   del(id: string): Promise<void>;
-  count(): Promise<number>;
   entries(): Promise<[string, unknown][]>;
 };
 
@@ -34,15 +32,9 @@ export type KeptLocks = Pick<LockManager, "request">;
 
 export type HoldResult = "held" | "taken";
 
-/**
- * The store over `records`, with `locks` (none: this browser has no Web
- * Locks) and `flag`, which marks whether anything may be kept.
- */
-export function keptStore(
-  records: KeptRecords,
-  locks: KeptLocks | undefined,
-  flag: (on: boolean) => void,
-) {
+/** The store over `records`, with `locks` (none: this browser has no Web
+ *  Locks). */
+export function keptStore(records: KeptRecords, locks: KeptLocks | undefined) {
   /** Locks this tab holds, each with how to let it go. */
   const held = new Map<string, () => void>();
   /** Each record's chain: the last thing asked of it. */
@@ -82,16 +74,6 @@ export function keptStore(
     held.delete(id);
   }
 
-  /** Writes started in this tab, and those under way: the flag stays
-   *  while any is, or when one started while the store was counted. */
-  let writes = 0;
-  let writing = 0;
-  async function settle() {
-    const before = writes;
-    if (!writing && !(await records.count()) && !writing && writes === before)
-      flag(false);
-  }
-
   /** Each record's write not yet started: a newer one takes its place,
    *  so a record written again with every keystroke is written once per
    *  turn of its chain, the latest state each time. */
@@ -116,20 +98,11 @@ export function keptStore(
         done: null,
       };
       waiting.set(id, entry);
-      writes++;
-      writing++;
-      flag(true);
       entry.done = inOrder(id, async () => {
         if (waiting.get(id) === entry) waiting.delete(id);
-        try {
-          // Another tab's: never written over.
-          if ((await take(id)) === "taken") return;
-          await records.set(id, entry.record);
-          // Again, in case another tab cleared it while this one wrote.
-          flag(true);
-        } finally {
-          writing--;
-        }
+        // Another tab's: never written over.
+        if ((await take(id)) === "taken") return;
+        await records.set(id, entry.record);
       });
       return entry.done;
     },
@@ -142,7 +115,6 @@ export function keptStore(
         } finally {
           release(id);
         }
-        await settle();
       });
     },
   };
@@ -213,7 +185,6 @@ const idb: KeptRecords = {
       s.delete(id);
       return done(s.transaction);
     }),
-  count: () => use("readonly", (s) => done(s.count())),
   entries: () =>
     use("readonly", async (s) => {
       const [ids, values] = await Promise.all([
@@ -224,19 +195,9 @@ const idb: KeptRecords = {
     }),
 };
 
-function flag(on: boolean) {
-  try {
-    if (on) localStorage.setItem(PROOFREADS_KEPT_KEY, "1");
-    else localStorage.removeItem(PROOFREADS_KEPT_KEY);
-  } catch {
-    // Then proofreads load when first used instead of at start.
-  }
-}
-
 const device = keptStore(
   idb,
   typeof navigator === "undefined" ? undefined : navigator.locks,
-  flag,
 );
 export const proofreadStore = device.store;
 export const hold = device.hold;

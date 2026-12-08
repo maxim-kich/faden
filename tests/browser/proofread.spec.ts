@@ -418,8 +418,7 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   await page.keyboard.press("ControlOrMeta+z");
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 
-  // A reload keeps the text, and the closing line, whose Undo is now
-  // History.
+  // Nothing about it is kept: a reload leaves the text as it is.
   await page.keyboard.press("ControlOrMeta+y");
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   // Once that is saved.
@@ -428,19 +427,6 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
       (await savedWorkspace(page)).docs.map((d: any) => d.markdown),
     )
     .toContain("I receive the letter.\n\nA weird day.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.notice?.message))
-    .toEqual(["3 accepted."]);
-  await page.reload();
-  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
-  await expect(item(page)).toContainText("3 accepted.");
-  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
-  await expect(item(page).getByRole("button", { name: "History" })).toHaveCount(
-    1,
-  );
-  await item(page).getByRole("button", { name: "Dismiss" }).click();
-  await expect(item(page)).toHaveCount(0);
-  await expect.poll(() => kept(page)).toEqual([]);
   await page.reload();
   await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
   await expect(item(page)).toHaveCount(0);
@@ -2897,9 +2883,6 @@ test("a plain fix in a paragraph with a stray `*` is drawn and made in the visua
   );
 });
 
-// Kept across a reload: waiting suggestions, a proofread midway, and the
-// closing items, each checked against the text as it is after the reload.
-
 /** How many suggestions are drawn in `root`, each counted once however
  *  many pieces it is drawn in. */
 const shown = (page: Page, root = ".tiptap, .cm-content") =>
@@ -2924,483 +2907,524 @@ async function saved(page: Page, markdown: string) {
     .toContain(markdown);
 }
 
-test("waiting suggestions come back after a reload, in both views, and Accept all and the tally work as before", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await decideRow(entry(page, "recieve"), "Reject");
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  await saved(page, "I recieve teh letter.\n\nA wierd day.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
-    .toEqual([2]);
-  // The key is never kept with them.
-  expect(JSON.stringify(await kept(page))).not.toContain(KEY);
+// Kept across a reload, behind the hidden flag keepProofreads (off for
+// everyone: see the test after this block).
+test.describe("kept across a reload (keepProofreads)", () => {
+  test.use({ flags: "keepProofreads" });
 
-  await page.reload();
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  await expect(going(page, "teh")).toBeVisible();
-  await expect(going(page, "wierd")).toBeVisible();
-  await expect(going(page, "recieve")).toHaveCount(0);
-  expect(await written(page)).toBe(ORIGINAL);
+  // Kept across a reload: waiting suggestions, a proofread midway, and the
+  // closing items, each checked against the text as it is after the reload.
 
-  await page.reload();
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
-  const source = page.locator(".cm-content");
-  await expect.poll(() => shown(page, ".cm-content")).toBe(2);
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  await card(page).getByRole("button", { name: "Accept all" }).click();
-  await expect
-    .poll(() => written(page, ".cm-content"))
-    .toBe("I recieve the letter.A weird day.");
-  // The tally counts what was decided before the reloads too.
-  await expect(item(page)).toContainText("2 accepted, 1 rejected.");
-  await saved(page, "I recieve the letter.\n\nA weird day.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.notice?.message))
-    .toEqual(["2 accepted, 1 rejected."]);
-
-  // Its closing line comes back too, with History in place of Undo.
-  await page.reload();
-  await expect(item(page)).toContainText("2 accepted, 1 rejected.");
-  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
-  await item(page).getByRole("button", { name: "History" }).click();
-  await expect(page.locator("#history-panel-title")).toBeVisible();
-});
-
-test("after Auto made its edits, the item comes back after a reload and points to History", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page, { edits: "auto" });
-  await editor(page).fill("I recieve teh letter.");
-  await pageButton(page).click();
-  await expect(item(page)).toContainText("2 edits made");
-  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(1);
-  await saved(page, "I receive the letter.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.kind))
-    .toEqual(["notice"]);
-  await page.reload();
-  await expect(editor(page)).toHaveText("I receive the letter.");
-  await expect(item(page)).toContainText(
-    "2 edits made. The text from before is in History.",
-  );
-  await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
-});
-
-/** Three paragraphs long enough to be sent in a request each. */
-const LONG = ["Alpha", "Beta", "Gamma"].map(
-  (name) => `${name} has teh slip. ${"Words to read on. ".repeat(220)}End.`,
-);
-
-test("a proofread reloaded midway asks only the parts not yet answered, shows its progress, and finishes", async ({
-  page,
-}) => {
-  const model = await fakeModel(page);
-  await start(page);
-  await editor(page).focus();
-  for (const [i, paragraph] of LONG.entries()) {
-    if (i) await page.keyboard.press("Enter");
-    await page.keyboard.insertText(paragraph);
-  }
-  await saved(page, LONG.join("\n\n"));
-  // Alpha is answered, in both its readings; Beta and Gamma are still out
-  // when the page goes.
-  model.never((blocks) => !blocks[0].startsWith("Alpha"));
-  await pageButton(page).click();
-  await expect(item(page)).toContainText("1 of 3 parts");
-  await expect.poll(() => model.asked.length).toBe(4);
-  await expect
-    .poll(async () => (await kept(page)).map((r) => [r.kind, r.done]))
-    .toEqual([["running", [0]]]);
-
-  model.never(null);
-  const release = model.hold();
-  await page.reload();
-  // Going on, as before the reload: the item, the line, the shade and the
-  // file panel's icon.
-  await expect(item(page)).toContainText("1 of 3 parts");
-  await expect(page.locator(".proofread-line.running")).toHaveCount(1);
-  await expect(page.locator(".proofread-overlay")).toHaveCount(1);
-  await expect(
-    page.getByRole("img", { name: "AI proofread in progress" }),
-  ).toHaveCount(1);
-  await expect.poll(() => model.asked.length).toBe(6);
-  // Only the two parts not answered, their first readings.
-  expect(
-    model.asked
-      .slice(4)
-      .map((blocks) => blocks[0].slice(0, 5))
-      .sort(),
-  ).toEqual(["Beta ", "Gamma"]);
-  release();
-  await expect(card(page)).toContainText("1 of 3 suggestions");
-  // And their second readings; Alpha is never asked again.
-  expect(model.asked.length).toBe(8);
-  expect(
-    model.asked.slice(4).filter((blocks) => blocks[0].startsWith("Alpha")),
-  ).toEqual([]);
-  await expect.poll(() => shown(page)).toBe(3);
-});
-
-test("text changed in another tab while suggestions waited: none of them comes back", async ({
-  page,
-  context,
-}) => {
-  const model = await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await saved(page, "I recieve teh letter.\n\nA wierd day.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
-    .toEqual([3]);
-
-  // Another tab: this tab's proofreads are its own, so the other shows
-  // none of them, starts none of them again, and sends nothing.
-  const other = await context.newPage();
-  const otherModel = await fakeModel(other);
-  await other.goto("/");
-  await expect(editor(other)).toHaveText(ORIGINAL);
-  await expect(item(other)).toHaveCount(0);
-  expect(await shown(other)).toBe(0);
-  // There the writer fixes "wierd" by hand.
-  await editor(other).focus();
-  await other.keyboard.press("ControlOrMeta+End");
-  await other.keyboard.press("Home");
-  for (let i = 0; i < 3; i++) await other.keyboard.press("ArrowRight");
-  await other.keyboard.press("Shift+ArrowRight");
-  await other.keyboard.press("Shift+ArrowRight");
-  await other.keyboard.type("ei");
-  await saved(other, "I recieve teh letter.\n\nA weird day.");
-  expect(otherModel.asked).toEqual([]);
-  await other.close();
-
-  await page.reload();
-  await expect(editor(page)).toContainText("A weird day.");
-  // The text isn't the one they were kept for: they are gone, and so is
-  // what was kept of them.
-  await expect.poll(() => kept(page)).toEqual([]);
-  await expect(card(page)).toHaveCount(0);
-  expect(await shown(page)).toBe(0);
-  // The proofread's two readings, nothing after the reload.
-  expect(model.asked.length).toBe(2);
-});
-
-test("two tabs: a proofread running in one never runs in the other, which takes it up once the first is gone", async ({
-  page,
-  context,
-}) => {
-  const model = await fakeModel(page);
-  await start(page);
-  await editor(page).fill("I recieve teh letter.");
-  await saved(page, "I recieve teh letter.");
-  model.never(() => true);
-  await pageButton(page).click();
-  await expect(item(page)).toContainText("Proofreading");
-  await expect.poll(async () => (await kept(page)).length).toBe(1);
-
-  const other = await context.newPage();
-  const otherModel = await fakeModel(other);
-  // What the other tab is told when it asks to hold a kept proofread.
-  await other.addInitScript(() => {
-    const w = window as unknown as { holds: string[] };
-    w.holds = [];
-    const request = LockManager.prototype.request as any;
-    LockManager.prototype.request = function (
-      this: LockManager,
-      ...args: any[]
-    ) {
-      const [name, options, callback] = args;
-      if (typeof callback !== "function" || !options?.ifAvailable)
-        return request.apply(this, args);
-      return request.call(this, name, options, (lock: Lock | null) => {
-        w.holds.push(lock ? "held" : "taken");
-        return callback(lock);
-      });
-    } as any;
-  });
-  await other.goto("/");
-  await expect(editor(other)).toHaveText("I recieve teh letter.");
-  // It asked, and was told another tab has it.
-  await expect
-    .poll(() =>
-      other.evaluate(() => (window as unknown as { holds: string[] }).holds),
-    )
-    .toEqual(["taken"]);
-  await expect(item(other)).toHaveCount(0);
-  await expect(
-    other.getByRole("img", { name: "AI proofread in progress" }),
-  ).toHaveCount(0);
-  expect(otherModel.asked).toEqual([]);
-
-  // The first tab leaves midway: the next load of the other goes on with
-  // it. (Leaving lets its hold go at once; a closed tab's goes a while
-  // later.)
-  await page.goto("about:blank");
-  await model.abandon();
-  await expect
-    .poll(() =>
-      other.evaluate(async () => (await navigator.locks.query()).held?.length),
-    )
-    .toBe(0);
-  await other.reload();
-  await expect(other.locator(".proofread-review")).toContainText(
-    "1 of 2 suggestions",
-  );
-  // Its two readings: the second with the first one's fixes made.
-  expect(otherModel.asked).toEqual([
-    ["I recieve teh letter."],
-    ["I receive the letter."],
-  ]);
-});
-
-test("a reload right after Accept all shows the edits made or the suggestions waiting, never both", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await saved(page, "I recieve teh letter.\n\nA wierd day.");
-  await card(page).getByRole("button", { name: "Accept all" }).click();
-  await page.reload();
-  await expect(editor(page)).toBeVisible();
-  // Whichever reached the device first: never a suggestion for words
-  // already changed.
-  await expect
-    .poll(async () => {
-      const text = await written(page);
-      const drawn = await shown(page);
-      if (text === "I receive the letter.A weird day." && !drawn) return "made";
-      if (text === ORIGINAL && drawn === 3) return "waiting";
-      return `${text} with ${drawn} shown`;
-    })
-    .toMatch(/^(made|waiting)$/);
-});
-
-test("deleting a file deletes what was kept of its proofreads", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await page.getByRole("button", { name: "New file", exact: true }).click();
-  await page.getByRole("textbox", { name: "File name" }).fill("Second");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await expect(
-    page.getByRole("textbox", { name: "Document title" }),
-  ).toHaveValue("Second");
-  await threeSlips(page);
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.kind))
-    .toEqual(["ready"]);
-  await page
-    .getByRole("button", { name: "File actions: Second", exact: true })
-    .click();
-  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Second", exact: true }),
-  ).toHaveCount(0);
-  await expect.poll(() => kept(page)).toEqual([]);
-});
-
-test("a note comes back at its place on the very text it was kept for, and not on any other", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page, { edits: "auto" });
-  await editor(page).fill("All is well in this first line.");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("I recieve teh letter.");
-  await select(page, "I recieve teh letter.");
-  await selectionButton(page).click();
-  await expect(item(page)).toContainText("2 edits made");
-  await saved(page, "All is well in this first line.\n\nI receive the letter.");
-  await expect
-    .poll(async () => (await kept(page)).map((r) => r.kind))
-    .toEqual(["notice"]);
-  const line = page.locator(".proofread-line.notice");
-  const height = () => line.evaluate((l) => l.getBoundingClientRect().height);
-
-  // The same text: beside its own paragraph only.
-  await page.reload();
-  await expect(item(page)).toContainText("2 edits made");
-  await expect(line).toHaveCount(1);
-  const own = await height();
-  const paragraph = await page
-    .locator(".tiptap p")
-    .nth(1)
-    .evaluate((p) => p.getBoundingClientRect().height);
-  expect(own).toBeLessThan(paragraph * 1.5);
-
-  // As if the file had been changed while closed: the note doesn't come
-  // back on another text.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve, reject) => {
-        const open = indexedDB.open("faden-proofreads");
-        open.onsuccess = () => {
-          const tx = open.result.transaction("proofreads", "readwrite");
-          const store = tx.objectStore("proofreads");
-          const all = store.getAll();
-          const keys = store.getAllKeys();
-          tx.oncomplete = () => {
-            const t2 = open.result.transaction("proofreads", "readwrite");
-            const s2 = t2.objectStore("proofreads");
-            all.result.forEach((r: any, i: number) =>
-              s2.put(
-                { ...r, text: { ...r.text, hash: "0".repeat(64) } },
-                keys.result[i],
-              ),
-            );
-            t2.oncomplete = () => {
-              open.result.close();
-              resolve();
-            };
-            t2.onerror = () => reject(t2.error);
-          };
-        };
-        open.onerror = () => reject(open.error);
-      }),
-  );
-  await page.reload();
-  await expect(editor(page)).toContainText("I receive the letter.");
-  await expect(item(page)).toHaveCount(0);
-  await expect.poll(() => kept(page)).toEqual([]);
-});
-
-test("a file in another form, unchanged, gets its suggestions back after a reload, in the form the editor writes", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await importFile(page);
-  await pageButton(page).click();
-  await expect(card(page)).toContainText("1 of 3 suggestions");
-  // The file is still stored as it came; the proofread followed the
-  // editor's writing of it, and its record says so.
-  const stored = "I recieve teh _letter_.\n\n* one wierd item\n* two\n";
-  await expect
-    .poll(async () =>
-      (await savedWorkspace(page))?.docs.map((d: any) => d.markdown),
-    )
-    .toContain(stored);
-  await expect
-    .poll(async () =>
-      (await kept(page)).map((r) => [
-        r.suggestions?.length,
-        r.form,
-        // The editor's writing of it: not the stored text.
-        r.text.hash ===
-          createHash("sha256").update(stored.trimEnd()).digest("hex"),
-      ]),
-    )
-    .toEqual([[3, "editor", false]]);
-
-  await page.reload();
-  await expect(
-    page.getByRole("textbox", { name: "Document title" }),
-  ).toHaveValue("Letter");
-  // None dropped as if the text had changed: it hadn't.
-  await expect(card(page)).toContainText("1 of 3 suggestions");
-  await expect(going(page, "teh")).toBeVisible();
-  await expect(going(page, "wierd")).toBeVisible();
-  await card(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(item(page)).toContainText("3 accepted.");
-  await expect(editor(page)).toContainText("I receive the letter.");
-  await expect(editor(page)).toContainText("one weird item");
-  await expect(editor(page).locator("em")).toHaveText("letter");
-});
-
-// Kept across a reload, with suggestions the visual editor can't make (a
-// formatting fix in a passage that holds a comment).
-test.describe("kept across a reload, with suggestions the visual editor can't make", () => {
-  test.use({ flags: "comments" });
-
-  const STUCK =
-    "Please bold me now, and a long stretch of plain words follows before a good day.";
-  async function write(page: Page, markdown: string) {
-    await writeMarkdown(page, markdown);
-    await addComment(page, "good day", "Noted.");
-  }
-
-  test("Accept all that leaves out what it can't make keeps nothing of the review but its closing line", async ({
+  test("waiting suggestions come back after a reload, in both views, and Accept all and the tally work as before", async ({
     page,
   }) => {
     await fakeModel(page);
     await start(page);
-    await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.\n`);
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 4 suggestions");
+    await threeSlips(page);
+    await decideRow(entry(page, "recieve"), "Reject");
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await saved(page, "I recieve teh letter.\n\nA wierd day.");
+    await expect
+      .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
+      .toEqual([2]);
+    // The key is never kept with them.
+    expect(JSON.stringify(await kept(page))).not.toContain(KEY);
+
+    await page.reload();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await expect(going(page, "teh")).toBeVisible();
+    await expect(going(page, "wierd")).toBeVisible();
+    await expect(going(page, "recieve")).toHaveCount(0);
+    expect(await written(page)).toBe(ORIGINAL);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    const source = page.locator(".cm-content");
+    await expect.poll(() => shown(page, ".cm-content")).toBe(2);
+    await expect(card(page)).toContainText("1 of 2 suggestions");
     await card(page).getByRole("button", { name: "Accept all" }).click();
-    await expect(item(page)).toContainText("2 accepted.");
+    await expect
+      .poll(() => written(page, ".cm-content"))
+      .toBe("I recieve the letter.A weird day.");
+    // The tally counts what was decided before the reloads too.
+    await expect(item(page)).toContainText("2 accepted, 1 rejected.");
+    await saved(page, "I recieve the letter.\n\nA weird day.");
+    await expect
+      .poll(async () => (await kept(page)).map((r) => r.notice?.message))
+      .toEqual(["2 accepted, 1 rejected."]);
+
+    // Its closing line comes back too, with History in place of Undo.
+    await page.reload();
+    await expect(item(page)).toContainText("2 accepted, 1 rejected.");
+    await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(
+      0,
+    );
+    await item(page).getByRole("button", { name: "History" }).click();
+    await expect(page.locator("#history-panel-title")).toBeVisible();
+  });
+
+  test("after Auto made its edits, the item comes back after a reload and points to History", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page, { edits: "auto" });
+    await editor(page).fill("I recieve teh letter.");
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("2 edits made");
+    await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(
+      1,
+    );
+    await saved(page, "I receive the letter.");
     await expect
       .poll(async () => (await kept(page)).map((r) => r.kind))
       .toEqual(["notice"]);
     await page.reload();
-    await expect(item(page)).toContainText("2 accepted.");
-    await expect(card(page)).toHaveCount(0);
-    expect(await shown(page)).toBe(0);
+    await expect(editor(page)).toHaveText("I receive the letter.");
+    await expect(item(page)).toContainText(
+      "2 edits made. The text from before is in History.",
+    );
+    await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(
+      0,
+    );
   });
 
-  test("after a reload, a review none of whose suggestions can be made here says so again, without Accept all", async ({
+  /** Three paragraphs long enough to be sent in a request each. */
+  const LONG = ["Alpha", "Beta", "Gamma"].map(
+    (name) => `${name} has teh slip. ${"Words to read on. ".repeat(220)}End.`,
+  );
+
+  test("a proofread reloaded midway asks only the parts not yet answered, shows its progress, and finishes", async ({
+    page,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page);
+    await editor(page).focus();
+    for (const [i, paragraph] of LONG.entries()) {
+      if (i) await page.keyboard.press("Enter");
+      await page.keyboard.insertText(paragraph);
+    }
+    await saved(page, LONG.join("\n\n"));
+    // Alpha is answered, in both its readings; Beta and Gamma are still out
+    // when the page goes.
+    model.never((blocks) => !blocks[0].startsWith("Alpha"));
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("1 of 3 parts");
+    await expect.poll(() => model.asked.length).toBe(4);
+    await expect
+      .poll(async () => (await kept(page)).map((r) => [r.kind, r.done]))
+      .toEqual([["running", [0]]]);
+
+    model.never(null);
+    const release = model.hold();
+    await page.reload();
+    // Going on, as before the reload: the item, the line, the shade and the
+    // file panel's icon.
+    await expect(item(page)).toContainText("1 of 3 parts");
+    await expect(page.locator(".proofread-line.running")).toHaveCount(1);
+    await expect(page.locator(".proofread-overlay")).toHaveCount(1);
+    await expect(
+      page.getByRole("img", { name: "AI proofread in progress" }),
+    ).toHaveCount(1);
+    await expect.poll(() => model.asked.length).toBe(6);
+    // Only the two parts not answered, their first readings.
+    expect(
+      model.asked
+        .slice(4)
+        .map((blocks) => blocks[0].slice(0, 5))
+        .sort(),
+    ).toEqual(["Beta ", "Gamma"]);
+    release();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+    // And their second readings; Alpha is never asked again.
+    expect(model.asked.length).toBe(8);
+    expect(
+      model.asked.slice(4).filter((blocks) => blocks[0].startsWith("Alpha")),
+    ).toEqual([]);
+    await expect.poll(() => shown(page)).toBe(3);
+  });
+
+  test("text changed in another tab while suggestions waited: none of them comes back", async ({
+    page,
+    context,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page);
+    await threeSlips(page);
+    await saved(page, "I recieve teh letter.\n\nA wierd day.");
+    await expect
+      .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
+      .toEqual([3]);
+
+    // Another tab: this tab's proofreads are its own, so the other shows
+    // none of them, starts none of them again, and sends nothing.
+    const other = await context.newPage();
+    const otherModel = await fakeModel(other);
+    await other.goto("/");
+    await expect(editor(other)).toHaveText(ORIGINAL);
+    await expect(item(other)).toHaveCount(0);
+    expect(await shown(other)).toBe(0);
+    // There the writer fixes "wierd" by hand.
+    await editor(other).focus();
+    await other.keyboard.press("ControlOrMeta+End");
+    await other.keyboard.press("Home");
+    for (let i = 0; i < 3; i++) await other.keyboard.press("ArrowRight");
+    await other.keyboard.press("Shift+ArrowRight");
+    await other.keyboard.press("Shift+ArrowRight");
+    await other.keyboard.type("ei");
+    await saved(other, "I recieve teh letter.\n\nA weird day.");
+    expect(otherModel.asked).toEqual([]);
+    await other.close();
+
+    await page.reload();
+    await expect(editor(page)).toContainText("A weird day.");
+    // The text isn't the one they were kept for: they are gone, and so is
+    // what was kept of them.
+    await expect.poll(() => kept(page)).toEqual([]);
+    await expect(card(page)).toHaveCount(0);
+    expect(await shown(page)).toBe(0);
+    // The proofread's two readings, nothing after the reload.
+    expect(model.asked.length).toBe(2);
+  });
+
+  test("two tabs: a proofread running in one never runs in the other, which takes it up once the first is gone", async ({
+    page,
+    context,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter.");
+    await saved(page, "I recieve teh letter.");
+    model.never(() => true);
+    await pageButton(page).click();
+    await expect(item(page)).toContainText("Proofreading");
+    await expect.poll(async () => (await kept(page)).length).toBe(1);
+
+    const other = await context.newPage();
+    const otherModel = await fakeModel(other);
+    // What the other tab is told when it asks to hold a kept proofread.
+    await other.addInitScript(() => {
+      const w = window as unknown as { holds: string[] };
+      w.holds = [];
+      const request = LockManager.prototype.request as any;
+      LockManager.prototype.request = function (
+        this: LockManager,
+        ...args: any[]
+      ) {
+        const [name, options, callback] = args;
+        if (typeof callback !== "function" || !options?.ifAvailable)
+          return request.apply(this, args);
+        return request.call(this, name, options, (lock: Lock | null) => {
+          w.holds.push(lock ? "held" : "taken");
+          return callback(lock);
+        });
+      } as any;
+    });
+    await other.goto("/");
+    await expect(editor(other)).toHaveText("I recieve teh letter.");
+    // It asked, and was told another tab has it.
+    await expect
+      .poll(() =>
+        other.evaluate(() => (window as unknown as { holds: string[] }).holds),
+      )
+      .toEqual(["taken"]);
+    await expect(item(other)).toHaveCount(0);
+    await expect(
+      other.getByRole("img", { name: "AI proofread in progress" }),
+    ).toHaveCount(0);
+    expect(otherModel.asked).toEqual([]);
+
+    // The first tab leaves midway: the next load of the other goes on with
+    // it. (Leaving lets its hold go at once; a closed tab's goes a while
+    // later.)
+    await page.goto("about:blank");
+    await model.abandon();
+    await expect
+      .poll(() =>
+        other.evaluate(
+          async () => (await navigator.locks.query()).held?.length,
+        ),
+      )
+      .toBe(0);
+    await other.reload();
+    await expect(other.locator(".proofread-review")).toContainText(
+      "1 of 2 suggestions",
+    );
+    // Its two readings: the second with the first one's fixes made.
+    expect(otherModel.asked).toEqual([
+      ["I recieve teh letter."],
+      ["I receive the letter."],
+    ]);
+  });
+
+  test("a reload right after Accept all shows the edits made or the suggestions waiting, never both", async ({
     page,
   }) => {
     await fakeModel(page);
     await start(page);
-    await write(page, `${STUCK}\n`);
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 2 suggestions");
-    await expect
-      .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
-      .toEqual([2]);
-    await expect(page.locator(".save-indicator")).toHaveText("Saved");
-    await page.reload();
-    await expect(card(page)).toContainText("1 of 2 suggestions");
-    await expect(card(page)).toContainText(
-      "None of these can be made in this view.",
-    );
-    await expect(
-      card(page).getByRole("button", { name: "Accept all" }),
-    ).toHaveCount(0);
-    const open = card(page).getByRole("button", {
-      name: "Open in Markdown source",
-    });
-    await expect(open).toHaveClass(/primary/);
-    // In the source view they can be made, and are.
-    await open.click();
+    await threeSlips(page);
+    await saved(page, "I recieve teh letter.\n\nA wierd day.");
     await card(page).getByRole("button", { name: "Accept all" }).click();
-    await expect(page.locator(".cm-content")).toContainText(
-      "Please **bold me** now",
+    await page.reload();
+    await expect(editor(page)).toBeVisible();
+    // Whichever reached the device first: never a suggestion for words
+    // already changed.
+    await expect
+      .poll(async () => {
+        const text = await written(page);
+        const drawn = await shown(page);
+        if (text === "I receive the letter.A weird day." && !drawn)
+          return "made";
+        if (text === ORIGINAL && drawn === 3) return "waiting";
+        return `${text} with ${drawn} shown`;
+      })
+      .toMatch(/^(made|waiting)$/);
+  });
+
+  test("deleting a file deletes what was kept of its proofreads", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    await page.getByRole("textbox", { name: "File name" }).fill("Second");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Document title" }),
+    ).toHaveValue("Second");
+    await threeSlips(page);
+    await expect
+      .poll(async () => (await kept(page)).map((r) => r.kind))
+      .toEqual(["ready"]);
+    await page
+      .getByRole("button", { name: "File actions: Second", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "Delete", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Second", exact: true }),
+    ).toHaveCount(0);
+    await expect.poll(() => kept(page)).toEqual([]);
+  });
+
+  test("a note comes back at its place on the very text it was kept for, and not on any other", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page, { edits: "auto" });
+    await editor(page).fill("All is well in this first line.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("I recieve teh letter.");
+    await select(page, "I recieve teh letter.");
+    await selectionButton(page).click();
+    await expect(item(page)).toContainText("2 edits made");
+    await saved(
+      page,
+      "All is well in this first line.\n\nI receive the letter.",
     );
+    await expect
+      .poll(async () => (await kept(page)).map((r) => r.kind))
+      .toEqual(["notice"]);
+    const line = page.locator(".proofread-line.notice");
+    const height = () => line.evaluate((l) => l.getBoundingClientRect().height);
+
+    // The same text: beside its own paragraph only.
+    await page.reload();
+    await expect(item(page)).toContainText("2 edits made");
+    await expect(line).toHaveCount(1);
+    const own = await height();
+    const paragraph = await page
+      .locator(".tiptap p")
+      .nth(1)
+      .evaluate((p) => p.getBoundingClientRect().height);
+    expect(own).toBeLessThan(paragraph * 1.5);
+
+    // As if the file had been changed while closed: the note doesn't come
+    // back on another text.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const open = indexedDB.open("faden-proofreads");
+          open.onsuccess = () => {
+            const tx = open.result.transaction("proofreads", "readwrite");
+            const store = tx.objectStore("proofreads");
+            const all = store.getAll();
+            const keys = store.getAllKeys();
+            tx.oncomplete = () => {
+              const t2 = open.result.transaction("proofreads", "readwrite");
+              const s2 = t2.objectStore("proofreads");
+              all.result.forEach((r: any, i: number) =>
+                s2.put(
+                  { ...r, text: { ...r.text, hash: "0".repeat(64) } },
+                  keys.result[i],
+                ),
+              );
+              t2.oncomplete = () => {
+                open.result.close();
+                resolve();
+              };
+              t2.onerror = () => reject(t2.error);
+            };
+          };
+          open.onerror = () => reject(open.error);
+        }),
+    );
+    await page.reload();
+    await expect(editor(page)).toContainText("I receive the letter.");
+    await expect(item(page)).toHaveCount(0);
+    await expect.poll(() => kept(page)).toEqual([]);
+  });
+
+  test("a file in another form, unchanged, gets its suggestions back after a reload, in the form the editor writes", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await importFile(page);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+    // The file is still stored as it came; the proofread followed the
+    // editor's writing of it, and its record says so.
+    const stored = "I recieve teh _letter_.\n\n* one wierd item\n* two\n";
+    await expect
+      .poll(async () =>
+        (await savedWorkspace(page))?.docs.map((d: any) => d.markdown),
+      )
+      .toContain(stored);
+    await expect
+      .poll(async () =>
+        (await kept(page)).map((r) => [
+          r.suggestions?.length,
+          r.form,
+          // The editor's writing of it: not the stored text.
+          r.text.hash ===
+            createHash("sha256").update(stored.trimEnd()).digest("hex"),
+        ]),
+      )
+      .toEqual([[3, "editor", false]]);
+
+    await page.reload();
+    await expect(
+      page.getByRole("textbox", { name: "Document title" }),
+    ).toHaveValue("Letter");
+    // None dropped as if the text had changed: it hadn't.
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+    await expect(going(page, "teh")).toBeVisible();
+    await expect(going(page, "wierd")).toBeVisible();
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText("3 accepted.");
+    await expect(editor(page)).toContainText("I receive the letter.");
+    await expect(editor(page)).toContainText("one weird item");
+    await expect(editor(page).locator("em")).toHaveText("letter");
+  });
+
+  // Kept across a reload, with suggestions the visual editor can't make (a
+  // formatting fix in a passage that holds a comment).
+  test.describe("kept across a reload, with suggestions the visual editor can't make", () => {
+    test.use({ flags: "comments,keepProofreads" });
+
+    const STUCK =
+      "Please bold me now, and a long stretch of plain words follows before a good day.";
+    async function write(page: Page, markdown: string) {
+      await writeMarkdown(page, markdown);
+      await addComment(page, "good day", "Noted.");
+    }
+
+    test("Accept all that leaves out what it can't make keeps nothing of the review but its closing line", async ({
+      page,
+    }) => {
+      await fakeModel(page);
+      await start(page);
+      await write(page, `${STUCK}\n\nThe teh day.\n\nA wierd day.\n`);
+      await pageButton(page).click();
+      await expect(card(page)).toContainText("1 of 4 suggestions");
+      await card(page).getByRole("button", { name: "Accept all" }).click();
+      await expect(item(page)).toContainText("2 accepted.");
+      await expect
+        .poll(async () => (await kept(page)).map((r) => r.kind))
+        .toEqual(["notice"]);
+      await page.reload();
+      await expect(item(page)).toContainText("2 accepted.");
+      await expect(card(page)).toHaveCount(0);
+      expect(await shown(page)).toBe(0);
+    });
+
+    test("after a reload, a review none of whose suggestions can be made here says so again, without Accept all", async ({
+      page,
+    }) => {
+      await fakeModel(page);
+      await start(page);
+      await write(page, `${STUCK}\n`);
+      await pageButton(page).click();
+      await expect(card(page)).toContainText("1 of 2 suggestions");
+      await expect
+        .poll(async () => (await kept(page)).map((r) => r.suggestions?.length))
+        .toEqual([2]);
+      await expect(page.locator(".save-indicator")).toHaveText("Saved");
+      await page.reload();
+      await expect(card(page)).toContainText("1 of 2 suggestions");
+      await expect(card(page)).toContainText(
+        "None of these can be made in this view.",
+      );
+      await expect(
+        card(page).getByRole("button", { name: "Accept all" }),
+      ).toHaveCount(0);
+      const open = card(page).getByRole("button", {
+        name: "Open in Markdown source",
+      });
+      await expect(open).toHaveClass(/primary/);
+      // In the source view they can be made, and are.
+      await open.click();
+      await card(page).getByRole("button", { name: "Accept all" }).click();
+      await expect(page.locator(".cm-content")).toContainText(
+        "Please **bold me** now",
+      );
+    });
+  });
+
+  test("a proofread a change of view ended leaves nothing kept, and nothing comes back after a reload", async ({
+    page,
+  }) => {
+    await fakeModel(page);
+    await start(page);
+    await importFile(page);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+    await expect.poll(async () => (await kept(page)).length).toBe(1);
+    // The file isn't in Faden's own form yet: the source view ends it.
+    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await expect(item(page)).toContainText(
+      "The proofread ended because the view changed.",
+    );
+    // Neither the proofread nor its ending note is kept.
+    await expect.poll(() => kept(page)).toEqual([]);
+    await page.reload();
+    await expect(
+      page.getByRole("textbox", { name: "Document title" }),
+    ).toHaveValue("Letter");
+    await expect(item(page)).toHaveCount(0);
+    await expect(card(page)).toHaveCount(0);
   });
 });
 
-test("a proofread a change of view ended leaves nothing kept, and nothing comes back after a reload", async ({
+test("by default nothing about a proofread is kept: after a reload no suggestion comes back, and nothing was written", async ({
   page,
 }) => {
   await fakeModel(page);
   await start(page);
-  await importFile(page);
-  await pageButton(page).click();
-  await expect(card(page)).toContainText("1 of 3 suggestions");
-  await expect.poll(async () => (await kept(page)).length).toBe(1);
-  // The file isn't in Faden's own form yet: the source view ends it.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
-  await expect(item(page)).toContainText(
-    "The proofread ended because the view changed.",
-  );
-  // Neither the proofread nor its ending note is kept.
-  await expect.poll(() => kept(page)).toEqual([]);
+  await threeSlips(page);
+  await saved(page, "I recieve teh letter.\n\nA wierd day.");
   await page.reload();
-  await expect(
-    page.getByRole("textbox", { name: "Document title" }),
-  ).toHaveValue("Letter");
-  await expect(item(page)).toHaveCount(0);
+  await expect(editor(page)).toHaveText(ORIGINAL);
   await expect(card(page)).toHaveCount(0);
+  await expect(item(page)).toHaveCount(0);
+  expect(await shown(page)).toBe(0);
+  // The store isn't even opened: no database of its own exists.
+  expect(
+    await page.evaluate(async () =>
+      (await indexedDB.databases()).map((d) => d.name),
+    ),
+  ).not.toContain("faden-proofreads");
 });

@@ -29,9 +29,9 @@ import { parseArgs } from "node:util";
 // 2026 to 407.7 kB so that no shortcut takes a character typed with AltGr
 // (on Windows AltGr arrives as Ctrl+Alt): every shortcut is matched from
 // the start, so the check has to be there too. Raised in December 2026 to
-// 407.8 kB, as the owner agreed on 2026-12-07, for the check at start
-// whether any proofread is kept from before a reload: only then does the
-// rest of proofreading load at start to bring it back.
+// 407.8 kB, as the owner agreed on 2026-12-07, for the hidden flag that
+// keeps proofreads across a reload (keepProofreads, off by default): its
+// name and the check at start that loads proofreading when it is on.
 export const BUDGET = { js: 407.8, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);

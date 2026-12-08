@@ -79,42 +79,9 @@ that only the Markdown source can show.
 
 ## After a reload
 
-Reloading the page, or closing Faden and opening it again, keeps your
-proofreads:
-
-- **Waiting suggestions** come back in the text and the card, in every
-  file that had them, and the card's tally goes on where it was, but only
-  where the file's text is exactly as it was when they were kept (spaces
-  and line breaks at its very end aside). If the text changed at all
-  meanwhile (in another tab, on another device, by a restore from History
-  or, in the desktop app, in the file itself), they don't come back.
-- **A proofread in progress** goes on, on the same condition, if you
-  haven't changed the file at all since it started. The parts already
-  answered aren't sent again; the rest are sent as in any proofread. It
-  goes on only if the model it was started with (and, where you set one,
-  the provider and its address) is still the one in Settings → AI, a key
-  is still there if that provider needs one, and the provider can be
-  reached (online, for one on the internet). If you changed the file
-  since it started, what it found stays, nothing more is sent, and a note
-  says it stopped at the reload, with **Proofread again**. Otherwise it
-  ends with what it found, and the note says which parts weren't
-  proofread and why. A proofread you cancelled stays cancelled.
-  However often the page reloads, a proofread never makes more requests
-  than it could have made in one go.
-- **Notes** about finished proofreads come back until you dismiss them,
-  on the same condition.
-  Undo in a note doesn't survive a reload; the note then says the text
-  from before is in History.
-- In a file that isn't in Faden's own form yet, a proofread comes back
-  only if the file opens in the same view as before (the visual editor
-  or the Markdown source); in the other view it is gone, as switching
-  views would have ended it.
-
-With Faden open in two tabs, each proofread belongs to the tab it runs
-or waits in, and the other tab doesn't show it. Once that tab is closed,
-the other tab takes it up the next time it loads. A browser too old to
-tell its tabs apart this way (without Web Locks) keeps nothing: there a
-reload drops proofreads.
+A proofread and its suggestions and notes last until you close or reload
+Faden; nothing about them is stored. A reload drops them and leaves your
+text as it is.
 
 ## Reviewing suggestions
 
@@ -185,8 +152,7 @@ bottom of the screen, above the formatting bar, while its text is in view.
 ## What is sent where
 
 - Nothing is sent until you start a proofread. **Check key** sends only the
-  key. A proofread you started that a reload cut short goes on when Faden
-  opens again, and sends only the parts not yet proofread.
+  key.
 - When you start a proofread, the text goes from this device straight to
   OpenRouter, which passes it to the model you chose. For a selection, the
   paragraphs it is in are sent; only the selected text is changed. Faden asks OpenRouter
@@ -195,11 +161,3 @@ bottom of the screen, above the formatting bar, while its text is in view.
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
-- While a proofread runs, its suggestions wait, or its note is shown,
-  this device also keeps the suggested corrections with the words they
-  replace, the note, and a fingerprint of the file's text as you last
-  left it (not the text), so Faden can tell whether it changed. They go when you decide the
-  suggestions, cancel the proofread, dismiss the note or delete the
-  file, and otherwise after 30 days in which Faden didn't open them. None
-  of this is part of your writing, backups, exports or History, and the
-  key is never kept with it.
