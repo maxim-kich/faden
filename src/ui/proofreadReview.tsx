@@ -142,44 +142,16 @@ export function startReview(job: ProofreadJob, stale: number, dropped = 0) {
   reviewOf(job, stale, dropped);
 }
 
-const TALLY = ["accepted", "rejected", "left", "stale", "readyStale"] as const;
-
-/** What of a review is kept with its proofread across a reload. */
-export function reviewKept(jobId: string) {
-  const r = reviews.get(jobId);
-  if (!r) return null;
-  return {
-    ...Object.fromEntries(TALLY.map((k) => [k, r[k]])),
-    kept: r.kept,
-  };
-}
-
-/**
- * A proofread kept before a reload is back: its review goes on with the
- * tally it had (`stale`: left out before it was ready), and `dropped`, the suggestions whose words changed while
- * the page was closed, count as gone because the text changed. With none
- * left (`open` false), it closes at once and says so.
- */
-export function restoreReview(
-  job: ProofreadJob,
-  stale: number,
-  kept: unknown,
-  dropped: number,
-  open: boolean,
-) {
-  const r = reviewOf(job, stale);
-  const tally = (kept && typeof kept === "object" ? kept : {}) as Record<
-    string,
-    unknown
-  >;
-  for (const k of TALLY) {
-    const n = tally[k];
-    if (typeof n === "number" && Number.isInteger(n) && n >= 0) r[k] = n;
-  }
-  r.kept = tally.kept === true;
-  r.stale += dropped;
-  if (!open) close(r);
-  else if (dropped) proofreads.keep(job.id);
+/** Says `line` in the card of the document's open review; false when
+ *  none is open. */
+export function noteDropped(docId: string, line: string) {
+  let said = false;
+  for (const r of reviews.values())
+    if (r.job.docId === docId) {
+      r.note = line;
+      said = true;
+    }
+  return said;
 }
 
 /**
@@ -189,8 +161,7 @@ export function restoreReview(
  */
 export function reviewChanged(docId: string) {
   for (const r of [...reviews.values()])
-    if (r.job.docId === docId && !r.busy && recount(r))
-      proofreads.keep(r.job.id);
+    if (r.job.docId === docId && !r.busy) recount(r);
 }
 
 function recount(r: Review) {
@@ -336,7 +307,6 @@ async function accept(s: Suggestion) {
   if (hovered === s.id) hovered = null;
   const lost = recount(r);
   if (lost && reviews.has(r.job.id)) r.note = droppedText(lost);
-  proofreads.keep(r.job.id);
   notify();
 }
 
@@ -353,7 +323,6 @@ function reject(s: Suggestion) {
   }
   r.problem = r.note = "";
   recount(r);
-  proofreads.keep(r.job.id);
   notify();
 }
 
@@ -401,7 +370,6 @@ async function acceptAll(job: ProofreadJob) {
       closed: result.closed,
     });
   else recount(r);
-  proofreads.keep(r.job.id);
   notify();
 }
 

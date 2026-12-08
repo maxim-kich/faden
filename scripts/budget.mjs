@@ -32,8 +32,12 @@ import { parseArgs } from "node:util";
 // with its menu of list kinds (the bar is there from the start, and loading
 // the menu on demand saved less than sharing its parts cost) met AI
 // proofreading's buttons: both are always shown; 406.8 kB and 18.6 kB
-// measured locally, about 1.5 kB of JavaScript more on CI.
-export const BUDGET = { js: 408.4, css: 18.7 };
+// measured locally, about 1.5 kB of JavaScript more on CI. Raised in
+// December 2026 to 408.5 kB for the check at start for proofread
+// suggestions kept from before a reload (26 bytes; the check itself loads
+// on demand) and the review card's placement fix, which together went just
+// past 408.4 kB on CI.
+export const BUDGET = { js: 408.5, css: 18.7 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

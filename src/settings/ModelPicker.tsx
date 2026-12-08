@@ -181,12 +181,19 @@ export default function ModelPicker({
           aria-expanded={open}
           className="w-full min-w-0 justify-between font-normal"
         >
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {value ? aiModelName(provider, value) : "Choose a model"}
-            {/* Its id beside its name, once a list has said the name. */}
+          <span
+            className={cn(
+              "flex min-w-0 items-baseline gap-1",
+              !value && "text-muted-foreground",
+            )}
+          >
+            <span className="truncate">
+              {value ? aiModelName(provider, value) : "Choose a model"}
+            </span>
+            {/* Its id beside its name, once a list has said the name: it
+                gives way first on a narrow screen. */}
             {value && aiModelName(provider, value) !== value && (
-              <span className="font-mono text-xs text-muted-foreground">
-                {" "}
+              <span className="min-w-0 shrink-[9] truncate font-mono text-xs text-muted-foreground">
                 {value}
               </span>
             )}

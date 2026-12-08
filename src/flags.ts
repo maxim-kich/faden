@@ -30,11 +30,6 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
-  /** AI proofreads kept across a reload (src/platform/proofreadStore.ts).
-   *  Off: nothing about a proofread is stored or read back, and what an
-   *  earlier test build kept is left alone. The one flag that decides what
-   *  is stored: off, it stores nothing. */
-  keepProofreads: false,
 };
 
 export type Flag = keyof typeof defaults;

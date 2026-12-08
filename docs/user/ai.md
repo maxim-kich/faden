@@ -186,17 +186,24 @@ same, and a dot beside the file in the file panel says so until you open
 it. Its text from before is in History.
 
 In a file not stored in Faden's own form, such as one just opened from
-elsewhere, switching between the visual editor and the Markdown source can
-end its proofreads: their suggestions are dropped and nothing more is made,
-and a note says so, with **Proofread again**. Opening another file can do the
-same to a proofread from the visual editor, and so can the file becoming one
-that only the Markdown source can show.
+elsewhere, the visual editor and the Markdown source may write some lines
+differently. Switching between them, opening another file, or the file
+becoming one that only the Markdown source can show, keeps the suggestions
+waiting on every line that reads exactly the same in both. A suggestion
+on a line written differently is dropped, and the review says how many. A
+proofread still running at that moment ends: nothing more is made, and a
+note says so, with **Proofread again**.
 
 ## After a reload
 
-A proofread and its suggestions and notes last until you close or reload
-Faden; nothing about them is stored. A reload drops them and leaves your
-text as it is.
+Suggestions waiting for your decision are kept on this device until you
+accept or reject each one, so they are back after a reload or when you
+open Faden again. Each comes back only onto the very line of text it was
+made for. If that line changed in any way while Faden was closed, or now
+appears twice in the file, the suggestion is dropped, and one line says
+how many were dropped. A proofread still running when you reload is gone,
+and nothing is sent again; you can start it again. Notes about finished
+proofreads aren't kept.
 
 ## Reviewing suggestions
 
@@ -226,16 +233,15 @@ export stay as you wrote them until you accept.
   text.
 - **Hide for now** (–) folds the card to a small tab that says how many
   suggestions wait; the marks stay in the text. Click the tab to open the
-  card again. Reloading Faden drops the suggestions, as before.
+  card again. The suggestions are still there after a reload.
 - **Beside a comment**: while a comment is open, the review steps aside
   and returns when you close the comment.
 - **When the visual editor can't make some**: where Faden can't be sure
   of a suggestion's place in the visual editor (a stray `*` makes the
   paragraph read differently, say), it isn't drawn in the text and its
   dot in the card is hollow. The foot says how many can only be made in
-  the Markdown source, with **Open** to go there; the review stays open
-  (unless the file isn't in Faden's own form yet: then switching views
-  ends it), and every suggestion can be made there. When none can be
+  the Markdown source, with **Open** to go there; the review stays open,
+  and every suggestion still waiting after the switch can be made there. When none can be
   made here, the foot offers **Open in Markdown source** and **Reject
   all** only. **Why?** shows what Faden found, in text you can copy; it
   stays on your device.
@@ -293,6 +299,10 @@ bottom of the screen, above the formatting bar, while its text is in view.
   anything about what it keeps: its own terms apply.
 - Faden sends the key and the text only to the address you entered, and
   never follows a redirect to another one.
+- Suggestions waiting for your decision are kept on this device only,
+  with the lines of your text they are in, apart from your writing: they
+  aren't part of your backups or exports. Deleting a file deletes its
+  suggestions.
 - The keys and these settings are kept on this device only, in this browser
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another

@@ -1339,11 +1339,6 @@ const pause = (ms: number, signal?: AbortSignal) =>
  * fails is listed in `failures`, and the rest stand. Each piece is read
  * once. Aborting `signal`
  * stops every request and rejects with an AiError of kind "aborted".
- *
- * A proofread that goes on after a reload passes the pieces already done
- * (`skip`, by their place in `proofreadPieces`) and the requests already
- * made (`made`): only the others are asked, within the same most requests.
- * The result then holds only what this run found.
  */
 export async function proofread(
   provider: AiProvider,
@@ -1354,28 +1349,11 @@ export async function proofread(
     onPiece,
     wait = pause,
     timeout,
-    skip,
-    made: madeBefore = 0,
-    most: allowed,
-    onAnswer,
-    beforeRequest,
   }: {
     range?: TextRange;
     signal?: AbortSignal;
     /** After each piece, done or failed. */
     onPiece?: (done: number, of: number) => void;
-    /** Pieces not to ask, by their place in the list. */
-    skip?: ReadonlySet<number>;
-    /** Requests made already, which count towards the most. */
-    made?: number;
-    /** The most requests, when fewer than maxRequests: what a proofread
-     *  that goes on after a reload was allowed when it started. */
-    most?: number;
-    /** What one piece came to, as soon as it is done or failed. */
-    onAnswer?: (piece: number, answer: PieceAnswer) => void;
-    /** Before each request, with the requests made counting it; the
-     *  request waits for it. */
-    beforeRequest?: (made: number) => Promise<void> | void;
     /** Waits before a retry; tests pass one that doesn't. */
     wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
     /** Milliseconds one request may take; REQUEST_SECONDS by default. */
@@ -1391,8 +1369,8 @@ export async function proofread(
   let dropped = 0;
   // Never more requests than maxRequests: a model that always runs out of
   // room can't make a long text cost hundreds of requests.
-  const most = Math.min(maxRequests(pieces.length), allowed ?? Infinity);
-  let made = madeBefore;
+  const most = maxRequests(pieces.length);
+  let made = 0;
   /** One request, counted against the most; null past it. */
   const request = async (
     blocks: readonly ProofreadBlock[],
@@ -1400,9 +1378,6 @@ export async function proofread(
     if (signal?.aborted) throw new AiError("aborted");
     if (made >= most) return null;
     made++;
-    // Counted, and kept, before it is sent.
-    await beforeRequest?.(made);
-    if (signal?.aborted) throw new AiError("aborted");
     const reading = await proofreadPiece(
       provider,
       markdown,
@@ -1492,13 +1467,11 @@ export async function proofread(
       }
     }
   };
-  const left = pieces.map((_, i) => i).filter((i) => !skip?.has(i));
   let next = 0;
-  let done = pieces.length - left.length;
+  let done = 0;
   const worker = async () => {
-    while (next < left.length && !signal?.aborted) {
-      const index = left[next++];
-      const piece = pieces[index];
+    while (next < pieces.length && !signal?.aborted) {
+      const piece = pieces[next++];
       const sink: Answer = {
         edits: [],
         failures: [],
@@ -1511,17 +1484,11 @@ export async function proofread(
       await ask(piece, true, sink);
       if (signal?.aborted) return;
       edits.push(...sink.edits);
-      onAnswer?.(index, {
-        edits: sink.edits,
-        dropped: sink.dropped ?? 0,
-        failures: sink.failures,
-        answered: sink.answered,
-      });
       onPiece?.(++done, pieces.length);
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(PIECES_AT_ONCE, left.length) }, worker),
+    Array.from({ length: Math.min(PIECES_AT_ONCE, pieces.length) }, worker),
   );
   if (signal?.aborted) throw new AiError("aborted");
   return {

@@ -5,11 +5,10 @@
 // (proofreadReview.tsx). Loaded on first use
 // (proofreadHub.ts), with the engine (core/proofreadJobs.ts).
 //
-// Nothing here is stored: a reload drops running proofreads, waiting
-// suggestions and these items. Behind a hidden flag (keepProofreads, off
-// for everyone) they are kept on the device (src/platform/proofreadStore.ts)
-// and come back after a reload onto the very text they were kept for
-// (`restoreKept`).
+// Waiting suggestions are kept on the device (src/platform/proofreadStore.ts)
+// and come back after a reload, each only onto the very line it was made
+// for (`restoreKept`). A running proofread and these items are not kept: a
+// reload drops them.
 import {
   useEffect,
   useLayoutEffect,
@@ -20,8 +19,6 @@ import {
 import { X } from "lucide-react";
 import {
   createProofreads,
-  KEEP_QUIET_MS,
-  RELOAD_EDITED_TEXT,
   REFUSAL_TEXT,
   type PartFailure,
   type ProofreadEvent,
@@ -38,29 +35,10 @@ import {
   type TextRange,
 } from "../core/textChanges";
 import type { AiErrorKind } from "../core/ai";
-import {
-  KEPT_VERSION,
-  fingerprint,
-  isText,
-  readKept,
-  type KeptNotice,
-  type KeptRecord,
-} from "../core/proofreadKeep";
 import { uid } from "../id";
-import { flagOn } from "../flags";
-import {
-  aiChain,
-  aiDescribe,
-  aiInUse,
-  aiProvider,
-  aiState,
-} from "../platform/ai";
-import {
-  claimKept,
-  discardKept,
-  keptProofreads,
-  proofreadStore,
-} from "../platform/proofreadStore";
+import { readKept, type KeptFile } from "../core/proofreadKeep";
+import { aiChain, aiInUse, aiProvider, aiState } from "../platform/ai";
+import { keptProofreads, proofreadStore } from "../platform/proofreadStore";
 import {
   applyWithUndo,
   blockElement,
@@ -77,9 +55,8 @@ import {
   commentCardOpen,
   commentIsOpen,
   ReviewMarks,
-  restoreReview,
+  noteDropped,
   reviewChanged,
-  reviewKept,
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
@@ -87,17 +64,11 @@ import { createLucideIcon } from "lucide-react";
 import "./proofread.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
- *  is read from Settings → AI when an answer arrives. */
-/** Whether proofreads are kept across a reload: a hidden flag, off for
- *  everyone. Off, nothing about a proofread is written or read back, no
- *  lock is taken, and what an earlier test build kept is left alone. */
-const keeping = flagOn("keepProofreads");
-
+ *  is read from Settings → AI when an answer arrives. Waiting suggestions
+ *  are kept on the device. */
 export const proofreads = createProofreads({
   edits: () => aiState().settings.edits,
-  store: keeping ? proofreadStore : undefined,
-  extra: (jobId) => reviewKept(jobId),
-  formOf: (docId) => held.get(docId)?.form ?? "stored",
+  store: proofreadStore,
 });
 
 /** What a finished proofread left to say, beside its text. */
@@ -108,7 +79,8 @@ export type ProofreadNotice = {
   range: TextRange;
   whole: boolean;
   /** Reviewed: the writer decided each suggestion; `message` says how.
-   *  Ended: a change of view ended the file's proofreads. */
+   *  Ended: a change of view ended the file's running proofreads, or
+   *  kept suggestions were dropped. */
   kind: "applied" | "clean" | "failed" | "reviewed" | "ended";
   /** Edits made. */
   count: number;
@@ -189,32 +161,33 @@ function current(docId: string): { form: Form; text: string } | null {
 /**
  * Brings the document's proofreads to `text`, in `form`. Where that is the
  * other form and another text (a file opened from elsewhere and not yet
- * rewritten, say), no place in one text is carried to the other: every
- * proofread of the file ends, and one item says so.
+ * rewritten, say), no place in one text is carried to the other: running
+ * proofreads end, and one item says so; waiting suggestions go again only
+ * onto their very lines (`reform`), and a line says how many couldn't.
  */
 function follow(docId: string, text: string, form: Form) {
   const was = held.get(docId);
-  if (was && was.form !== form && !sameText(was.text, text))
-    endAll(docId, text);
-  else proofreads.edited(docId, text);
   held.set(docId, { form, text });
+  if (was && was.form !== form && !sameText(was.text, text))
+    changeForm(docId, text);
+  else proofreads.edited(docId, text);
 }
 
-function endAll(docId: string, text: string) {
-  const jobs = proofreads.jobs(docId);
+function changeForm(docId: string, text: string) {
+  const jobs = proofreads.jobs(docId).filter((j) => j.status === "running");
   const failed = noticesOf(docId).filter((n) => n.kind === "failed");
-  // Items of finished proofreads only move with the text.
-  if (!jobs.length && !failed.length) {
-    proofreads.edited(docId, text);
-    return;
-  }
   for (const job of jobs) {
     ended.add(job.id);
     proofreads.cancel(job.id);
     partFailures.delete(job.id);
     readyCounts.delete(job.id);
   }
-  proofreads.rejectAll(docId);
+  // Those dropped are said in their review's card; with none left, its
+  // closing line says they went away.
+  const dropped = proofreads.reform(docId, text);
+  if (dropped) noteDropped(docId, droppedLine(dropped));
+  // Items of finished proofreads only move with the text.
+  if (!jobs.length && !failed.length) return;
   for (const n of failed) dropNotice(n.id);
   addNotice(
     { docId, range: { from: 0, to: text.length }, whole: true },
@@ -239,6 +212,22 @@ const sameText = (a: string, b: string) =>
 
 /** The item of proofreads a change of view ended. */
 const ENDED = "The proofread ended because the view changed.";
+
+/** The line that says how many kept suggestions were dropped. */
+export const droppedLine = (n: number) =>
+  n === 1
+    ? "1 suggestion was dropped because its text changed."
+    : `${n} suggestions were dropped because their text changed.`;
+
+/** Says that `n` suggestions of the document were dropped: in its open
+ *  review's card, or else in an item of its own. */
+function sayDropped(docId: string, text: string, n: number) {
+  if (noteDropped(docId, droppedLine(n))) return;
+  addNotice(
+    { docId, range: { from: 0, to: text.length }, whole: true },
+    { kind: "ended", message: droppedLine(n) },
+  );
+}
 
 /** The place of each proofread whose suggestions were last accepted, in
  *  the text they were accepted on, for its item. */
@@ -339,7 +328,7 @@ function sync() {
   if (dirty) notify();
   // Once the writing is loaded: it always has a file then, and none
   // before. (A workspace with no file has nothing kept to bring back.)
-  if (keeping && !restoring && docs.length) {
+  if (!restoring && docs.length) {
     restoring = true;
     void restoreKept();
   }
@@ -349,235 +338,54 @@ function sync() {
 /** Whether what was kept is being, or has been, brought back. */
 let restoring = false;
 
+/** Kept records waiting for their file's text to be sure (its editor is
+ *  being made) before they come back. */
+const waitingKept: KeptFile[] = [];
+
 /**
- * Brings back what was kept before a reload, once the writing is loaded:
- * the records this tab can hold (another tab's stay its own), each carried
- * over any change of its document since. A record that can't be used, or
- * whose document is gone, is discarded; the writer isn't told.
+ * Brings back the suggestions kept before a reload, once the writing is
+ * loaded. A record that can't be used, or whose file is gone, is removed.
+ * Nothing is ever sent to a provider for it.
  */
 async function restoreKept() {
-  const unusable: string[] = [];
-  const taken: string[] = [];
-  /** Takes a record's lock and brings back what it holds at that moment;
-   *  what was read before holding it is never used. */
-  const claimOne = async (id: string) => {
-    const claimed = await claimKept(id);
-    if (claimed.owned === "taken") return false;
-    if (claimed.record === undefined) return true;
-    const record = readKept(claimed.record, Date.now());
-    if (!record || record.id !== id) unusable.push(id);
-    else if (!host?.docs().some((d) => d.id === record.docId))
-      unusable.push(id);
-    else bringBack(record);
-    return true;
-  };
-  // Only the keys: each record is read again once its lock is held. One
-  // another tab holds stays that tab's.
-  for (const [key] of await keptProofreads())
-    if (!(await claimOne(key))) taken.push(key);
-  void discardKept(unusable.splice(0));
-  sync();
-  notify();
-  // Right after a reload, the page before may not have let its holds go
-  // yet: asked once more, a moment later.
-  if (!taken.length) return;
-  await new Promise((done) => setTimeout(done, ASK_AGAIN_MS));
-  for (const id of taken) await claimOne(id);
-  void discardKept(unusable);
-  sync();
-  notify();
-}
-/** How long after the first try a kept proofread another tab held is
- *  asked for again. */
-const ASK_AGAIN_MS = 1500;
-
-/** Kept records this tab holds, waiting for their file's text to be
- *  sure (its editor is being made) before they come back. */
-const waitingKept: { record: KeptRecord }[] = [];
-
-/** One kept record, back in this tab, which holds it, once its file's
- *  text is sure. */
-function bringBack(record: KeptRecord) {
-  waitingKept.push({ record });
+  for (const [key, raw] of await keptProofreads()) {
+    const record = readKept(raw, Date.now());
+    if (record?.docId === key && host?.docs().some((d) => d.id === key))
+      waitingKept.push(record);
+    else void proofreadStore.remove(key).catch(() => {});
+  }
   bringWaiting();
+  notify();
 }
 
-/**
- * Brings back the kept records whose file's text is sure now (the open
- * file's editor is made), and only onto the very text each was kept for,
- * up to the line breaks and spaces at its very end (`sameText`, as for a
- * change of view). Any other text drops it: a file changed meanwhile, or
- * from elsewhere and shown in the other form.
- */
+/** Brings back the kept records whose file's text is sure now, each
+ *  suggestion only onto its very line (placeKept). */
 function bringWaiting() {
-  for (const w of [...waitingKept]) {
-    const { record } = w;
+  for (const record of [...waitingKept]) {
     const now = current(record.docId);
     if (!now && host?.docs().some((d) => d.id === record.docId)) continue;
-    waitingKept.splice(waitingKept.indexOf(w), 1);
+    waitingKept.splice(waitingKept.indexOf(record), 1);
     if (!now) {
-      void discardKept([record.id]);
-      continue;
-    }
-    // Only onto the very text it was kept for, whatever its kind; the
-    // engine checks a proofread's again.
-    if (!isText(record.text, now.text)) {
-      void discardKept([record.id]);
-      continue;
-    }
-    if (record.kind === "notice") {
-      restoreNotice(record, now.text);
-      // Kept again: in use, its 30 days start anew.
-      const n = notices.get(record.id);
-      if (n) keepNotice(n, now);
+      void proofreadStore.remove(record.docId).catch(() => {});
       continue;
     }
     held.set(record.docId, now);
-    // It goes on only with the provider it started with, sending to the
-    // same address and model as before: if that entry is gone, not set up,
-    // or now sends elsewhere (or the record doesn't say), it stops with the
-    // usual note and sends nothing; the writer can start it again.
-    const state = aiState();
-    const was = record.kind === "running" ? record.provider : undefined;
-    const entry = was ? state.providers.find((p) => p.id === was) : undefined;
-    const client = entry ? aiProvider(entry.id) : null;
-    const using =
-      entry &&
-      record.kind === "running" &&
-      record.providerTarget !== undefined &&
-      client?.target === record.providerTarget
-        ? aiDescribe(entry, state)
-        : null;
-    void proofreads.restore(record, now.text, {
-      provider: using && client ? client : aiProvider(""),
-      hasKey: !!using?.ready,
-      online: navigator.onLine || !!using?.local,
-      resume: true,
-    });
-  }
-}
-
-const NOTICE_KINDS: ProofreadNotice["kind"][] = [
-  "applied",
-  "clean",
-  "failed",
-  "reviewed",
-];
-
-/** An item kept before a reload, back beside its text. */
-function restoreNotice(
-  record: KeptNotice,
-  /** The text the document's proofreads follow now. */
-  text: string,
-) {
-  const n = record.notice as Partial<Record<keyof ProofreadNotice, unknown>>;
-  const count = (x: unknown) =>
-    typeof x === "number" && Number.isInteger(x) && x >= 0 ? x : 0;
-  if (
-    !n ||
-    typeof n !== "object" ||
-    !NOTICE_KINDS.includes(n.kind as ProofreadNotice["kind"]) ||
-    typeof n.message !== "string"
-  ) {
-    void discardKept([record.id]);
-    return;
-  }
-  // On the very text it was kept for (bringWaiting): where it was.
-  notices.set(record.id, {
-    id: record.id,
-    docId: record.docId,
-    range: record.whole
-      ? { from: 0, to: text.length }
-      : {
-          from: Math.min(record.range.from, text.length),
-          to: Math.min(record.range.to, text.length),
-        },
-    whole: record.whole,
-    kind: n.kind as ProofreadNotice["kind"],
-    count: count(n.count),
-    message: n.message,
-    action: n.action === "again" || n.action === "settings" ? n.action : null,
-    // The editor's own undo is gone with the page: the item points to
-    // History instead.
-    undo: null,
-    closed: n.closed === true,
-    left: count(n.left),
-    stale: count(n.stale),
-  });
-  if (!seen.has(record.docId)) seen.set(record.docId, text);
-}
-
-/** Keeps an item for after a reload, all of it but Undo, with the text
- *  its place is in (the text its document's proofreads follow, `now`):
- *  written again whenever that text changes, the latest winning. */
-function keepNotice(
-  n: ProofreadNotice,
-  now = current(n.docId) ?? stored(n.docId),
-) {
-  // The note of a proofread a change of view ended isn't kept.
-  if (!keeping || n.kind === "ended" || !now) return;
-  dueNotices.set(n.id, { n, now });
-  clearTimeout(noticeTimer);
-  noticeTimer = setTimeout(flushNotices, KEEP_QUIET_MS);
-}
-
-/** Items whose record waits to be written, with the text then. */
-const dueNotices = new Map<
-  string,
-  { n: ProofreadNotice; now: { form: "editor" | "stored"; text: string } }
->();
-let noticeTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** Writes the records of items that wait, now: the text's fingerprint is
- *  taken only then. */
-function flushNotices() {
-  clearTimeout(noticeTimer);
-  for (const [id, { n, now }] of dueNotices) {
-    dueNotices.delete(id);
-    const { id: _, docId, whole, undo: _u, ...notice } = n;
-    const to = Math.min(n.range.to, now.text.length);
-    void proofreadStore
-      .put(id, {
-        v: KEPT_VERSION,
-        kind: "notice",
-        id,
-        docId,
-        savedAt: Date.now(),
-        text: fingerprint(now.text),
-        form: now.form,
-        whole,
-        range: { from: Math.min(n.range.from, to), to },
-        notice,
-      })
-      .catch(() => {});
+    const dropped = proofreads.restore(record.docId, now.text, record);
+    if (dropped) sayDropped(record.docId, now.text, dropped);
+    if (!seen.has(record.docId)) seen.set(record.docId, now.text);
   }
 }
 
 /** When the page goes (a reload, the tab closed or hidden): what waits to
  *  be kept is written at once. */
-function flushKept() {
-  proofreads.flush();
-  flushNotices();
-}
-if (keeping) {
-  addEventListener("pagehide", flushKept);
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushKept();
-  });
-}
+addEventListener("pagehide", () => proofreads.flush());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") proofreads.flush();
+});
 
-/** A document's stored text, as the text its proofreads follow while it
- *  isn't open. */
-function stored(docId: string) {
-  const doc = host?.docs().find((d) => d.id === docId);
-  return doc ? { form: "stored" as const, text: doc.markdown } : null;
-}
-
-/** An item goes, and so does what was kept of it. */
+/** An item goes. */
 function dropNotice(id: string) {
-  dueNotices.delete(id);
-  if (!notices.delete(id) || !keeping) return;
-  void proofreadStore.remove(id).catch(() => {});
+  notices.delete(id);
 }
 
 /**
@@ -636,7 +444,6 @@ function move(docId: string, before: string, after: string) {
       ? { from: 0, to: after.length }
       : (mapGrowing(changes, n.range) ?? { from: at, to: at });
     notices.set(n.id, { ...n, range });
-    keepNotice({ ...n, range });
   }
 }
 
@@ -675,7 +482,6 @@ export function addNotice(
   const doc = host?.docs().find((d) => d.id === job.docId);
   if (doc && !seen.has(job.docId)) seen.set(job.docId, textFor(doc));
   if (host?.openId() !== job.docId) unseen.add(job.docId);
-  keepNotice(notices.get(id)!);
 }
 
 /** Items about text a new proofread covers go. */
@@ -732,16 +538,6 @@ function handle(event: ProofreadEvent) {
       });
       return;
     case "failed": {
-      // Stopped at a reload, its text changed since it started: said as
-      // a proofread a change ended, with Proofread again.
-      if (event.message === RELOAD_EDITED_TEXT) {
-        addNotice(event.job, {
-          kind: "ended",
-          message: event.message,
-          action: "again",
-        });
-        return;
-      }
       addNotice(event.job, {
         kind: "failed",
         message: event.message,
@@ -749,22 +545,11 @@ function handle(event: ProofreadEvent) {
       });
       return;
     }
-    case "restored": {
-      const { job } = event;
-      if (job.status === "running") return;
-      if (event.failed) partFailures.set(job.id, partText(event.failed));
-      readyCounts.set(job.id, { count: event.count, stale: event.stale });
-      // Its review goes on where it was; with none of its suggestions
-      // left, it closes and says why.
-      restoreReview(
-        job,
-        event.stale,
-        event.extra,
-        event.dropped,
-        event.count > 0,
-      );
+    case "restored":
+      readyCounts.set(event.job.id, { count: event.count, stale: 0 });
+      startReview(event.job, 0);
+      if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
       return;
-    }
     case "cancelled":
       ended.delete(event.job.id);
     // falls through

@@ -816,14 +816,6 @@ test("a reply that returns every sentence as it was sent is asked once more, and
   const late = await P.proofread(busy.provider, md, { wait });
   assert.equal(busy.asked.length, 1 + P.RETRIES);
   assert.deepEqual(late.failures, []);
-  // And it counts against the most requests of a proofread.
-  calls = 0;
-  const capped = fakeProvider((request) =>
-    calls++ ? fixing([["Teh", "The"]])(request) : echo(request),
-  );
-  const short = await P.proofread(capped.provider, md, { wait, most: 1 });
-  assert.equal(capped.asked.length, 1);
-  assert.equal(short.failures.length, 1);
 });
 
 test("aborting stops the proofread with the kind aborted", async () => {
