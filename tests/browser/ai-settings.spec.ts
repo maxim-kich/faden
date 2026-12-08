@@ -68,7 +68,7 @@ async function addOpenAi(dialog: Locator) {
   // The menu has gone and the new provider's first field has the focus:
   // typing goes there.
   await expect(dialog.page().getByRole("menu")).toHaveCount(0);
-  await expect(item.getByLabel("Address")).toBeFocused();
+  await expect(item.getByLabel("Name")).toBeFocused();
   return item;
 }
 /** The key field of a provider. */
@@ -298,29 +298,27 @@ test("Connect says in the header whether OpenRouter takes the key, with what it 
   await start(page);
   const dialog = await openAi(page);
   const item = await openProvider(dialog, "OpenRouter");
+  const connect = item.getByRole("button", { name: "Connect", exact: true });
+  const status = item.getByRole("status");
+  // No key yet: the link to get one, and Connect (not yet usable).
+  await expect(item.getByRole("link", { name: "openrouter.ai" })).toBeVisible();
+  await expect(connect).toBeDisabled();
   // Typing asks nothing; the key saved is checked once, by itself.
+  next = "refused";
   await keyField(item).fill(KEY);
   expect(openRouter.asked()).toEqual([]);
   await keyField(item).press("Enter");
-  const status = item.getByRole("status");
-  await expect(stateOf(item)).toHaveText("In use");
-  await expect(status).toHaveText("$4.50 left on this key");
-  expect(openRouter.asked()).toContain("GET /api/v1/key");
-  // Closed, the row says what it can still spend, in its own place.
-  await item.locator("[data-header]").click();
-  await expect(item.locator("[data-credit]")).toHaveText("$4.50 left");
-  await openProvider(dialog, "OpenRouter");
-  await dialog.getByText("Auto", { exact: true }).click();
-
-  const connect = item.getByRole("button", { name: "Connect", exact: true });
-
-  next = "refused";
-  await connect.click();
   await expect(stateOf(item)).toHaveText("Key refused");
   await expect(status).toHaveText(
     "OpenRouter didn’t accept the key in Settings → AI.",
   );
+  // A key saved: no link to get one; Remove key, quietly.
+  await expect(item.getByRole("link", { name: "openrouter.ai" })).toHaveCount(
+    0,
+  );
+  await expect(item.getByRole("button", { name: "Remove key" })).toBeVisible();
 
+  // Not connected: Connect checks again, without typing the key again.
   next = "offline";
   await connect.click();
   await expect(stateOf(item)).toHaveText("Can’t reach it");
@@ -330,14 +328,26 @@ test("Connect says in the header whether OpenRouter takes the key, with what it 
   // Closed, the header still says it.
   await item.locator("[data-header]").click();
   await expect(stateOf(item)).toHaveText("Can’t reach it");
-  // A changed key is another key: checked by itself once, anew.
+
+  // Connected: no Connect, no message; what it can spend is on the row.
   next = "ok";
   await openProvider(dialog, "OpenRouter");
-  await typeKey(item, `${KEY}x`);
+  await connect.click();
   await expect(stateOf(item)).toHaveText("In use");
-  expect(
-    openRouter.asked().filter((r) => r === "GET /api/v1/key"),
-  ).toHaveLength(4);
+  await expect(connect).toHaveCount(0);
+  await expect(status).toHaveCount(0);
+  await expect(item.locator("[data-credit]")).toHaveText("$4.50 left");
+  await expect(item.getByText("left on this key")).toHaveCount(0);
+  // A changed key is another key: checked by itself once, anew.
+  await typeKey(item, `${KEY}x`);
+  await expect
+    .poll(() => openRouter.asked().filter((r) => r === "GET /api/v1/key"))
+    .toHaveLength(4);
+  await expect(stateOf(item)).toHaveText("In use");
+  // Another model since the last check: Connect again.
+  await modelButton(item).click();
+  await page.getByRole("option", { name: /GPT-5\.4 Mini/ }).click();
+  await expect(connect).toBeVisible();
 });
 
 test("the model is chosen from OpenRouter's list, a few recommended first, or typed when it isn't there", async ({
@@ -366,7 +376,7 @@ test("the model is chosen from OpenRouter's list, a few recommended first, or ty
   await typeKey(item, KEY);
   const model = modelButton(item);
   // The model's id, as the provider names it in a request.
-  await expect(model).toHaveText("anthropic/claude-haiku-5.5");
+  await expect(model).toContainText("anthropic/claude-haiku-5.5");
   await model.click();
   const list = page.getByRole("listbox");
   const recommended = page.getByRole("group", { name: "Recommended" });
@@ -385,14 +395,14 @@ test("the model is chosen from OpenRouter's list, a few recommended first, or ty
   ]);
   await list.getByRole("option", { name: /Alpha: Tiny/ }).click();
   await expect(list).toHaveCount(0);
-  await expect(model).toHaveText("alpha/tiny");
+  await expect(model).toContainText("alpha/tiny");
   // The header shows it.
   await expect(item.locator("[data-header]")).toContainText("Tiny");
   // A model that isn't listed, typed.
   await model.click();
   await searchModels(page).fill("new/model-2");
   await page.getByRole("option", { name: "Use “new/model-2”" }).click();
-  await expect(model).toHaveText("new/model-2");
+  await expect(model).toContainText("new/model-2");
   // Asked once while the page is open.
   expect(openRouter.asked().filter((r) => r.endsWith("/models"))).toEqual([
     "GET /api/v1/models",
@@ -404,17 +414,17 @@ test("the model is chosen from OpenRouter's list, a few recommended first, or ty
   await expect(page.locator(".tiptap")).toBeVisible();
   dialog = await openAi(page);
   item = await openProvider(dialog, "OpenRouter");
-  await expect(modelButton(item)).toHaveText("new/model-2");
+  await expect(modelButton(item)).toContainText("new/model-2");
   await modelButton(item).click();
   await expect(page.getByText(/The list couldn’t be loaded/)).toBeVisible();
   await searchModels(page).fill("z-ai/glm-5.3-flash");
   await page.keyboard.press("Enter");
-  await expect(modelButton(item)).toHaveText("z-ai/glm-5.3-flash");
+  await expect(modelButton(item)).toContainText("z-ai/glm-5.3-flash");
   await page.reload();
   await expect(page.locator(".tiptap")).toBeVisible();
   dialog = await openAi(page);
   item = await openProvider(dialog, "OpenRouter");
-  await expect(modelButton(item)).toHaveText("z-ai/glm-5.3-flash");
+  await expect(modelButton(item)).toContainText("z-ai/glm-5.3-flash");
 });
 
 test("the model, the choice of edits and the order of providers work from the keyboard", async ({
@@ -442,12 +452,12 @@ test("the model, the choice of edits and the order of providers work from the ke
   await page.keyboard.type("gpt");
   await page.keyboard.press("Enter");
   await expect(modelButton(item)).toBeFocused();
-  await expect(modelButton(item)).toHaveText("openai/gpt-5.4-mini");
+  await expect(modelButton(item)).toContainText("openai/gpt-5.4-mini");
   // Arrows move in the list.
   await page.keyboard.press("Enter");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  await expect(modelButton(item)).toHaveText("openai/gpt-5.4-mini");
+  await expect(modelButton(item)).toContainText("openai/gpt-5.4-mini");
   // Escape closes the list, not Settings.
   await page.keyboard.press("Enter");
   await expect(page.getByRole("listbox")).toBeVisible();
@@ -782,7 +792,9 @@ test("what earlier versions stored is read in: OpenRouter's key, model and edits
   await expectKey(await openProvider(dialog, "api.example.com"), "other-key-1");
   const openRouterItem = await openProvider(dialog, "OpenRouter");
   await expectKey(openRouterItem, KEY);
-  await expect(modelButton(openRouterItem)).toHaveText("openai/gpt-5.4-mini");
+  await expect(modelButton(openRouterItem)).toContainText(
+    "openai/gpt-5.4-mini",
+  );
   await expect(dialog.getByRole("radio", { name: /Auto/ })).toBeChecked();
   // The plain keys are now encrypted, and the plain copies gone.
   const stored = () =>
@@ -908,17 +920,20 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   await expect(item.getByRole("status")).toHaveText(
     "api.example.com needs a key. Add it in Settings → AI.",
   );
+  // Enter saves the key and checks it.
   await typeKey(item, "other-key-1");
-  await item.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(stateOf(item)).toHaveText("Connected");
+  await expect(
+    item.getByRole("button", { name: "Connect", exact: true }),
+  ).toHaveCount(0);
   expect(service.asked.at(-1)).toMatchObject({
     path: "/v1/models",
     auth: "Bearer other-key-1",
   });
-  await expect(modelButton(item)).toHaveText("Choose a model");
+  await expect(modelButton(item)).toContainText("Choose a model");
   await modelButton(item).click();
   await page.getByRole("option", { name: "local-small" }).click();
-  await expect(modelButton(item)).toHaveText("local-small");
+  await expect(modelButton(item)).toContainText("local-small");
   // Its own name, as plain text, everywhere it is named.
   await item.getByLabel("Name").fill("Work <b>server</b>");
   await expect(
@@ -932,7 +947,7 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   // OpenRouter's key and model are as they were.
   const openRouterItem = await openProvider(dialog, "OpenRouter");
   await expectKey(openRouterItem, KEY);
-  await expect(modelButton(openRouterItem)).toHaveText(
+  await expect(modelButton(openRouterItem)).toContainText(
     "anthropic/claude-haiku-5.5",
   );
   await expectKey(item, "other-key-1");
@@ -1012,7 +1027,7 @@ async function twoProviders(page: Page) {
     await modelButton(item).click();
     await searchModels(page).fill("local-small");
     await page.keyboard.press("Enter");
-    await expect(modelButton(item)).toHaveText("local-small");
+    await expect(modelButton(item)).toContainText("local-small");
     await expect(page.getByRole("listbox")).toHaveCount(0);
   }
   await dialog.getByRole("radio", { name: /Auto/ }).check();
@@ -1063,7 +1078,7 @@ test("a second OpenRouter key is added beside the first, with its own name", asy
     "data-provider",
   );
   const second = dialog.locator(`li[data-provider="${id}"]`);
-  await expect(keyField(second)).toBeFocused();
+  await expect(second.getByLabel("Name")).toBeFocused();
   await second.getByLabel("Name").fill("Spare key");
   await typeKey(second, `${KEY}-2`);
   await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "Spare key"]);
@@ -1120,7 +1135,7 @@ test.describe("kept across a reload (keepProofreads)", () => {
     await modelButton(item).click();
     await searchModels(page).fill("m");
     await page.keyboard.press("Enter");
-    await expect(modelButton(item)).toHaveText("m");
+    await expect(modelButton(item)).toContainText("m");
     await expect(page.getByRole("listbox")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
@@ -1209,7 +1224,7 @@ test("a model on this computer is reached without a key; a server or service tha
     expect(open.asked).toContain("GET /v1/models");
     await modelButton(item).click();
     await page.getByRole("option", { name: "here-small" }).click();
-    await expect(modelButton(item)).toHaveText("here-small");
+    await expect(modelButton(item)).toContainText("here-small");
 
     // One that doesn't allow them: the browser refuses its answer.
     await item.getByLabel("Address").fill(closed.address);

@@ -81,7 +81,7 @@ const EDITS: { value: AiEdits; label: string; help: string }[] = [
 type Connect =
   | { state: "idle" }
   | { state: "checking" }
-  | { state: "ok"; creditLeft: number | null }
+  | { state: "ok"; creditLeft: number | null; model?: string }
   | { state: "failed"; kind: AiErrorKind; message: string };
 
 /** A failure in two or three words, for the closed accordion. */
@@ -424,12 +424,12 @@ function ProviderItem({
         const { creditLeft } = await aiProvider(entry.id).checkKey(
           controller.signal,
         );
-        result = { state: "ok", creditLeft };
+        result = { state: "ok", creditLeft, model: about.model };
         // The list for the model, at once: it sends no key and no writing.
         void aiModels(entry.id).catch(() => undefined);
       } else {
         await aiModels(entry.id, true);
-        result = { state: "ok", creditLeft: null };
+        result = { state: "ok", creditLeft: null, model: about.model };
       }
       found.set(now, result);
       // Connected again: an earlier failure in a proofread is over.
@@ -496,6 +496,10 @@ function ProviderItem({
           : inUse
             ? { text: "In use", tone: "ok" }
             : { text: "Ready", tone: "idle" };
+  // Connected: the last check of this key, address and model went well,
+  // and no proofread has failed since. Connect shows only otherwise.
+  const connected =
+    !lost && shown.state === "ok" && shown.model === about.model;
   // What OpenRouter says this key can still spend, when known.
   const credit =
     shown.state === "ok" && shown.creditLeft !== null
@@ -603,8 +607,116 @@ function ProviderItem({
           id={`${id}-body`}
           role="region"
           aria-labelledby={`${id}-header`}
-          className="grid gap-3 px-4 py-3"
+          className="grid grid-cols-1 gap-3 px-4 py-3"
         >
+          <div className="grid gap-1.5">
+            <label
+              htmlFor={`${id}-name`}
+              className="text-sm font-medium text-foreground"
+            >
+              Name
+            </label>
+            <TextField
+              id={`${id}-name`}
+              value={entry.name ?? ""}
+              onSave={(name) =>
+                saving(() => updateAiProvider(entry.id, { name }))
+              }
+              placeholder={
+                entry.kind === "openrouter"
+                  ? "OpenRouter"
+                  : where?.ok
+                    ? where.host
+                    : "My provider"
+              }
+              maxLength={80}
+              autoComplete="off"
+            />
+          </div>
+          <div className="grid gap-1.5">
+            <label
+              htmlFor={`${id}-key`}
+              className="text-sm font-medium text-foreground"
+            >
+              {entry.kind === "openrouter" ? "Key" : "Key (optional)"}
+            </label>
+            <div className="flex gap-2">
+              <div className="min-w-0 flex-1">
+                <KeyField
+                  id={`${id}-key`}
+                  stored={key}
+                  held={held}
+                  reveal={() => aiKey(entry.id).catch(() => null)}
+                  onSave={(value) => saving(() => saveAiKey(value, entry.id))}
+                  // Enter saves, then checks (an OpenRouter key saved is
+                  // checked by itself already).
+                  onEnter={() => {
+                    if (entry.kind === "openai") void doConnect();
+                  }}
+                  commit={commitKey}
+                  onTyping={setTyping}
+                  placeholder={entry.kind === "openrouter" ? "sk-or-…" : ""}
+                />
+              </div>
+              {(!connected || typing) && (
+                <Button
+                  type="button"
+                  size="sm"
+                  className="h-9"
+                  disabled={!canConnect || connect.state === "checking"}
+                  onClick={() =>
+                    void commitKey.current().then(() => doConnect())
+                  }
+                >
+                  Connect
+                </Button>
+              )}
+            </div>
+            {(lost || shown.state === "failed") && (
+              <div
+                role="status"
+                data-connect={shown.state}
+                className="grid gap-0.5 text-xs text-destructive"
+              >
+                {lost && shown.state !== "checking" && (
+                  <span>
+                    The saved key can’t be read here any more. Enter the key
+                    again.
+                  </span>
+                )}
+                {shown.state === "failed" && <span>{shown.message}</span>}
+              </div>
+            )}
+            {entry.kind === "openrouter" && !key && (
+              <p className="text-xs text-muted-foreground">
+                Get a key at{" "}
+                <a
+                  href="https://openrouter.ai/settings/keys"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  openrouter.ai
+                </a>
+                .
+              </p>
+            )}
+            {plainHere && (
+              <p className="text-xs text-muted-foreground">
+                This browser can’t encrypt the key. It is kept as plain text on
+                this device.
+              </p>
+            )}
+            {key && (
+              <button
+                type="button"
+                className="w-fit text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                onClick={() => saving(() => saveAiKey(null, entry.id))}
+              >
+                Remove key
+              </button>
+            )}
+          </div>
           {entry.kind === "openai" && (
             <div className="grid gap-1.5">
               <label
@@ -632,91 +744,6 @@ function ProviderItem({
           )}
           <div className="grid gap-1.5">
             <label
-              htmlFor={`${id}-key`}
-              className="text-sm font-medium text-foreground"
-            >
-              {entry.kind === "openrouter" ? "Key" : "Key (optional)"}
-            </label>
-            <div className="flex gap-2">
-              <div className="min-w-0 flex-1">
-                <KeyField
-                  id={`${id}-key`}
-                  stored={key}
-                  held={held}
-                  reveal={() => aiKey(entry.id).catch(() => null)}
-                  onSave={(value) => saving(() => saveAiKey(value, entry.id))}
-                  commit={commitKey}
-                  onTyping={setTyping}
-                  placeholder={entry.kind === "openrouter" ? "sk-or-…" : ""}
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                className="h-9"
-                disabled={!canConnect || connect.state === "checking"}
-                onClick={() => void commitKey.current().then(() => doConnect())}
-              >
-                Connect
-              </Button>
-            </div>
-            <div
-              role="status"
-              data-connect={shown.state}
-              className={cn(
-                "grid gap-0.5 text-xs",
-                shown.state === "failed" || lost
-                  ? "text-destructive"
-                  : "text-muted-foreground",
-              )}
-            >
-              {lost && shown.state !== "checking" && (
-                <span>
-                  The saved key can’t be read here any more. Enter the key
-                  again.
-                </span>
-              )}
-              {shown.state === "failed" && <span>{shown.message}</span>}
-              {shown.state === "ok" && shown.creditLeft !== null && (
-                <span>{dollars(shown.creditLeft)} left on this key</span>
-              )}
-            </div>
-            {(entry.kind === "openrouter" || plainHere || key) && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                {entry.kind === "openrouter" && (
-                  <span>
-                    Get a key at{" "}
-                    <a
-                      href="https://openrouter.ai/settings/keys"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="underline underline-offset-2"
-                    >
-                      openrouter.ai
-                    </a>
-                    .
-                  </span>
-                )}
-                {key && (
-                  <button
-                    type="button"
-                    className="underline underline-offset-2 hover:text-foreground"
-                    onClick={() => saving(() => saveAiKey(null, entry.id))}
-                  >
-                    Remove key
-                  </button>
-                )}
-                {plainHere && (
-                  <span className="w-full">
-                    This browser can’t encrypt the key. It is kept as plain text
-                    on this device.
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="grid gap-1.5">
-            <label
               htmlFor={`${id}-model`}
               className="text-sm font-medium text-foreground"
             >
@@ -728,9 +755,9 @@ function ProviderItem({
                   type="button"
                   variant="outline"
                   disabled
-                  className="w-full justify-start font-mono font-normal"
+                  className="w-full justify-start font-normal"
                 >
-                  {about.model || "Choose a model"}
+                  {about.model ? aiModelName(about.model) : "Choose a model"}
                 </Button>
               }
             >
@@ -747,38 +774,13 @@ function ProviderItem({
                 }
               />
             </Suspense>
+            <p className="text-xs text-muted-foreground">
+              {entry.kind === "openrouter"
+                ? "Only to models that don’t keep your text."
+                : "Faden can’t say what this provider keeps of your text."}
+            </p>
           </div>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {entry.kind === "openrouter"
-              ? "Only to models that don’t keep your text."
-              : "Faden can’t say what this provider keeps of your text."}
-          </p>
-          <div className="flex flex-wrap items-end gap-2 border-t pt-2">
-            <div className="grid min-w-0 flex-1 gap-1">
-              <label
-                htmlFor={`${id}-name`}
-                className="text-xs text-muted-foreground"
-              >
-                Name
-              </label>
-              <TextField
-                id={`${id}-name`}
-                value={entry.name ?? ""}
-                onSave={(name) =>
-                  saving(() => updateAiProvider(entry.id, { name }))
-                }
-                placeholder={
-                  entry.kind === "openrouter"
-                    ? "OpenRouter"
-                    : where?.ok
-                      ? where.host
-                      : "My provider"
-                }
-                maxLength={80}
-                autoComplete="off"
-                className="h-8"
-              />
-            </div>
+          <div className="border-t pt-2">
             <Button
               type="button"
               variant="ghost"
@@ -849,6 +851,7 @@ function KeyField({
   held,
   reveal,
   onSave,
+  onEnter,
   commit,
   onTyping,
   placeholder,
@@ -861,6 +864,8 @@ function KeyField({
   held: boolean;
   reveal(): Promise<string | null>;
   onSave(value: string): Promise<void>;
+  /** After Enter saved what was typed. */
+  onEnter?(): void;
   commit: { current: () => Promise<void> };
   onTyping(typing: boolean): void;
   placeholder: string;
@@ -940,7 +945,7 @@ function KeyField({
         }}
         onBlur={() => void save.current()}
         onKeyDown={(e) => {
-          if (e.key === "Enter") void save.current();
+          if (e.key === "Enter") void save.current().then(() => onEnter?.());
         }}
         placeholder={
           stored

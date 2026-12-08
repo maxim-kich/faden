@@ -10,7 +10,7 @@ import {
   aiErrorText,
   type AiModel,
 } from "../core/ai";
-import { aiModels } from "../platform/ai";
+import { aiModelName, aiModels } from "../platform/ai";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -178,10 +178,17 @@ export default function ModelPicker({
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          className="w-full justify-between font-mono font-normal"
+          className="w-full min-w-0 justify-between font-normal"
         >
           <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {value || "Choose a model"}
+            {value ? aiModelName(value) : "Choose a model"}
+            {/* Its id beside its name, once a list has said the name. */}
+            {value && aiModelName(value) !== value && (
+              <span className="font-mono text-xs text-muted-foreground">
+                {" "}
+                {value}
+              </span>
+            )}
           </span>
           <ChevronsUpDown className="opacity-50" />
         </Button>
