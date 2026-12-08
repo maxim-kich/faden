@@ -156,6 +156,12 @@ When the answer arrives:
   is no connection), the note says so, with **Try again** where that can
   help.
 
+A correction right next to a formatting mark, such as a word in `*…*` or
+the last word of a link's text, is left out, so that a proofread can never
+change formatting. And a proofread can't always tell a slip from a word the
+AI wrongly puts in place of a similar one: with **Auto**, such a word is
+made like any other small correction, so read the edits it made.
+
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
 it. Its text from before is in History.

@@ -305,13 +305,10 @@ test("the English sample keeps its front matter, code, address, formatting and t
   const { provider } = fakeProvider(() => answers.english);
   const after = applyEdits(md, (await P.proofread(provider, md)).edits);
   assert.ok(after.includes("# The garden in spring"));
-  // The link's words are text like any other.
+  // A word right beside a formatting mark is left alone, even a slip:
+  // "gude" ends at the link's "]".
   const { provider: link } = fakeProvider(fixing([["gude]", "guide]"]]));
-  assert.ok(
-    applyEdits(md, (await P.proofread(link, md)).edits).includes(
-      "[planting guide](https://example.com/planting-gude)",
-    ),
-  );
+  assert.deepEqual((await P.proofread(link, md)).edits, []);
 });
 
 test("sentences are sent with their exact place in the block, and a sentence with nothing to correct is left out", () => {
@@ -590,10 +587,8 @@ test("nothing in code, addresses, HTML or front matter is edited, and formatting
   );
   assert.deepEqual(
     kept.map((e) => [md.slice(e.from - 1, e.to + 5), e.replacement]),
-    [
-      ["[teh link", "the"],
-      [" teh end.", "the"],
-    ],
+    // "teh" right after the link's "[" borders a mark: left alone.
+    [[" teh end.", "the"]],
   );
   assert.ok(protect.some((r) => r.from === 0));
   // Front matter is never sent, so an answer about it has nowhere to go.
@@ -2176,13 +2171,10 @@ test("text with accents written as a letter and a mark is compared in either for
   );
 });
 
-test('a fix on a word in "_…_" keeps to the word, as in "*…*"', () => {
+test('a word in "_…_" or "*…*" is left alone, and a selection in it takes in only the word', () => {
   for (const md of ["Look at _teh_ house.", "Look at *teh* house."]) {
-    assert.deepEqual(
-      pairsOf(answer(md, [["teh", "the"]])),
-      [["teh", "the"]],
-      md,
-    );
+    // Right beside a formatting mark: never corrected.
+    assert.deepEqual(pairsOf(answer(md, [["teh", "the"]])), [], md);
     // A selection inside the word widens to the word, not the marks.
     const at = md.indexOf("teh");
     const w = P.wholeWords(md, { from: at + 1, to: at + 2 });
@@ -2278,7 +2270,7 @@ test("emoji, flags, joiners and parts of a syllable are never edited, with or wi
 
 // --- Changes in one returned sentence ---
 
-test("slips with a space between them are separate suggestions, and an unchanged mark between them doesn't drop them", () => {
+test("slips with a space between them are separate suggestions, and a mark beside one drops only that one", () => {
   assert.deepEqual(
     pairsOf(answer("I recieve teh letter.", [["recieve teh", "receive the"]])),
     [
@@ -2290,10 +2282,7 @@ test("slips with a space between them are separate suggestions, and an unchanged
     pairsOf(
       answer("* I recieve _teh_ letter.", [["recieve _teh_", "receive _the_"]]),
     ),
-    [
-      ["recieve", "receive"],
-      ["teh", "the"],
-    ],
+    [["recieve", "receive"]],
   );
   // A part that only puts words in belongs with its neighbour: never a
   // suggestion that, alone, would take "My" away.
@@ -2430,4 +2419,40 @@ test("a change that would make the text read as other Markdown is dropped, thoug
     ),
     [["teh", "the"]],
   );
+});
+
+test("a sentence number returned twice, once with half a character, changes nothing", () => {
+  assert.deepEqual(
+    fixesFor("She will walk hme.", [
+      { n: 1, text: "She will walk home." },
+      { n: 1, text: "She will walk home.\uD800" },
+    ]),
+    [],
+  );
+});
+
+test("a change right beside a formatting mark is left out, so two can't make emphasis together", () => {
+  assert.deepEqual(
+    fixesFor("Some * odd. Okay * stars.", [
+      { n: 1, text: "Some *odd." },
+      { n: 2, text: "Okay* stars." },
+    ]),
+    [],
+  );
+  for (const [text, from, to, replacement, near] of [
+    ["A *teh* b", 3, 6, "the", true],
+    ["A [teh] b", 3, 6, "the", true],
+    ["A `teh` b", 3, 6, "the", true],
+    ["[A] (url)", 3, 4, "", true],
+    ["| a | teh|", 6, 9, "the", true],
+    ["| a | teh |", 6, 9, "the", false],
+    ["A teh b", 2, 5, "the", false],
+    ["# Teh title", 2, 5, "The", false],
+    ["- teh item", 2, 5, "the", false],
+  ])
+    assert.equal(
+      P.touchesMark(text, from, to, replacement),
+      near,
+      `${text}: ${text.slice(from, to)}`,
+    );
 });

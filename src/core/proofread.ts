@@ -8,7 +8,6 @@
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
 import { diffArrays } from "diff";
-import { marked, type Token } from "marked";
 import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
@@ -419,8 +418,6 @@ export function readFixes(
   data: unknown,
   sentences: readonly ProofreadSentence[],
   protect: readonly TextRange[],
-  /** The whole Markdown, for its link definitions. */
-  markdown = "",
 ): PieceReading {
   const items = (data as { fixes?: unknown } | null)?.fixes;
   if (!Array.isArray(items)) return { edits: [], echoed: false };
@@ -433,17 +430,16 @@ export function readFixes(
     const { n, text } = item as Record<string, unknown>;
     if (typeof n !== "number" || typeof text !== "string") continue;
     const sentence = sentences[n - 1];
-    if (!sentence || BROKEN.test(text)) continue;
+    if (!sentence) continue;
     const fixed = text.normalize("NFC");
     if (fixed === sentence.text.normalize("NFC")) same++;
     const before = texts.get(n);
     texts.set(n, before === undefined || before === fixed ? fixed : null);
   }
-  const check = structureCheck(markdown);
   const found: ProofreadEdit[] = [];
   for (const [n, fixed] of texts) {
-    if (fixed === null) continue;
-    found.push(...sentenceEdits(sentences[n - 1], fixed, protect, check));
+    if (fixed === null || BROKEN.test(fixed)) continue;
+    found.push(...sentenceEdits(sentences[n - 1], fixed, protect));
   }
   return {
     edits: withoutOverlaps(found),
@@ -465,7 +461,6 @@ function sentenceEdits(
   sentence: ProofreadSentence,
   fixed: string,
   protect: readonly TextRange[],
-  check: StructureCheck,
 ): ProofreadEdit[] {
   // Compared composed (an accented letter can be one character or a
   // letter and a mark, and the model may answer in the other form), with
@@ -507,8 +502,7 @@ function sentenceEdits(
       original: string,
       insert: string,
       whole = false,
-    ) =>
-      placeSmall(sentence.block, from, original, insert, protect, check, whole);
+    ) => placeSmall(sentence.block, from, original, insert, protect, whole);
     if (moved.has(i)) {
       found.push(...place(at, was, now, true));
       return;
@@ -533,38 +527,7 @@ function sentenceEdits(
     );
     found.push(...(!apart || clash ? place(at, was, now) : parts));
   });
-  return together(sentence.block, withoutOverlaps(found), check);
-}
-
-/**
- * A sentence's edits, as long as any two of them, or all, made together
- * leave the block's Markdown as it was: two changes of spaces can make
- * "* odd *" emphasis though neither does alone. Otherwise only those that
- * change letters stay, if they pass the same test; else none.
- */
-function together(
-  block: ProofreadBlock,
-  edits: ProofreadEdit[],
-  check: StructureCheck,
-): ProofreadEdit[] {
-  const inBlock = (list: readonly ProofreadEdit[]) =>
-    list.map((e) => ({
-      from: e.from - block.from,
-      to: e.from - block.from + (e.to - e.from),
-      replacement: e.replacement,
-    }));
-  const fine = (list: readonly ProofreadEdit[]) =>
-    list.length < 2 ||
-    (check(block, inBlock(list)) &&
-      list.every((a, i) =>
-        list.every((b, j) => j <= i || check(block, inBlock([a, b]))),
-      ));
-  if (fine(edits)) return edits;
-  const letters = (t: string) => t.replace(/[^\p{L}\p{N}\p{M}]/gu, "");
-  const words = edits.filter(
-    (e) => letters(e.original) !== letters(e.replacement),
-  );
-  return fine(words) ? words : [];
+  return found;
 }
 
 type Run = { from: number; to: number; insert: string };
@@ -726,7 +689,7 @@ export async function proofreadPiece(
       reasoning: false,
       signal: stop.signal,
     });
-    return readFixes(reply.data, sentences, protect, markdown);
+    return readFixes(reply.data, sentences, protect);
   } catch (e) {
     if (late && !signal?.aborted)
       throw new AiError("other", `${provider.name} took too long to answer.`, {
@@ -743,8 +706,8 @@ export async function proofreadPiece(
  * The small edits `original` → `replacement` at `at` in `where` comes to,
  * placed in the Markdown: split word by word (smallEdits), each one kept
  * only when it stays out of protected parts, takes in whole characters,
- * changes no Markdown syntax and leaves the block's Markdown structure as
- * it was (`check`). `whole`: one edit as it is, not split, when it is
+ * changes no Markdown syntax and neither touches nor borders a formatting
+ * mark (touchesMark). `whole`: one edit as it is, not split, when it is
  * small enough. Its kind is guessed (guessKind).
  */
 function placeSmall(
@@ -753,7 +716,6 @@ function placeSmall(
   original: string,
   replacement: string,
   protect: readonly TextRange[],
-  check: StructureCheck,
   whole = false,
 ): ProofreadEdit[] {
   const found: ProofreadEdit[] = [];
@@ -804,9 +766,10 @@ function placeSmall(
       UNTOUCHED.test(edit.replacement)
     )
       continue;
-    // Nor one that, made, makes the block read as other Markdown: "[A] (url)"
-    // becoming a link, emphasis, code, a hard line break.
-    if (!check(where, [edit])) continue;
+    // Nor one that touches or borders a formatting mark: beside one, a
+    // change of a space or a letter can make or unmake emphasis, code or
+    // a link ("[A] (url)" → "[A](url)"), alone or with another change.
+    if (touchesMark(where.text, edit.from, edit.to, edit.replacement)) continue;
     found.push({
       from,
       to,
@@ -830,63 +793,47 @@ const fits = (was: string, insert: string) =>
   was.length <= EDIT_CHARS &&
   insert.length <= EDIT_CHARS;
 
-/** Whether edits of a block (positions in its text, in order, apart)
- *  leave its Markdown structure as it was. */
-type StructureCheck = (
-  block: ProofreadBlock,
-  edits: readonly { from: number; to: number; replacement: string }[],
-) => boolean;
-
 /**
- * A StructureCheck for blocks of `markdown`: the block is read as Markdown
- * (with the document's link definitions, which make "[a][b]" a link)
- * before and after the edit, and what it is made of must be the same: the
- * same links to the same addresses, emphasis, code, line breaks, headings,
- * lists and quotes, in the same order, whatever the words.
+ * Whether replacing `from`–`to` of `text` with `replacement` touches or
+ * borders a formatting mark: one in the stretch or its replacement, or
+ * just before or after it. Marks: * _ ` ~ [ ], "(" just after "]", "|"
+ * on a line that is a table row, and what starts a line as a heading,
+ * quote or list item (# > - + or "1."). One rule, like wholeCharacters;
+ * it refuses some corrections beside a mark, and that is the price.
  */
-function structureCheck(markdown: string): StructureCheck {
-  const definitions = (
-    markdown.match(/^ {0,3}\[[^\]\n]+\]:[^\n]*$/gm) ?? []
-  ).join("\n");
-  const shape = (text: string) =>
-    shapeOf(
-      marked.lexer(definitions ? `${text}\n\n${definitions}` : text, {
-        gfm: true,
-      }),
-    );
-  const before = new Map<ProofreadBlock, string>();
-  return (block, edits) => {
-    let was = before.get(block);
-    if (was === undefined) before.set(block, (was = shape(block.text)));
-    let text = block.text;
-    for (const e of [...edits].sort((a, b) => b.from - a.from))
-      text = text.slice(0, e.from) + e.replacement + text.slice(e.to);
-    return shape(text) === was;
+export function touchesMark(
+  text: string,
+  from: number,
+  to: number,
+  replacement: string,
+) {
+  const lineOf = (at: number) => {
+    const start = text.lastIndexOf("\n", at - 1) + 1;
+    const end = text.indexOf("\n", at);
+    return { start, line: text.slice(start, end < 0 ? text.length : end) };
   };
-}
-
-/** What Markdown tokens are made of, without their words. */
-function shapeOf(tokens: readonly Token[]): string {
-  let out = "";
-  for (const token of tokens) {
-    const t = token as Token & {
-      tokens?: Token[];
-      items?: Token[];
-      href?: string;
-      depth?: number;
-      ordered?: boolean;
-    };
-    if (t.type === "space") continue;
-    if (t.type === "text" || t.type === "escape") {
-      if (t.tokens?.length) out += shapeOf(t.tokens);
-      else if (!out.endsWith("#")) out += "#";
-      continue;
-    }
-    out += `<${t.type}${t.href !== undefined ? ` ${t.href}` : ""}${
-      t.depth !== undefined ? ` ${t.depth}` : ""
-    }${t.ordered ? " ordered" : ""}>${shapeOf(t.tokens ?? t.items ?? [])}</>`;
-  }
-  return out;
+  const isMark = (t: string, at: number, inText: boolean) => {
+    const c = t[at];
+    if (c === undefined) return false;
+    if (/[*_`~[\]]/.test(c)) return true;
+    if (c === "(" && t[at - 1] === "]") return true;
+    if (!inText) return false;
+    const { start, line } = lineOf(at);
+    if (c === "|" && /^\s*\|/.test(line)) return true;
+    // At a line's start, after any quote and list markers.
+    const lead =
+      /^[ \t]*(?:(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)])[ \t]+|#{1,6}[ \t]+)[ \t]*)*/.exec(
+        line,
+      )![0];
+    return at - start < lead.length && !/[ \t]/.test(c);
+  };
+  for (let at = from; at < to; at++) if (isMark(text, at, true)) return true;
+  for (let at = 0; at < replacement.length; at++)
+    if (isMark(replacement, at, false)) return true;
+  // "(" just after a "]" the replacement ends with is caught above; "]"
+  // just before a "(" in the text is caught here.
+  if (replacement.endsWith("]") && text[to] === "(") return true;
+  return isMark(text, from - 1, true) || isMark(text, to, true);
 }
 
 // Whole characters: a letter with the marks that follow it.
