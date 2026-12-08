@@ -239,13 +239,18 @@ export stay as you wrote them until you accept.
 - **Accept all** makes every suggestion still waiting at once, and one
   Undo takes them all back. In the visual editor it leaves out any edit
   that can't be made there exactly, and the closing line says how many.
-  **Reject all** drops them all.
+  **Reject all** drops them all. If the editor can't take the edits yet
+  (while a character is being composed, say), the card says "Applying…"
+  until they are made.
 
 When none is left, the card says how many you accepted and rejected, and
 what became of the rest: suggestions whose words you changed go away, and
 an edit that couldn't be placed exactly in your text isn't made. If you
 decided none of them, it says whether your text changed. After
-**Accept all** it also offers Undo.
+**Accept all** it also offers Undo. A note that only says what came of a
+proofread, with nothing in it to do, goes by itself after a few seconds,
+unless you point at it or move into it; a failure, or a note with Undo or
+Try again, stays until you close it.
 
 You can go on writing while suggestions wait. A suggestion whose words
 you change goes away; the others stay where they are. While suggestions

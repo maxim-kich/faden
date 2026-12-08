@@ -3384,3 +3384,65 @@ test("by default nothing about a proofread is kept: after a reload no suggestion
     ),
   ).not.toContain("faden-proofreads");
 });
+
+// --- Notes that go by themselves, and an accept that waits ---
+
+test("a note that only reports an outcome goes by itself, not while pointed at; a failure stays", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const model = await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await expect(card(page)).toContainText("1 of 3 suggestions");
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("3 rejected.");
+  // While the pointer is over it, it stays.
+  await item(page).hover();
+  await page.clock.fastForward(10_000);
+  await expect(item(page)).toContainText("3 rejected.");
+  // Away from it, it goes after a few seconds.
+  await page.mouse.move(0, 0);
+  await page.clock.fastForward(4_000);
+  await expect(item(page)).toContainText("3 rejected.");
+  await page.clock.fastForward(4_000);
+  await expect(item(page)).toHaveCount(0);
+
+  // A failure stays until closed.
+  model.fail(402);
+  await pageButton(page).click();
+  await expect(item(page)).toContainText(
+    "The OpenRouter account is out of credit.",
+  );
+  await page.clock.fastForward(30_000);
+  await expect(item(page)).toContainText(
+    "The OpenRouter account is out of credit.",
+  );
+});
+
+test("an accept that waits for the editor says it is applying, then makes the edits", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await expect(card(page)).toContainText("1 of 3 suggestions");
+  // The editor in the middle of composing a character: no edit can go in.
+  await page.evaluate(() => {
+    const view = (document.querySelector(".tiptap") as any).editor.view;
+    (window as any).composing = true;
+    Object.defineProperty(view, "composing", {
+      configurable: true,
+      get: () => (window as any).composing,
+    });
+  });
+  const acceptAll = card(page).getByRole("button", { name: "Accept all" });
+  await acceptAll.click();
+  await expect(card(page)).toContainText("Applying…");
+  await expect(acceptAll).toHaveAttribute("aria-disabled", "true");
+  expect(await written(page)).toBe("I recieve teh letter.A wierd day.");
+  // Composing ends: the edits are made.
+  await page.evaluate(() => ((window as any).composing = false));
+  await expect(item(page)).toContainText("3 accepted.");
+  await expect(editor(page)).toContainText("I receive the letter.");
+});

@@ -1630,6 +1630,106 @@ export function ProofreadLayer({
   );
 }
 
+/** How long a note that only reports an outcome stays, in seconds, while
+ *  the pointer and the focus are elsewhere. */
+export const NOTE_SECONDS = 6;
+/** Its fade as it goes, in milliseconds. */
+const NOTE_FADE = 400;
+
+/**
+ * Whether a note only reports an outcome and offers nothing to do, so it
+ * goes by itself: corrections decided one by one, none found, which
+ * provider finished it. A failure, a proofread a change of view ended, a
+ * note with Undo, History or Try again, and one saying suggestions
+ * couldn't be made or went away stay until closed.
+ */
+export const goesByItself = (n: ProofreadNotice) =>
+  (n.kind === "reviewed" ||
+    ((n.kind === "applied" || n.kind === "clean") && !n.message)) &&
+  !n.action &&
+  n.count === 0 &&
+  n.left === 0 &&
+  n.stale === 0;
+
+/**
+ * A note that goes by itself (goesByItself): after NOTE_SECONDS, paused
+ * while the pointer is over it or the focus is in it, then a short fade
+ * (none with reduced motion). Gives the note's handlers and whether it is
+ * fading. Its going isn't announced: the note was said once already.
+ */
+function useGoing(notice: ProofreadNotice | undefined, goes: boolean) {
+  const [fading, setFading] = useState(false);
+  const control = useRef<{
+    hold: (what: "pointer" | "focus", on: boolean) => void;
+  }>({ hold: () => {} });
+  const id = notice?.id;
+  useEffect(() => {
+    setFading(false);
+    if (!id || !goes) {
+      control.current = { hold: () => {} };
+      return;
+    }
+    let left = NOTE_SECONDS * 1000;
+    let since = 0;
+    let timer: number | undefined;
+    let fade: number | undefined;
+    const held = { pointer: false, focus: false };
+    const run = () => {
+      if (timer !== undefined || held.pointer || held.focus) return;
+      since = Date.now();
+      timer = window.setTimeout(
+        () => {
+          timer = undefined;
+          if (matchMedia("(prefers-reduced-motion: reduce)").matches)
+            return dismiss(id);
+          setFading(true);
+          fade = window.setTimeout(() => dismiss(id), NOTE_FADE);
+        },
+        Math.max(0, left),
+      );
+    };
+    control.current = {
+      hold(what, on) {
+        held[what] = on;
+        if (!on) return run();
+        if (timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+          left -= Date.now() - since;
+        }
+        // Caught while fading: it stays, with a moment more.
+        if (fade !== undefined) {
+          clearTimeout(fade);
+          fade = undefined;
+          left = NOTE_FADE * 2;
+        }
+        setFading(false);
+      },
+    };
+    run();
+    return () => {
+      clearTimeout(timer);
+      clearTimeout(fade);
+    };
+  }, [id, goes]);
+  const hold = (what: "pointer" | "focus", on: boolean) =>
+    control.current.hold(what, on);
+  return {
+    fading,
+    handlers: goes
+      ? {
+          onPointerEnter: () => hold("pointer", true),
+          onPointerLeave: () => hold("pointer", false),
+          onFocus: () => hold("focus", true),
+          onBlur: (event: React.FocusEvent<HTMLDivElement>) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node))
+              hold("focus", false);
+          },
+        }
+      : {},
+  };
+}
+
 function Item({
   entry,
   itemRef: ref,
@@ -1644,6 +1744,7 @@ function Item({
   open: (on: boolean) => void;
 }) {
   const { job, notice } = entry;
+  const going = useGoing(notice, !job && !!notice && goesByItself(notice));
   if (job?.status === "running") {
     const text = `Proofreading${
       job.pieces > 1 ? ` (${job.piecesDone} of ${job.pieces} parts)` : ""
@@ -1711,8 +1812,9 @@ function Item({
   return (
     <div
       ref={ref}
-      className={cn("proofread-item", notice.kind)}
+      className={cn("proofread-item", notice.kind, going.fading && "going")}
       role={notice.kind === "failed" ? "alert" : "status"}
+      {...going.handlers}
     >
       <span className="proofread-text">
         {text}{" "}

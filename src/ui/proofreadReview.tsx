@@ -64,6 +64,9 @@ type Review = {
   readyStale: number;
   /** A decision is being made: what goes meanwhile is counted by it. */
   busy: boolean;
+  /** An accept is still waiting for the editor to take its edits: the
+   *  card says so, and Accept is not pressed again meanwhile. */
+  applying: boolean;
   /** The text from before the first accept is kept as a version. */
   kept: boolean;
   /** An edit that couldn't be made, to say so on the card. */
@@ -95,6 +98,7 @@ const reviewOf = (job: ProofreadJob, stale = 0) => {
       stale,
       readyStale: stale,
       busy: false,
+      applying: false,
       kept: false,
       problem: "",
       note: "",
@@ -248,7 +252,14 @@ function close(
 ) {
   if (reviews.get(r.job.id) !== r) return;
   reviews.delete(r.job.id);
-  addNotice(r.job, { kind: "reviewed", message: tally(r), ...made });
+  addNotice(r.job, {
+    kind: "reviewed",
+    message: tally(r),
+    // What wasn't made, so the note stays until closed.
+    left: r.left,
+    stale: r.stale,
+    ...made,
+  });
 }
 
 const waiting = (s: Suggestion) =>
@@ -260,13 +271,33 @@ const droppedText = (n: number) =>
   `${n === 1 ? "Another suggestion" : `${n} other suggestions`} no longer fit the text after that edit, so ${n === 1 ? "it was" : "they were"} dropped.`;
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 
+/** How long an accept may take before the card says it is applying, in
+ *  milliseconds: the editor may not be ready to take the edits yet. */
+const APPLYING_AFTER = 300;
+
+/** Says "Applying…" on the card if the accept that starts now is still
+ *  going after a moment. Gives what ends it. */
+function sayApplying(r: Review) {
+  const timer = window.setTimeout(() => {
+    if (!r.busy) return;
+    r.applying = true;
+    notify();
+  }, APPLYING_AFTER);
+  return () => {
+    clearTimeout(timer);
+    r.applying = false;
+  };
+}
+
 /** Makes one suggestion, the one the button was drawn with, if it still
  *  waits. One that can't be made exactly here stays waiting. */
 async function accept(s: Suggestion) {
   const job = proofreads.jobs(s.docId).find((j) => j.id === s.jobId);
   if (!job || !waiting(s)) return;
   const r = reviewOf(job);
+  if (r.applying) return;
   r.busy = true;
+  const done = sayApplying(r);
   try {
     const result = await apply(s.docId, s.jobId, s.id, !r.kept);
     r.problem = r.note = "";
@@ -282,6 +313,7 @@ async function accept(s: Suggestion) {
     } else if (result.left) r.problem = CANT_PLACE;
   } finally {
     r.busy = false;
+    done();
   }
   if (caret === s.id) caret = null;
   if (hovered === s.id) hovered = null;
@@ -323,13 +355,16 @@ function rejectAll(job: ProofreadJob) {
  *  adds them to the tally and offers Undo for them. */
 async function acceptAll(job: ProofreadJob) {
   const r = reviewOf(job);
+  if (r.applying) return;
   const before = r.known.size;
   r.busy = true;
+  const done = sayApplying(r);
   let result;
   try {
     result = await apply(job.docId, job.id, undefined, !r.kept);
   } finally {
     r.busy = false;
+    done();
   }
   if (!result.ok) {
     r.problem = result.message;
@@ -610,10 +645,13 @@ function Act({
  *  whatever moved into its place. */
 function FootButton({
   primary,
+  busy,
   onClick,
   children,
 }: {
   primary?: boolean;
+  /** Its action is under way: it says so and does nothing meanwhile. */
+  busy?: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
@@ -623,9 +661,11 @@ function FootButton({
       size="sm"
       variant={primary ? "default" : "ghost"}
       className="flex-1"
+      aria-disabled={busy || undefined}
+      aria-busy={busy || undefined}
       onMouseDown={(event) => event.preventDefault()}
       onClick={(event) => {
-        if (event.detail <= 1) onClick();
+        if (!busy && event.detail <= 1) onClick();
       }}
     >
       {children}
@@ -990,6 +1030,7 @@ export function ReviewCard({
       </div>
       {(part ||
         stale > 0 ||
+        r?.applying ||
         r?.problem ||
         r?.note ||
         (sourceFailed && shown?.view.kind === "source")) && (
@@ -1005,6 +1046,11 @@ export function ReviewCard({
             <small className="proofread-review-note">
               The suggestions can’t be shown in the text here. They are all in
               the list below.
+            </small>
+          )}
+          {r?.applying && (
+            <small className="proofread-review-note" role="status">
+              Applying…
             </small>
           )}
           {r?.problem && (
@@ -1141,7 +1187,13 @@ export function ReviewCard({
                       tip="Accept"
                       act="accept"
                       decides
-                      unavailable={stuck ? BLOCKED_TIP : undefined}
+                      unavailable={
+                        stuck
+                          ? BLOCKED_TIP
+                          : r?.applying
+                            ? "Applying…"
+                            : undefined
+                      }
                       className="proofread-decide-icon"
                       onClick={() => {
                         keepFocus(card.current, "accept", () => accept(s));
@@ -1222,6 +1274,7 @@ export function ReviewCard({
           <div className="proofread-review-frow">
             <FootButton
               primary
+              busy={r?.applying}
               onClick={() =>
                 keepFocus(card.current, "none", () => acceptAll(job))
               }
