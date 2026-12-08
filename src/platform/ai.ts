@@ -160,6 +160,8 @@ export function aiState(): AiState {
     refused,
     [...lost],
     failedLast,
+    // Models' names learnt since (aiModelName): rows show them.
+    names.size,
   ]);
   if (last?.raw === raw) return last.state;
   const what = (name: string): AiState["unsaved"][number] => {
@@ -468,6 +470,18 @@ export function updateAiProvider(
     if (!Object.keys(change).length) return;
   }
   const before = aiState().providers.find((p) => p.id === id);
+  // Another service (scheme, host or port) at the new address: its key
+  // goes first, so the new address is never stored with the old key (a
+  // proofread starting meanwhile can't pair them); the writer enters the
+  // right one. A change of path keeps it. (Removing a key is written at
+  // once, before saveAiKey's promise.)
+  if (
+    before?.kind === "openai" &&
+    change.address !== undefined &&
+    originOf(before.address) !== originOf(change.address) &&
+    aiState().keys[id]
+  )
+    void saveAiKey(null, id).catch(() => {});
   saveAiProviders(
     aiState().providers.map((p) => {
       if (p.id !== id) return p;
@@ -476,16 +490,6 @@ export function updateAiProvider(
       return { ...p, ...own };
     }),
   );
-  // Another service (scheme, host or port) at the new address: its key
-  // goes, so it is never sent there; the writer enters the right one. A
-  // change of path keeps it.
-  if (
-    before?.kind === "openai" &&
-    change.address !== undefined &&
-    originOf(before.address) !== originOf(change.address) &&
-    aiState().keys[id]
-  )
-    void saveAiKey(null, id).catch(() => {});
 }
 
 /** Where an address sends, without its path: scheme, host and port. */
@@ -668,22 +672,36 @@ export function aiChain() {
     at: number;
     about: ReturnType<typeof aiDescribe>;
     provider: AiProvider;
+    /** Its key as stored when it was made. */
+    stored: string | null;
+  };
+  /** Whether the provider at `at` may still be asked now, by what is
+   *  stored now: still in the list, at the same address, set up, and with
+   *  a key if it had one at the start. */
+  const usable = (at: number) => {
+    const now = aiState();
+    const was = order[at];
+    const entry = now.providers.find((p) => p.id === was.id);
+    if (!entry) return null;
+    if (entry.kind === "openai" && entry.address !== was.address) return null;
+    if (was.hadKey && !now.keys[entry.id]) return null;
+    const about = aiDescribe(entry, now);
+    return about.ready ? { entry, about, now } : null;
   };
   // A provider is made when it is first asked, from what is stored then:
   // never one removed since, one whose address changed, or one whose key
   // is gone; with the key as it is stored now.
   const make = (from: number): Link | null => {
-    const now = aiState();
     for (let at = from; at < order.length; at++) {
-      const was = order[at];
-      if (!was.ready) continue;
-      const entry = now.providers.find((p) => p.id === was.id);
-      if (!entry) continue;
-      if (entry.kind === "openai" && entry.address !== was.address) continue;
-      if (was.hadKey && !now.keys[entry.id]) continue;
-      const about = aiDescribe(entry, now);
-      if (!about.ready) continue;
-      return { at, about, provider: aiProvider(entry.id) };
+      if (!order[at].ready) continue;
+      const ok = usable(at);
+      if (!ok) continue;
+      return {
+        at,
+        about: ok.about,
+        provider: aiProvider(ok.entry.id),
+        stored: ok.now.keys[ok.entry.id] ?? null,
+      };
     }
     return null;
   };
@@ -712,6 +730,22 @@ export function aiChain() {
       5_000,
     async complete(request) {
       for (;;) {
+        // Before every request, the provider about to be asked is checked
+        // against what is stored now: one removed, moved to another
+        // address or without its key since is passed over like one that
+        // failed; a key changed since is taken as it is now.
+        while (link) {
+          const ok = usable(link.at);
+          if (!ok) {
+            markFailed(link.about.id, null);
+            link = make(link.at + 1);
+            streak = 0;
+            continue;
+          }
+          if ((ok.now.keys[link.about.id] ?? null) !== link.stored)
+            link = make(link.at);
+          break;
+        }
         const mine = link;
         if (!mine) throw new AiError("no-key");
         // Its own deadline for each provider: one too slow is a failure
@@ -774,10 +808,22 @@ export function aiChain() {
         : Promise.reject(new AiError("no-key")),
     finisher: () =>
       link ? { id: link.about.id, name: link.about.name } : null,
-    moved: () => !!link && link !== first,
+    moved: () => !!link && !!first && link.at !== first.at,
   };
   return chain;
 }
+
+// Models' names as their lists give them, while the page is open.
+const names = new Map<string, string>();
+
+/** A model as a writer reads it: its name from a list fetched already
+ *  ("Claude Haiku 5.5"), else its id. The provider's own prefix ("Anthropic:
+ *  ") is left out, as the row says the provider. */
+export const aiModelName = (model: string) =>
+  names.get(model)?.replace(/^[^:]{1,40}:\s*/, "") ?? model;
+
+/** Clears a provider's failure in a proofread: it answered Connect. */
+export const aiForgetFailure = (id: string) => markFailed(id, null);
 
 // Each list of models once while the page is open, by provider, address
 // and key: OpenRouter's is large. A failed one is asked again next time.
@@ -796,6 +842,13 @@ export function aiModels(id: string, fresh = false) {
   let list = lists.get(which);
   if (!list) {
     list = aiProvider(id).models!();
+    void list.then(
+      (models) => {
+        for (const m of models) if (m.name) names.set(m.id, m.name);
+        changed();
+      },
+      () => {},
+    );
     lists.set(which, list);
     list.catch(() => lists.get(which) === list && lists.delete(which));
   }
