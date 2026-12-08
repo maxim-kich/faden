@@ -8,6 +8,7 @@
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
 import { diffArrays } from "diff";
+import { find as findLinks } from "linkifyjs";
 import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
@@ -770,6 +771,10 @@ function placeSmall(
     // change of a space or a letter can make or unmake emphasis, code or
     // a link ("[A] (url)" → "[A](url)"), alone or with another change.
     if (touchesMark(where.text, edit.from, edit.to, edit.replacement)) continue;
+    // Nor one that makes a web or mail address, or changes one: the
+    // visual editor turns text that looks like one into a link.
+    if (touchesAddress(where.text, edit.from, edit.to, edit.replacement))
+      continue;
     found.push({
       from,
       to,
@@ -834,6 +839,35 @@ export function touchesMark(
   // just before a "(" in the text is caught here.
   if (replacement.endsWith("]") && text[to] === "(") return true;
   return isMark(text, from - 1, true) || isMark(text, to, true);
+}
+
+// A web or mail address as Markdown links it by itself: with a scheme,
+// starting with "www.", or name@host.
+const ADDRESS = /:\/\/|(?:^|[^\p{L}\p{N}])www\.|[^\s@]@[^\s@]+\.[^\s@]/iu;
+
+/**
+ * Whether replacing `from`–`to` of `text` with `replacement` makes the
+ * text around it (the run of characters without spaces that holds it,
+ * before and after) look like a web or mail address it didn't before,
+ * as the visual editor's own link detection sees one; or changes text in
+ * an address (one with "://", "www." or "@"). Never "correcting" an
+ * address, and never making a link the writer didn't see.
+ */
+export function touchesAddress(
+  text: string,
+  from: number,
+  to: number,
+  replacement: string,
+) {
+  let start = from;
+  while (start > 0 && !/\s/.test(text[start - 1])) start--;
+  let end = to;
+  while (end < text.length && !/\s/.test(text[end])) end++;
+  const before = text.slice(start, end);
+  if (ADDRESS.test(before)) return true;
+  const after = text.slice(start, from) + replacement + text.slice(to, end);
+  const had = new Set(findLinks(before).map((l) => l.value));
+  return findLinks(after).some((l) => !had.has(l.value));
 }
 
 // Whole characters: a letter with the marks that follow it.

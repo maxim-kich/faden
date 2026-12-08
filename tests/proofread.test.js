@@ -2456,3 +2456,42 @@ test("a change right beside a formatting mark is left out, so two can't make emp
       `${text}: ${text.slice(from, to)}`,
     );
 });
+
+test("a correction that would make or change a web or mail address is left out; one beside an ordinary full stop isn't", () => {
+  assert.deepEqual(
+    fixesFor("Visit www. example.com for details.", [
+      { n: 1, text: "Visit www.example.com for details." },
+    ]),
+    [],
+  );
+  for (const [md, fixed] of [
+    ["Read exmaple.com for teh rest.", "Read example.com for the rest."],
+    [
+      "Mail me@exmaple.org about teh rest.",
+      "Mail me@example.org about the rest.",
+    ],
+    [
+      "See https://exmaple.org/teh for teh rest.",
+      "See https://example.org/the for the rest.",
+    ],
+    ["Open example .com for teh rest.", "Open example.com for the rest."],
+  ])
+    assert.deepEqual(
+      pairsOf(fixesFor(md, [{ n: 1, text: fixed }])),
+      [["teh", "the"]],
+      md,
+    );
+  // Ordinary full stops: corrected as before.
+  assert.deepEqual(
+    pairsOf(
+      fixesFor("It was the end.Next day was calm.", [
+        { n: 1, text: "It was the end. Next day was calm." },
+      ]),
+    ),
+    [["end.Next ", "end. Next "]],
+  );
+  assert.deepEqual(
+    pairsOf(fixesFor("A last word .", [{ n: 1, text: "A last word." }])),
+    [["word ", "word"]],
+  );
+});

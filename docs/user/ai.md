@@ -171,8 +171,8 @@ When the answer arrives:
   help.
 
 A correction right next to a formatting mark, such as a word in `*…*` or
-the last word of a link's text, is left out, so that a proofread can never
-change formatting. And a proofread can't always tell a slip from a word the
+the last word of a link's text, or one that would make or change a web
+address, is left out, so that a proofread can never change formatting. And a proofread can't always tell a slip from a word the
 AI wrongly puts in place of a similar one: with **Auto**, such a word is
 made like any other small correction, so read the edits it made.
 
