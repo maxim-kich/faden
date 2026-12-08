@@ -64,6 +64,19 @@ export function setProofreadHost(next: ProofreadHost) {
  *  say); the next try may work. */
 let failed = false;
 /** What the bar button says while loading fails. */
+/** A proofread button's hover text: a word or two for its state. The
+ *  whole reason it can't start is read out with the button. */
+export const buttonTitle = (reason: string | null, failed = false) =>
+  !reason
+    ? failed
+      ? "Try again"
+      : "Proofread"
+    : reason === OFFLINE
+      ? "Offline"
+      : reason.includes("progress")
+        ? "Proofreading"
+        : "AI proofread";
+
 export const LOAD_FAILED =
   "Proofreading couldn’t be loaded. Check your internet connection and try again.";
 
@@ -91,11 +104,9 @@ export function loadProofreading(): Promise<Screen> {
 /** Whether the last try to load the rest failed. */
 export const loadFailed = () => failed;
 
-/** Starts a proofread of the selection or the whole open page; with
- *  `whole` left out (the shortcut), the selection if there is one, else
- *  the page. A failed load is said by the button (loadFailed), never
- *  thrown away. */
-export const startProofreading = (whole?: boolean, docId?: string) =>
+/** Starts a proofread of the selection or the whole open page. A failed
+ *  load is said by the button (loadFailed), never thrown away. */
+export const startProofreading = (whole: boolean, docId?: string) =>
   void loadProofreading().then(
     (screen) => screen.startProofread({ whole, docId }),
     () => {},
