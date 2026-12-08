@@ -98,9 +98,6 @@ export type ProofreadEvent =
       failed: PartFailure | null;
       /** Suggestions left out because the text changed meanwhile. */
       stale: number;
-      /** Changes the model made that weren't offered (too big, beside a
-       *  formatting mark and the like). */
-      dropped: number;
     }
   /** Finished with nothing to suggest (or all of it went stale). */
   | {
@@ -487,7 +484,6 @@ export function createProofreads({
       auto: edits() === "auto",
       failed,
       stale,
-      dropped,
     });
   }
 

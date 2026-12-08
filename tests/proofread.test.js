@@ -2612,17 +2612,21 @@ test("what the model changed but Faden left out is counted", () => {
   assert.equal(plain.dropped, 0);
 });
 
-test('the note says how many corrections were left out, never "No slips found" then', async () => {
+test('changes too large to place are said only when nothing else is, without a number, never "No slips found" then', async () => {
   const W = await loadTs("core/proofreadWords.ts");
   const base = { count: 0, closed: false, left: 0, stale: 0 };
   assert.equal(W.noticeText(base, false), "No slips found.");
   assert.equal(
     W.noticeText({ ...base, dropped: 2 }, false),
-    "No edits made. 2 corrections were left out: a proofread makes only small changes it can place safely.",
+    "The model’s changes were too large to place, so none are shown.",
   );
   assert.equal(
     W.noticeText({ ...base, count: 3, dropped: 1 }, true),
-    "3 edits made. 1 correction was left out: a proofread makes only small changes it can place safely.",
+    "3 edits made.",
+  );
+  assert.equal(
+    W.noticeText({ ...base, stale: 1, dropped: 1 }, false),
+    "No edits made. 1 suggestion was left out because the text changed while the proofread ran.",
   );
   // Through the engine: an answer that rewrites every sentence.
   const md = "The cat sat on the mat. The dog lay by the door.";

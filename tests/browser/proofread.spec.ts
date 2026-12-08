@@ -423,6 +423,68 @@ test("the formatting bar's proofread button comes last, after Undo and Redo, whi
   }
 });
 
+/** Answers every proofread with these fixes, by sentence number. */
+async function answerWith(page: Page, fixes: { n: number; text: string }[]) {
+  // Registered after fakeModel's, so it answers first.
+  await page.route("https://openrouter.ai/**/chat/completions", (route) =>
+    route.request().method() === "OPTIONS"
+      ? route.fallback()
+      : route.fulfill({
+          status: 200,
+          headers: { "Access-Control-Allow-Origin": "*" },
+          contentType: "application/json",
+          body: JSON.stringify({
+            model: "test/model",
+            choices: [
+              {
+                message: { content: JSON.stringify({ fixes }) },
+                finish_reason: "stop",
+              },
+            ],
+          }),
+        }),
+  );
+}
+
+for (const width of [1280, 320])
+  test(`changes too large to place are said only when nothing is shown, and never in the note after accepting (${width} wide)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await fakeModel(page);
+    // One small fix and a rewrite: only the fix is shown, and nothing is
+    // said of the rewrite.
+    await answerWith(page, [
+      { n: 1, text: "I receive the letter." },
+      { n: 2, text: "Our hound slept near an entrance." },
+    ]);
+    await start(page);
+    await editor(page).fill("I recieve the letter. The dog lay by the door.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 1 suggestion");
+    await expect(card(page)).not.toContainText(/large|skipped|left out/);
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toHaveText("1 accepted. Undo");
+    await expect(editor(page)).toHaveText(
+      "I receive the letter. The dog lay by the door.",
+    );
+
+    // Only a rewrite: said in a sentence, instead of "No slips found".
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+    await fakeModel(page);
+    await answerWith(page, [
+      { n: 1, text: "Our hound slept near an entrance." },
+    ]);
+    await editor(page).fill("The dog lay by the door.");
+    await pageButton(page).click();
+    await expect(item(page)).toContainText(
+      "The model’s changes were too large to place, so none are shown.",
+    );
+    expect(
+      await item(page).evaluate((e) => e.scrollWidth <= e.clientWidth),
+    ).toBe(true);
+  });
+
 test("the whole page is proofread from the formatting bar; Approve shows the review, with Accept all and Reject all", async ({
   page,
 }) => {

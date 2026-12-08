@@ -125,10 +125,7 @@ const notices = new Map<string, ProofreadNotice>();
 const partFailures = new Map<string, string>();
 /** Ready proofreads: how many suggestions they had, and how many were
  *  left out already because the text changed meanwhile. */
-const readyCounts = new Map<
-  string,
-  { count: number; stale: number; dropped?: number }
->();
+const readyCounts = new Map<string, { count: number; stale: number }>();
 /** Documents whose proofread ended while they weren't open. */
 const unseen = new Set<string>();
 /** Each followed document's Markdown, as last seen, to move notices. */
@@ -521,11 +518,10 @@ function handle(event: ProofreadEvent) {
       readyCounts.set(event.job.id, {
         count: event.count,
         stale: event.stale,
-        dropped: event.dropped,
       });
       // After the engine has told everyone, not in the middle of it.
       if (event.auto) void Promise.resolve(event.job).then(applyJob);
-      else startReview(event.job, event.stale, event.dropped);
+      else startReview(event.job, event.stale);
       if (event.auto) return;
       if (host?.openId() !== event.job.docId) unseen.add(event.job.docId);
       return;
@@ -776,7 +772,6 @@ export async function applyJob(job: ProofreadJob) {
           0,
           counts.stale + counts.count - result.left - result.changes.length,
         ),
-        dropped: counts.dropped ?? 0,
       },
     );
   }
