@@ -120,7 +120,14 @@ export type ProofreadEvent =
       stale: number;
     }
   /** Every request failed. */
-  | { type: "failed"; job: ProofreadJob; message: string; kind: string }
+  | {
+      type: "failed";
+      job: ProofreadJob;
+      message: string;
+      kind: string;
+      /** The reply couldn't be read (AiError's `unreadable`). */
+      unreadable?: boolean;
+    }
   | { type: "cancelled"; job: ProofreadJob }
   /** Suggestions were accepted, rejected or went stale; ranges moved. */
   | { type: "changed"; docId: string }
@@ -630,7 +637,13 @@ export function createProofreads({
       doc.jobs.delete(jobId);
       forget(job.docId);
       const error = result.failures[0].error;
-      emit({ type: "failed", job, message: error.message, kind: error.kind });
+      emit({
+        type: "failed",
+        job,
+        message: error.message,
+        kind: error.kind,
+        unreadable: error.unreadable,
+      });
       return;
     }
     // The answer is about the text as it was asked: carry each edit over
@@ -688,7 +701,13 @@ export function createProofreads({
     docs.get(job.docId)!.jobs.delete(jobId);
     forget(job.docId);
     const e = error instanceof AiError ? error : new AiError("other");
-    emit({ type: "failed", job, message: e.message, kind: e.kind });
+    emit({
+      type: "failed",
+      job,
+      message: e.message,
+      kind: e.kind,
+      unreadable: e.unreadable,
+    });
   }
 
   /** Stops a running proofread. Its requests are aborted; nothing of it

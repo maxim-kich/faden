@@ -220,6 +220,7 @@ export function openRouter({
             : new AiError(
                 "other",
                 `${aiErrorText("other", NAME)} The reply couldn’t be read.`,
+                { unreadable: true },
               );
         }
       }

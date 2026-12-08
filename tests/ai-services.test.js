@@ -376,6 +376,7 @@ test("a reply cut off before its JSON ended fails as cut off; one that can't be 
   const prose = other(() => reply("Everything looks fine to me!"));
   const error = await failsWith(prose.ai.complete(ASK), "other");
   assert.match(error.message, /couldn’t be read/);
+  assert.equal(error.unreadable, true);
   assert.equal(prose.sent.length, 1);
   const empty = other(() => ({ body: { choices: [] } }));
   await failsWith(empty.ai.complete(ASK), "other");

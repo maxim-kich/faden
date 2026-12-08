@@ -121,6 +121,8 @@ test("a request with a schema asks for structured output and reads it", async ()
     "other",
   );
   assert.match(error.message, /couldn’t be read/);
+  // Another model is the way out: the note offers Settings → AI.
+  assert.equal(error.unreadable, true);
   await failsWith(
     provider(() => ({ body: { choices: [] } })).ai.complete({ messages: [] }),
     "other",

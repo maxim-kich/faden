@@ -685,10 +685,17 @@ const partText = (failed: PartFailure) =>
       : `${failed.parts} parts of the text weren’t proofread`
   }: ${failed.message}`;
 
-const actionFor = (kind: string): ProofreadNotice["action"] =>
-  (["no-key", "key-refused", "model-not-found"] as AiErrorKind[]).includes(
-    kind as AiErrorKind,
-  )
+/** A failure note's button: Settings → AI where another key or model is
+ *  the way out (a reply that couldn't be read, or one still cut off after
+ *  halving, which another model may fit), else Try again. */
+const actionFor = (
+  kind: string,
+  unreadable = false,
+): ProofreadNotice["action"] =>
+  unreadable ||
+  (
+    ["no-key", "key-refused", "model-not-found", "cut-off"] as AiErrorKind[]
+  ).includes(kind as AiErrorKind)
     ? "settings"
     : "again";
 
@@ -730,7 +737,7 @@ function handle(event: ProofreadEvent) {
       addNotice(event.job, {
         kind: "failed",
         message: event.message,
-        action: actionFor(event.kind),
+        action: actionFor(event.kind, event.unreadable),
       });
       return;
     }

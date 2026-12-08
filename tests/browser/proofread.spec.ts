@@ -3489,3 +3489,55 @@ test("a note closed by hand goes with a short transition, and with reduced motio
   await expect(item(page)).toHaveCount(0);
   expect(await leaving.count()).toBe(0);
 });
+
+// --- Failures whose way out is another model ---
+
+for (const [what, content, finish, said] of [
+  [
+    "a reply that can't be read",
+    "Sure! Here are the fixes:",
+    "stop",
+    "The reply couldn’t be read.",
+  ],
+  [
+    "a reply still cut off",
+    '{"fixes":[{"n":1,"text":"I rec',
+    "length",
+    "Part of this text is too long to proofread in one go.",
+  ],
+] as const)
+  test(`${what} offers Settings → AI, not Try again`, async ({ page }) => {
+    await fakeModel(page);
+    await start(page);
+    // Every answer from now on, whatever is asked.
+    await page.route(
+      "https://openrouter.ai/api/v1/chat/completions",
+      (route) =>
+        route.request().method() === "OPTIONS"
+          ? route.fallback()
+          : route.fulfill({
+              status: 200,
+              headers: { "Access-Control-Allow-Origin": "*" },
+              contentType: "application/json",
+              body: JSON.stringify({
+                model: "fake",
+                choices: [{ message: { content }, finish_reason: finish }],
+              }),
+            }),
+    );
+    await editor(page).fill("I recieve teh letter.");
+    await pageButton(page).click();
+    await expect(item(page)).toContainText(said);
+    await expect(
+      item(page).getByRole("button", { name: "Settings → AI" }),
+    ).toBeVisible();
+    await expect(
+      item(page).getByRole("button", { name: "Try again" }),
+    ).toHaveCount(0);
+    await item(page).getByRole("button", { name: "Settings → AI" }).click();
+    await expect(
+      page
+        .getByRole("dialog", { name: "Settings" })
+        .getByRole("heading", { name: "AI proofreading" }),
+    ).toBeVisible();
+  });

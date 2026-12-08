@@ -106,6 +106,8 @@ export class AiError extends Error {
   /** The provider refused the request as it was put, and the next try asks
    *  it another way: not the provider failing. */
   readonly stepDown: boolean;
+  /** The reply came but couldn't be read: another model is the way out. */
+  readonly unreadable: boolean;
   constructor(
     kind: AiErrorKind,
     message = aiErrorText(kind),
@@ -113,10 +115,12 @@ export class AiError extends Error {
       retryable = kind === "rate-limit" || kind === "offline",
       retryAfter = null,
       stepDown = false,
+      unreadable = false,
     }: {
       retryable?: boolean;
       retryAfter?: number | null;
       stepDown?: boolean;
+      unreadable?: boolean;
     } = {},
   ) {
     super(message);
@@ -125,6 +129,7 @@ export class AiError extends Error {
     this.retryable = retryable;
     this.retryAfter = retryAfter;
     this.stepDown = stepDown;
+    this.unreadable = unreadable;
   }
 }
 

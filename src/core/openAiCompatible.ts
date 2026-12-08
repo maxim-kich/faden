@@ -140,6 +140,7 @@ export function openAiCompatible({
     new AiError(
       "other",
       `${aiErrorText("other", name)} The reply couldn’t be read. The model may not be able to answer in the form proofreading needs; try another.`,
+      { unreadable: true },
     );
 
   return {
