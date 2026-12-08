@@ -1690,7 +1690,12 @@ test("an edit made as an import or restore finishes isn't lost", async ({
       // The edit and the finished read land in the same browser task.
       // Through the editor's API, like an edit outside a discrete DOM event.
       const editor = (document.querySelector(".tiptap") as any).editor;
-      editor.commands.insertContent(" Late edit.");
+      // At the text's end, wherever the caret is: the test is about the edit
+      // surviving, not about where a click left the caret.
+      editor.commands.insertContentAt(
+        editor.state.doc.content.size - 1,
+        " Late edit.",
+      );
       (window as any).__release();
     });
 

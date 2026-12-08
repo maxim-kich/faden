@@ -759,8 +759,16 @@ export default function App() {
         ? {
             bold: e.isActive("bold"),
             italic: e.isActive("italic"),
-            bulletList: e.isActive("bulletList"),
-            orderedList: e.isActive("orderedList"),
+            // The innermost list around the caret, for the list button.
+            list: (() => {
+              const { $from } = e.state.selection;
+              for (let d = $from.depth; d > 0; d--) {
+                const name = $from.node(d).type.name;
+                if (name === "bulletList" || name === "orderedList")
+                  return name as "bulletList" | "orderedList";
+              }
+              return null;
+            })(),
             blockquote: e.isActive("blockquote"),
             heading: e.isActive("heading")
               ? Number(e.getAttributes("heading").level) || 0

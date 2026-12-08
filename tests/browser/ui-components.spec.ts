@@ -62,8 +62,21 @@ test("the shadcn style dropdown closes outside and applies a heading without los
   await openWriter(page);
   await page.locator(".tiptap").fill("A selected passage.");
   await page.locator(".tiptap p").click();
-  const style = page.getByRole("combobox", { name: "Text style", exact: true });
+  const style = page.getByRole("combobox", { name: /^Text style/ });
+  // Closed, it shows a short label and says the full name.
+  await expect(style).toHaveText("Aa");
+  await expect(style).toHaveAccessibleName("Text style: Normal text");
   await style.click();
+  // Open, the list has the full names.
+  await expect(page.getByRole("option")).toHaveText([
+    "Normal text",
+    "Heading 1",
+    "Heading 2",
+    "Heading 3",
+    "Heading 4",
+    "Heading 5",
+    "Heading 6",
+  ]);
   await expect(page.getByRole("listbox")).toBeVisible();
   await page.locator(".document-title").click({ force: true });
   await expect(page.getByRole("listbox")).toHaveCount(0);
@@ -75,6 +88,8 @@ test("the shadcn style dropdown closes outside and applies a heading without los
   await page.getByRole("option", { name: "Heading 2", exact: true }).click();
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(page.locator(".tiptap h2")).toHaveText("A selected passage.");
+  await expect(style).toHaveText("H2");
+  await expect(style).toHaveAccessibleName("Text style: Heading 2");
   await page.keyboard.type(" Still mine.");
   await expect(page.locator(".tiptap h2")).toContainText("Still mine.");
 });
@@ -277,7 +292,7 @@ test("source formatting returns typing focus to the editor after choosing a styl
   });
   await source.click();
   await page.keyboard.press(keys.documentEnd);
-  await page.getByRole("combobox", { name: "Text style", exact: true }).click();
+  await page.getByRole("combobox", { name: /^Text style/ }).click();
   await page.getByRole("option", { name: "Heading 2", exact: true }).click();
   await expect(source).toBeFocused();
   await expect(source).toContainText("## My source paragraph.");

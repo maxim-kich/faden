@@ -27,8 +27,13 @@ import { parseArgs } from "node:util";
 // selection, and the file panel's mark are always shown (1.4 kB); the
 // engine and the rest of its screen load on first use. Raised in December
 // 2026 to 407.7 kB for the proofread buttons' short hover words, which say
-// a button's state in a word or two from the first load.
-export const BUDGET = { js: 407.7, css: 18.5 };
+// a button's state in a word or two from the first load. Raised in December
+// 2026 to 408.4 kB and 18.7 kB of CSS when the formatting bar's list button
+// with its menu of list kinds (the bar is there from the start, and loading
+// the menu on demand saved less than sharing its parts cost) met AI
+// proofreading's buttons: both are always shown; 406.8 kB and 18.6 kB
+// measured locally, about 1.5 kB of JavaScript more on CI.
+export const BUDGET = { js: 408.4, css: 18.7 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

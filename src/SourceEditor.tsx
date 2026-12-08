@@ -31,6 +31,7 @@ import { linkAtPosition } from "./documentLinks";
 import { findInSource, replacementFor, type TextMatch } from "./replace";
 import type { Block, Comment } from "./types";
 import { sourceFocus } from "./sourceFocus";
+import { linesAreList, type ListKind } from "./core/lists";
 
 // Soft marks on every match while the find bar is open.
 const setFindMarks = StateEffect.define<{
@@ -90,6 +91,8 @@ export type SourceHandle = {
   /** Makes these changes (sorted, positions in the text now) as one undo
    *  step, as the writer's own edit. */
   applyChanges(changes: readonly ChangeSpec[]): void;
+  /** Whether every selected line with text is already that kind of list. */
+  isList(kind: ListKind): boolean;
   /**
    * Marks these matches softly, the `current` one more strongly; an empty
    * list clears the marks.
@@ -336,6 +339,10 @@ export default function SourceEditor(props: Props) {
           annotations: isolateHistory.of("full"),
           userEvent: "input.proofread",
         }),
+      isList: (kind) => {
+        const { from, to } = view.state.selection.main;
+        return linesAreList(view.state.doc.toString(), from, to, kind);
+      },
       markMatches: (matches, current = -1) =>
         view.dispatch({ effects: setFindMarks.of({ matches, current }) }),
       findMatches: (pattern) => findInSource(view.state.sliceDoc(), pattern),

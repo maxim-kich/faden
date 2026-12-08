@@ -223,6 +223,62 @@ test.describe("upright", () => {
     ).toBe(0);
   });
 
+  test("the list kinds keep the focus and the selection, and the bar still fits", async ({
+    page,
+  }) => {
+    await open(page, "Some words.");
+    await writing(page).locator("p").first().click();
+    await writing(page)
+      .locator("p")
+      .first()
+      .evaluate((el) => getSelection()!.selectAllChildren(el));
+    await settle(page);
+    await visible(page, 460);
+    // Every button shows at once, with no scrolling along the bar.
+    expect(
+      await formatbar(page).evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await expect(
+      page.getByRole("button", { name: /^Text style/ }),
+    ).toHaveAccessibleName("Text style: Normal text");
+    await expect(page.getByRole("button", { name: /^Text style/ })).toHaveText(
+      "Aa",
+    );
+    await page.evaluate(() => {
+      const record = window as unknown as { blurs: number };
+      record.blurs = 0;
+      document
+        .querySelector(".tiptap")!
+        .addEventListener("blur", () => record.blurs++);
+    });
+    await page.getByRole("button", { name: "Bullet list" }).tap();
+    await expect(writing(page).locator("ul li")).toHaveText("Some words.");
+    await page.getByRole("button", { name: "List kinds" }).tap();
+    const kinds = page.getByRole("dialog", { name: "List kinds" });
+    await expect(kinds).toBeVisible();
+    await animationsDone(page);
+    const box = (await kinds.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(
+      (await formatbar(page).boundingBox())!.y,
+    );
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await kinds.getByRole("button", { name: "Numbered list" }).tap();
+    await expect(kinds).toHaveCount(0);
+    await expect(writing(page).locator("ol li")).toHaveText("Some words.");
+    await expect(writing(page)).toBeFocused();
+    await expect(
+      page.getByRole("button", { name: "Numbered list" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    // The selection is still the whole line, not a caret.
+    expect(await page.evaluate(() => getSelection()!.toString().trim())).toBe(
+      "Some words.",
+    );
+    expect(
+      await page.evaluate(() => (window as unknown as { blurs: number }).blurs),
+    ).toBe(0);
+  });
+
   test("the bar stays above the keyboard in the title and in Find, and while typing and scrolling", async ({
     page,
   }) => {

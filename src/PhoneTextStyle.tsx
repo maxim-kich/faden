@@ -25,6 +25,7 @@ export function PhoneTextStyle({
   /** Whether closing gives the focus back to the button. */
   const giveBack = useRef(false);
   const name = (n: number) => (n ? `Heading ${n}` : "Normal text");
+  const short = (n: number) => (n ? `H${n}` : "Aa");
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
@@ -34,9 +35,9 @@ export function PhoneTextStyle({
           variant="ghost"
           disabled={disabled}
           aria-label={`Text style: ${name(level)}`}
-          className="h-8 w-[100px] justify-between gap-1 px-2 text-xs font-normal"
+          className="h-8 w-[50px] justify-between gap-1 px-2 text-xs font-normal"
         >
-          {name(level)}
+          {short(level)}
           <ChevronDownIcon className="opacity-50" />
         </Button>
       </PopoverTrigger>
@@ -75,7 +76,7 @@ export function PhoneTextStyle({
               onPick(n);
             }}
           >
-            {n ? `H${n}` : "Text"}
+            {short(n)}
           </Button>
         ))}
       </PopoverContent>
