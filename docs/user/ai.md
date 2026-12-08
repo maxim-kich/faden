@@ -271,8 +271,11 @@ bottom of the screen, above the formatting bar, while its text is in view.
 ## What is sent where
 
 - Nothing is sent until you start a proofread, press **Connect** or open
-  the list of models. **Connect** and the list send no writing: for
-  OpenRouter, **Connect** sends only the key, and its list of models is
+  the list of models, with one exception: the first time Settings → AI
+  shows a saved OpenRouter key while Faden is open, it asks OpenRouter
+  whether that key works and how much it can still spend, and loads
+  OpenRouter's list of models. None of these sends any writing: for
+  OpenRouter, the key check sends only the key, and its list of models is
   asked without the key; an OpenAI-compatible provider's list is asked with
   its key.
 - When you start a proofread, the text goes from this device straight to

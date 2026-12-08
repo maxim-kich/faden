@@ -574,8 +574,10 @@ scripts, styles and fonts only from its own address. The only other requests
 are ones the writer causes: pictures in a document that point to the web,
 **Include web images** in Export, links the writer opens, and requests to
 the AI service the writer set up in Settings → AI (**Connect** and the
-list of models there, and a proofread the writer starts): OpenRouter, or
-another service at the address the writer typed. For that, `connect-src`
+list of models there, a check of a saved OpenRouter key and OpenRouter's
+list of models when Settings → AI first shows that key, and a proofread
+the writer starts): OpenRouter, or another service at the address the
+writer typed. For that, `connect-src`
 allows any https address, and `http://localhost` and `http://127.0.0.1` for
 a model on the writer's own computer.
 `npm run deploy:verify` checks that the site sets no cookies and that
