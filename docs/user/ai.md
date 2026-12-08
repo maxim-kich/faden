@@ -89,9 +89,12 @@ requests in the shape of the OpenAI API. Their guides call this
   host, port or scheme) removes the saved key, so the old one is never sent
   there: enter the new service's key.
 - **Key (optional)**: the provider's key, if it needs one.
-- **Connect** asks the provider for its list of models, which says whether it
-  can be reached. Many servers on your own computer answer whatever key is
-  sent, so "Connected" doesn't always mean the key was checked.
+- **Connect** asks the provider for its list of models, with the key. It
+  sends none of your writing. It checks that the address answers and that
+  the key isn't refused. A provider without a list still connects; then
+  you type the model's name. Many servers on your own computer answer
+  whatever key is sent, so connecting doesn't always mean the key was
+  checked. Until a model is chosen, the row says "Choose a model".
 - **Model**: choose from the provider's list, or type the model's name.
 
 Services differ in what they understand. Faden asks for the answer's form

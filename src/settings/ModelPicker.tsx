@@ -182,9 +182,9 @@ export default function ModelPicker({
           className="w-full min-w-0 justify-between font-normal"
         >
           <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {value ? aiModelName(value) : "Choose a model"}
+            {value ? aiModelName(provider, value) : "Choose a model"}
             {/* Its id beside its name, once a list has said the name. */}
-            {value && aiModelName(value) !== value && (
+            {value && aiModelName(provider, value) !== value && (
               <span className="font-mono text-xs text-muted-foreground">
                 {" "}
                 {value}

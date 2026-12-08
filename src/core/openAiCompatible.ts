@@ -130,6 +130,7 @@ export function openAiCompatible({
         retryAfter,
       },
     );
+    error.status = status;
     // A request the service refused as it was put: worth asking otherwise.
     if (kind === "other" && (code === 400 || code === 422))
       error.asAsked = said || `status ${code}`;
@@ -142,6 +143,16 @@ export function openAiCompatible({
       `${aiErrorText("other", name)} The reply couldn’t be read. The model may not be able to answer in the form proofreading needs; try another.`,
       { unreadable: true },
     );
+
+  const models = async (signal?: AbortSignal): Promise<AiModel[]> => {
+    try {
+      const { body } = await send("/models", { method: "GET", signal });
+      return modelsOf(body);
+    } catch (e) {
+      if (e instanceof Refused && [404, 405, 501].includes(e.status)) return [];
+      throw e;
+    }
+  };
 
   return {
     name,
@@ -253,16 +264,15 @@ export function openAiCompatible({
       }
       return answer;
     },
-    // No such service says how much a key may spend: the list of models
-    // answers whether it takes the key.
+    // No such service says how much a key may spend: asking for the list of
+    // models answers whether the address answers and takes the key. A
+    // service that has no list (404, 405, 501) still answered: then there
+    // is no list, and a model is typed.
     async checkKey(signal?: AbortSignal): Promise<AiKeyCheck> {
-      await send("/models", { method: "GET", signal });
+      await models(signal);
       return { creditLeft: null };
     },
-    async models(signal?: AbortSignal): Promise<AiModel[]> {
-      const { body } = await send("/models", { method: "GET", signal });
-      return modelsOf(body);
-    },
+    models,
   };
 }
 
@@ -270,6 +280,7 @@ export function openAiCompatible({
  *  was put (400 or 422), which another way of asking may get past. */
 class Refused extends AiError {
   asAsked: string | null = null;
+  status = 0;
 }
 
 /** The messages with the reply's shape added in words to the instructions,
