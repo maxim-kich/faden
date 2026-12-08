@@ -255,6 +255,11 @@ function save(name: string, text: string | null) {
 export async function saveAiKey(key: string | null, id = "openrouter") {
   const value = key?.trim() || null;
   if (!value) {
+    try {
+      aiMarkChecked(id, false);
+    } catch {
+      // A refused save of the list is said as one.
+    }
     // Both copies: a refusal of either is kept (as no key) and reported.
     let refusal: unknown = null;
     for (const name of [keyName(id), secretName(id)])
@@ -478,10 +483,11 @@ export function updateAiProvider(
   if (
     before?.kind === "openai" &&
     change.address !== undefined &&
-    originOf(before.address) !== originOf(change.address) &&
-    aiState().keys[id]
-  )
-    void saveAiKey(null, id).catch(() => {});
+    originOf(before.address) !== originOf(change.address)
+  ) {
+    if (aiState().keys[id]) void saveAiKey(null, id).catch(() => {});
+    else aiMarkChecked(id, false);
+  }
   saveAiProviders(
     aiState().providers.map((p) => {
       if (p.id !== id) return p;
@@ -496,6 +502,23 @@ export function updateAiProvider(
 function originOf(address: string) {
   const where = aiAddress(address);
   return where.ok ? new URL(where.base).origin : address.trim();
+}
+
+/** Notes that a provider connected with its key now (`true`), or that it
+ *  no longer counts as connected: its key removed, or its address moved
+ *  to another service. Settings → AI shows its model only once it has. */
+export function aiMarkChecked(id: string, on: boolean) {
+  const { providers } = aiState();
+  const entry = providers.find((p) => p.id === id);
+  if (!entry || !!entry.checked === on) return;
+  saveAiProviders(
+    providers.map((p) => {
+      if (p.id !== id) return p;
+      if (on) return { ...p, checked: true as const };
+      const { checked: _, ...rest } = p;
+      return rest as AiProviderEntry;
+    }),
+  );
 }
 
 /** Moves a provider to `to` in the list (0 is first). */

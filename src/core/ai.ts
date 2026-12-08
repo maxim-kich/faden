@@ -238,13 +238,21 @@ export function readAiConnection(value: unknown): AiConnection {
  *  may have the writer's own name for it. An OpenAI-compatible one has its
  *  own name, address and model. */
 export type AiProviderEntry =
-  | { id: string; kind: "openrouter"; name?: string; model?: string }
+  | {
+      id: string;
+      kind: "openrouter";
+      name?: string;
+      model?: string;
+      /** Connected once with its key now (Settings → AI shows its model). */
+      checked?: true;
+    }
   | {
       id: string;
       kind: "openai";
       name: string;
       address: string;
       model: string;
+      checked?: true;
     };
 
 const OPENROUTER_ENTRY: AiProviderEntry = {
@@ -260,7 +268,11 @@ export function readAiProviders(value: unknown): AiProviderEntry[] | null {
   const seen = new Set<string>();
   for (const item of value) {
     if (!item || typeof item !== "object") continue;
-    const { id, kind, name, address, model } = item as Record<string, unknown>;
+    const { id, kind, name, address, model, checked } = item as Record<
+      string,
+      unknown
+    >;
+    const once = checked === true ? { checked: true as const } : {};
     if (typeof id !== "string" || !/^[\w-]{1,40}$/.test(id) || seen.has(id))
       continue;
     if (kind === "openrouter")
@@ -273,6 +285,7 @@ export function readAiProviders(value: unknown): AiProviderEntry[] | null {
         ...(id !== "openrouter" && typeof model === "string" && model.trim()
           ? { model: model.trim() }
           : {}),
+        ...once,
       });
     else if (kind === "openai" && id !== "openrouter")
       list.push({
@@ -281,6 +294,7 @@ export function readAiProviders(value: unknown): AiProviderEntry[] | null {
         name: typeof name === "string" ? name.slice(0, 80) : "",
         address: typeof address === "string" ? address.trim() : "",
         model: typeof model === "string" ? model.trim() : "",
+        ...once,
       });
     else continue;
     seen.add(id);

@@ -40,6 +40,7 @@ import {
   addAiProvider,
   aiCheckKeys,
   aiForgetFailure,
+  aiMarkChecked,
   aiKey,
   aiModelName,
   aiDescribe,
@@ -432,8 +433,10 @@ function ProviderItem({
         result = { state: "ok", creditLeft: null, model: about.model };
       }
       found.set(now, result);
-      // Connected again: an earlier failure in a proofread is over.
+      // Connected again: an earlier failure in a proofread is over, and
+      // the row shows its model from now on.
       aiForgetFailure(entry.id);
+      void saving(() => aiMarkChecked(entry.id, true));
     } catch (e) {
       result = {
         state: "failed",
@@ -633,6 +636,31 @@ function ProviderItem({
               autoComplete="off"
             />
           </div>
+          {entry.kind === "openai" && (
+            <div className="grid gap-1.5">
+              <label
+                htmlFor={`${id}-address`}
+                className="text-sm font-medium text-foreground"
+              >
+                Address
+              </label>
+              <TextField
+                id={`${id}-address`}
+                value={entry.address}
+                onSave={(address) =>
+                  saving(() => updateAiProvider(entry.id, { address }))
+                }
+                placeholder="https://api.example.com/v1"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                className="font-mono"
+              />
+              {entry.address && where && !where.ok && (
+                <p className="text-xs text-destructive">{where.reason}</p>
+              )}
+            </div>
+          )}
           <div className="grid gap-1.5">
             <label
               htmlFor={`${id}-key`}
@@ -717,69 +745,44 @@ function ProviderItem({
               </button>
             )}
           </div>
-          {entry.kind === "openai" && (
+          {/* The model, once the provider has connected (its key in and
+              accepted, or its address answering). A new one has its
+              default already, so Connect alone makes it ready. */}
+          {entry.checked && (
             <div className="grid gap-1.5">
               <label
-                htmlFor={`${id}-address`}
+                htmlFor={`${id}-model`}
                 className="text-sm font-medium text-foreground"
               >
-                Address
+                Model
               </label>
-              <TextField
-                id={`${id}-address`}
-                value={entry.address}
-                onSave={(address) =>
-                  saving(() => updateAiProvider(entry.id, { address }))
+              <Suspense
+                fallback={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled
+                    className="w-full justify-start font-normal"
+                  >
+                    {about.model ? aiModelName(about.model) : "Choose a model"}
+                  </Button>
                 }
-                placeholder="https://api.example.com/v1"
-                inputMode="url"
-                autoComplete="off"
-                spellCheck={false}
-                className="font-mono"
-              />
-              {entry.address && where && !where.ok && (
-                <p className="text-xs text-destructive">{where.reason}</p>
-              )}
+              >
+                <ModelPicker
+                  key={entry.kind === "openai" ? entry.address : ""}
+                  id={`${id}-model`}
+                  provider={entry.id}
+                  openRouter={entry.kind === "openrouter"}
+                  value={about.model}
+                  // An OpenAI-compatible one's list once its address reads.
+                  canList={entry.kind === "openrouter" || !!where?.ok}
+                  onChange={(model) =>
+                    saving(() => updateAiProvider(entry.id, { model }))
+                  }
+                />
+              </Suspense>
             </div>
           )}
-          <div className="grid gap-1.5">
-            <label
-              htmlFor={`${id}-model`}
-              className="text-sm font-medium text-foreground"
-            >
-              Model
-            </label>
-            <Suspense
-              fallback={
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled
-                  className="w-full justify-start font-normal"
-                >
-                  {about.model ? aiModelName(about.model) : "Choose a model"}
-                </Button>
-              }
-            >
-              <ModelPicker
-                key={entry.kind === "openai" ? entry.address : ""}
-                id={`${id}-model`}
-                provider={entry.id}
-                openRouter={entry.kind === "openrouter"}
-                value={about.model}
-                // An OpenAI-compatible one's list once its address reads.
-                canList={entry.kind === "openrouter" || !!where?.ok}
-                onChange={(model) =>
-                  saving(() => updateAiProvider(entry.id, { model }))
-                }
-              />
-            </Suspense>
-            <p className="text-xs text-muted-foreground">
-              {entry.kind === "openrouter"
-                ? "Only to models that don’t keep your text."
-                : "Faden can’t say what this provider keeps of your text."}
-            </p>
-          </div>
           <div className="border-t pt-2">
             <Button
               type="button"
