@@ -14,10 +14,15 @@ sees your text.
 ## Setting it up
 
 Open Settings → AI. **Providers** comes first: each provider has a row that
-opens and closes. Closed, it shows the provider's name, its state
-("Connected", "Not checked yet", "Not set up", or what went wrong, such as
-"Key refused"), its model, and "In use" on the one that proofreads. Open,
-it has the provider's settings, and its name, which you can change.
+opens and closes. Closed, a row shows its place in the order, the
+provider's name, its model, and its state at the right: "In use" on the
+one that proofreads, "Ready" on one set up and waiting its turn, "Not set
+up", or what went wrong, such as "Key refused". An OpenRouter row also
+shows what its key can still spend, such as "$4.50 left", once OpenRouter
+has said: Faden asks it once, the first time the row is shown with a key
+saved (or the key changes), and when you press **Connect**. Open, a row has
+the key with **Connect** beside it, the model, and at the bottom the
+provider's name, which you can change, and **Remove provider**.
 
 - **Add provider** adds OpenRouter or an OpenAI-compatible provider, as
   many as you like: several OpenRouter keys, say. A new OpenRouter gets a
@@ -25,8 +30,7 @@ it has the provider's settings, and its name, which you can change.
   one, and its key from this device.
 - **Order**: a proofread goes to the first provider in the list that is
   set up. Drag a row by its handle to move it, or focus the handle and use
-  the up and down arrow keys, or use **Move up** and **Move down** inside
-  it.
+  the up and down arrow keys.
 - **When one fails, the next takes over.** If the provider in use fails
   for a reason of its own (it refuses the key or has none, no credit, it
   doesn't have the model, or it can't be reached, is busy, broken or too
