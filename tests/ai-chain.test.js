@@ -562,3 +562,33 @@ test("a key changed while a request is out: the provider is made anew, and the r
     tearDown();
   }
 });
+
+test("a provider counts as connected once it has, until its key is removed or its address moves to another service", async () => {
+  setUp(() => ok());
+  try {
+    const checked = (id) =>
+      !!S.aiState().providers.find((p) => p.id === id).checked;
+    assert.equal(checked("b"), false);
+    S.aiMarkChecked("b", true);
+    assert.equal(checked("b"), true);
+    // Kept as stored.
+    assert.equal(
+      JSON.parse(localStorage.getItem("faden.ai.providers")).find(
+        (p) => p.id === "b",
+      ).checked,
+      true,
+    );
+    // A change of path keeps it; another service doesn't.
+    S.updateAiProvider("b", { address: "https://b.example/v2" });
+    assert.equal(checked("b"), true);
+    S.updateAiProvider("b", { address: "https://elsewhere.example/v2" });
+    assert.equal(checked("b"), false);
+    // A key removed: no longer connected.
+    S.aiMarkChecked("a", true);
+    await S.saveAiKey("key-a", "a");
+    await S.saveAiKey(null, "a");
+    assert.equal(checked("a"), false);
+  } finally {
+    tearDown();
+  }
+});
