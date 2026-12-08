@@ -466,3 +466,69 @@ test("a reply cut off before any text came is cut off, in both kinds of provider
     tearDown();
   }
 });
+
+test("before every request the provider is checked against the stored list: one removed or without its key after the move is never asked", async () => {
+  for (const change of [
+    () => S.removeAiProvider("b"),
+    () => S.saveAiKey(null, "b"),
+  ]) {
+    const sent = setUp((host) =>
+      host === "a.example" ? failing(401, "Invalid API key") : ok(),
+    );
+    try {
+      await S.saveAiKey("key-b", "b");
+      const chain = S.aiChain();
+      await chain.complete(ASK);
+      assert.equal(chain.finisher().id, "b");
+      // B removed (or its key) while the proofread goes on.
+      await change();
+      await assert.rejects(chain.complete(ASK), (e) => e.kind === "no-key");
+      assert.deepEqual(
+        sent.map((r) => r.host),
+        ["a.example", "b.example"],
+      );
+    } finally {
+      tearDown();
+    }
+  }
+  // The first removed before its first request: B is asked instead.
+  const sent = setUp(() => ok());
+  try {
+    const chain = S.aiChain();
+    S.removeAiProvider("a");
+    await chain.complete(ASK);
+    assert.deepEqual(
+      sent.map((r) => r.host),
+      ["b.example"],
+    );
+    // A key changed meanwhile is taken as it is now.
+    await S.saveAiKey("key-b-new", "b");
+    await chain.complete(ASK);
+    assert.equal(sent.at(-1).auth, "Bearer key-b-new");
+  } finally {
+    tearDown();
+  }
+});
+
+test("an address changed to another service is never stored with the old key, not even for a moment", async () => {
+  setUp(() => ok());
+  try {
+    await S.saveAiKey("key-b", "b");
+    const seen = [];
+    const set = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = (name, value) => {
+      if (name === "faden.ai.providers")
+        seen.push({
+          address: JSON.parse(value).find((p) => p.id === "b").address,
+          key: localStorage.getItem("faden.ai.key.b"),
+        });
+      set(name, value);
+    };
+    S.updateAiProvider("b", { address: "https://elsewhere.example/v1" });
+    assert.deepEqual(seen, [
+      { address: "https://elsewhere.example/v1", key: null },
+    ]);
+  } finally {
+    tearDown();
+  }
+});
