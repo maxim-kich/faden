@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import { Bold, Italic, Link2, Quote, Redo2, Undo2 } from "lucide-react";
 import type { SourceHandle } from "../SourceEditor";
@@ -37,6 +37,7 @@ export function FormatBar({
   format,
   linkTitle,
   openLinkDialog,
+  proofread,
 }: {
   phone: boolean;
   usingSource: boolean;
@@ -62,6 +63,8 @@ export function FormatBar({
   /** The link button's tooltip, with its keys. */
   linkTitle: string;
   openLinkDialog: () => void;
+  /** The AI proofread button, after Undo and Redo. */
+  proofread?: ReactNode;
 }) {
   const stylePicked = useRef(false);
   const markTool = ({
@@ -103,7 +106,10 @@ export function FormatBar({
       >
         Md
       </Tool>
-      <Separator orientation="vertical" className="mx-1 h-4 w-px shrink-0" />
+      <Separator
+        orientation="vertical"
+        className="mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+      />
       {phone ? (
         <PhoneTextStyle
           level={textLevel}
@@ -192,7 +198,7 @@ export function FormatBar({
       </Tool>
       <Separator
         orientation="vertical"
-        className="mx-1 h-4 w-px shrink-0 history-control"
+        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
       />
       <Tool
         title="Undo"
@@ -218,6 +224,11 @@ export function FormatBar({
       >
         <Redo2 size={16} />
       </Tool>
+      <Separator
+        orientation="vertical"
+        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+      />
+      {proofread}
     </div>
   );
 }

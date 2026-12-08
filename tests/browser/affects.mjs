@@ -235,6 +235,38 @@ export default [
     [...SEARCH, ...CORE],
   ],
   [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
+  // The AI provider and Settings → AI's storage on this device.
+  [
+    /^src\/core\/(ai|aiAddress|openAiCompatible|openRouter)\.ts$|^src\/platform\/ai(Secrets)?\.ts$/,
+    ["ai-settings", "settings", "proofread"],
+  ],
+  // Proofreading: the request, the rules for running proofreads and their
+  // suggestions, how places follow edits, and the screen that shows them.
+  // The app loads all of it on first use only.
+  [
+    /^src\/core\/(proofread|proofreadJobs|proofreadKeep|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofread\.css)$/,
+    ["proofread"],
+  ],
+  // Where proofreads are kept across a reload, loaded with proofreading.
+  [/^src\/platform\/proofreadStore\.ts$/, ["proofread"]],
+  // The review of a proofread's suggestions: its card at the text's edge
+  // is placed with the phone's formatting bar and beside comment cards.
+  [
+    /^src\/ui\/(proofreadReview\.tsx|proofreadMarks\.ts|proofreadSourceMarks\.ts|proofreadScreen\.tsx|proofread\.css)$/,
+    ["proofread", "comments", "phone-bars"],
+  ],
+  // Making a proofread's edits in the visual editor, which keeps the
+  // comments' marks in place.
+  [/^src\/ui\/proofreadPlaces\.ts$/, ["proofread", "comments"]],
+  // The proofread button beside a selection: it loads with the first
+  // selection, as comments and Find select text.
+  [
+    /^src\/ui\/ProofreadSelection\.tsx$/,
+    ["proofread", "comments", "phone-bars", "replace", ...CORE],
+  ],
+  // The formatting bar's proofread button, the file panel's mark and what
+  // loads the rest: in the formatting bar and in every file row.
+  [/^src\/ui\/(ProofreadButtons\.tsx|proofreadHub\.ts)$/, ALL],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
@@ -250,6 +282,9 @@ export default [
   // Which version a press of Update moves to.
   [/^src\/platform\/newestUpdate\.ts$/, BUILT],
   [/^src\/settings\//, SETTINGS],
+  // Settings → AI, its storage on this device, and the AI provider: only
+  // Settings → AI uses them so far.
+  [/^src\/settings\/AiSettings\.tsx$/, ["ai-settings"]],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],
   [/^src\/settings\/KeybindingsSettings\.tsx$/, SHORTCUTS],

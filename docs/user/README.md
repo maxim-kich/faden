@@ -13,6 +13,10 @@ you can build from the source code.
 - [Web app or desktop app](web-and-desktop.md): what differs between them.
 - [Where your writing is stored](storage-and-backups.md): saving, backups,
   version history and moving to another device.
+- [AI proofreading](ai.md): setting up OpenRouter, another AI service or a
+  model on your own computer, proofreading
+  a selection or a whole page, reviewing its suggestions, and what is sent
+  where.
 
 In these pages, **Ctrl** means ⌘ (Command) on a Mac, and **Alt** means ⌥
 (Option).
@@ -32,6 +36,8 @@ Open Settings with Ctrl+, or the gear button.
 - **Storage and backup**: where your writing is saved, your backups, version
   history and the space it uses.
 - **Keybindings**: every shortcut. Click one and press the keys you want.
+- **AI**: the AI service and its key, the model and how edits are made,
+  for AI proofreading. See [AI proofreading](ai.md).
 - **About**: the version, a link to the source code, the licenses, and on
   the web, whether Faden works offline.
 

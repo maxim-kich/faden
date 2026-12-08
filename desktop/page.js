@@ -30,11 +30,16 @@ const TYPES = {
   ".woff": "font/woff",
   ".txt": "text/plain; charset=utf-8",
 };
-// As the local server sent them to the desktop app before it had this address.
+// As the local server sent them to the desktop app before it had this address,
+// and the AI service the writer sets up in Settings → AI, asked only when the
+// writer starts something (src/platform/ai.ts): OpenRouter or another service
+// at the address the writer typed, so any https address, and a server on
+// this computer over http. The app itself sends nothing to an address the
+// writer didn't type, and follows no redirect (src/core/openAiCompatible.ts).
 const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
   "Cache-Control": "no-cache",
 };
 /** Serves the built app (`dist`) at ORIGIN; any other path is the page. */

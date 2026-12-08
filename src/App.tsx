@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -55,6 +56,7 @@ import {
   cleanUpHistory,
   forkHistory,
   limitHistory,
+  recordRevision,
   restoreVersion,
   setVersionRetention,
 } from "./history";
@@ -150,6 +152,12 @@ import { FormatBar } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
 import { Sidebar } from "./ui/Sidebar";
+import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
+import {
+  setProofreadHost,
+  useProofreadingLoaded,
+  type ProofreadView,
+} from "./ui/proofreadHub";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
@@ -1228,6 +1236,97 @@ export default function App() {
     patchComments,
     tracker: commentTracker,
   });
+  // AI proofreading (src/ui/proofreadScreen.tsx, loaded on first use)
+  // reaches the documents and the open editor through this.
+  const proofreadView = useMemo<ProofreadView | null>(
+    () =>
+      usingSource
+        ? (source && doc && { kind: "source", source, docId: doc.id }) || null
+        : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
+    [usingSource, source, editor, doc?.id],
+  );
+  /** Between the visual editor and the Markdown source. */
+  function toggleSource() {
+    if (!doc) return;
+    // The blocks as the visual editor has them, for the source
+    // to keep: held here, not written, until the writer edits.
+    switched.current =
+      !usingSource && editor
+        ? {
+            id: doc.id,
+            anchors: anchorsForSource(editor, doc.markdown),
+          }
+        : null;
+    setSourceMode((v) => !v);
+    setEditor(null);
+    setSource(null);
+    setBlocks([]);
+    setEditorEpoch((v) => v + 1);
+  }
+  const proofreadApp = useRef({
+    view: proofreadView,
+    patch,
+    openSettings,
+    openHistory,
+    toggleSource,
+    usingSource,
+  });
+  proofreadApp.current = {
+    view: proofreadView,
+    patch,
+    openSettings,
+    openHistory,
+    toggleSource,
+    usingSource,
+  };
+  useEffect(() => {
+    setProofreadHost({
+      docs: () => latest.current?.docs ?? [],
+      subscribeDocs: (changed) => session.subscribe(changed),
+      openId: () => latest.current?.activeId ?? null,
+      view: () => proofreadApp.current.view,
+      applyClosed: (id, before, after) => {
+        if (latest.current?.docs.find((d) => d.id === id)?.markdown !== before)
+          return false;
+        // As Replace in all files changes a closed document.
+        proofreadApp.current.patch(id, (old) =>
+          old.markdown !== before
+            ? old
+            : {
+                ...old,
+                markdown: after,
+                content: undefined,
+                sourceAnchors: undefined,
+                sourceOnlyReason: sourceOnlyReason(after),
+                originalMarkdown: old.originalMarkdown ?? old.markdown,
+                updated: new Date().toISOString(),
+                // The text from before is always a version here, even if
+                // one was taken moments ago: no editor's undo holds it.
+                revisions: recordRevision(old.revisions, {
+                  markdown: old.markdown,
+                  at: old.updated,
+                }),
+              },
+        );
+        return true;
+      },
+      openAiSettings: () => proofreadApp.current.openSettings("ai"),
+      keepVersion: (id) =>
+        proofreadApp.current.patch(id, (old) => ({
+          ...old,
+          revisions: recordRevision(old.revisions, {
+            markdown: old.markdown,
+            at: old.updated,
+          }),
+        })),
+      openHistory: () => proofreadApp.current.openHistory(),
+      openSource: () => {
+        if (!proofreadApp.current.usingSource)
+          proofreadApp.current.toggleSource();
+      },
+    });
+  }, []);
+  const Proofreading = useProofreadingLoaded();
   // The writing's scroll position, kept while a version is previewed.
   const scrollBeforePreview = useRef(0);
   const [historyNotice, setHistoryNotice] = useState("");
@@ -2118,22 +2217,7 @@ export default function App() {
             usingSource={usingSource}
             sourceOnlyReason={doc.sourceOnlyReason}
             preloadSource={SourceEditor.preload}
-            toggleSource={() => {
-              // The blocks as the visual editor has them, for the source
-              // to keep: held here, not written, until the writer edits.
-              switched.current =
-                !usingSource && editor
-                  ? {
-                      id: doc.id,
-                      anchors: anchorsForSource(editor, doc.markdown),
-                    }
-                  : null;
-              setSourceMode((v) => !v);
-              setEditor(null);
-              setSource(null);
-              setBlocks([]);
-              setEditorEpoch((v) => v + 1);
-            }}
+            toggleSource={toggleSource}
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}
@@ -2142,6 +2226,7 @@ export default function App() {
             format={format}
             linkTitle={titled("Link", "link")}
             openLinkDialog={openLinkDialog}
+            proofread={<ProofreadTool docId={doc.id} markdown={doc.markdown} />}
           />
         )}
         {(findVisible || findLeaving) && (
@@ -2240,6 +2325,23 @@ export default function App() {
               />
             )}
             {Comments && comments && <Comments.CommentMargin c={comments} />}
+            <ProofreadSelectionButton
+              view={proofreadView}
+              docId={doc.id}
+              markdown={doc.markdown}
+              selection={selection}
+              besideComment={
+                !!comments && !comments.editing && !comments.hidden
+              }
+              hidden={!!preview}
+            />
+            {Proofreading && (
+              <Proofreading.ProofreadLayer
+                docId={doc.id}
+                markdown={doc.markdown}
+                view={proofreadView}
+              />
+            )}
           </article>
         </div>
         {(historyOpen || historyLeaving !== null) && (

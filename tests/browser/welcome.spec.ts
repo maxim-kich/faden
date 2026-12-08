@@ -43,7 +43,7 @@ test("a first visit opens the welcome document in light, and it never comes back
   const writing = page.locator(".tiptap");
   for (const text of [
     "Your writing is saved in this browser, on this device.",
-    "Nothing you write is sent to a server.",
+    "Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI provider you set up in Settings → AI.",
     "Your writing doesn’t appear on your other devices or in other browsers.",
     "Keep a backup somewhere else.",
   ])

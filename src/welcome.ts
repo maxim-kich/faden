@@ -12,7 +12,7 @@ export const welcomeMarkdown = (desktop: boolean) =>
       : `Your writing is saved in this browser, on this device.`
   }
 
-- Nothing you write is sent to a server.
+- Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI provider you set up in Settings → AI.
 - Your writing doesn’t appear on your other devices${desktop ? "" : " or in other browsers"}.
 - ${
     desktop
@@ -25,6 +25,7 @@ export const welcomeMarkdown = (desktop: boolean) =>
 - **Appearance:** light or dark, themes, fonts and text size.
 - **Storage and backup:** back up your writing, or restore a backup.
 - **Keybindings:** keyboard shortcuts.
+- **AI:** your own AI provider, for proofreading.
 - **About:** ${desktop ? "Faden’s version" : "Faden’s version, and whether it works offline"}.
 
 This is an ordinary file. Edit it, rename it or delete it, and press + above your files to start a new one.

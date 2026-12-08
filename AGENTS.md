@@ -134,7 +134,13 @@ changes that would make it seem to disappear:
   `public/manifest.webmanifest`.
 - A save that fails must say so. Never swallow a storage error.
 - Don't log, upload or send writing anywhere. The app makes no requests of
-  its own beyond its own files.
+  its own beyond its own files, with one exception: a request to the AI
+  provider the writer set up in Settings → AI, and only when the writer
+  starts it (`src/platform/ai.ts`). The one request without a press:
+  opening Settings → AI with a saved OpenRouter key asks OpenRouter about
+  that key, its credit and its list of models, with no writing. Never send
+  the provider's key anywhere else, or put it in the writing, a backup, an
+  export, a log or an error message.
 
 ## Pull requests
 

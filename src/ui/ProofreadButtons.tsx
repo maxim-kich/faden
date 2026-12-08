@@ -1,0 +1,105 @@
+// The formatting bar's proofread button and the file panel's mark: there
+// from the first load. The button beside a selection loads with the first
+// selection (ProofreadSelection.tsx), the rest on first use (proofreadHub.ts).
+import { useEffect, useState, type ComponentProps } from "react";
+import { createLucideIcon } from "lucide-react";
+import {
+  LOAD_FAILED,
+  buttonTitle,
+  OFFLINE,
+  loadFailed,
+  prefetchProofreading as prefetch,
+  startProofreading as start,
+  useOnline,
+  useProofreading,
+} from "./proofreadHub";
+import { Tool } from "./Tool";
+
+/** Proofreading's icon: a line of text, a wavy slip mark and a tick,
+ *  drawn on the app's 24-unit grid. Its moving form, for a proofread that
+ *  runs, is proofreadScreen.tsx's RunningIcon. */
+export const ProofreadIcon = createLucideIcon("proofread", [
+  [
+    "path",
+    {
+      d: "M3 5.5h18M2.5 15q1.42-5 2.83 0t2.83 0t2.84 0M14 15.5l2.75 2.75 5-5.5",
+      key: "p",
+    },
+  ],
+]);
+
+/**
+ * The formatting bar's button: proofreads the whole page. Always shown;
+ * with no key it opens Settings → AI. Disabled while it can't start, with
+ * the reason on hover.
+ */
+export function ProofreadTool({
+  docId,
+  markdown,
+}: {
+  docId: string;
+  markdown: string;
+}) {
+  const screen = useProofreading();
+  const online = useOnline();
+  // Once loaded, the screen knows when no connection is needed: for a
+  // model on this computer.
+  const reason = screen
+    ? screen.refusal(docId, markdown, null, online)
+    : online
+      ? null
+      : OFFLINE;
+  // A failed load leaves the button working: a click tries again.
+  const failed = !screen && loadFailed();
+  return (
+    <Tool
+      title={buttonTitle(reason, failed)}
+      label="Proofread the page"
+      aria-description={reason ?? (failed ? LOAD_FAILED : undefined)}
+      aria-disabled={reason ? true : undefined}
+      className="aria-disabled:cursor-default aria-disabled:opacity-50"
+      onPointerEnter={prefetch}
+      onFocus={prefetch}
+      onClick={() => {
+        if (!reason) start(true, docId);
+      }}
+    >
+      <ProofreadIcon size={16} aria-hidden />
+    </Tool>
+  );
+}
+
+/** A file's mark in the file panel, drawn by the proofreading screen once
+ *  it is loaded (there is nothing to mark before). */
+export function ProofreadMark({ docId }: { docId: string }) {
+  const screen = useProofreading();
+  return screen ? <screen.TreeMark docId={docId} /> : null;
+}
+
+type Selection = typeof import("./ProofreadSelection").default;
+let loadedSelection: Selection | null = null;
+
+/**
+ * The button beside a selection, loaded with the first selection. A failed
+ * load (offline before it was kept for offline use, say) shows no button
+ * and never takes the page down; the next selection tries again.
+ */
+export function ProofreadSelectionButton(props: ComponentProps<Selection>) {
+  const [Part, setPart] = useState(() => loadedSelection);
+  const wanted = !Part && !!props.selection;
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    import("./ProofreadSelection").then(
+      (part) => {
+        loadedSelection = part.default;
+        if (live) setPart(() => part.default);
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [wanted, props.selection]);
+  return Part ? <Part {...props} /> : null;
+}

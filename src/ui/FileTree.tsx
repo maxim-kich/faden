@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { Tool, TreeName, WriterMenu } from "./Tool";
+import { ProofreadMark } from "./ProofreadButtons";
 
 /** The dialogs a tree row's menu opens. */
 type TreeDialog = {
@@ -221,6 +222,7 @@ export function FileTree({
               <FileText size={15} />
               <span>{file.title}</span>
             </TreeName>
+            <ProofreadMark docId={file.id} />
             <WriterMenu
               open={menu === file.id}
               onOpenChange={(open) => setMenu(open ? file.id : null)}

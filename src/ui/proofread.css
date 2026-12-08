@@ -1,0 +1,826 @@
+/* AI proofreads beside the writing (proofreadScreen.tsx): a line at the
+   right side of the text, a calm overlay on the blocks while one runs, and
+   an item to the right of the line; the button beside a selection
+   (ProofreadSelection.tsx) and the file panel's mark. Loaded with the first
+   of them to be used. Colors come from the theme tokens, so they follow each theme
+   in light and dark. */
+@layer components {
+  .proofread-add[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: default;
+  }
+  /* Beside a selection, as the comment button: in the margin just right of
+     the text, below the comment button when that shows too. */
+  .proofread-add {
+    position: absolute;
+    left: min(calc(100% - var(--document-gutter) + 10px), calc(100% - 34px));
+    z-index: 4;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    color: var(--muted-foreground);
+    box-shadow: 0 2px 8px #28322214;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+  }
+  .proofread-add.beside {
+    margin-top: 36px;
+  }
+  .proofread-add:not([aria-disabled="true"]):hover,
+  .proofread-add:focus-visible {
+    color: var(--foreground);
+    border-color: var(--ring);
+  }
+  .proofread-add.phone {
+    left: auto;
+    right: 2px;
+    width: 40px;
+    height: 40px;
+    --motion-shift: 4px;
+  }
+  .proofread-add.phone.beside {
+    margin-top: 0;
+    right: 48px;
+  }
+  .tree-proofread {
+    position: absolute;
+    right: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    color: var(--primary);
+    pointer-events: none;
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .tree-proofread.running {
+    color: var(--primary);
+  }
+  .tree-proofread.finished::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--primary);
+  }
+  /* The row's menu button takes the place on hover. */
+  .tree-row:hover > .tree-proofread,
+  .tree-row:has(> .icon-button:focus-visible) > .tree-proofread {
+    opacity: 0;
+  }
+  .proofread-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .proofread-overlay {
+    position: absolute;
+    left: calc(var(--document-gutter) - 10px);
+    right: calc(var(--document-gutter) - 10px);
+    border-radius: 6px;
+    background:
+      linear-gradient(
+          100deg,
+          transparent 20%,
+          color-mix(in srgb, var(--primary) 9%, transparent) 50%,
+          transparent 80%
+        )
+        0 0 / 300% 100%,
+      color-mix(in srgb, var(--primary) 4%, transparent);
+    animation: proofread-sweep 2.6s ease-in-out infinite;
+  }
+  .proofread-item {
+    position: absolute;
+    /* Right of the column where the comment and proofread buttons show
+       beside a selection, so it never covers them. */
+    left: calc(100% - var(--document-gutter) + var(--proofread-left, 48px));
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    width: 216px;
+    padding: 7px 8px 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover);
+    color: var(--foreground);
+    box-shadow: 0 2px 8px #28322214;
+    font-family: var(--font-interface);
+    font-size: 12.5px;
+    line-height: 1.4;
+    pointer-events: auto;
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+    transition: top var(--motion-base) var(--motion-ease);
+  }
+  .proofread-layer[data-scrolling] .proofread-item {
+    transition: none;
+  }
+  /* A note going, by itself, closed or replaced: a copy of it leaves the
+     way notes come in (leaveBehind in proofreadScreen.tsx). */
+  .proofread-item.leaving {
+    animation: side-out var(--motion-slow) var(--motion-ease-exit) both;
+    pointer-events: none;
+  }
+  /* A note: what it says, with any action as a link in it, and × at the
+     top right. While a proofread runs, a thin bar along its foot. */
+  .proofread-item:not(.review):not(.round) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    column-gap: 4px;
+    padding: 7px 6px 7px 12px;
+    overflow: hidden;
+  }
+  .proofread-item:not(.review):not(.round) > .proofread-text {
+    padding-top: 3px;
+  }
+  .proofread-item.running > .proofread-text {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .proofread-item.running > .proofread-text > small {
+    margin: 0 0 0 auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .proofread-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: color-mix(in srgb, var(--primary) 15%, transparent);
+  }
+  .proofread-bar > span {
+    display: block;
+    height: 100%;
+    background: var(--primary);
+    transition: width var(--motion-base) var(--motion-ease);
+  }
+  .proofread-bar.waiting > span {
+    width: 30%;
+    animation: proofread-wait 1.6s ease-in-out infinite alternate;
+  }
+  .proofread-item.failed {
+    box-shadow:
+      inset 3px 0 0 var(--destructive),
+      0 2px 8px #28322214;
+  }
+  .proofread-text {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .proofread-text > small {
+    display: block;
+    margin-top: 2px;
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .proofread-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .proofread-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .proofread-action.primary {
+    border-color: transparent;
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .proofread-action:hover {
+    border-color: var(--ring);
+  }
+  .proofread-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+  }
+  .proofread-icon:hover,
+  .proofread-icon:focus-visible,
+  .proofread-action:focus-visible {
+    color: var(--foreground);
+    background: var(--accent);
+  }
+  .proofread-spin {
+    flex-shrink: 0;
+    color: var(--primary);
+  }
+  /* A running proofread's icon: the wavy mark draws in, then the tick. */
+  .lucide-proofread-running .proofread-wave,
+  .lucide-proofread-running .proofread-tick {
+    stroke-dasharray: 1 1;
+    animation: proofread-draw 2.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  }
+  .lucide-proofread-running .proofread-tick {
+    animation-name: proofread-tick;
+  }
+
+  /* No room in the margin (phones, narrow windows): at the text's right
+     edge, as comments are there. A running proofread shows only its icon
+     until tapped. */
+  .proofread-layer.compact .proofread-item {
+    left: auto;
+    right: 2px;
+    width: min(260px, calc(100% - 2 * var(--document-gutter)));
+    box-shadow: 0 3px 12px #2832221f;
+  }
+  .proofread-layer.compact .proofread-item.round {
+    width: auto;
+    padding: 0;
+    border-radius: 999px;
+  }
+  .proofread-item.round > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* The review (proofreadReview.tsx). In the text, each waiting suggestion
+     as only the letters that change: those that go struck through, those
+     that come underlined right where they go in, in the colours the
+     version compare uses (style.css), which Settings checks in each theme.
+     Strike and underline carry it without colour too. */
+  .proofread-del {
+    border-radius: 2px;
+    color: var(--destructive);
+    background: var(--error-surface);
+    text-decoration: line-through 1.5px;
+    text-decoration-skip-ink: none;
+  }
+  .proofread-ins {
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent-visible) 20%, transparent);
+    color: var(--foreground);
+    text-decoration: underline 2px var(--accent-visible);
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: none;
+    white-space: pre-wrap;
+    cursor: default;
+    user-select: none;
+  }
+  .proofread-ins.syntax {
+    font-family: var(--font-source);
+    font-size: 0.88em;
+  }
+  /* The whole suggestion: the current one with a line below it, the one
+     pointed at (in the card or the text) filled and haloed in the focus
+     colour, so it stands out from the rest. */
+  .proofread-mark {
+    border-radius: 3px;
+  }
+  .proofread-mark.current,
+  .proofread-ins.current {
+    box-shadow: 0 2px 0 var(--ring);
+  }
+  .proofread-mark.pointed,
+  .proofread-ins.pointed {
+    background: color-mix(in srgb, var(--ring) 24%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 24%, transparent);
+  }
+  /* A paragraph gone to from the card, for a suggestion not drawn in it. */
+  .proofread-flash {
+    border-radius: 4px;
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--ring) 28%, transparent);
+    background: color-mix(in srgb, var(--ring) 28%, transparent);
+  }
+  /* A space that goes: a drawn sign over it, not a line through it. */
+  .proofread-del.space {
+    text-decoration: none;
+    background-image:
+      linear-gradient(var(--destructive), var(--destructive)),
+      linear-gradient(var(--destructive), var(--destructive)),
+      linear-gradient(var(--destructive), var(--destructive));
+    background-size:
+      calc(100% - 4px) 1.5px,
+      1.5px 0.34em,
+      1.5px 0.34em;
+    background-position:
+      center 72%,
+      2px 72%,
+      calc(100% - 2px) 72%;
+    background-position-y: 78%, 72%, 72%;
+    background-repeat: no-repeat;
+  }
+  /* A space as a sign: a small open box, in the colour around it. */
+  .proofread-sp {
+    display: inline-block;
+    width: 0.55em;
+    height: 0.34em;
+    margin: 0 0.08em;
+    border: 1.5px solid currentColor;
+    border-top: 0;
+    border-radius: 0 0 1px 1px;
+    vertical-align: -0.04em;
+  }
+
+  /* At a suggestion in the text: its kind, its reason, Accept, Reject. */
+  .proofread-pop {
+    position: absolute;
+    z-index: 6;
+    width: max-content;
+    max-width: min(300px, calc(100% - 8px));
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: 0 4px 14px #2832221f;
+    font-family: var(--font-interface);
+    font-size: 12.5px;
+    line-height: 1.4;
+    pointer-events: auto;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+  }
+  .proofread-pop > p {
+    margin: 0 0 7px;
+  }
+  .proofread-pop strong {
+    margin-right: 3px;
+    font-weight: 600;
+  }
+
+  /* The review card beside the text: a column whose head and foot stay,
+     with the list scrolling between them, no taller than the view. */
+  /* The kinds' colours: each hue mixed with the theme's own text colour,
+     so they follow its light, dark and the writer's own appearance. */
+  :root {
+    --k-spelling: color-mix(in oklab, #c08a35 68%, var(--foreground));
+    --k-grammar: color-mix(in oklab, #5a86b6 68%, var(--foreground));
+    --k-punctuation: color-mix(in oklab, #9672b6 68%, var(--foreground));
+    --k-typo: var(--muted-foreground);
+    --k-formatting: color-mix(in oklab, #3a9592 68%, var(--foreground));
+  }
+  .proofread-item.review {
+    display: flex;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0;
+    max-height: calc(var(--proofread-view, 80vh) - 96px);
+    padding: 0;
+    overflow: hidden;
+  }
+  .proofread-item.review:focus {
+    outline: none;
+  }
+  .proofread-review-head {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 2px;
+    padding: 5px 4px 5px 12px;
+  }
+  .proofread-review-count {
+    flex: 1;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .proofread-review-sep {
+    width: 1px;
+    height: 14px;
+    margin: 0 3px;
+    background: var(--border);
+  }
+  .proofread-review-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 12px 4px;
+  }
+  .proofread-review-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin: 0;
+    padding: 2px 4px 6px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    list-style: none;
+  }
+  .proofread-row {
+    border-radius: 6px;
+  }
+  .proofread-row-main {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 26px;
+    padding: 3px 6px 3px 8px;
+    border-radius: 6px;
+    text-align: left;
+  }
+  .proofread-row-main:hover,
+  .proofread-row.marked .proofread-row-main {
+    background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  }
+  .proofread-row:not(.current) .proofread-row-main .proofread-word {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .proofread-go {
+    flex-shrink: 0;
+    color: var(--muted-foreground);
+    opacity: 0;
+  }
+  .proofread-row-main:hover .proofread-go,
+  .proofread-row-main:focus-visible .proofread-go {
+    opacity: 1;
+  }
+  .proofread-word del {
+    color: var(--destructive);
+    background: var(--error-surface);
+    text-decoration: line-through 1px;
+    border-radius: 2px;
+  }
+  .proofread-word ins {
+    background: color-mix(in srgb, var(--accent-visible) 20%, transparent);
+    text-decoration: underline 1.5px var(--accent-visible);
+    text-underline-offset: 2px;
+    border-radius: 2px;
+  }
+  .proofread-word.mono {
+    font-family: var(--font-source);
+    font-size: 0.92em;
+  }
+  /* The kind as a coloured dot; hollow for one this view can't make. */
+  .proofread-dot {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--kc, var(--muted-foreground));
+  }
+  .k-spelling {
+    --kc: var(--k-spelling);
+  }
+  .k-grammar {
+    --kc: var(--k-grammar);
+  }
+  .k-punctuation {
+    --kc: var(--k-punctuation);
+  }
+  .k-typo {
+    --kc: var(--k-typo);
+  }
+  .k-formatting {
+    --kc: var(--k-formatting);
+  }
+  .proofread-row.blk .proofread-dot {
+    background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--kc, var(--muted-foreground));
+  }
+  .proofread-row.blk:not(.current) .proofread-word {
+    color: var(--muted-foreground);
+  }
+  /* The current row opens: its kind in words, its reason, and icons to
+     accept and reject it. */
+  .proofread-row.current {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+    margin: 2px 0;
+    padding: 8px 8px 8px 10px;
+    background: var(--accent);
+  }
+  .proofread-row.current.marked {
+    box-shadow: inset 0 0 0 1px var(--ring);
+  }
+  .proofread-row.current .proofread-row-main {
+    min-height: 0;
+    padding: 0;
+  }
+  .proofread-row.current .proofread-row-main:hover {
+    background: none;
+  }
+  .proofread-row.current .proofread-word {
+    overflow-wrap: anywhere;
+    font-size: 13.5px;
+  }
+  .proofread-kindline {
+    order: -1;
+    margin-right: 48px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+  }
+  .proofread-review-why {
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .proofread-srcnote {
+    font-size: 11.5px;
+  }
+  /* Accept and Reject: icons at the row's top right, as a comment card's. */
+  .proofread-decide {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: flex;
+    gap: 2px;
+  }
+  .proofread-decide-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--muted-foreground);
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .proofread-decide-icon:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .proofread-decide-icon:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+  }
+  .proofread-decide-icon[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .proofread-decide-icon[aria-disabled="true"]:hover {
+    background: none;
+    color: var(--muted-foreground);
+  }
+  .proofread-review-note {
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+  }
+  .proofread-review-note.problem {
+    color: var(--destructive);
+  }
+  /* The foot stays: Accept all and Reject all, and what to do when this
+     view can't make some. */
+  .proofread-review-foot {
+    display: flex;
+    flex-shrink: 0;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-top: 1px solid var(--border);
+    background: var(--popover);
+  }
+  .proofread-review-frow {
+    display: flex;
+    gap: 6px;
+  }
+  .proofread-review-fnote {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    padding: 0 2px;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .proofread-link {
+    color: var(--link);
+    font-weight: 500;
+    text-decoration: underline 1px
+      color-mix(in srgb, var(--link) 40%, transparent);
+    text-underline-offset: 2px;
+  }
+  .proofread-link:hover,
+  .proofread-link:focus-visible {
+    text-decoration-color: currentColor;
+  }
+  .proofread-review-whybutton {
+    padding: 0;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .proofread-review-whybutton:hover,
+  .proofread-review-whybutton:focus-visible {
+    color: var(--foreground);
+  }
+  .proofread-review-explain {
+    margin: 4px 0;
+    padding: 0 4px;
+  }
+  .proofread-review-explain-row > .proofread-review-explain > pre {
+    max-height: 160px;
+  }
+  .proofread-review-explain > pre {
+    max-height: 220px;
+    margin: 0;
+    padding: 6px 8px;
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--code-background);
+    color: var(--foreground);
+    font: 11px/1.45 var(--font-source);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .proofread-review-explain-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    margin-top: 4px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+  }
+  /* A button that can't be used here: plainly so, in every theme. */
+  .proofread-action[aria-disabled="true"] {
+    opacity: 0.45;
+    cursor: default;
+    border-style: dashed;
+  }
+  .proofread-action[aria-disabled="true"]:hover {
+    border-color: var(--border);
+  }
+  /* Hidden for now: a tab that says how many wait. */
+  .proofread-item.review.folded {
+    width: auto;
+    max-height: none;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .proofread-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px 0 8px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    box-shadow: 0 2px 8px #28322214;
+    color: var(--foreground);
+    font: 12px/1 var(--font-interface);
+    white-space: nowrap;
+  }
+  .proofread-tab svg {
+    color: var(--primary);
+  }
+  .proofread-tab:hover,
+  .proofread-tab:focus-visible {
+    border-color: var(--ring);
+  }
+  /* At the text's edge, the card takes the text's width. */
+  .proofread-layer.compact .proofread-item.review:not(.folded) {
+    left: calc(var(--document-gutter) - 8px);
+    right: calc(var(--document-gutter) - 8px);
+    width: auto;
+    max-height: 45vh;
+  }
+  /* Room for a finger. */
+  @media (pointer: coarse) {
+    .proofread-pop .proofread-action,
+    .proofread-item.review .proofread-action {
+      height: 36px;
+      padding: 0 12px;
+    }
+    .proofread-item.review .proofread-icon {
+      width: 36px;
+      height: 36px;
+    }
+    .proofread-row-main {
+      min-height: 36px;
+    }
+  }
+
+  /* Room for the items, when the margin needs it: the writing slides left,
+     as it does for comment cards (whose room, when it is there, is wider). */
+  .document-scroll[data-proofread-room]:not([data-comment-room]) > * {
+    transform: translateX(calc(-1 * var(--proofread-room, 0px)));
+  }
+
+  @media (forced-colors: active) {
+    .proofread-overlay {
+      background: none;
+      outline: 1px dashed CanvasText;
+    }
+    .proofread-mark.current,
+    .proofread-mark.pointed,
+    .proofread-ins.current,
+    .proofread-ins.pointed,
+    .proofread-review-list > li.current {
+      outline: 2px solid Highlight;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .proofread-overlay {
+      animation: none;
+      background: color-mix(in srgb, var(--primary) 7%, transparent);
+    }
+    .proofread-bar.waiting > span {
+      animation: none;
+    }
+    .lucide-proofread-running .proofread-wave,
+    .lucide-proofread-running .proofread-tick {
+      animation: none;
+      stroke-dasharray: none;
+    }
+    .proofread-item {
+      transition: none;
+    }
+    .proofread-pop {
+      animation: none;
+    }
+  }
+}
+@keyframes proofread-sweep {
+  from {
+    background-position:
+      100% 0,
+      0 0;
+  }
+  to {
+    background-position:
+      0 0,
+      0 0;
+  }
+}
+@keyframes proofread-wait {
+  from {
+    margin-left: 0;
+  }
+  to {
+    margin-left: 70%;
+  }
+}
+@keyframes proofread-draw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  40% {
+    stroke-dashoffset: 0;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.25;
+  }
+}
+@keyframes proofread-tick {
+  0%,
+  40% {
+    stroke-dashoffset: 1;
+    opacity: 1;
+  }
+  60% {
+    stroke-dashoffset: 0;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.25;
+  }
+}

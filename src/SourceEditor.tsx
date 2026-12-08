@@ -4,6 +4,7 @@ import {
   EditorSelection,
   EditorState,
   StateEffect,
+  type ChangeSpec,
   StateField,
 } from "@codemirror/state";
 import {
@@ -82,6 +83,14 @@ export type SourceHandle = {
   /** Matches in the text the writer reads (see replace.ts). */
   findMatches(pattern: RegExp): TextMatch[];
   getSelection(): { from: number; to: number };
+  /** Whether the source has the focus. */
+  hasFocus(): boolean;
+  /** The screen top of the line holding `from` and the bottom of the line
+   *  holding `to`, also for lines not drawn yet (estimated). */
+  lines(from: number, to: number): { top: number; bottom: number };
+  /** Makes these changes (sorted, positions in the text now) as one undo
+   *  step, as the writer's own edit. */
+  applyChanges(changes: readonly ChangeSpec[]): void;
   /** Whether every selected line with text is already that kind of list. */
   isList(kind: ListKind): boolean;
   /**
@@ -314,6 +323,22 @@ export default function SourceEditor(props: Props) {
         const { from, to } = view.state.selection.main;
         return { from, to };
       },
+      hasFocus: () => view.hasFocus,
+      lines: (from, to) => {
+        const size = view.state.doc.length;
+        const top = view.lineBlockAt(Math.min(from, size)).top;
+        const bottom = view.lineBlockAt(Math.min(to, size)).bottom;
+        return {
+          top: view.documentTop + top,
+          bottom: view.documentTop + bottom,
+        };
+      },
+      applyChanges: (changes) =>
+        view.dispatch({
+          changes: [...changes],
+          annotations: isolateHistory.of("full"),
+          userEvent: "input.proofread",
+        }),
       isList: (kind) => {
         const { from, to } = view.state.selection.main;
         return linesAreList(view.state.doc.toString(), from, to, kind);
