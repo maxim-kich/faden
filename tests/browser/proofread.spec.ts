@@ -29,17 +29,6 @@ const FORMATTING: Record<string, string> = {
   "plan*s": "plans",
 };
 
-/** Commas missing after emphasis: plain fixes whose stretch ends in the
- *  emphasis's closing marks, which the visual editor types in place only
- *  where nothing stops it reading the paragraph anew. */
-const COMMAS: Record<string, string> = {
-  "**this** now": "**this**, now",
-  "*that* then": "*that*, then",
-};
-
-/** A sentence with both of COMMAS' slips. */
-const COMMA_AFTER = "Please read **this** now and *that* then.";
-
 type Model = {
   /** The text of each request's sentences, in order. */
   asked: string[][];
@@ -111,8 +100,6 @@ async function fakeModel(page: Page): Promise<Model> {
         .replace(/is {2,}fine/, "is fine");
       for (const [wrong, right] of Object.entries(SLIPS))
         t = fixSlip(t, wrong, right);
-      for (const [wrong, right] of Object.entries(COMMAS))
-        t = t.replace(wrong, right);
       for (const [wrong, right] of Object.entries(FORMATTING))
         if (
           t.includes(wrong) &&
@@ -220,7 +207,8 @@ const kept = (page: Page) =>
 
 /** Selects the first place `text` is written (or the one after `skip`
  *  others), in the visual editor or the source view, as a writer's drag
- *  would. */
+ *  would. Text a suggestion's marks split into pieces is found across
+ *  them, leaving out the letters a suggestion would put in. */
 async function select(page: Page, text: string, skip = 0) {
   await page.evaluate(
     ([text, skip]) => {
@@ -233,6 +221,33 @@ async function select(page: Page, text: string, skip = 0) {
         const range = document.createRange();
         range.setStart(n, at);
         range.setEnd(n, at + text.length);
+        const selection = getSelection()!;
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return;
+      }
+      // Across text nodes, without the drawn insertions.
+      const nodes: { node: Text; at: number }[] = [];
+      let all = "";
+      const pieces = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = pieces.nextNode(); n; n = pieces.nextNode()) {
+        if (n.parentElement?.closest(".proofread-ins")) continue;
+        nodes.push({ node: n as Text, at: all.length });
+        all += (n as Text).data;
+      }
+      let from = all.indexOf(text);
+      while (from >= 0 && skip-- > 0) from = all.indexOf(text, from + 1);
+      if (from >= 0) {
+        const to = from + text.length;
+        const at = (offset: number, end: boolean) => {
+          const hit = nodes.findLast((x) =>
+            end ? x.at < offset : x.at <= offset,
+          )!;
+          return [hit.node, offset - hit.at] as const;
+        };
+        const range = document.createRange();
+        range.setStart(...at(from, false));
+        range.setEnd(...at(to, true));
         const selection = getSelection()!;
         selection.removeAllRanges();
         selection.addRange(range);
@@ -1476,7 +1491,9 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   const source = page.locator(".cm-content");
   await source.click();
   // As an imported file: `*` bullets, `_` for italic, a final line break.
-  await page.keyboard.type("* I recieve _teh_ letter.");
+  // The slips have words on both sides: a proofread never touches a word
+  // beside a formatting mark.
+  await page.keyboard.type("* I recieve _my teh old_ letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Backspace");
   await page.keyboard.press("Backspace");
@@ -1490,16 +1507,18 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   await expect(going(page, "teh")).toBeVisible();
   await going(page, "teh").hover();
   await popover(page).getByRole("button", { name: "Accept" }).click();
-  await expect(editor(page).locator("li em")).toHaveText("the");
+  await expect(editor(page).locator("li em")).toHaveText("my the old");
   await expect
     .poll(() => written(page))
-    .toBe("I recieve the letter.A wierd day.");
+    .toBe("I recieve my the old letter.A wierd day.");
   // The first edit writes the file in the editor's own Markdown form; the
   // other suggestions follow that and stay.
   await expect(card(page)).toContainText("1 of 2 suggestions");
   await expect.poll(() => drawn(page, ".tiptap")).toHaveLength(2);
   await card(page).getByRole("button", { name: "Accept all" }).click();
-  await expect(editor(page)).toHaveText("I receive the letter.A weird day.");
+  await expect(editor(page)).toHaveText(
+    "I receive my the old letter.A weird day.",
+  );
   await expect(item(page)).toContainText("3 accepted.");
 });
 
@@ -1510,9 +1529,13 @@ async function addComment(page: Page, words: string, note: string) {
   await field.fill(note);
   await field.press("ControlOrMeta+Enter");
   await expect(field).toHaveCount(0);
-  // Its card, still open after sending, is closed.
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".comment-margin > .comment-card")).toHaveCount(0);
+  // Its card, still open after sending, is closed. On a suggestion's word,
+  // the first Escape closes the suggestion's box.
+  const open = page.locator(".comment-margin > .comment-card");
+  await expect(async () => {
+    await page.keyboard.press("Escape");
+    await expect(open).toHaveCount(0, { timeout: 1000 });
+  }).toPass();
 }
 
 /** Opens a new comment on `words` by its shortcut; gives its field. */
@@ -1586,6 +1609,11 @@ test("a double click on Reject decides only the suggestion it was drawn for", as
   await expect(entry(page, "wierd")).toHaveCount(1);
 });
 
+/** A sentence with two slips, and the stretch a comment covers in it:
+ *  the end of one slip's word and the start of the other's. */
+const PARTLY = "Please read teh old wierd note.";
+const PART = "eh old wi";
+
 test.describe("with comments", () => {
   test.use({ flags: "comments" });
 
@@ -1594,11 +1622,11 @@ test.describe("with comments", () => {
   }) => {
     await fakeModel(page);
     await start(page);
-    await writeMarkdown(page, `${COMMA_AFTER} It is a good day.\n`);
-    // A fix that takes in an emphasis's closing marks, in a passage with a
-    // comment, isn't made in the visual editor: reading the paragraph anew
-    // would pull the comment out of the text.
-    await addComment(page, "good day", "Nice.");
+    await writeMarkdown(page, `${PARTLY} It is a good day.\n`);
+    // A comment over part of each slip's word: the fix can't be typed in
+    // place, and reading the paragraph anew would pull the comment out of
+    // the text, so the visual editor can't make it.
+    await addComment(page, PART, "Nice.");
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 2 suggestions");
     // Its Accept says it can't be used here; the row says where it can.
@@ -1610,7 +1638,7 @@ test.describe("with comments", () => {
     await page.getByRole("button", { name: "Edit Markdown source" }).click();
     await card(page).getByRole("button", { name: "Accept all" }).click();
     await expect(page.locator(".cm-content")).toContainText(
-      "Please read **this**, now and *that*, then.",
+      "Please read the old weird note.",
     );
     await expect(item(page)).toContainText("2 accepted.");
   });
@@ -1636,8 +1664,8 @@ test.describe("with comments", () => {
   }) => {
     await fakeModel(page);
     await start(page);
-    await writeMarkdown(page, `${COMMA_AFTER} It is a good day.\n`);
-    await addComment(page, "good day", "Nice.");
+    await writeMarkdown(page, `${PARTLY} It is a good day.\n`);
+    await addComment(page, PART, "Nice.");
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 2 suggestions");
     await expect(card(page)).toContainText(
@@ -1658,7 +1686,7 @@ test.describe("with comments", () => {
     await page.keyboard.press("Enter");
     await expect(card(page)).toContainText("1 of 2 suggestions");
     await expect(editor(page)).toHaveText(
-      "Please read this now and that then. It is a good day.",
+      "Please read teh old wierd note. It is a good day.",
     );
   });
 });
@@ -2508,16 +2536,16 @@ test.describe("with a comment open beside it", () => {
 test.describe("with suggestions the visual editor can't make", () => {
   test.use({ flags: "comments" });
 
-  // Two missing commas, each after emphasis: with a comment in the
-  // paragraph, the visual editor can make neither.
+  // Two slips, with a comment over part of each one's word (PART): the
+  // visual editor can make neither.
   const STUCK =
-    "Please read **this** now and *that* then, and a long stretch of plain words follows before a good day.";
+    "Please read teh old wierd note, and a long stretch of plain words follows before a good day.";
   const comment = (page: Page, words: string) =>
     addComment(page, words, "Noted.");
   /** Writes `markdown` and puts a comment on the stuck paragraph. */
   async function write(page: Page, markdown: string) {
     await writeMarkdown(page, markdown);
-    await comment(page, "good day");
+    await comment(page, PART);
   }
 
   test("Open in Markdown source keeps the suggestions of a file typed in the source view with a final line break", async ({
@@ -2539,9 +2567,9 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(page.getByText(ENDED)).toHaveCount(0);
     await expect
       .poll(() => drawn(page, ".cm-content"))
-      .toEqual(["this**,", "that*,"]);
+      .toEqual(["the", "weird"]);
     await card(page).getByRole("button", { name: "Accept all" }).click();
-    await expect(source).toContainText("Please read **this**, now");
+    await expect(source).toContainText("Please read the old weird note,");
     await expect(item(page)).toContainText("2 accepted.");
   });
 
@@ -2605,9 +2633,9 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page).locator("li.blk")).toHaveCount(0);
     await expect
       .poll(() => drawn(page, ".cm-content"))
-      .toEqual(["this**,", "that*,", "the", "weird"]);
+      .toEqual(["the", "weird", "the", "weird"]);
     await card(page).getByRole("button", { name: "Accept all" }).click();
-    await expect(source).toContainText("Please read **this**, now");
+    await expect(source).toContainText("Please read the old weird note,");
     await expect(source).toContainText("A weird day.");
   });
 
@@ -2623,9 +2651,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(item(page)).toContainText(
       "2 accepted. 2 suggestions couldn’t be placed exactly in your text, so they weren’t made.",
     );
-    await expect(editor(page)).toContainText(
-      "Please read this now and that then,",
-    );
+    await expect(editor(page)).toContainText("Please read teh old wierd note,");
     await expect(editor(page)).toContainText("The the day.");
     await expect(editor(page)).toContainText("A weird day.");
   });
@@ -2664,7 +2690,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page)).not.toContainText("can’t be made");
     // A comment comes onto the passage, and the writer goes on typing
     // elsewhere: once they pause, the card says what can't be made now.
-    await comment(page, "good day");
+    await comment(page, PART);
     await editor(page).locator("p", { hasText: "A last line." }).click();
     await page.keyboard.press("End");
     await page.keyboard.type(" More.");
@@ -2699,8 +2725,10 @@ test.describe("with suggestions the visual editor can't make", () => {
     await why.click();
     await expect(why).toHaveAttribute("aria-expanded", "true");
     const box = card(page).locator(".proofread-review-explain pre");
-    await expect(box).toContainText("this** → this**,");
-    await expect(box).toContainText("reading its paragraph anew");
+    await expect(box).toContainText("teh → the");
+    await expect(box).toContainText(
+      "Its words don't all have the same formatting, link or comment.",
+    );
     await expect(card(page)).toContainText("This stays on your device.");
     // Copying needs the clipboard, which only Chromium lets a test grant.
     if (browserName === "chromium") {
@@ -2725,7 +2753,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     );
     await expect(
       card(page).locator(".proofread-review-explain pre"),
-    ).toContainText("that* → that*,");
+    ).toContainText("wierd → weird");
     await expect(
       card(page).locator(".proofread-review-explain pre"),
     ).not.toBeFocused();
@@ -2788,7 +2816,8 @@ test.describe("with suggestions the visual editor can't make", () => {
     await start(page);
     await write(
       page,
-      "Please read **this** now, and a long stretch of plain words follows before a good day.\n\nThe teh day.\n",
+      // Only "teh" has a slip; the comment covers part of "wise" too.
+      "Please read teh old wise note, and a long stretch of plain words follows before a good day.\n\nThe teh day.\n",
     );
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 2 suggestions");
@@ -3248,16 +3277,15 @@ test.describe("kept across a reload (keepProofreads)", () => {
   });
 
   // Kept across a reload, with suggestions the visual editor can't make (a
-  // fix that takes in an emphasis's closing marks, in a passage that holds
-  // a comment).
+  // comment over part of each slip's word).
   test.describe("kept across a reload, with suggestions the visual editor can't make", () => {
     test.use({ flags: "comments,keepProofreads" });
 
     const STUCK =
-      "Please read **this** now and *that* then, and a long stretch of plain words follows before a good day.";
+      "Please read teh old wierd note, and a long stretch of plain words follows before a good day.";
     async function write(page: Page, markdown: string) {
       await writeMarkdown(page, markdown);
-      await addComment(page, "good day", "Noted.");
+      await addComment(page, PART, "Noted.");
     }
 
     test("Accept all that leaves out what it can't make keeps nothing of the review but its closing line", async ({
@@ -3307,7 +3335,7 @@ test.describe("kept across a reload (keepProofreads)", () => {
       await open.click();
       await card(page).getByRole("button", { name: "Accept all" }).click();
       await expect(page.locator(".cm-content")).toContainText(
-        "Please read **this**, now and *that*, then,",
+        "Please read the old weird note,",
       );
     });
   });
