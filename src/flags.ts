@@ -30,9 +30,11 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
-  /** Proofreading asks for the corrected sentences and compares them word
-   *  by word, instead of asking for a list of edits. */
-  proofreadSentences: false,
+  /** AI proofreads kept across a reload (src/platform/proofreadStore.ts).
+   *  Off: nothing about a proofread is stored or read back, and what an
+   *  earlier test build kept is left alone. The one flag that decides what
+   *  is stored: off, it stores nothing. */
+  keepProofreads: false,
 };
 
 export type Flag = keyof typeof defaults;

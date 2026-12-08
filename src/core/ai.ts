@@ -52,13 +52,30 @@ export type AiKeyCheck = {
   creditLeft: number | null;
 };
 
+/** A model the provider offers, for the list in Settings → AI. */
+export type AiModel = {
+  /** As the provider names it in a request. */
+  id: string;
+  /** As a writer reads it, when the provider says. */
+  name?: string;
+};
+
 export interface AiProvider {
   /** The provider's name as a writer reads it: who receives the text. */
   readonly name: string;
+  /** Its id in Settings → AI, when it has one: a kept proofread goes on
+   *  with the same provider after a reload. */
+  readonly id?: string;
+  /** Where its requests go, as one string (address and model): a kept
+   *  proofread goes on only while this is what it was. */
+  readonly target?: string;
   /** Asks the model. Fails with an AiError. */
   complete(request: AiRequest): Promise<AiReply>;
   /** Asks the provider whether the key is valid. Fails with an AiError. */
   checkKey(signal?: AbortSignal): Promise<AiKeyCheck>;
+  /** The models it offers that can answer in a given shape, as far as it
+   *  says. Sends no writing. Fails with an AiError. */
+  models?(signal?: AbortSignal): Promise<AiModel[]>;
 }
 
 export type AiErrorKind =
@@ -99,27 +116,34 @@ export class AiError extends Error {
   }
 }
 
-/** A failure's message for the writer, by its kind. */
-export function aiErrorText(kind: AiErrorKind, provider = "OpenRouter") {
+/** A failure's message for the writer, by its kind, naming the provider
+ *  that failed; without one, in words that fit any. */
+export function aiErrorText(kind: AiErrorKind, provider?: string) {
+  const who = provider ?? "the AI provider";
+  const Who = provider ?? "The AI provider";
   switch (kind) {
     case "no-key":
-      return `There is no ${provider} key in Settings → AI.`;
+      return provider
+        ? `There is no ${provider} key in Settings → AI.`
+        : "AI proofreading isn’t set up in Settings → AI.";
     case "key-refused":
-      return `${provider} didn’t accept the key in Settings → AI.`;
+      return `${Who} didn’t accept the key in Settings → AI.`;
     case "no-credit":
-      return `The ${provider} account is out of credit. Add credit at ${provider}.`;
+      return provider
+        ? `The ${provider} account is out of credit. Add credit at ${provider}.`
+        : "The AI provider’s account is out of credit.";
     case "rate-limit":
-      return `${provider} is getting too many requests. Try again in a minute.`;
+      return `${Who} is getting too many requests. Try again in a minute.`;
     case "offline":
-      return `Couldn’t reach ${provider}. Check your internet connection.`;
+      return `Couldn’t reach ${who}. Check your internet connection.`;
     case "model-not-found":
-      return `${provider} doesn’t know the model set in Settings → AI.`;
+      return `${Who} doesn’t know the model set in Settings → AI.`;
     case "aborted":
       return "Stopped.";
     case "cut-off":
-      return `The reply from ${provider} was cut off before it was complete.`;
+      return `The reply from ${who} was cut off before it was complete.`;
     case "other":
-      return `${provider} couldn’t answer.`;
+      return `${Who} couldn’t answer.`;
   }
 }
 
@@ -159,4 +183,99 @@ export function readAiSettings(value: unknown): AiSettings {
       typeof model === "string" && model.trim() ? model.trim() : fallback.model,
     edits: edits === "auto" || edits === "approve" ? edits : fallback.edits,
   };
+}
+
+/** Which service answers: OpenRouter, or another service that speaks the
+ *  OpenAI API ("OpenAI-compatible"), elsewhere or on this computer. */
+export type AiService = "openrouter" | "custom";
+
+/** The service in use, and the other service's address and model as the
+ *  writer typed them. OpenRouter's key and model are kept where they were
+ *  before there was a choice (AiSettings and its own key). */
+export type AiConnection = {
+  use: AiService;
+  address: string;
+  model: string;
+};
+
+export const defaultAiConnection = (): AiConnection => ({
+  use: "openrouter",
+  address: "",
+  model: "",
+});
+
+/** The connection as stored, with anything missing or unknown at its
+ *  default. */
+export function readAiConnection(value: unknown): AiConnection {
+  const fallback = defaultAiConnection();
+  if (!value || typeof value !== "object") return fallback;
+  const { use, address, model } = value as Record<string, unknown>;
+  return {
+    use: use === "custom" || use === "openrouter" ? use : fallback.use,
+    address: typeof address === "string" ? address.trim() : fallback.address,
+    model: typeof model === "string" ? model.trim() : fallback.model,
+  };
+}
+
+/** One provider in Settings → AI's list. OpenRouter is there at most once;
+ *  its key and model are kept where they were before there was a list (its
+ *  own key, and AiSettings). An OpenAI-compatible one has its own name (as
+ *  the writer calls it), address and model, and its own key. */
+export type AiProviderEntry =
+  | { id: "openrouter"; kind: "openrouter" }
+  | {
+      id: string;
+      kind: "openai";
+      name: string;
+      address: string;
+      model: string;
+    };
+
+const OPENROUTER_ENTRY: AiProviderEntry = {
+  id: "openrouter",
+  kind: "openrouter",
+};
+
+/** The list as stored, in order, each provider once; null when nothing
+ *  readable is stored. Ids are letters, digits, `_` and `-`. */
+export function readAiProviders(value: unknown): AiProviderEntry[] | null {
+  if (!Array.isArray(value)) return null;
+  const list: AiProviderEntry[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const { id, kind, name, address, model } = item as Record<string, unknown>;
+    if (typeof id !== "string" || !/^[\w-]{1,40}$/.test(id) || seen.has(id))
+      continue;
+    if (kind === "openrouter" && id === "openrouter")
+      list.push(OPENROUTER_ENTRY);
+    else if (kind === "openai" && id !== "openrouter")
+      list.push({
+        id,
+        kind,
+        name: typeof name === "string" ? name.slice(0, 80) : "",
+        address: typeof address === "string" ? address.trim() : "",
+        model: typeof model === "string" ? model.trim() : "",
+      });
+    else continue;
+    seen.add(id);
+  }
+  return list;
+}
+
+/** The list before one was stored: from the choice of one of two that came
+ *  first (AiConnection), or OpenRouter alone. The other service keeps the
+ *  id "custom", whose key is where it was. */
+export function aiProvidersBefore(connection: AiConnection): AiProviderEntry[] {
+  if (!connection.address) return [OPENROUTER_ENTRY];
+  const custom: AiProviderEntry = {
+    id: "custom",
+    kind: "openai",
+    name: "",
+    address: connection.address,
+    model: connection.model,
+  };
+  return connection.use === "custom"
+    ? [custom, OPENROUTER_ENTRY]
+    : [OPENROUTER_ENTRY, custom];
 }

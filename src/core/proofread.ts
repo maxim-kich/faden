@@ -6,7 +6,7 @@
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
 import { diffArrays } from "diff";
-import { AiError, type AiProvider, type AiSchema } from "./ai";
+import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import {
   applyChanges,
@@ -1104,6 +1104,10 @@ export type ProofreadResult = {
   answered: number;
 };
 
+/** What one piece came to: its edits, its parts that failed, and how many
+ *  of its requests were answered. */
+export type PieceAnswer = Omit<ProofreadResult, "pieces">;
+
 /** Tries after the first, for a failure worth trying again (busy,
  *  offline, too slow, the provider's own trouble). */
 export const RETRIES = 2;
@@ -1149,6 +1153,11 @@ const pause = (ms: number, signal?: AbortSignal) =>
  * two halves split between blocks; a block is never cut. A part that still
  * fails is listed in `failures`, and the rest stand. Aborting `signal`
  * stops every request and rejects with an AiError of kind "aborted".
+ *
+ * A proofread that goes on after a reload passes the pieces already done
+ * (`skip`, by their place in `proofreadPieces`) and the requests already
+ * made (`made`): only the others are asked, within the same most requests.
+ * The result then holds only what this run found.
  */
 export async function proofread(
   provider: AiProvider,
@@ -1159,12 +1168,31 @@ export async function proofread(
     onPiece,
     wait = pause,
     timeout,
+    skip,
+    made: madeBefore = 0,
+    most: allowed,
+    onAnswer,
+    beforeRequest,
     way = "list",
   }: {
     range?: TextRange;
     signal?: AbortSignal;
     /** After each piece (both its readings), done or failed. */
     onPiece?: (done: number, of: number) => void;
+    /** Pieces not to ask, by their place in the list. */
+    skip?: ReadonlySet<number>;
+    /** Requests made already, which count towards the most. */
+    made?: number;
+    /** The most requests, when fewer than maxRequests: what a proofread
+     *  that goes on after a reload was allowed when it started. */
+    most?: number;
+    /** What one piece came to, as soon as it is done or failed; for a
+     *  piece read twice, first after its first reading and again, with
+     *  what both came to, after its second. */
+    onAnswer?: (piece: number, answer: PieceAnswer) => void;
+    /** Before each request, with the requests made counting it; the
+     *  request waits for it. */
+    beforeRequest?: (made: number) => Promise<void> | void;
     /** Waits before a retry; tests pass one that doesn't. */
     wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
     /** Milliseconds one request may take; REQUEST_SECONDS by default. */
@@ -1181,8 +1209,8 @@ export async function proofread(
   let answered = 0;
   // Never more requests than maxRequests: a model that always runs out of
   // room can't make a long text cost hundreds of requests.
-  const most = maxRequests(pieces.length);
-  let made = 0;
+  const most = Math.min(maxRequests(pieces.length), allowed ?? Infinity);
+  let made = madeBefore;
   /** One request, counted against the most; null past it. */
   const request = async (
     md: string,
@@ -1193,6 +1221,9 @@ export async function proofread(
     if (signal?.aborted) throw new AiError("aborted");
     if (made >= most) return null;
     made++;
+    // Counted, and kept, before it is sent.
+    await beforeRequest?.(made);
+    if (signal?.aborted) throw new AiError("aborted");
     return readEditsIn(
       await proofreadPiece(provider, md, blocks, signal, guard, timeout, way),
       inside,
@@ -1211,8 +1242,7 @@ export async function proofread(
     return !signal?.aborted;
   };
   /** What one piece came to. `whole`: it was answered in one reply. */
-  type Answer = {
-    edits: ProofreadEdit[];
+  type Answer = PieceAnswer & {
     failed: boolean;
     whole: boolean;
     /** Tries again so far, for both readings of the piece. */
@@ -1226,17 +1256,24 @@ export async function proofread(
     for (;;) {
       const fail = (error: AiError) => {
         sink.failed = true;
-        failures.push({
+        const failure = {
           from: piece[0].from,
           to: piece[piece.length - 1].to,
           error,
-        });
+        };
+        failures.push(failure);
+        sink.failures.push(failure);
       };
       try {
         const found = await request(markdown, piece, protect, within);
-        if (!found) return fail(new AiError("other"));
+        // Past the most requests: said as this provider's.
+        if (!found)
+          return fail(
+            new AiError("other", aiErrorText("other", provider.name)),
+          );
         sink.edits.push(...found);
         answered++;
+        sink.answered++;
         return;
       } catch (e) {
         if (signal?.aborted) return;
@@ -1260,6 +1297,7 @@ export async function proofread(
       }
     }
   };
+  const left = pieces.map((_, i) => i).filter((i) => !skip?.has(i));
   /**
    * The second reading of a piece: the piece again, with the first
    * reading's edits made, for what is still wrong. One slip often hides
@@ -1290,6 +1328,7 @@ export async function proofread(
         const second = await request(md2, blocks2, guard, within2);
         if (!second) return first;
         answered++;
+        sink.answered++;
         return combineReadings(markdown, first, second).filter(
           (e) =>
             !isProtected(e, protect) &&
@@ -1304,31 +1343,35 @@ export async function proofread(
     }
   };
   let next = 0;
-  let done = 0;
+  let done = pieces.length - left.length;
   const worker = async () => {
-    while (next < pieces.length && !signal?.aborted) {
-      const piece = pieces[next++];
+    while (next < left.length && !signal?.aborted) {
+      const index = left[next++];
+      const piece = pieces[index];
       const sink: Answer = {
         edits: [],
+        failures: [],
+        answered: 0,
         failed: false,
         whole: true,
         retries: 0,
       };
       await ask(piece, true, sink);
       if (signal?.aborted) return;
-      // Read again only what was answered whole and without failure, and
-      // only the "list" way: the "sentences" way reads once.
-      edits.push(
-        ...(way === "list" && sink.whole && !sink.failed
-          ? await again(piece, sink)
-          : sink.edits),
-      );
+      // Read again only what was answered whole and without failure. The
+      // first reading is reported first: a reload between the two keeps
+      // its edits, and doesn't send the second.
+      const twice = sink.whole && !sink.failed;
+      if (twice) onAnswer?.(index, { ...sink, edits: [...sink.edits] });
+      const found = twice ? await again(piece, sink) : sink.edits;
+      edits.push(...found);
       if (signal?.aborted) return;
+      onAnswer?.(index, { ...sink, edits: found });
       onPiece?.(++done, pieces.length);
     }
   };
   await Promise.all(
-    Array.from({ length: Math.min(PIECES_AT_ONCE, pieces.length) }, worker),
+    Array.from({ length: Math.min(PIECES_AT_ONCE, left.length) }, worker),
   );
   if (signal?.aborted) throw new AiError("aborted");
   return {

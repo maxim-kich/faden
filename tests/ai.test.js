@@ -187,7 +187,8 @@ test("each failure has its own kind, in a writer's words", async () => {
   for (const [answer, kind] of cases) {
     const { ai } = provider(() => answer);
     const error = await failsWith(ai.complete({ messages: [] }), kind);
-    if (kind !== "other") assert.equal(error.message, AI.aiErrorText(kind));
+    if (kind !== "other")
+      assert.equal(error.message, AI.aiErrorText(kind, "OpenRouter"));
   }
   // No provider takes the request: OpenRouter's own words say why.
   const { ai } = provider(() => ({
@@ -328,6 +329,9 @@ test("no network is offline, and a stopped request is aborted", async () => {
       ),
   );
   const pending = late.ai.complete({ messages: [], signal: controller.signal });
+  // Once the request is out (the key is read first, which may take a
+  // moment).
+  while (!late.sent.length) await new Promise((r) => setTimeout(r, 0));
   controller.abort();
   await failsWith(pending, "aborted");
   assert.equal(late.sent[0].signal, controller.signal);
@@ -379,9 +383,15 @@ test("the key and settings are kept on this device, and a refused save says so",
   );
   const P = await loadTs("platform/ai.ts");
   assert.deepEqual(P.aiState(), {
-    key: null,
+    providers: [{ id: "openrouter", kind: "openrouter" }],
+    keys: { openrouter: null },
+    // Without WebCrypto's store (Node has no IndexedDB): plain text, and
+    // the screen says so. tests/ai-secrets.test.js encrypts.
+    lost: [],
+    plain: true,
+    plainKeys: [],
     settings: { model: "a/b", edits: "approve" },
-    unsaved: { key: null, settings: null },
+    unsaved: [],
   });
   assert.equal(P.aiState(), P.aiState(), "the same object until it changes");
 
@@ -389,7 +399,7 @@ test("the key and settings are kept on this device, and a refused save says so",
   storage.setItem("faden.ai.settings", JSON.stringify({ edits: "auto" }));
   assert.equal(P.aiState().settings.edits, "auto");
   storage.setItem("faden.ai.key", "sk-or-v1-from-another-tab");
-  assert.equal(P.aiState().key, "sk-or-v1-from-another-tab");
+  assert.equal(P.aiState().keys.openrouter, "sk-or-v1-from-another-tab");
   storage.removeItem("faden.ai.key");
   // A change here goes on top of what is saved now, not of an old read.
   P.saveAiSettings({ model: "a/b" });
@@ -401,7 +411,7 @@ test("the key and settings are kept on this device, and a refused save says so",
 
   P.saveAiKey(`  ${KEY} `);
   assert.equal(storage.getItem(P.AI_KEY_KEY), KEY);
-  assert.equal(P.aiState().key, KEY);
+  assert.equal(P.aiState().keys.openrouter, KEY);
   P.saveAiSettings({ edits: "auto" });
   assert.deepEqual(JSON.parse(storage.getItem(P.AI_SETTINGS_KEY)), {
     model: "a/b",
@@ -425,8 +435,8 @@ test("the key and settings are kept on this device, and a refused save says so",
   assert.equal(sent[0].cache, "no-store");
 
   storage.refuse = true;
-  assert.throws(
-    () => P.saveAiKey("sk-or-v1-other-key"),
+  await assert.rejects(
+    P.saveAiKey("sk-or-v1-other-key"),
     (e) =>
       e instanceof P.AiSaveError &&
       /storage is full/.test(e.message) &&
@@ -434,33 +444,46 @@ test("the key and settings are kept on this device, and a refused save says so",
   );
   // Until the page closes, the writer's last word counts, and says it isn't
   // saved.
-  assert.equal(P.aiState().key, "sk-or-v1-other-key");
-  assert.match(P.aiState().unsaved.key, /storage is full/);
-  assert.equal(P.aiState().unsaved.settings, null);
+  assert.equal(P.aiState().keys.openrouter, "sk-or-v1-other-key");
+  assert.equal(P.aiState().unsaved.length, 1);
+  assert.equal(P.aiState().unsaved[0].what, "key");
+  assert.equal(P.aiState().unsaved[0].id, "openrouter");
+  assert.match(P.aiState().unsaved[0].why, /storage is full/);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   assert.throws(() => P.saveAiSettings({ edits: "approve" }), P.AiSaveError);
-  assert.throws(() => P.saveAiKey(null), P.AiSaveError);
+  await assert.rejects(P.saveAiKey(null), P.AiSaveError);
   storage.refuse = false;
   // A refused key save stays refused when the settings are saved later.
-  assert.equal(P.aiState().key, null);
+  assert.equal(P.aiState().keys.openrouter, null);
   assert.equal(storage.items.get(P.AI_KEY_KEY), KEY);
   P.saveAiSettings({ edits: "auto" });
-  assert.equal(P.aiState().key, null, "still the writer's last word");
-  assert.ok(P.aiState().unsaved.key, "and still not saved");
-  assert.equal(P.aiState().unsaved.settings, null);
+  assert.equal(
+    P.aiState().keys.openrouter,
+    null,
+    "still the writer's last word",
+  );
+  assert.deepEqual(
+    P.aiState().unsaved.map((u) => u.what),
+    ["key"],
+    "and still not saved",
+  );
 
   P.saveAiKey(null);
   assert.equal(storage.getItem(P.AI_KEY_KEY), null);
-  assert.equal(P.aiState().key, null);
-  assert.deepEqual(P.aiState().unsaved, { key: null, settings: null });
+  assert.equal(P.aiState().keys.openrouter, null);
+  assert.deepEqual(P.aiState().unsaved, []);
   delete globalThis.localStorage;
 });
 
-test("the desktop app may connect to OpenRouter, and nowhere else beyond itself", () => {
-  const page = readFileSync(
-    new URL("../desktop/page.js", import.meta.url),
-    "utf8",
-  );
-  const connect = page.match(/connect-src ([^;"]+)/)[1];
-  assert.equal(connect, "'self' https://openrouter.ai");
+test("the app may connect to any https address and to a server on this computer, and nowhere over plain http elsewhere", () => {
+  // The writer's AI service: OpenRouter, or the address they typed.
+  for (const file of ["../desktop/page.js", "../public/_headers"]) {
+    const text = readFileSync(new URL(file, import.meta.url), "utf8");
+    const connect = text.match(/connect-src ([^;"]+)/)[1];
+    assert.equal(
+      connect,
+      "'self' https: http://localhost:* http://127.0.0.1:*",
+      file,
+    );
+  }
 });

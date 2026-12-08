@@ -6,11 +6,10 @@ import { useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/react";
 import type { SourceHandle } from "../SourceEditor";
 import type { WritingDoc } from "../types";
+import { flagOn } from "../flags";
 
 type Screen = typeof import("./proofreadScreen");
 
-/** Who receives the text. The only provider so far (src/platform/ai.ts). */
-export const PROVIDER = "OpenRouter";
 /** The engine's words (REFUSAL_TEXT.offline), for before it is loaded. */
 export const OFFLINE = "Proofreading needs an internet connection.";
 
@@ -58,6 +57,10 @@ const subscribe = (listener: () => void) => {
 export function setProofreadHost(next: ProofreadHost) {
   host = next;
   screen?.connect(next);
+  // With proofreads kept across a reload (a hidden flag), they come back
+  // at start. Their store is opened only once the writing is
+  // (proofreadScreen.tsx, restoreKept).
+  if (flagOn("keepProofreads")) prefetchProofreading();
 }
 
 /** Loading the rest failed (offline before it was kept for offline use,

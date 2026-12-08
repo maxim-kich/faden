@@ -694,7 +694,7 @@ test("no key, offline, or nothing to proofread: refused before any request", () 
     });
   assert.deepEqual(go({ hasKey: false, online: true }).refusal, {
     kind: "no-key",
-    reason: "There is no OpenRouter key in Settings → AI.",
+    reason: "AI proofreading isn’t set up in Settings → AI.",
   });
   assert.equal(go({ hasKey: true, online: false }).refusal.kind, "offline");
   assert.equal(
@@ -873,7 +873,7 @@ test("a failure is reported; a part failure keeps the other parts' suggestions",
   await tick();
   const failed = events.find((e) => e.type === "failed");
   assert.equal(failed.kind, "offline");
-  assert.match(failed.message, /Couldn’t reach OpenRouter/);
+  assert.match(failed.message, /Couldn’t reach the AI provider/);
   assert.deepEqual(proofreads.jobs("a"), []);
 
   start("b", md, null);

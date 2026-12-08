@@ -237,16 +237,18 @@ export default [
   [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
   // The AI provider and Settings → AI's storage on this device.
   [
-    /^src\/core\/(ai|openRouter)\.ts$|^src\/platform\/ai\.ts$/,
-    ["ai-settings", "settings"],
+    /^src\/core\/(ai|aiAddress|openAiCompatible|openRouter)\.ts$|^src\/platform\/ai(Secrets)?\.ts$/,
+    ["ai-settings", "settings", "proofread"],
   ],
   // Proofreading: the request, the rules for running proofreads and their
   // suggestions, how places follow edits, and the screen that shows them.
   // The app loads all of it on first use only.
   [
-    /^src\/core\/(proofread|proofreadJobs|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofread\.css)$/,
+    /^src\/core\/(proofread|proofreadJobs|proofreadKeep|proofreadWords|readingPlaces|textChanges)\.ts$|^src\/ui\/(proofreadScreen\.tsx|proofread\.css)$/,
     ["proofread"],
   ],
+  // Where proofreads are kept across a reload, loaded with proofreading.
+  [/^src\/platform\/proofreadStore\.ts$/, ["proofread"]],
   // The review of a proofread's suggestions: its card at the text's edge
   // is placed with the phone's formatting bar and beside comment cards.
   [

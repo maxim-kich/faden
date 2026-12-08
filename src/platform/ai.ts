@@ -1,97 +1,196 @@
-// Settings → AI on this device: the writer's OpenRouter key and their choices,
-// kept in localStorage. They are not part of the writing: the workspace, its
-// backups (Back up, the desktop app's automatic ones) and exports never hold
-// them, so a backup passed on never passes on the key. And the AI provider
-// that uses them, with the browser's own fetch.
-import { readAiSettings, type AiProvider, type AiSettings } from "../core/ai";
+// Settings → AI on this device: the writer's AI providers in the order they
+// chose, their keys, models and addresses, and the writer's choices, kept in
+// localStorage. They are not part of the writing: the workspace, its backups
+// (Back up, the desktop app's automatic ones) and exports never hold them,
+// so a backup passed on never passes on a key. And the AI provider that
+// uses them, with the browser's own fetch.
+//
+// What is stored, each under its own name, so a tab still running older
+// code keeps working beside a newer one:
+// - faden.ai.key: the OpenRouter key, as before.
+// - faden.ai.settings: {model, edits}: OpenRouter's model and Approve or
+//   Auto, as before. Older code saves it with only these two fields.
+// - faden.ai.providers: the list, in order: [{id: "openrouter", kind:
+//   "openrouter"} | {id, kind: "openai", name, address, model}]. Until the
+//   writer changes the list it isn't stored, and is read from what came
+//   before it (see aiProvidersBefore).
+// - faden.ai.secret.<id>: each provider's key, encrypted (aiSecrets.ts).
+// - faden.ai.key, faden.ai.customKey, faden.ai.key.<id>: a key in plain text,
+//   as earlier versions kept it, or as kept here in a browser that can't
+//   encrypt (then the screen says so). Read; where it can be, encrypted into
+//   faden.ai.secret.<id> and removed, the first time this code reads it.
+// - faden.ai.provider: the choice of one of two that came first: read, never
+//   written again.
+import {
+  aiProvidersBefore,
+  readAiConnection,
+  readAiProviders,
+  readAiSettings,
+  type AiModel,
+  type AiProvider,
+  type AiProviderEntry,
+  type AiSettings,
+} from "../core/ai";
+import { aiAddress } from "../core/aiAddress";
+import { openAiCompatible, type AiAsked } from "../core/openAiCompatible";
 import { openRouter, type AiHttp } from "../core/openRouter";
+import { AiError } from "../core/ai";
+import { canEncrypt, isOldSeal, isSealed, seal, unseal } from "./aiSecrets";
 
 // New names: see tests/kept-names.test.js.
 export const AI_KEY_KEY = "faden.ai.key";
 export const AI_SETTINGS_KEY = "faden.ai.settings";
+export const AI_PROVIDERS_KEY = "faden.ai.providers";
+export const AI_KEY_PREFIX = "faden.ai.key.";
+export const AI_CONNECTION_KEY = "faden.ai.provider";
+export const AI_CUSTOM_KEY_KEY = "faden.ai.customKey";
+export const AI_SECRET_PREFIX = "faden.ai.secret.";
+
+/** Where a provider's encrypted key is kept. */
+export const secretName = (id: string) => `${AI_SECRET_PREFIX}${id}`;
+
+/** Where a provider's key is kept in plain text, by earlier versions or in
+ *  a browser that can't encrypt. */
+export const keyName = (id: string) =>
+  id === "openrouter"
+    ? AI_KEY_KEY
+    : id === "custom"
+      ? AI_CUSTOM_KEY_KEY
+      : `${AI_KEY_PREFIX}${id}`;
 
 /** A save this device's storage refused. Its message never holds the key. */
 export class AiSaveError extends Error {
-  constructor(cause: unknown) {
+  constructor(cause: unknown, why?: string) {
     super(
-      `This browser didn’t let Faden save it${
-        cause instanceof Error && cause.name === "QuotaExceededError"
-          ? ", because its storage is full"
-          : ""
-      }. It is kept until Faden closes.`,
+      why ??
+        `This browser didn’t let Faden save it${
+          cause instanceof Error && cause.name === "QuotaExceededError"
+            ? ", because its storage is full"
+            : ""
+        }. It is kept until Faden closes.`,
     );
     this.name = "AiSaveError";
   }
 }
 
 export type AiState = {
-  /** The key, or null when there is none. */
-  key: string | null;
+  /** The providers, in the writer's order. */
+  providers: AiProviderEntry[];
+  /** Each provider's key as stored, by its id: encrypted, or in plain text
+   *  (from earlier versions, or a browser that can't encrypt); null when it
+   *  has none. aiKey reads it. */
+  keys: Record<string, string | null>;
+  /** Providers whose stored key can't be read any more: the key that
+   *  encrypted it is gone (site data partly cleared). Enter it again. */
+  lost: string[];
+  /** This browser can't encrypt keys: they are kept in plain text. */
+  plain: boolean;
+  /** Providers whose key is in fact kept in plain text (the screen says
+   *  so): from a browser that can't encrypt, or from before and not yet
+   *  encrypted. */
+  plainKeys: string[];
+  /** OpenRouter's model, and Approve or Auto for every provider. */
   settings: AiSettings;
-  /** Why the key, or the settings, this tab holds aren't saved: a save
-   *  storage refused. Null for each when what it holds is what is saved. */
-  unsaved: { key: string | null; settings: string | null };
+  /** Why what this tab holds isn't saved: a save storage refused, by what
+   *  it was ("key" of a provider, "settings" or "providers"). Empty when
+   *  what it holds is what is saved. */
+  unsaved: {
+    what: "key" | "settings" | "providers";
+    id?: string;
+    why: string;
+  }[];
 };
 
 // What storage holds is read afresh each time, so a change another tab made
 // counts here too, with or without Settings open. A save storage refused is
-// kept here instead, until the page closes or another tab saves its own.
-let refused: {
-  key?: { value: string | null; why: string };
-  settings?: { value: AiSettings; why: string };
-} = {};
-let last: {
-  rawKey: string | null;
-  rawSettings: string | null;
-  refused: typeof refused;
-  state: AiState;
-} | null = null;
+// kept here instead, by storage name, until the page closes or another tab
+// saves its own.
+let refused: Record<string, { value: string | null; why: string }> = {};
+let last: { raw: string; state: AiState } | null = null;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((notify) => notify());
 
-function stored() {
+function read(name: string): string | null {
+  if (name in refused) return refused[name].value;
   try {
-    return {
-      rawKey: localStorage.getItem(AI_KEY_KEY),
-      rawSettings: localStorage.getItem(AI_SETTINGS_KEY),
-    };
+    return localStorage.getItem(name);
   } catch {
     // Unreadable storage: the defaults, and what was typed since.
-    return { rawKey: null, rawSettings: null };
+    return null;
   }
 }
-function settingsOf(raw: string | null) {
+function json(raw: string | null) {
   try {
-    return readAiSettings(JSON.parse(raw ?? "null"));
+    return JSON.parse(raw ?? "null") as unknown;
   } catch {
-    return readAiSettings(null);
+    return null;
   }
 }
 
-/** The key and settings now. The same object until either changes. */
+/** The providers, keys and settings now. The same object until one
+ *  changes. */
 export function aiState(): AiState {
   listen();
-  const { rawKey, rawSettings } = stored();
+  const rawProviders = read(AI_PROVIDERS_KEY);
+  const rawBefore = rawProviders === null ? read(AI_CONNECTION_KEY) : null;
+  const rawSettings = read(AI_SETTINGS_KEY);
+  const providers =
+    readAiProviders(json(rawProviders)) ??
+    aiProvidersBefore(readAiConnection(json(rawBefore)));
+  const keys: Record<string, string | null> = {};
+  for (const p of providers)
+    keys[p.id] = read(secretName(p.id)) || read(keyName(p.id)) || null;
+  // Keys in plain text (and ones encrypted the old way) are encrypted as
+  // soon as this code reads them (never at start: this code loads with
+  // Settings or a proofread); plain ones no provider in the list has are
+  // removed.
   if (
-    last &&
-    last.rawKey === rawKey &&
-    last.rawSettings === rawSettings &&
-    last.refused === refused
+    plainNames().some((name) => !unsealable.has(read(name) ?? "")) ||
+    Object.values(keys).some((k) => k && isOldSeal(k))
   )
-    return last.state;
-  const state: AiState = {
-    key: refused.key ? refused.key.value : rawKey || null,
-    settings: refused.settings?.value ?? settingsOf(rawSettings),
-    unsaved: {
-      key: refused.key?.why ?? null,
-      settings: refused.settings?.why ?? null,
-    },
+    void sealPlain();
+  const raw = JSON.stringify([
+    rawProviders,
+    rawBefore,
+    rawSettings,
+    keys,
+    refused,
+    [...lost],
+  ]);
+  if (last?.raw === raw) return last.state;
+  const what = (name: string): AiState["unsaved"][number] => {
+    const why = refused[name].why;
+    if (name === AI_SETTINGS_KEY) return { what: "settings", why };
+    if (name === AI_PROVIDERS_KEY) return { what: "providers", why };
+    const id =
+      providers.find((p) => keyName(p.id) === name || secretName(p.id) === name)
+        ?.id ?? name.slice(name.lastIndexOf(".") + 1);
+    return { what: "key", id, why };
   };
-  last = { rawKey, rawSettings, refused, state };
+  const state: AiState = {
+    providers,
+    keys,
+    lost: providers
+      .filter((p) => keys[p.id] && lost.has(keys[p.id]!))
+      .map((p) => p.id),
+    plain: !canEncrypt(),
+    plainKeys: providers
+      .filter((p) => keys[p.id] && !isSealed(keys[p.id]!))
+      .map((p) => p.id),
+    settings: readAiSettings(json(rawSettings)),
+    // One for each thing, though a key may be refused under two names.
+    unsaved: Object.keys(refused)
+      .map(what)
+      .filter(
+        (u, i, all) =>
+          all.findIndex((v) => v.what === u.what && v.id === u.id) === i,
+      ),
+  };
+  last = { raw, state };
   return state;
 }
 
-/** Calls `notify` when the key or settings change, here or in another tab. */
+/** Calls `notify` when anything here changes, in this tab or another. */
 export function subscribeAi(notify: () => void) {
   listen();
   listeners.add(notify);
@@ -105,62 +204,372 @@ function listen() {
   listening = true;
   addEventListener("storage", (event: StorageEvent) => {
     if (event.key === null) refused = {};
-    else if (event.key === AI_KEY_KEY) {
-      const { key: _, ...rest } = refused;
-      refused = rest;
-    } else if (event.key === AI_SETTINGS_KEY) {
-      const { settings: _, ...rest } = refused;
-      refused = rest;
+    else if (event.key.startsWith("faden.ai.")) {
+      // A key another tab saved, under either name (encrypted or not),
+      // is that provider's key now: a refused save of it here no longer
+      // counts.
+      const id = event.key.startsWith(AI_SECRET_PREFIX)
+        ? event.key.slice(AI_SECRET_PREFIX.length)
+        : event.key === AI_KEY_KEY
+          ? "openrouter"
+          : event.key === AI_CUSTOM_KEY_KEY
+            ? "custom"
+            : event.key.startsWith(AI_KEY_PREFIX)
+              ? event.key.slice(AI_KEY_PREFIX.length)
+              : null;
+      const names = id ? [keyName(id), secretName(id)] : [event.key];
+      refused = Object.fromEntries(
+        Object.entries(refused).filter(([name]) => !names.includes(name)),
+      );
     } else return;
     changed();
   });
 }
 
-/** Saves the key, or removes it with null or "". Throws AiSaveError when
- *  storage refuses; the key still counts until the page closes. */
-export function saveAiKey(key: string | null) {
-  const value = key?.trim() || null;
+function save(name: string, text: string | null) {
   try {
-    if (value) localStorage.setItem(AI_KEY_KEY, value);
-    else localStorage.removeItem(AI_KEY_KEY);
-    const { key: _, ...rest } = refused;
+    if (text === null) localStorage.removeItem(name);
+    else localStorage.setItem(name, text);
+    const { [name]: _, ...rest } = refused;
     refused = rest;
   } catch (e) {
     const error = new AiSaveError(e);
-    refused = { ...refused, key: { value, why: error.message } };
+    refused = { ...refused, [name]: { value: text, why: error.message } };
     throw error;
   } finally {
     changed();
   }
 }
 
-/** Saves a change to the settings, on top of what is saved now. Throws
- *  AiSaveError when storage refuses; the change still counts until the
- *  page closes. */
-export function saveAiSettings(change: Partial<AiSettings>) {
-  const settings = readAiSettings({ ...aiState().settings, ...change });
+/** Saves a provider's key, encrypted, or removes it with null or "".
+ *  Rejects with AiSaveError when storage refuses; the key still counts
+ *  until the page closes. Where keys can't be encrypted, it is kept in
+ *  plain text, as the screen says. */
+export async function saveAiKey(key: string | null, id = "openrouter") {
+  const value = key?.trim() || null;
+  if (!value) {
+    // Both copies: a refusal of either is kept (as no key) and reported.
+    let refusal: unknown = null;
+    for (const name of [keyName(id), secretName(id)])
+      try {
+        save(name, null);
+      } catch (e) {
+        refusal = e;
+      }
+    if (refusal) throw refusal;
+    return;
+  }
+  // A browser that can't encrypt (WebCrypto or IndexedDB missing, turned
+  // off or refusing) keeps the key in plain text, and the screen says so
+  // for each key kept that way.
+  let sealed: string | null = null;
+  if (canEncrypt())
+    try {
+      sealed = await seal(value, id);
+    } catch {
+      // As below: plain text, said on the screen.
+    }
+  if (sealed === null) {
+    save(keyName(id), value);
+    remove(secretName(id));
+    return;
+  }
+  save(secretName(id), sealed);
+  // The plain copy, from before, goes once the encrypted one is saved.
+  remove(keyName(id));
+}
+
+/** Removes an entry, without a fuss if storage refuses: it is only a copy. */
+function remove(name: string) {
   try {
-    localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(settings));
-    const { settings: _, ...rest } = refused;
-    refused = rest;
-  } catch (e) {
-    const error = new AiSaveError(e);
-    refused = { ...refused, settings: { value: settings, why: error.message } };
-    throw error;
-  } finally {
+    localStorage.removeItem(name);
+  } catch {
+    // Kept: it is read after the encrypted one, which wins.
+  }
+}
+
+// Stored values found unreadable while the page is open.
+const lost = new Set<string>();
+
+/** A provider's key, decrypted; null when it has none. Fails with an
+ *  AiError ("no-key") when one is saved but can't be read any more (then
+ *  the screen says to enter it again): nothing is sent without it. */
+export async function aiKey(id: string): Promise<string | null> {
+  const stored = aiState().keys[id];
+  if (!stored) return null;
+  const key = await unseal(stored, id);
+  if (key !== null) return key;
+  if (!lost.has(stored)) {
+    lost.add(stored);
     changed();
   }
+  const entry = aiState().providers.find((p) => p.id === id);
+  throw new AiError(
+    "no-key",
+    `The saved key for ${
+      entry ? aiDescribe(entry).name : "this provider"
+    } can’t be read any more. Enter it again in Settings → AI.`,
+  );
+}
+
+/** Checks that every stored key can still be read, so the screen can say
+ *  which can't. Opens the encryption's store: only for Settings → AI. */
+export async function aiCheckKeys() {
+  await Promise.all(
+    aiState().providers.map((p) => aiKey(p.id).catch(() => null)),
+  );
+}
+
+/** Every name a key may be kept under in plain text: by earlier versions,
+ *  by a tab still running them, or in a browser that can't encrypt. */
+function plainNames() {
+  const names: string[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (
+        name &&
+        (name === AI_KEY_KEY ||
+          name === AI_CUSTOM_KEY_KEY ||
+          name.startsWith(AI_KEY_PREFIX))
+      )
+        names.push(name);
+    }
+  } catch {
+    // Unreadable storage: nothing to do.
+  }
+  return names;
+}
+
+// Encrypts the keys kept in plain text (and ones encrypted the old way):
+// whenever this code finds one (also one an older tab wrote later), one
+// round at a time. A plain key no provider in the list has is removed. One
+// that couldn't be encrypted isn't tried again while the page is open, and
+// is used as it is.
+let sealing: Promise<void> | null = null;
+const unsealable = new Set<string>();
+function sealPlain() {
+  if (sealing || !canEncrypt()) return sealing;
+  sealing = (async () => {
+    // After this function returns, so `sealing` is set and the read below
+    // doesn't start it again.
+    await Promise.resolve();
+    const { providers } = aiState();
+    for (const name of plainNames()) {
+      const plain = read(name);
+      if (!plain || unsealable.has(plain)) continue;
+      const owner = providers.find((p) => keyName(p.id) === name);
+      if (!owner) {
+        remove(name);
+        continue;
+      }
+      try {
+        const sealed = await seal(plain, owner.id);
+        // Unless it changed meanwhile.
+        if (read(name) !== plain) continue;
+        save(secretName(owner.id), sealed);
+        remove(name);
+      } catch {
+        unsealable.add(plain);
+      }
+    }
+    // Encrypted the old way (preview builds): stored again with its id.
+    for (const p of providers) {
+      const stored = read(secretName(p.id));
+      if (!stored || !isOldSeal(stored) || unsealable.has(stored)) continue;
+      try {
+        const key = await unseal(stored, p.id);
+        if (key === null) {
+          unsealable.add(stored);
+          continue;
+        }
+        const sealed = await seal(key, p.id);
+        if (read(secretName(p.id)) === stored) save(secretName(p.id), sealed);
+      } catch {
+        unsealable.add(stored);
+      }
+    }
+  })().finally(() => {
+    sealing = null;
+  });
+  return sealing;
+}
+
+/** Saves a change to OpenRouter's model or to Approve and Auto, on top of
+ *  what is saved now. Throws AiSaveError when storage refuses; the change
+ *  still counts until the page closes. */
+export function saveAiSettings(change: Partial<AiSettings>) {
+  const settings = readAiSettings({ ...aiState().settings, ...change });
+  save(AI_SETTINGS_KEY, JSON.stringify(settings));
+}
+
+/** Saves the list of providers. Throws AiSaveError as saveAiSettings does. */
+export function saveAiProviders(providers: AiProviderEntry[]) {
+  save(AI_PROVIDERS_KEY, JSON.stringify(readAiProviders(providers) ?? []));
+}
+
+/** Adds a provider at the end and returns its id. OpenRouter only once. */
+export function addAiProvider(kind: AiProviderEntry["kind"]): string {
+  const { providers } = aiState();
+  if (kind === "openrouter") {
+    if (!providers.some((p) => p.id === "openrouter"))
+      saveAiProviders([...providers, { id: "openrouter", kind }]);
+    return "openrouter";
+  }
+  let id: string;
+  do id = Math.random().toString(36).slice(2, 10);
+  while (providers.some((p) => p.id === id));
+  saveAiProviders([
+    ...providers,
+    { id, kind, name: "", address: "", model: "" },
+  ]);
+  return id;
+}
+
+/** Saves a change to an OpenAI-compatible provider's name, address or
+ *  model. */
+export function updateAiProvider(
+  id: string,
+  change: Partial<{ name: string; address: string; model: string }>,
+) {
+  saveAiProviders(
+    aiState().providers.map((p) =>
+      p.id === id && p.kind === "openai" ? { ...p, ...change } : p,
+    ),
+  );
+}
+
+/** Moves a provider to `to` in the list (0 is first). */
+export function moveAiProvider(id: string, to: number) {
+  const list = [...aiState().providers];
+  const from = list.findIndex((p) => p.id === id);
+  if (from < 0) return;
+  const [moved] = list.splice(from, 1);
+  list.splice(Math.max(0, Math.min(to, list.length)), 0, moved);
+  saveAiProviders(list);
+}
+
+/** Removes a provider, and its key from this device. */
+export function removeAiProvider(id: string) {
+  saveAiProviders(aiState().providers.filter((p) => p.id !== id));
+  void saveAiKey(null, id).catch(() => {});
+}
+
+/** A provider as a writer reads it: its name, the model asked, whether it
+ *  is set up enough to send a request, and whether it is a server on this
+ *  computer. */
+export function aiDescribe(entry: AiProviderEntry, state = aiState()) {
+  if (entry.kind === "openrouter")
+    return {
+      id: entry.id,
+      name: "OpenRouter",
+      model: state.settings.model,
+      local: false,
+      ready: !!state.keys[entry.id] && !state.lost.includes(entry.id),
+    };
+  const where = aiAddress(entry.address);
+  return {
+    id: entry.id,
+    name: entry.name.trim() || (where.ok ? where.host : "OpenAI-compatible"),
+    model: entry.model,
+    local: where.ok && where.local,
+    // A saved key that can't be read any more: not set up, so nothing is
+    // sent without it.
+    ready: where.ok && !!entry.model && !state.lost.includes(entry.id),
+  };
+}
+
+/** The provider that proofreads: the first one set up, in the writer's
+ *  order. Not set up: the first in the list, or none. */
+export function aiInUse(state = aiState()) {
+  const all = state.providers.map((p) => aiDescribe(p, state));
+  return (
+    all.find((p) => p.ready) ??
+    all[0] ?? {
+      id: "",
+      name: "the AI provider in Settings → AI",
+      model: "",
+      local: false,
+      ready: false,
+    }
+  );
+}
+
+/** The next provider set up after `id` in the list (or before it), to
+ *  offer when `id` failed; null when there is none. */
+export function aiNextAfter(id: string, state = aiState()) {
+  const all = state.providers.map((p) => aiDescribe(p, state));
+  const at = all.findIndex((p) => p.id === id);
+  return (
+    [...all.slice(at + 1), ...all.slice(0, Math.max(at, 0))].find(
+      (p) => p.ready && p.id !== id,
+    ) ?? null
+  );
 }
 
 const http: AiHttp = (url, init) => fetch(url, { ...init, cache: "no-store" });
 
-/** The provider set up in Settings → AI. It reads the key and model from
- *  what is saved at each request, so a change in any tab counts at once.
- *  Nothing is sent until something asks it. */
-export function aiProvider(): AiProvider {
-  return openRouter({
-    http,
-    key: () => aiState().key,
-    model: () => aiState().settings.model,
-  });
+// What worked for each model of an OpenAI-compatible provider, by address,
+// while the page is open.
+const asked = new Map<string, Map<string, AiAsked>>();
+
+/** The provider `id` (the one in use when not given), with its address,
+ *  key and model as they are now, together: a proofread asks the same
+ *  provider with the same key from its first request to its last, and a
+ *  change meanwhile counts from the next proofread on, so a key never goes
+ *  to an address it wasn't set up with. Nothing is sent until something
+ *  asks it. */
+export function aiProvider(id = aiInUse().id): AiProvider {
+  const state = aiState();
+  const entry = state.providers.find((p) => p.id === id);
+  // Decrypted once, now: the same key for every request of this provider.
+  // A key that can't be read fails each request before anything is sent.
+  const key = entry ? aiKey(id) : Promise.resolve(null);
+  key.catch(() => {});
+  if (!entry || entry.kind === "openrouter") {
+    const model = state.settings.model;
+    return {
+      ...openRouter({ http, key: () => key, model: () => model }),
+      ...(entry ? { id, target: `openrouter\n${model}` } : {}),
+    };
+  }
+  const where = aiAddress(entry.address);
+  const memory = asked.get(where.ok ? where.base : "") ?? new Map();
+  if (where.ok) asked.set(where.base, memory);
+  return {
+    ...openAiCompatible({
+      http,
+      address: entry.address,
+      name: entry.name,
+      key: () => key,
+      model: () => entry.model,
+      origin: typeof location === "object" ? location.origin : undefined,
+      memory,
+    }),
+    id,
+    target: `${entry.address}\n${entry.model}`,
+  };
+}
+
+// Each list of models once while the page is open, by provider, address
+// and key: OpenRouter's is large. A failed one is asked again next time.
+const lists = new Map<string, Promise<AiModel[]>>();
+
+/** The models provider `id` offers, for the list in Settings → AI. Sends no
+ *  writing. Fails with an AiError. */
+export function aiModels(id: string, fresh = false) {
+  const state = aiState();
+  const entry = state.providers.find((p) => p.id === id);
+  const which =
+    !entry || entry.kind === "openrouter"
+      ? "openrouter"
+      : `${entry.address}\n${state.keys[id] ?? ""}`;
+  if (fresh) lists.delete(which);
+  let list = lists.get(which);
+  if (!list) {
+    list = aiProvider(id).models!();
+    lists.set(which, list);
+    list.catch(() => lists.get(which) === list && lists.delete(which));
+  }
+  return list;
 }

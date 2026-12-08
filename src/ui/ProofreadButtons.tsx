@@ -43,9 +43,13 @@ export function ProofreadTool({
   const screen = useProofreading();
   const online = useOnline();
   const shortcut = useShortcutLabel("proofread");
-  const reason = !online
-    ? OFFLINE
-    : (screen?.refusal(docId, markdown, null, online) ?? null);
+  // Once loaded, the screen knows when no connection is needed: for a
+  // model on this computer.
+  const reason = screen
+    ? screen.refusal(docId, markdown, null, online)
+    : online
+      ? null
+      : OFFLINE;
   // A failed load leaves the button working: a click tries again.
   const title =
     reason ??

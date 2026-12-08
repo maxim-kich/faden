@@ -10,6 +10,8 @@ import {
 } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import os from "node:os";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { openImportMenu, savedWorkspace } from "../browser/helpers";
 /** The apps tests have started and that still run. */
@@ -2114,7 +2116,7 @@ test("the page keeps its address, so what it stores is found again after a resta
     await rm(directory, { recursive: true, force: true });
   }
 });
-test("the page may ask OpenRouter, the writer's AI provider, and no other site", async () => {
+test("the page may ask the writer's AI service over https or on this computer, and nothing over plain http elsewhere", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-connect-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;
   try {
@@ -2144,19 +2146,105 @@ test("the page may ask OpenRouter, the writer's AI provider, and no other site",
           document.addEventListener("securitypolicyviolation", (event) =>
             resolve(event.blockedURI),
           );
-          fetch("https://example.com/", { cache: "no-store" }).catch(() => {});
+          fetch("http://example.com/", { cache: "no-store" }).catch(() => {});
         }),
     );
-    expect(await refused).toMatch(/^https:\/\/example\.com/);
+    expect(await refused).toMatch(/^http:\/\/example\.com/);
     // Allowed: the request reaches the main process, which stops it.
+    // OpenRouter, or another service at the address the writer typed.
     await page.evaluate(() =>
       fetch("https://openrouter.ai/api/v1/models", { cache: "no-store" }).catch(
         () => {},
       ),
     );
     await expect.poll(left).toEqual(["https://openrouter.ai/api/v1/models"]);
+    await page.evaluate(() =>
+      fetch("https://api.example.com/v1/models", { cache: "no-store" }).catch(
+        () => {},
+      ),
+    );
+    await expect
+      .poll(left)
+      .toEqual([
+        "https://openrouter.ai/api/v1/models",
+        "https://api.example.com/v1/models",
+      ]);
   } finally {
     await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+test("the page reaches a model server on this computer, as Settings → AI's other service does", async () => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-loopback-"));
+  // A server here, as a program that runs a model offers one, allowing
+  // the app's page to read its answers.
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    asked.push(`${request.method} ${request.url}`);
+    const allow = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    };
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, allow).end();
+      return;
+    }
+    response
+      .writeHead(200, { ...allow, "Content-Type": "application/json" })
+      .end(JSON.stringify({ object: "list", data: [{ id: "here-small" }] }));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  const { port } = server.address() as AddressInfo;
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory);
+    const page = await app.firstWindow();
+    await expect(page.locator(".tiptap")).toBeVisible();
+    // Settings → AI keeps keys encrypted with WebCrypto and IndexedDB:
+    // both are there for this page's address.
+    expect(
+      await page.evaluate(
+        () =>
+          isSecureContext &&
+          typeof crypto.subtle?.encrypt === "function" &&
+          typeof indexedDB === "object",
+      ),
+    ).toBe(true);
+    for (const host of ["127.0.0.1", "localhost"]) {
+      // As a proofread asks: a POST with JSON and a key, which the browser
+      // first asks the server about (a preflight).
+      const answer = await page.evaluate(
+        (url) =>
+          fetch(url, {
+            method: "POST",
+            cache: "no-store",
+            redirect: "error",
+            headers: {
+              Authorization: "Bearer local-key",
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ model: "here-small", messages: [] }),
+          }).then(
+            (r) => r.json(),
+            (e) => `failed: ${e}`,
+          ),
+        `http://${host}:${port}/v1/chat/completions`,
+      );
+      expect(answer, host).toEqual({
+        object: "list",
+        data: [{ id: "here-small" }],
+      });
+    }
+    expect(asked).toEqual([
+      "OPTIONS /v1/chat/completions",
+      "POST /v1/chat/completions",
+      "OPTIONS /v1/chat/completions",
+      "POST /v1/chat/completions",
+    ]);
+  } finally {
+    await closeApp(app);
+    await new Promise((done) => server.close(done));
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -2332,7 +2420,7 @@ test("a new install starts with its own welcome document in light, and later sta
       "Your writing is saved on this computer, in Faden’s own data folder.",
     );
     await expect(writing()).toContainText(
-      "Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI service you set up in Settings → AI.",
+      "Nothing you write is sent to a server unless you start an AI proofread. That sends the text you proofread to the AI provider you set up in Settings → AI.",
     );
     await expect(writing()).not.toContainText("browser");
     expect(await startDark(page)).toBe(false);

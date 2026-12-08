@@ -42,6 +42,7 @@ export default function ProofreadSelection({
   hidden: boolean;
 }) {
   const screen = useProofreading();
+  // A model on this computer needs no internet connection.
   const online = useOnline();
   const probe = useRef<HTMLSpanElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -119,13 +120,15 @@ export default function ProofreadSelection({
     };
   }, [view, selection]);
   const shown = at && !hidden;
+  // Once loaded, the screen knows when no connection is needed: for a
+  // model on this computer.
   const reason = !shown
     ? null
-    : !online
-      ? OFFLINE
-      : screen
-        ? screen.selectionRefusal(docId, markdown, view, online)
-        : null;
+    : screen
+      ? screen.selectionRefusal(docId, markdown, view, online)
+      : online
+        ? null
+        : OFFLINE;
   const beside = besideComment && view?.kind === "visual";
   const shortcut = useShortcutLabel("proofread");
   const title = reason ?? withShortcut("Proofread", shortcut);

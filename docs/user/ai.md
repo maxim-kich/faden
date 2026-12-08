@@ -5,24 +5,104 @@ missing article, say), and slips in punctuation and
 formatting. It doesn't rewrite your text. Settings → AI is where you set it
 up.
 
-You bring your own key. Faden uses [OpenRouter](https://openrouter.ai), a
-service that passes requests on to many AI models. You pay OpenRouter for
-what you use; Faden doesn't charge for it and never sees your text.
+You bring your own AI provider: [OpenRouter](https://openrouter.ai), which
+passes requests on to many AI models with one key, or a service that speaks
+the OpenAI API ("OpenAI-compatible"), or a model on your own computer. You
+pay the provider for what you use; Faden doesn't charge for it and never
+sees your text.
 
 ## Setting it up
 
-Open Settings → AI.
+Open Settings → AI. **Edits** is one choice for every provider: **Approve**,
+the default, keeps the AI's edits waiting for your decision; **Auto** lets
+the AI make its edits in your text straight away.
 
-- **OpenRouter key**: make a key at openrouter.ai and paste it here. It is
-  hidden while you type; the eye button shows it. **Check key** asks
-  OpenRouter whether it accepts the key and, if the key has a spending
-  limit, how much it can still spend. **Remove key** deletes it from this
-  device.
-- **Model**: the OpenRouter model that proofreads. Small, fast models suit
-  proofreading. Left empty, it is `anthropic/claude-haiku-5.5`.
-- **Edits**: **Approve**, the default, keeps the AI's edits waiting for
-  your decision. **Auto** lets the AI make its edits in your text straight
-  away.
+Under **Providers**, each provider has a row that opens and closes. Closed,
+it shows the provider's name, its state ("Connected", "Not checked yet",
+"Not set up", or what went wrong, such as "Key refused"), its model, and
+"In use" on the one that proofreads. Open, it has the provider's settings.
+
+- **Add provider** adds OpenRouter (once) or an OpenAI-compatible provider
+  (as many as you like). **Remove provider** removes one, and its key from
+  this device.
+- **Order**: the first provider in the list that is set up proofreads. Drag
+  a row by its handle to move it, or focus the handle and use the up and
+  down arrow keys, or use **Move up** and **Move down** inside it.
+- If the provider in use fails for a reason of its own (a key it refuses,
+  no credit, it can't be reached), the note about the failed proofread
+  offers **Try with** the next provider that is set up. Your text goes to
+  another provider only when you click that.
+
+### OpenRouter
+
+- **Key**: make a key at openrouter.ai and paste it here. It is hidden
+  while you type. It is saved when you leave the field, press Enter or
+  press **Connect**. Once saved, the field says "A key is saved"; the eye
+  button shows it.
+- **Connect** asks OpenRouter whether it accepts the key. If the key has a
+  spending limit, it also says how much it can still spend, such as
+  "$4.20 left on this key".
+  **Remove key** deletes it from this device.
+- **Model**: click it for OpenRouter's list, with a few small, fast and cheap
+  models first under "Recommended". Type to search by name. The list holds
+  only models that can answer in the form proofreading needs. A model that
+  isn't listed can be typed: choose "Use “…”". The default is Claude Haiku
+  5.5 (`anthropic/claude-haiku-5.5`).
+
+### OpenAI-compatible
+
+Many AI services, and programs that run a model on your own computer, accept
+requests in the shape of the OpenAI API. Their guides call this
+"OpenAI-compatible" and give a "base URL".
+
+- **Name**: what Faden calls it, on the screen and in its messages. Left
+  empty, it is the address's host.
+- **Address**: the base URL from the provider's guide, usually ending in
+  `/v1`, such as `https://api.example.com/v1`. It has to start with
+  `https://`; only a server on your own computer (`localhost` or
+  `127.0.0.1`) can use `http://`.
+- **Key (optional)**: the provider's key, if it needs one.
+- **Connect** asks the provider for its list of models, which says whether it
+  can be reached. Many servers on your own computer answer whatever key is
+  sent, so "Connected" doesn't always mean the key was checked.
+- **Model**: choose from the provider's list, or type the model's name.
+
+Services differ in what they understand. Faden asks for the answer's form
+in the most exact way first. If the provider refuses that, the next try asks
+in a simpler way, and Faden remembers what worked for that model until it
+closes. These tries count toward the same limit on requests as any other
+retry. Every answer is checked the same way, however it came, and an answer
+in another form counts as unreadable, never as "no slips found". Some
+models can't follow the form at all; the proofread then says the reply
+couldn't be read, and another model is the way out. The first proofread
+with a new provider or model may fail in part while Faden finds what the
+provider accepts; **Try again** then works.
+
+Many services don't accept requests from a web page. Then **Connect** says
+that it couldn't reach the provider and that it may not accept requests
+from a browser.
+
+### Use a model on your own computer
+
+A program that runs AI models on your computer and offers an
+OpenAI-compatible server works too, with no key and no internet connection.
+
+1. Start the program's server and note its address, such as
+   `http://localhost:1234/v1`.
+2. Allow requests from Faden in the program's settings, often called CORS
+   or "allowed origins": add the address Faden runs at, `faden://app` for
+   the desktop app or the web app's address.
+3. In Settings → AI, choose **Add provider** → **OpenAI-compatible**, enter
+   the address and press
+   **Connect**. The browser may ask whether Faden may reach devices on your
+   network or computer: allow it.
+4. Choose a model.
+
+Some browsers don't let a web page reach a server on your computer at all.
+Then use another browser, or the desktop app.
+
+Small local models may miss slips or answer in a form Faden can't read; a
+larger one usually does better.
 
 ## Proofreading
 
@@ -34,10 +114,11 @@ Open Settings → AI.
   selected text, or the whole page when nothing is selected, in the visual
   editor and in the Markdown source. Settings → Keybindings can change it.
 
-Settings → AI says which service receives the text. Without a key, the
-buttons and the shortcut open Settings → AI instead and send nothing. A
-proofread that can't start says why: on hover over a button, and beside the
-text for the shortcut.
+Settings → AI says which provider receives the text. Until a provider is
+set up (a key for OpenRouter; an address and a model for an
+OpenAI-compatible one), the buttons and the shortcut open Settings → AI
+instead and send nothing. A proofread that can't start says why: on hover
+over a button, and beside the text for the shortcut.
 
 While a proofread runs, a line at the right side of its text and a soft
 moving shade over its paragraphs show what is being proofread, and a note
@@ -68,9 +149,7 @@ When the answer arrives:
 
 A proofread in a file you have switched away from finishes there just the
 same, and a dot beside the file in the file panel says so until you open
-it. Its text from before is in History. Running proofreads and waiting
-suggestions aren't saved: reloading Faden drops them and leaves your text as
-it is.
+it. Its text from before is in History.
 
 In a file not stored in Faden's own form, such as one just opened from
 elsewhere, switching between the visual editor and the Markdown source can
@@ -78,6 +157,12 @@ end its proofreads: their suggestions are dropped and nothing more is made,
 and a note says so, with **Proofread again**. Opening another file can do the
 same to a proofread from the visual editor, and so can the file becoming one
 that only the Markdown source can show.
+
+## After a reload
+
+A proofread and its suggestions and notes last until you close or reload
+Faden; nothing about them is stored. A reload drops them and leaves your
+text as it is.
 
 ## Reviewing suggestions
 
@@ -114,10 +199,12 @@ export stay as you wrote them until you accept.
   of a suggestion's place in the visual editor (a stray `*` makes the
   paragraph read differently, say), it isn't drawn in the text and its
   dot in the card is hollow. The foot says how many can only be made in
-  the Markdown source, with **Open** to go there; the review stays open,
-  and every suggestion can be made there. When none can be made here, the
-  foot offers **Open in Markdown source** and **Reject all** only. **Why?**
-  shows what Faden found, in text you can copy; it stays on your device.
+  the Markdown source, with **Open** to go there; the review stays open
+  (unless the file isn't in Faden's own form yet: then switching views
+  ends it), and every suggestion can be made there. When none can be
+  made here, the foot offers **Open in Markdown source** and **Reject
+  all** only. **Why?** shows what Faden found, in text you can copy; it
+  stays on your device.
 - **Spaces**: a suggestion that only changes spaces shows a sign for each
   space, and says "Only spaces change."
 - **Accept** makes that one edit. One Undo in the editor takes it back; the
@@ -145,13 +232,30 @@ bottom of the screen, above the formatting bar, while its text is in view.
 
 ## What is sent where
 
-- Nothing is sent until you start a proofread. **Check key** sends only the
-  key.
+- Nothing is sent until you start a proofread, press **Connect** or open
+  the list of models. **Connect** and the list send no writing: for
+  OpenRouter, **Connect** sends only the key, and its list of models is
+  asked without the key; an OpenAI-compatible provider's list is asked with
+  its key.
 - When you start a proofread, the text goes from this device straight to
-  OpenRouter, which passes it to the model you chose. For a selection, the
-  paragraphs it is in are sent; only the selected text is changed. Faden asks OpenRouter
-  to use only providers that don't keep or train on what they are sent.
-- The key and these settings are kept on this device only, in this browser
+  the provider in use. For a selection, the paragraphs it is in are sent;
+  only the selected text is changed.
+- With OpenRouter, Faden asks it to use only providers that don't keep or
+  train on what they are sent. With another provider, Faden can't promise
+  anything about what it keeps: its own terms apply.
+- Faden sends the key and the text only to the address you entered, and
+  never follows a redirect to another one.
+- The keys and these settings are kept on this device only, in this browser
   or in the desktop app. They aren't part of your writing, your backups or
   your exports, so a backup you pass on doesn't pass on your key. On another
   device, add the key again.
+- Keys are stored encrypted, so they aren't in plain text in the browser's
+  storage, in a storage export, or in a casual look at its files. The
+  browser keeps the key that decrypts them in the same place, so this
+  doesn't protect against someone with a copy of the browser's data, and
+  Faden itself can still read them, to send each to its provider. If the
+  browser's data for Faden is partly cleared, a key can't be read any more:
+  the provider says so, and you enter the key again. A browser that can't
+  encrypt keys keeps them as plain text, and Settings → AI says so. If the browser
+  doesn't let Faden save a key, Settings → AI says so, and the key is kept
+  until Faden closes.
