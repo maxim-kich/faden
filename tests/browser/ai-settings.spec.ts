@@ -548,13 +548,37 @@ test("providers are put in order by dragging a closed one by its handle; the fir
   await expect(
     providerItem(dialog, "Beta").locator("[data-header]"),
   ).not.toContainText("In use");
+  // An open row isn't dragged: its handle says the arrow keys only, with
+  // no drag cursor, and they move it.
+  const alpha = await openProvider(dialog, "Alpha");
+  const alphaHandle = alpha.locator("[data-handle]");
+  await expect(alphaHandle).toHaveAttribute(
+    "aria-description",
+    "Use the up and down arrow keys.",
+  );
+  expect(await alphaHandle.getAttribute("title")).toBeNull();
+  expect(await alphaHandle.evaluate((e) => getComputedStyle(e).cursor)).toBe(
+    "default",
+  );
+  await expect(
+    dialog.getByRole("button", { name: "Move Beta" }),
+  ).toHaveAttribute(
+    "aria-description",
+    "Drag, or use the up and down arrow keys.",
+  );
+  await alphaHandle.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["Beta", "Alpha", "OpenRouter"]);
+  await alpha.locator("[data-header]").click();
   // A provider removed goes, with its key.
   const beta = await openProvider(dialog, "Beta");
   await typeKey(beta, "beta-key");
   const id = await beta.getAttribute("data-provider");
   await beta.getByRole("button", { name: "Remove provider" }).click();
   await beta.getByRole("button", { name: "Remove Beta and its key" }).click();
-  await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "Alpha"]);
+  await expect.poll(() => order(dialog)).toEqual(["Alpha", "OpenRouter"]);
   expect(
     await page.evaluate(
       (k) => localStorage.getItem(k),
@@ -799,12 +823,12 @@ test("what earlier versions stored is read in: OpenRouter's key, model and edits
   expect(await order(dialog)).toEqual(["api.example.com", "OpenRouter"]);
   const custom = providerItem(dialog, "api.example.com");
   await expect(custom.locator("[data-header]")).toContainText("In use");
-  // Its model is said once it has connected here; until then nothing about
-  // a model.
-  await expect(custom.locator("[data-header]")).not.toContainText(
-    "local-small",
-  );
-  await expectKey(await openProvider(dialog, "api.example.com"), "other-key-1");
+  // Set up before Faden kept whether it connected: with its key and model
+  // it counts as connected, so its model and the Model field are there.
+  await expect(custom.locator("[data-header]")).toContainText("local-small");
+  const customOpen = await openProvider(dialog, "api.example.com");
+  await expectKey(customOpen, "other-key-1");
+  await expect(modelButton(customOpen)).toContainText("local-small");
   const openRouterItem = await openProvider(dialog, "OpenRouter");
   await expectKey(openRouterItem, KEY);
   await expect(modelButton(openRouterItem)).toContainText(
@@ -935,7 +959,8 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   );
   // Enter saves the key and checks it.
   await typeKey(item, "other-key-1");
-  await expect(stateOf(item)).toHaveText("Connected");
+  // It answers and takes the key; what is still missing is said.
+  await expect(stateOf(item)).toHaveText("Choose a model");
   await expect(
     item.getByRole("button", { name: "Connect", exact: true }),
   ).toHaveCount(0);
@@ -1259,6 +1284,39 @@ async function serverHere({ cors }: { cors: boolean }) {
   };
 }
 
+test("a server without a list of models connects all the same: the model is typed, and nothing of the writing is sent to check it", async ({
+  page,
+}) => {
+  const asked: string[] = [];
+  const allow = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  };
+  await page.route("https://nolist.example/**", (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS")
+      return route.fulfill({ status: 204, headers: allow });
+    asked.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    return route.fulfill({ status: 404, headers: allow, body: "Not Found" });
+  });
+  await start(page);
+  const dialog = await openAi(page);
+  const item = await addOpenAi(dialog);
+  await item.getByLabel("Address").fill("https://nolist.example/v1");
+  await item.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(stateOf(item)).toHaveText("Choose a model");
+  expect(asked).toEqual(["GET /v1/models"]);
+  await modelButton(item).click();
+  await expect(
+    page.getByText("The provider lists no models. Type the model’s name."),
+  ).toBeVisible();
+  await page.getByLabel("Search or type a model").fill("typed-model");
+  await page.keyboard.press("Enter");
+  await expect(modelButton(item)).toContainText("typed-model");
+  await expect(stateOf(item)).not.toHaveText("Choose a model");
+});
+
 test("a model on this computer is reached without a key; a server or service that doesn't accept the page's requests says so in plain words", async ({
   page,
 }) => {
@@ -1271,7 +1329,7 @@ test("a model on this computer is reached without a key; a server or service tha
     // A server here that allows the page's requests: no key, plain http.
     await item.getByLabel("Address").fill(open.address);
     await item.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(stateOf(item)).toHaveText("Connected");
+    await expect(stateOf(item)).toHaveText("Choose a model");
     expect(open.asked).toContain("GET /v1/models");
     await modelButton(item).click();
     await page.getByRole("option", { name: "here-small" }).click();

@@ -387,6 +387,12 @@ function ProviderItem({
   const about = aiDescribe(entry, state);
   const key = state.keys[entry.id] ?? null;
   const where = entry.kind === "openai" ? aiAddress(entry.address) : null;
+  // Connected once: the Model field shows. A set-up stored before that was
+  // kept counts when it has its model and a key (or, for a server without
+  // one, its address), so nobody set up loses the field.
+  const checked =
+    !!entry.checked ||
+    (!!entry.model && (!!key || (entry.kind === "openai" && !!where?.ok)));
   const setup = setupOf(state, entry);
 
   // Connect: for OpenRouter, whether it takes the key and what it may still
@@ -493,9 +499,11 @@ function ProviderItem({
       : shown.state === "failed"
         ? { text: SHORT[shown.kind] ?? "Couldn’t connect", tone: "bad" }
         : !about.ready
-          ? shown.state === "ok"
-            ? { text: "Connected", tone: "idle" }
-            : { text: "Not set up", tone: "idle" }
+          ? (shown.state === "ok" || checked) && !about.model
+            ? { text: "Choose a model", tone: "idle" }
+            : shown.state === "ok"
+              ? { text: "Connected", tone: "idle" }
+              : { text: "Not set up", tone: "idle" }
           : inUse
             ? { text: "In use", tone: "ok" }
             : { text: "Ready", tone: "idle" };
@@ -510,9 +518,9 @@ function ProviderItem({
       : null;
   // The model only once the provider has connected; before that, nothing
   // about a model (a server on this computer says so: that is its address).
-  const second = entry.checked
+  const second = checked
     ? about.model
-      ? aiModelName(about.model)
+      ? aiModelName(entry.id, about.model)
       : "No model yet"
     : entry.kind === "openai" && about.local
       ? "On this computer"
@@ -528,9 +536,14 @@ function ProviderItem({
           type="button"
           data-handle={entry.id}
           aria-label={`Move ${about.name}, number ${index + 1} of ${count}`}
-          aria-description="Drag, or use the up and down arrow keys."
-          title="Drag to change the order"
-          // A closed row is dragged; the arrow keys move any row.
+          // A closed row is dragged; the arrow keys move any row, an open
+          // one too.
+          aria-description={
+            open
+              ? "Use the up and down arrow keys."
+              : "Drag, or use the up and down arrow keys."
+          }
+          title={open ? undefined : "Drag to change the order"}
           onPointerDown={(event) => !open && onDragStart(event)}
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
@@ -538,7 +551,10 @@ function ProviderItem({
               onMove(index + (event.key === "ArrowUp" ? -1 : 1), true);
             }
           }}
-          className="cursor-pointer touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          className={cn(
+            open ? "cursor-default" : "cursor-pointer",
+            "touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+          )}
         >
           <GripVertical className="size-4" aria-hidden />
         </button>
@@ -754,7 +770,7 @@ function ProviderItem({
           {/* The model, once the provider has connected (its key in and
               accepted, or its address answering). A new one has its
               default already, so Connect alone makes it ready. */}
-          {entry.checked && (
+          {checked && (
             <div className="grid gap-1.5">
               <label
                 htmlFor={`${id}-model`}
@@ -770,7 +786,9 @@ function ProviderItem({
                     disabled
                     className="w-full justify-start font-normal"
                   >
-                    {about.model ? aiModelName(about.model) : "Choose a model"}
+                    {about.model
+                      ? aiModelName(entry.id, about.model)
+                      : "Choose a model"}
                   </Button>
                 }
               >

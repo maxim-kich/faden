@@ -161,7 +161,7 @@ export function aiState(): AiState {
     [...lost],
     failedLast,
     // Models' names learnt since (aiModelName): rows show them.
-    names.size,
+    version,
   ]);
   if (last?.raw === raw) return last.state;
   const what = (name: string): AiState["unsaved"][number] => {
@@ -311,6 +311,9 @@ function remove(name: string) {
     // Kept: it is read after the encrypted one, which wins.
   }
 }
+
+// Counts lists of models' names learnt: rows show them anew.
+let version = 0;
 
 // Stored values found unreadable while the page is open.
 const lost = new Set<string>();
@@ -875,14 +878,27 @@ export function aiChain({
   return chain;
 }
 
-// Models' names as their lists give them, while the page is open.
-const names = new Map<string, string>();
+// Models' names as each list gives them, by list (listOf), while the page
+// is open: two servers may name the same id differently.
+const names = new Map<string, Map<string, string>>();
 
-/** A model as a writer reads it: its name from a list fetched already
- *  ("Claude Haiku 5.5"), else its id. The provider's own prefix ("Anthropic:
- *  ") is left out, as the row says the provider. */
-export const aiModelName = (model: string) =>
-  names.get(model)?.replace(/^[^:]{1,40}:\s*/, "") ?? model;
+/** Which list a provider's models come from: OpenRouter's one, or each
+ *  other service's own, by address and key. */
+function listOf(id: string, state = aiState()) {
+  const entry = state.providers.find((p) => p.id === id);
+  return !entry || entry.kind === "openrouter"
+    ? "openrouter"
+    : `${entry.address}\n${state.keys[id] ?? ""}`;
+}
+
+/** A model as a writer reads it: its name from provider `id`'s list,
+ *  fetched already ("Claude Haiku 5.5"), else its id. The provider's own
+ *  prefix ("Anthropic: ") is left out, as the row says the provider. */
+export const aiModelName = (id: string, model: string) =>
+  names
+    .get(listOf(id))
+    ?.get(model)
+    ?.replace(/^[^:]{1,40}:\s*/, "") ?? model;
 
 /** Clears a provider's failure in a proofread: it answered Connect. */
 export const aiForgetFailure = (id: string) => markFailed(id, null);
@@ -894,19 +910,17 @@ const lists = new Map<string, Promise<AiModel[]>>();
 /** The models provider `id` offers, for the list in Settings → AI. Sends no
  *  writing. Fails with an AiError. */
 export function aiModels(id: string, fresh = false) {
-  const state = aiState();
-  const entry = state.providers.find((p) => p.id === id);
-  const which =
-    !entry || entry.kind === "openrouter"
-      ? "openrouter"
-      : `${entry.address}\n${state.keys[id] ?? ""}`;
+  const which = listOf(id);
   if (fresh) lists.delete(which);
   let list = lists.get(which);
   if (!list) {
     list = aiProvider(id).models!();
     void list.then(
       (models) => {
-        for (const m of models) if (m.name) names.set(m.id, m.name);
+        const named = new Map<string, string>();
+        for (const m of models) if (m.name) named.set(m.id, m.name);
+        names.set(which, named);
+        version++;
         changed();
       },
       () => {},

@@ -493,6 +493,18 @@ test("another service's list of models, in its shapes; Connect asks for it", asy
   await failsWith(refused.ai.checkKey(), "key-refused");
 });
 
+test("a service without a list of models still answers Connect: it has none, and a model is typed; a refused key or a failure still fails", async () => {
+  for (const status of [404, 405, 501]) {
+    const { ai, sent } = other(() => refuse("Not Found", status));
+    assert.deepEqual(await ai.models(), [], `status ${status}`);
+    assert.deepEqual(await ai.checkKey(), { creditLeft: null });
+    // Only the list was asked for: nothing of the writing.
+    assert.ok(sent.every((r) => r.method === "GET" && r.body === undefined));
+  }
+  await failsWith(other(() => refuse("no", 401)).ai.checkKey(), "key-refused");
+  await failsWith(other(() => refuse("down", 500)).ai.checkKey(), "other");
+});
+
 test("OpenRouter's list is asked without the key, and holds only models that answer in a given shape, now", async () => {
   const { http, sent } = fakeHttp(() => ({
     body: {

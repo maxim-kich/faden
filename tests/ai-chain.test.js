@@ -593,6 +593,25 @@ test("a provider counts as connected once it has, until its key is removed or it
   }
 });
 
+test("a model's name is the one its own provider's list gives: two servers may name the same id differently", async () => {
+  setUp((host) => ({
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        data: [{ id: "m", name: host === "a.example" ? "Alpha M" : "Beta M" }],
+      }),
+  }));
+  try {
+    assert.equal(S.aiModelName("a", "m"), "m");
+    await S.aiModels("a");
+    await S.aiModels("b");
+    assert.equal(S.aiModelName("a", "m"), "Alpha M");
+    assert.equal(S.aiModelName("b", "m"), "Beta M");
+  } finally {
+    tearDown();
+  }
+});
+
 test("no answer in its time moves on at once when another is set up; with none left the tries stay; a request out long is said", async () => {
   // A never answers; B answers.
   const sent = setUp((host, n, init) =>
