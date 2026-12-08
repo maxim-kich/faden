@@ -35,19 +35,22 @@ export type AiHttp = (
   headers?: { get(name: string): string | null };
 }>;
 
-const NAME = "OpenRouter";
-
 export function openRouter({
   http,
   key,
   model,
+  name,
 }: {
   http: AiHttp;
   /** Read at each request. Platform code gives the key as it was when the
    *  provider was made (src/platform/ai.ts). */
   key: () => string | null | Promise<string | null>;
   model: () => string;
+  /** The writer's own name for this OpenRouter key, when they gave one: in
+   *  messages, as plain text. */
+  name?: string;
 }): AiProvider {
+  const NAME = name?.trim() || "OpenRouter";
   const send = async (
     path: string,
     init: { method: "GET" | "POST"; body?: string; signal?: AbortSignal },

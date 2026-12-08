@@ -208,6 +208,7 @@ export function openAiCompatible({
         throw new AiError("other", e.message, {
           retryable: true,
           retryAfter: 0,
+          stepDown: true,
         });
       }
       if (!memory.has(asked)) memory.set(asked, how);

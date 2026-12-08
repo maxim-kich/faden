@@ -34,7 +34,7 @@ import {
 import { aiAddress } from "../core/aiAddress";
 import { openAiCompatible, type AiAsked } from "../core/openAiCompatible";
 import { openRouter, type AiHttp } from "../core/openRouter";
-import { AiError } from "../core/ai";
+import { AiError, DEFAULT_AI_MODEL, type AiErrorKind } from "../core/ai";
 import { canEncrypt, isOldSeal, isSealed, seal, unseal } from "./aiSecrets";
 
 // New names: see tests/kept-names.test.js.
@@ -85,6 +85,9 @@ export type AiState = {
   lost: string[];
   /** This browser can't encrypt keys: they are kept in plain text. */
   plain: boolean;
+  /** Why a provider last failed in a proofread, by id (and the next took
+   *  over, or none was left), while the page is open. */
+  failed: Record<string, { kind: AiErrorKind; message: string }>;
   /** Providers whose key is in fact kept in plain text (the screen says
    *  so): from a browser that can't encrypt, or from before and not yet
    *  encrypted. */
@@ -156,6 +159,7 @@ export function aiState(): AiState {
     keys,
     refused,
     [...lost],
+    failedLast,
   ]);
   if (last?.raw === raw) return last.state;
   const what = (name: string): AiState["unsaved"][number] => {
@@ -174,6 +178,7 @@ export function aiState(): AiState {
       .filter((p) => keys[p.id] && lost.has(keys[p.id]!))
       .map((p) => p.id),
     plain: !canEncrypt(),
+    failed: failedLast,
     plainKeys: providers
       .filter((p) => keys[p.id] && !isSealed(keys[p.id]!))
       .map((p) => p.id),
@@ -411,14 +416,22 @@ export function saveAiProviders(providers: AiProviderEntry[]) {
 /** Adds a provider at the end and returns its id. OpenRouter only once. */
 export function addAiProvider(kind: AiProviderEntry["kind"]): string {
   const { providers } = aiState();
-  if (kind === "openrouter") {
-    if (!providers.some((p) => p.id === "openrouter"))
-      saveAiProviders([...providers, { id: "openrouter", kind }]);
+  // The first OpenRouter takes the id it had before there was a list.
+  if (kind === "openrouter" && !providers.some((p) => p.id === "openrouter")) {
+    saveAiProviders([...providers, { id: "openrouter", kind }]);
     return "openrouter";
   }
   let id: string;
   do id = Math.random().toString(36).slice(2, 10);
   while (providers.some((p) => p.id === id));
+  if (kind === "openrouter") {
+    // Another OpenRouter key: a name that tells it apart, "OpenRouter 2".
+    const names = new Set(providers.map((p) => aiDescribe(p).name));
+    let n = 2;
+    while (names.has(`OpenRouter ${n}`)) n++;
+    saveAiProviders([...providers, { id, kind, name: `OpenRouter ${n}` }]);
+    return id;
+  }
   saveAiProviders([
     ...providers,
     { id, kind, name: "", address: "", model: "" },
@@ -426,16 +439,25 @@ export function addAiProvider(kind: AiProviderEntry["kind"]): string {
   return id;
 }
 
-/** Saves a change to an OpenAI-compatible provider's name, address or
- *  model. */
+/** Saves a change to a provider's name, address (OpenAI-compatible) or
+ *  model. The first OpenRouter's model is kept in AiSettings, as before. */
 export function updateAiProvider(
   id: string,
   change: Partial<{ name: string; address: string; model: string }>,
 ) {
+  if (id === "openrouter" && change.model !== undefined) {
+    saveAiSettings({ model: change.model });
+    const { model: _, ...rest } = change;
+    change = rest;
+    if (!Object.keys(change).length) return;
+  }
   saveAiProviders(
-    aiState().providers.map((p) =>
-      p.id === id && p.kind === "openai" ? { ...p, ...change } : p,
-    ),
+    aiState().providers.map((p) => {
+      if (p.id !== id) return p;
+      if (p.kind === "openai") return { ...p, ...change };
+      const { address: _, ...own } = change;
+      return { ...p, ...own };
+    }),
   );
 }
 
@@ -462,8 +484,8 @@ export function aiDescribe(entry: AiProviderEntry, state = aiState()) {
   if (entry.kind === "openrouter")
     return {
       id: entry.id,
-      name: "OpenRouter",
-      model: state.settings.model,
+      name: entry.name?.trim() || "OpenRouter",
+      model: openRouterModel(entry, state),
       local: false,
       ready: !!state.keys[entry.id] && !state.lost.includes(entry.id),
     };
@@ -477,6 +499,17 @@ export function aiDescribe(entry: AiProviderEntry, state = aiState()) {
     // sent without it.
     ready: where.ok && !!entry.model && !state.lost.includes(entry.id),
   };
+}
+
+/** An OpenRouter entry's model: the first one's in AiSettings, as before
+ *  there was a list; another's its own, or the default. */
+function openRouterModel(
+  entry: AiProviderEntry & { kind: "openrouter" },
+  state: AiState,
+) {
+  return entry.id === "openrouter"
+    ? state.settings.model
+    : entry.model || DEFAULT_AI_MODEL;
 }
 
 /** The provider that proofreads: the first one set up, in the writer's
@@ -527,9 +560,14 @@ export function aiProvider(id = aiInUse().id): AiProvider {
   const key = entry ? aiKey(id) : Promise.resolve(null);
   key.catch(() => {});
   if (!entry || entry.kind === "openrouter") {
-    const model = state.settings.model;
+    const model = entry ? openRouterModel(entry, state) : state.settings.model;
     return {
-      ...openRouter({ http, key: () => key, model: () => model }),
+      ...openRouter({
+        http,
+        key: () => key,
+        model: () => model,
+        name: entry?.name,
+      }),
       ...(entry ? { id, target: `openrouter\n${model}` } : {}),
     };
   }
@@ -549,6 +587,129 @@ export function aiProvider(id = aiInUse().id): AiProvider {
     id,
     target: `${entry.address}\n${entry.model}`,
   };
+}
+
+/** Tries that a failure worth trying again (busy, no network, a server's
+ *  trouble, too slow) gets on one provider before the next takes over: as
+ *  many as the engine gives a piece (RETRIES in src/core/proofread.ts). */
+const TRIES_BEFORE_NEXT = 2;
+/** How long one request to a provider may take before it counts as too
+ *  slow, here. */
+const LATE_MS = 55_000;
+
+// Why a provider last failed in a proofread, by id, while the page is open:
+// its row in Settings → AI says so. Gone when it answers again.
+let failedLast: Record<string, { kind: AiErrorKind; message: string }> = {};
+const markFailed = (id: string, error: AiError | null) => {
+  const { [id]: was, ...rest } = failedLast;
+  if (!error && !was) return;
+  failedLast = error
+    ? { ...rest, [id]: { kind: error.kind, message: error.message } }
+    : rest;
+  changed();
+};
+/** Why each provider last failed in a proofread, by id. */
+export const aiFailures = () => failedLast;
+
+/** The providers set up, in the writer's order, as one: a request goes to
+ *  the first; when it fails in a way the next one could do better (a key
+ *  refused or missing, no credit, a model it doesn't have, no answer, or a
+ *  failure worth trying again that the tries didn't get past), the same
+ *  request goes to the next one, and every later request of this proofread
+ *  stays with that one: never back. Not on: a stop, a reply cut off (the
+ *  text's own length), or a request the provider asked for another way.
+ *  Each provider is made once, now, with its key, address and model as
+ *  they are now. A request makes at most one request to each provider in
+ *  the list. */
+export function aiChain() {
+  const state = aiState();
+  const links = state.providers
+    .map((p) => aiDescribe(p, state))
+    .filter((p) => p.ready)
+    .map((about) => ({ about, provider: aiProvider(about.id) }));
+  let at = 0;
+  let streak = 0;
+  const current = () => links[Math.min(at, links.length - 1)];
+  const chain: AiProvider & {
+    /** The provider that answers now; null with none set up. */
+    finisher(): { id: string; name: string } | null;
+    /** Whether it is no longer the first one. */
+    moved(): boolean;
+  } = {
+    get name() {
+      return current()?.about.name ?? "the AI provider";
+    },
+    get id() {
+      return current()?.about.id;
+    },
+    get target() {
+      return current()?.provider.target;
+    },
+    async complete(request) {
+      if (!links.length) throw new AiError("no-key");
+      for (;;) {
+        const i = Math.min(at, links.length - 1);
+        const link = links[i];
+        // Its own deadline, a little before the engine's (REQUEST_SECONDS
+        // in src/core/proofread.ts, 60 s): one too slow is a failure here,
+        // tried again and then passed on, where the engine's would end it.
+        const own = new AbortController();
+        const stop = () => own.abort();
+        request.signal?.addEventListener("abort", stop);
+        if (request.signal?.aborted) own.abort();
+        let late = false;
+        const timer = setTimeout(() => {
+          late = true;
+          own.abort();
+        }, LATE_MS);
+        try {
+          const reply = await link.provider.complete({
+            ...request,
+            signal: own.signal,
+          });
+          if (i === at) streak = 0;
+          markFailed(link.about.id, null);
+          return reply;
+        } catch (caught) {
+          const e =
+            late && !request.signal?.aborted
+              ? new AiError(
+                  "other",
+                  `${link.about.name} took too long to answer.`,
+                  { retryable: true },
+                )
+              : caught;
+          if (
+            !(e instanceof AiError) ||
+            request.signal?.aborted ||
+            e.kind === "aborted" ||
+            e.kind === "cut-off" ||
+            e.stepDown
+          )
+            throw e;
+          // Another request moved on meanwhile: this one goes to the
+          // provider in use now.
+          if (i !== at) continue;
+          const over = !e.retryable || ++streak > TRIES_BEFORE_NEXT;
+          if (!over) throw e;
+          markFailed(link.about.id, e);
+          if (at + 1 >= links.length) throw e;
+          at++;
+          streak = 0;
+        } finally {
+          clearTimeout(timer);
+          request.signal?.removeEventListener("abort", stop);
+        }
+      }
+    },
+    checkKey: (signal) => current().provider.checkKey(signal),
+    finisher: () =>
+      links.length
+        ? { id: current().about.id, name: current().about.name }
+        : null,
+    moved: () => at > 0,
+  };
+  return chain;
 }
 
 // Each list of models once while the page is open, by provider, address

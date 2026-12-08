@@ -49,9 +49,9 @@ import {
 import { uid } from "../id";
 import { flagOn } from "../flags";
 import {
+  aiChain,
   aiDescribe,
   aiInUse,
-  aiNextAfter,
   aiProvider,
   aiState,
 } from "../platform/ai";
@@ -136,9 +136,9 @@ export type ProofreadNotice = {
   left: number;
   /** Suggestions left out because the text changed while it ran. */
   stale: number;
-  /** Another provider set up in Settings → AI, offered by name when this
-   *  one failed for its own reason: nothing goes to it without a click. */
-  next?: { id: string; name: string };
+  /** The provider that finished it, when it wasn't the first in the
+   *  order (the first failed, and the next took over). */
+  via?: string;
 };
 
 const CANT_APPLY =
@@ -442,7 +442,6 @@ function bringWaiting() {
       client?.target === record.providerTarget
         ? aiDescribe(entry, state)
         : null;
-    if (using) providerOf.set(record.id, using.id);
     void proofreads.restore(record, now.text, {
       provider: using && client ? client : aiProvider(""),
       hasKey: !!using?.ready,
@@ -638,14 +637,20 @@ function move(docId: string, before: string, after: string) {
 const noticesOf = (docId: string) =>
   [...notices.values()].filter((n) => n.docId === docId);
 
-/** Which provider each running proofread asks, by job. */
-const providerOf = new Map<string, string>();
+/** The providers each proofread asks, as one (aiChain), by job: its notes
+ *  say which finished it when the first didn't. */
+const chains = new Map<string, ReturnType<typeof aiChain>>();
 
 export function addNotice(
   job: { docId: string; range: TextRange; whole: boolean },
   fields: Partial<ProofreadNotice> & Pick<ProofreadNotice, "kind">,
 ) {
   const id = uid();
+  const chain = "id" in job ? chains.get(String(job.id)) : undefined;
+  const via =
+    fields.kind !== "failed" && chain?.moved()
+      ? chain.finisher()?.name
+      : undefined;
   notices.set(id, {
     id,
     docId: job.docId,
@@ -658,6 +663,7 @@ export function addNotice(
     closed: false,
     left: 0,
     stale: 0,
+    ...(via ? { via } : {}),
     ...fields,
   });
   const doc = host?.docs().find((d) => d.id === job.docId);
@@ -721,26 +727,10 @@ function handle(event: ProofreadEvent) {
         });
         return;
       }
-      // A failure that is about the provider: another one set up may help,
-      // and is offered by name.
-      const next = (
-        [
-          "no-key",
-          "key-refused",
-          "no-credit",
-          "offline",
-          "model-not-found",
-          "other",
-        ] as AiErrorKind[]
-      ).includes(event.kind as AiErrorKind)
-        ? aiNextAfter(providerOf.get(event.job.id) ?? "")
-        : null;
-      providerOf.delete(event.job.id);
       addNotice(event.job, {
         kind: "failed",
         message: event.message,
         action: actionFor(event.kind),
-        ...(next ? { next: { id: next.id, name: next.name } } : {}),
       });
       return;
     }
@@ -1073,21 +1063,21 @@ function begin(
   docId: string,
   { text: markdown, form }: { text: string; form: Form },
   range: TextRange | null,
-  // The provider: the one in use (the first set up), unless the writer
-  // chose another one from a failure's "Try with".
-  using = aiInUse(),
 ) {
   follow(docId, markdown, form);
+  // The providers set up, in their order now: the first asks, and when it
+  // fails the next takes over (aiChain).
+  const chain = aiChain();
   const result = proofreads.start({
     docId,
     markdown,
     range,
-    provider: aiProvider(using.id),
+    provider: chain,
     // Set up enough to ask: a key, or an address and a model.
-    hasKey: using.ready,
-    online: navigator.onLine || using.local,
+    hasKey: !!chain.finisher(),
+    online: navigator.onLine || aiInUse().local,
   });
-  if (result.ok) providerOf.set(result.job.id, using.id);
+  if (result.ok) chains.set(result.job.id, chain);
   else {
     addNotice(
       {
@@ -1210,32 +1200,13 @@ function dismiss(id: string) {
   notify();
 }
 
-function retry(n: ProofreadNotice, providerId?: string) {
+function retry(n: ProofreadNotice) {
   const now = current(n.docId);
   if (!now) return;
   dropNotice(n.id);
-  const state = aiState();
-  const other = state.providers.find((p) => p.id === providerId);
-  // The provider the button named has gone, or isn't set up any more:
-  // nothing is sent, not even to another one.
-  if (providerId && !(other && aiDescribe(other, state).ready)) {
-    addNotice(n, {
-      kind: "failed",
-      message: `${n.next?.name ?? "That provider"} isn’t set up in Settings → AI any more, so nothing was sent.`,
-      action: "settings",
-    });
-    notify();
-    return;
-  }
-  // The item's place is in the text proofreads follow now. "Try with"
-  // starts the whole proofread again with that provider; "Try again" with
-  // the provider in use now.
-  begin(
-    n.docId,
-    now,
-    n.whole ? null : n.range,
-    other ? aiDescribe(other, state) : undefined,
-  );
+  // The item's place is in the text proofreads follow now; the providers
+  // in their order as it is now.
+  begin(n.docId, now, n.whole ? null : n.range);
   notify();
 }
 
@@ -1774,16 +1745,6 @@ function Item({
             {notice.kind === "ended" ? "Proofread again" : "Try again"}
           </button>
         )}
-        {notice.next && (
-          <button
-            type="button"
-            className="proofread-link"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={thenWriting(() => retry(notice, notice.next!.id))}
-          >
-            Try with {notice.next.name}
-          </button>
-        )}
         {notice.action === "settings" && (
           <button
             type="button"
@@ -1795,6 +1756,7 @@ function Item({
         )}
         {(notice.kind === "applied" || notice.kind === "clean") &&
           notice.message && <small>{notice.message}</small>}
+        {notice.via && <small>Proofread with {notice.via}</small>}
       </span>
       <ItemButton
         label="Dismiss"

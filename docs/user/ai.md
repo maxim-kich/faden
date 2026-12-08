@@ -14,25 +14,33 @@ sees your text.
 
 ## Setting it up
 
-Open Settings → AI. **Edits** is one choice for every provider: **Approve**,
-the default, keeps the AI's edits waiting for your decision; **Auto** lets
-the AI make its edits in your text straight away.
+Open Settings → AI. **Providers** comes first: each provider has a row that
+opens and closes. Closed, it shows the provider's name, its state
+("Connected", "Not checked yet", "Not set up", or what went wrong, such as
+"Key refused"), its model, and "In use" on the one that proofreads. Open,
+it has the provider's settings, and its name, which you can change.
 
-Under **Providers**, each provider has a row that opens and closes. Closed,
-it shows the provider's name, its state ("Connected", "Not checked yet",
-"Not set up", or what went wrong, such as "Key refused"), its model, and
-"In use" on the one that proofreads. Open, it has the provider's settings.
+- **Add provider** adds OpenRouter or an OpenAI-compatible provider, as
+  many as you like: several OpenRouter keys, say. A new OpenRouter gets a
+  name that tells it apart ("OpenRouter 2"). **Remove provider** removes
+  one, and its key from this device.
+- **Order**: a proofread goes to the first provider in the list that is
+  set up. Drag a row by its handle to move it, or focus the handle and use
+  the up and down arrow keys, or use **Move up** and **Move down** inside
+  it.
+- **When one fails, the next takes over.** If the provider in use fails
+  for a reason of its own (it refuses the key or has none, no credit, it
+  doesn't have the model, it can't be reached, or it stays busy, broken or
+  too slow after trying again), the same text goes to the next provider in
+  the list that is set up, and the rest of that proofread stays with it.
+  So your text may go to any provider in your list, in its order. The note
+  about the proofread says which one finished it, and the failed one's row
+  says why it failed. A stop, or a reply cut off for being too long, doesn't
+  move on.
 
-- **Add provider** adds OpenRouter (once) or an OpenAI-compatible provider
-  (as many as you like). **Remove provider** removes one, and its key from
-  this device.
-- **Order**: the first provider in the list that is set up proofreads. Drag
-  a row by its handle to move it, or focus the handle and use the up and
-  down arrow keys, or use **Move up** and **Move down** inside it.
-- If the provider in use fails for a reason of its own (a key it refuses,
-  no credit, it can't be reached), the note about the failed proofread
-  offers **Try with** the next provider that is set up. Your text goes to
-  another provider only when you click that.
+**Edits**, below the providers, is one choice for every provider:
+**Approve**, the default, keeps the AI's edits waiting for your decision;
+**Auto** lets the AI make its edits in your text straight away.
 
 ### OpenRouter
 
@@ -239,10 +247,12 @@ bottom of the screen, above the formatting bar, while its text is in view.
   asked without the key; an OpenAI-compatible provider's list is asked with
   its key.
 - When you start a proofread, the text goes from this device straight to
-  the provider in use. For a selection, the paragraphs it is in are sent;
-  only the selected text is changed. The text is read once, sent as
-  numbered sentences; a request is sent again only when it failed for a
-  passing reason or its answer came back unchanged, at most twice more.
+  the provider in use. If that one fails, it goes to the next provider in
+  your list, and so on; only to providers you added. For a selection, the
+  paragraphs it is in are sent; only the selected text is changed. The text
+  is read once, sent as numbered sentences; a request is sent again only
+  when it failed for a passing reason or its answer came back unchanged, at
+  most twice more.
 - With OpenRouter, Faden asks it to use only providers that don't keep or
   train on what they are sent. With another provider, Faden can't promise
   anything about what it keeps: its own terms apply.

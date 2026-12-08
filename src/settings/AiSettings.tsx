@@ -229,6 +229,57 @@ export function AiSettingsSection() {
   return (
     <div className="grid grid-cols-1 gap-8">
       <SettingsSection
+        title="Providers"
+        description="The first one that is set up proofreads. Drag to change the order."
+      >
+        <ul
+          ref={list}
+          aria-label="Providers"
+          className="divide-y"
+          onPointerMove={dragTo}
+          onPointerUp={endDrag}
+          onPointerCancel={() => setDragging(null)}
+        >
+          {shown.map((entry, index) => (
+            <ProviderItem
+              key={entry.id}
+              entry={entry}
+              state={state}
+              index={index}
+              count={shown.length}
+              inUse={inUse.ready && inUse.id === entry.id}
+              open={open.has(entry.id)}
+              dragged={dragging?.id === entry.id}
+              onToggle={() => toggle(entry.id)}
+              onMove={(to, keepFocus) => move(entry.id, to, keepFocus)}
+              onDragStart={(event) => startDrag(entry.id, event)}
+            />
+          ))}
+        </ul>
+        <div className="px-4 py-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" size="sm">
+                <Plus />
+                Add provider
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" onCloseAutoFocus={focusAdded}>
+              <DropdownMenuItem onSelect={() => add("openrouter")}>
+                OpenRouter
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => add("openai")}>
+                OpenAI-compatible
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <p aria-live="polite" className="sr-only">
+            {said}
+          </p>
+        </div>
+      </SettingsSection>
+
+      <SettingsSection
         title="AI proofreading"
         description={
           <>
@@ -275,59 +326,6 @@ export function AiSettingsSection() {
             </label>
           ))}
         </fieldset>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Providers"
-        description="The first one that is set up proofreads. Drag to change the order."
-      >
-        <ul
-          ref={list}
-          aria-label="Providers"
-          className="divide-y"
-          onPointerMove={dragTo}
-          onPointerUp={endDrag}
-          onPointerCancel={() => setDragging(null)}
-        >
-          {shown.map((entry, index) => (
-            <ProviderItem
-              key={entry.id}
-              entry={entry}
-              state={state}
-              index={index}
-              count={shown.length}
-              inUse={inUse.ready && inUse.id === entry.id}
-              open={open.has(entry.id)}
-              dragged={dragging?.id === entry.id}
-              onToggle={() => toggle(entry.id)}
-              onMove={(to, keepFocus) => move(entry.id, to, keepFocus)}
-              onDragStart={(event) => startDrag(entry.id, event)}
-            />
-          ))}
-        </ul>
-        <div className="px-4 py-3">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="outline" size="sm">
-                <Plus />
-                Add provider
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" onCloseAutoFocus={focusAdded}>
-              {!providers.some((p) => p.id === "openrouter") && (
-                <DropdownMenuItem onSelect={() => add("openrouter")}>
-                  OpenRouter
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem onSelect={() => add("openai")}>
-                OpenAI-compatible
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        <p aria-live="polite" className="sr-only">
-          {said}
-        </p>
       </SettingsSection>
       {unsaved.map((u) => (
         <p
@@ -450,18 +448,24 @@ function ProviderItem({
   const [removing, setRemoving] = useState(false);
 
   const lost = state.lost.includes(entry.id);
+  // Failed in a proofread (and the next took over): said like a failed
+  // Connect, until it is connected or answers again.
+  const shown: Connect =
+    connect.state === "idle" && state.failed[entry.id]
+      ? { state: "failed", ...state.failed[entry.id] }
+      : connect;
   // The key is (or would be) kept in plain text here: said under it.
   const plainHere = state.plain || state.plainKeys.includes(entry.id);
   // A key storage refused: kept in this tab only.
   const held = state.unsaved.some((u) => u.what === "key" && u.id === entry.id);
   const stateText = lost
     ? "Not connected"
-    : connect.state === "checking"
+    : shown.state === "checking"
       ? "Connecting…"
-      : connect.state === "ok"
+      : shown.state === "ok"
         ? "Connected"
-        : connect.state === "failed"
-          ? (SHORT[connect.kind] ?? "Couldn’t connect")
+        : shown.state === "failed"
+          ? (SHORT[shown.kind] ?? "Couldn’t connect")
           : about.ready
             ? "Not checked yet"
             : "Not set up";
@@ -509,12 +513,12 @@ function ProviderItem({
               data-state-of={entry.id}
               className={cn(
                 "flex items-center gap-1 text-xs",
-                connect.state === "failed"
+                shown.state === "failed"
                   ? "text-destructive"
                   : "text-muted-foreground",
               )}
             >
-              {connect.state === "ok" && (
+              {shown.state === "ok" && (
                 <Check aria-hidden className="size-3.5 text-primary" />
               )}
               {stateText}
@@ -550,25 +554,31 @@ function ProviderItem({
           aria-labelledby={`${id}-header`}
           className="grid gap-0 border-t"
         >
+          <SettingsRow
+            title="Name"
+            htmlFor={`${id}-name`}
+            stack
+            control={
+              <TextField
+                id={`${id}-name`}
+                value={entry.name ?? ""}
+                onSave={(name) =>
+                  saving(() => updateAiProvider(entry.id, { name }))
+                }
+                placeholder={
+                  entry.kind === "openrouter"
+                    ? "OpenRouter"
+                    : where?.ok
+                      ? where.host
+                      : "My provider"
+                }
+                maxLength={80}
+                autoComplete="off"
+              />
+            }
+          />
           {entry.kind === "openai" && (
             <>
-              <SettingsRow
-                title="Name"
-                htmlFor={`${id}-name`}
-                stack
-                control={
-                  <TextField
-                    id={`${id}-name`}
-                    value={entry.name}
-                    onSave={(name) =>
-                      saving(() => updateAiProvider(entry.id, { name }))
-                    }
-                    placeholder={where?.ok ? where.host : "My provider"}
-                    maxLength={80}
-                    autoComplete="off"
-                  />
-                }
-              />
               <SettingsRow
                 title="Address"
                 htmlFor={`${id}-address`}
@@ -664,11 +674,7 @@ function ProviderItem({
                   // An OpenAI-compatible one's list once its address reads.
                   canList={entry.kind === "openrouter" || !!where?.ok}
                   onChange={(model) =>
-                    saving(() =>
-                      entry.kind === "openrouter"
-                        ? saveAiSettings({ model })
-                        : updateAiProvider(entry.id, { model }),
-                    )
+                    saving(() => updateAiProvider(entry.id, { model }))
                   }
                 />
               </Suspense>
@@ -697,23 +703,23 @@ function ProviderItem({
             </div>
             <div
               role="status"
-              data-connect={connect.state}
+              data-connect={shown.state}
               className={cn(
                 "grid gap-0.5 text-xs",
-                connect.state === "failed"
+                shown.state === "failed"
                   ? "text-destructive"
                   : "text-muted-foreground",
               )}
             >
-              {lost && connect.state !== "checking" && (
+              {lost && shown.state !== "checking" && (
                 <span>
                   The saved key can’t be read here any more. Enter the key
                   again.
                 </span>
               )}
-              {connect.state === "failed" && <span>{connect.message}</span>}
-              {connect.state === "ok" && connect.creditLeft !== null && (
-                <span>{dollars(connect.creditLeft)} left on this key</span>
+              {shown.state === "failed" && <span>{shown.message}</span>}
+              {shown.state === "ok" && shown.creditLeft !== null && (
+                <span>{dollars(shown.creditLeft)} left on this key</span>
               )}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
