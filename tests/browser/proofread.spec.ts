@@ -2267,16 +2267,24 @@ test("the current row opens with its kind, reason, and icons to accept and rejec
   await expect(accept).toHaveAttribute("title", "Accept");
   await expect(reject).toHaveText("");
   await expect(reject).toHaveAttribute("title", "Reject");
-  // Side by side at the row's top right, Accept first.
-  const row = (await first.boundingBox())!;
-  const a = (await accept.boundingBox())!;
-  const r = (await reject.boundingBox())!;
-  expect(a.y - row.y).toBeLessThan(8);
-  expect(row.x + row.width - (r.x + r.width)).toBeLessThan(12);
-  expect(a.x + a.width).toBeLessThanOrEqual(r.x + 1);
-  // Clear of the kind's line beside them.
-  const kind = (await first.locator(".proofread-kindline").boundingBox())!;
-  expect(kind.x + kind.width).toBeLessThanOrEqual(a.x + 1);
+  // Side by side at the row's top right, Accept first, clear of the
+  // kind's line beside them. Measured in one frame: the card slides in.
+  const at = await first.evaluate((li) => {
+    const box = (el: Element) => el.getBoundingClientRect();
+    const row = box(li);
+    const [a, r] = [...li.querySelectorAll(".proofread-decide-icon")].map(box);
+    const kind = box(li.querySelector(".proofread-kindline")!);
+    return {
+      top: a.top - row.top,
+      right: row.right - r.right,
+      apart: r.left - a.right,
+      clear: a.left - kind.right,
+    };
+  });
+  expect(at.top).toBeLessThan(8);
+  expect(at.right).toBeLessThan(8);
+  expect(at.apart).toBeGreaterThanOrEqual(0);
+  expect(at.clear).toBeGreaterThanOrEqual(0);
   // Only the changed letters, with the whole change for screen readers.
   await expect(first.locator(".proofread-word del")).toHaveText("ie");
   await expect(first.locator(".proofread-word ins")).toHaveText("ei");
