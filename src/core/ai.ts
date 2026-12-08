@@ -69,6 +69,9 @@ export interface AiProvider {
   /** Where its requests go, as one string (address and model): a kept
    *  proofread goes on only while this is what it was. */
   readonly target?: string;
+  /** Milliseconds one request may take, when the provider needs other
+   *  than the engine's own limit (several providers one after another). */
+  readonly timeout?: number;
   /** Asks the model. Fails with an AiError. */
   complete(request: AiRequest): Promise<AiReply>;
   /** Asks the provider whether the key is valid. Fails with an AiError. */

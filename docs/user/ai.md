@@ -30,13 +30,15 @@ it has the provider's settings, and its name, which you can change.
   it.
 - **When one fails, the next takes over.** If the provider in use fails
   for a reason of its own (it refuses the key or has none, no credit, it
-  doesn't have the model, it can't be reached, or it stays busy, broken or
-  too slow after trying again), the same text goes to the next provider in
+  doesn't have the model, or it can't be reached, is busy, broken or too
+  slow after it has failed several times in a row), the same text goes to the next provider in
   the list that is set up, and the rest of that proofread stays with it.
   So your text may go to any provider in your list, in its order. The note
   about the proofread says which one finished it, and the failed one's row
   says why it failed. A stop, or a reply cut off for being too long, doesn't
-  move on.
+  move on. A change to the list applies from the next proofread; a
+  provider you removed (or whose key or address you changed) is never
+  used.
 
 **Edits**, below the providers, is one choice for every provider:
 **Approve**, the default, keeps the AI's edits waiting for your decision;
@@ -69,7 +71,9 @@ requests in the shape of the OpenAI API. Their guides call this
 - **Address**: the base URL from the provider's guide, usually ending in
   `/v1`, such as `https://api.example.com/v1`. It has to start with
   `https://`; only a server on your own computer (`localhost` or
-  `127.0.0.1`) can use `http://`.
+  `127.0.0.1`) can use `http://`. Changing it to another service (another
+  host, port or scheme) removes the saved key, so the old one is never sent
+  there: enter the new service's key.
 - **Key (optional)**: the provider's key, if it needs one.
 - **Connect** asks the provider for its list of models, which says whether it
   can be reached. Many servers on your own computer answer whatever key is

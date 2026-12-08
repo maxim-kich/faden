@@ -700,7 +700,8 @@ export async function proofreadPiece(
   blocks: readonly ProofreadBlock[],
   signal?: AbortSignal,
   protect: readonly TextRange[] = protectedRanges(markdown),
-  timeout = REQUEST_SECONDS * 1000,
+  // Several providers one after another (Settings → AI) need more.
+  timeout = provider.timeout ?? REQUEST_SECONDS * 1000,
 ): Promise<PieceReading> {
   const sentences = proofreadSentences(blocks);
   const stop = new AbortController();

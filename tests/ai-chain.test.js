@@ -150,7 +150,7 @@ test("Stop during the first doesn't start the next", async () => {
   }
 });
 
-test("a failure worth trying again moves on only after the tries a piece gets; a request asked another way never does", async () => {
+test("a failure worth trying again moves on after three in a row on that provider; a request asked another way never does", async () => {
   let refused = 0;
   const sent = setUp((host) => {
     if (host === "b.example") return ok();
@@ -264,6 +264,204 @@ test("OpenRouter can be added more than once, each with its own key, name and mo
     S.removeAiProvider(second);
     assert.equal(localStorage.getItem(`faden.ai.key.${second}`), null);
     assert.equal(localStorage.getItem("faden.ai.key"), "sk-or-first");
+  } finally {
+    tearDown();
+  }
+});
+
+test("three failures in a row from different pieces at once move on too: intended", async () => {
+  let release;
+  const gate = new Promise((done) => (release = done));
+  const sent = setUp(async (host) => {
+    if (host === "b.example") return ok();
+    await gate;
+    return failing(429, "Rate limited");
+  });
+  try {
+    const chain = S.aiChain();
+    // Three pieces asked at once, A busy for each.
+    const three = [1, 2, 3].map(() =>
+      chain.complete(ASK).then(
+        () => "ok",
+        (e) => e.kind,
+      ),
+    );
+    release();
+    const ends = await Promise.all(three);
+    assert.deepEqual(ends.sort(), ["ok", "rate-limit", "rate-limit"]);
+    assert.equal(chain.moved(), true);
+    assert.equal(sent.filter((r) => r.host === "b.example").length, 1);
+  } finally {
+    tearDown();
+  }
+});
+
+test("a provider removed, or its key, or its address changed while the first runs, is never asked: none left, the proofread fails", async () => {
+  for (const change of [
+    () => S.removeAiProvider("b"),
+    () => S.saveAiKey(null, "b"),
+    () => S.updateAiProvider("b", { address: "https://b.example/other/v1" }),
+  ]) {
+    let release;
+    const gate = new Promise((done) => (release = done));
+    const sent = setUp(async (host) => {
+      if (host === "b.example") return ok();
+      await gate;
+      return failing(401, "Invalid API key");
+    });
+    try {
+      await S.saveAiKey("key-b", "b");
+      const chain = S.aiChain();
+      const running = chain.complete(ASK);
+      await new Promise((done) => setTimeout(done, 10));
+      await change();
+      release();
+      await assert.rejects(running, (e) => e.kind === "no-key");
+      assert.deepEqual(
+        sent.map((r) => r.host),
+        ["a.example"],
+      );
+    } finally {
+      tearDown();
+    }
+  }
+  // Moved meanwhile, it is still asked: the order at the start counts for
+  // a running proofread; a change applies from the next one.
+  const sent = setUp((host) =>
+    host === "a.example" ? failing(401, "Invalid API key") : ok(),
+  );
+  try {
+    await S.saveAiKey("key-b", "b");
+    const chain = S.aiChain();
+    S.moveAiProvider("b", 0);
+    await chain.complete(ASK);
+    assert.deepEqual(
+      sent.map((r) => [r.host, r.auth]),
+      [
+        ["a.example", undefined],
+        ["b.example", "Bearer key-b"],
+      ],
+    );
+  } finally {
+    tearDown();
+  }
+});
+
+test("an OpenAI-compatible provider's key goes when its address changes to another service; a change of path keeps it", async () => {
+  setUp(() => ok());
+  try {
+    await S.saveAiKey("key-b", "b");
+    S.updateAiProvider("b", { address: "https://b.example/v2" });
+    await new Promise((done) => setTimeout(done, 10));
+    assert.equal(S.aiState().keys.b, "key-b");
+    S.updateAiProvider("b", { address: "https://elsewhere.example/v2" });
+    await new Promise((done) => setTimeout(done, 10));
+    assert.equal(S.aiState().keys.b, null);
+    // And the port, or the scheme, is another service too.
+    await S.saveAiKey("key-b", "b");
+    S.updateAiProvider("b", { address: "https://elsewhere.example:8443/v2" });
+    await new Promise((done) => setTimeout(done, 10));
+    assert.equal(S.aiState().keys.b, null);
+  } finally {
+    tearDown();
+  }
+});
+
+test("each provider gets the full time for a request: the engine's limit covers them one after another", async () => {
+  setUp(() => ok());
+  try {
+    const chain = S.aiChain();
+    // Two set up: 60 s each, and a little more.
+    assert.equal(chain.timeout, 2 * 60_000 + 5_000);
+    // The engine takes the provider's own limit.
+    const slow = {
+      name: "Slow",
+      timeout: 30,
+      checkKey: async () => ({ creditLeft: null }),
+      complete: ({ signal }) =>
+        new Promise((_, reject) =>
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          ),
+        ),
+    };
+    const started = Date.now();
+    await assert.rejects(
+      P.proofreadPiece(slow, "Teh cat.", P.proofreadBlocks("Teh cat.")),
+      (e) => /took too long/.test(e.message),
+    );
+    assert.ok(Date.now() - started < 5_000);
+  } finally {
+    tearDown();
+  }
+});
+
+test("a reply cut off before any text came is cut off, in both kinds of provider, and doesn't move on", async () => {
+  const { openRouter } = await loadTs("core/openRouter.ts");
+  const { openAiCompatible } = await loadTs("core/openAiCompatible.ts");
+  const empty = (extra) => async () => ({
+    status: 200,
+    text: async () =>
+      JSON.stringify({
+        choices: [{ message: { content: null }, ...extra }],
+      }),
+  });
+  const schema = { name: "x", schema: { type: "object" } };
+  const or = openRouter({
+    http: empty({ finish_reason: "length" }),
+    key: () => "k",
+    model: () => "m",
+  });
+  await assert.rejects(
+    or.complete({ ...ASK, schema }),
+    (e) => e.kind === "cut-off",
+  );
+  const other = openAiCompatible({
+    http: empty({ finish_reason: "length" }),
+    address: "https://a.example/v1",
+    key: () => null,
+    model: () => "m",
+  });
+  await assert.rejects(
+    other.complete({ ...ASK, schema }),
+    (e) => e.kind === "cut-off",
+  );
+  // Not cut off: empty is the provider's failure, as before.
+  const blank = openAiCompatible({
+    http: empty({ finish_reason: "stop" }),
+    address: "https://a.example/v1",
+    key: () => null,
+    model: () => "m",
+  });
+  await assert.rejects(
+    blank.complete({ ...ASK, schema }),
+    (e) => e.kind === "other",
+  );
+  // Through the chain: cut off stays with the provider (it is halved).
+  const sent = setUp((host) =>
+    host === "a.example"
+      ? {
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              choices: [
+                { message: { content: null }, finish_reason: "length" },
+              ],
+            }),
+        }
+      : ok(),
+  );
+  try {
+    const chain = S.aiChain();
+    await assert.rejects(
+      chain.complete({ ...ASK, schema }),
+      (e) => e.kind === "cut-off",
+    );
+    assert.equal(chain.moved(), false);
+    assert.deepEqual(
+      sent.map((r) => r.host),
+      ["a.example"],
+    );
   } finally {
     tearDown();
   }
