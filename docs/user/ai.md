@@ -41,11 +41,14 @@ stays in sight after a later failure, and goes when you remove the key.
   the up and down arrow keys.
 - **When one fails, the next takes over.** If the provider in use fails
   for a reason of its own (it refuses the key or has none, no credit, it
-  doesn't have the model, or it can't be reached, is busy, broken or too
-  slow after it has failed several times in a row), the same text goes to the next provider in
+  doesn't have the model, it doesn't answer in time, or it can't be
+  reached, is busy or broken after it has failed several times in a row),
+  the same text goes to the next provider in
   the list that is set up, and the rest of that proofread stays with it.
-  So your text may go to any provider in your list, in its order. The note
-  about the proofread says which one finished it, and the failed one's row
+  So your text may go to any provider in your list, in its order. While it
+  runs, its note says "Proofreading with" the provider that took over; one
+  that takes longer than usual says so. The note about the finished
+  proofread says which one finished it, and the failed one's row
   says why it failed. A stop, or a reply cut off for being too long, doesn't
   move on. A change to the list applies from the next proofread; a
   provider you removed (or whose key or address you changed) is never

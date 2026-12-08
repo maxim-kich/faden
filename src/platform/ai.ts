@@ -656,6 +656,9 @@ const TRIES_BEFORE_NEXT = 2;
 /** How long one request to one provider may take before it counts as too
  *  slow: as long as the engine gives a request (REQUEST_SECONDS). */
 const PER_PROVIDER_MS = 60_000;
+/** After this long without an answer, a running proofread says it is
+ *  taking longer than usual. */
+const SLOW_MS = 15_000;
 
 // Why a provider last failed in a proofread, by id, while the page is open:
 // its row in Settings → AI says so. Gone when it answers again.
@@ -681,7 +684,14 @@ export const aiFailures = () => failedLast;
  *  Each provider is made once, now, with its key, address and model as
  *  they are now. A request makes at most one request to each provider in
  *  the list. */
-export function aiChain() {
+export function aiChain({
+  perProvider = PER_PROVIDER_MS,
+  slowAfter = SLOW_MS,
+}: {
+  /** Tests give shorter times. */
+  perProvider?: number;
+  slowAfter?: number;
+} = {}) {
   const state = aiState();
   // The order as it is at the start, and where each OpenAI-compatible one
   // sends: a change to the list counts from the next proofread on.
@@ -731,11 +741,19 @@ export function aiChain() {
   let link = make(0);
   const first = link;
   let streak = 0;
+  // Who is told of a move, or of a request out longer than usual.
+  const watchers = new Set<() => void>();
+  const tell = () => watchers.forEach((watch) => watch());
+  let slow = 0;
   const chain: AiProvider & {
     /** The provider that answers now; null with none set up. */
     finisher(): { id: string; name: string } | null;
     /** Whether it is no longer the first one. */
     moved(): boolean;
+    /** Whether a request has been out longer than usual (SLOW_MS). */
+    slow(): boolean;
+    /** Calls `watch` on a move, or when `slow` changes. */
+    onChange(watch: () => void): () => void;
   } = {
     get name() {
       return link?.about.name ?? "the AI provider";
@@ -749,8 +767,7 @@ export function aiChain() {
     // The engine's limit for one request (src/core/proofread.ts): room for
     // each provider set up to take its own full time, one after another.
     timeout:
-      Math.max(1, order.filter((o) => o.ready).length) * PER_PROVIDER_MS +
-      5_000,
+      Math.max(1, order.filter((o) => o.ready).length) * perProvider + 5_000,
     async complete(request) {
       for (;;) {
         // Before every request, the provider about to be asked is checked
@@ -781,7 +798,13 @@ export function aiChain() {
         const timer = setTimeout(() => {
           late = true;
           own.abort();
-        }, PER_PROVIDER_MS);
+        }, perProvider);
+        let longer = false;
+        const slowTimer = setTimeout(() => {
+          longer = true;
+          slow++;
+          tell();
+        }, slowAfter);
         try {
           const reply = await mine.provider.complete({
             ...request,
@@ -813,16 +836,25 @@ export function aiChain() {
           // own, and nothing is sent again for it.)
           if (link && mine.at !== link.at) continue;
           // Several failures in a row on this provider (from any pieces),
-          // or one no retry mends: on to the next.
-          const over = !e.retryable || ++streak > TRIES_BEFORE_NEXT;
+          // one no retry mends, or no answer at all in its time while
+          // another is set up: on to the next.
+          const next = late || !e.retryable ? make(mine.at + 1) : null;
+          const over =
+            !e.retryable || (late && !!next) || ++streak > TRIES_BEFORE_NEXT;
           if (!over) throw e;
           markFailed(mine.about.id, e);
-          const next = make(mine.at + 1);
-          if (!next) throw e;
-          link = next;
+          const then = next ?? make(mine.at + 1);
+          if (!then) throw e;
+          link = then;
           streak = 0;
+          tell();
         } finally {
           clearTimeout(timer);
+          clearTimeout(slowTimer);
+          if (longer) {
+            slow--;
+            tell();
+          }
           request.signal?.removeEventListener("abort", stop);
         }
       }
@@ -834,6 +866,11 @@ export function aiChain() {
     finisher: () =>
       link ? { id: link.about.id, name: link.about.name } : null,
     moved: () => !!link && !!first && link.at !== first.at,
+    slow: () => slow > 0,
+    onChange: (watch) => {
+      watchers.add(watch);
+      return () => void watchers.delete(watch);
+    },
   };
   return chain;
 }
