@@ -532,3 +532,33 @@ test("an address changed to another service is never stored with the old key, no
     tearDown();
   }
 });
+
+test("a key changed while a request is out: the provider is made anew, and the request out is not sent again when it fails", async () => {
+  let release;
+  const gate = new Promise((done) => (release = done));
+  const sent = setUp(async (host) => {
+    await gate;
+    return host === "a.example" ? failing(503, "Down") : ok();
+  });
+  try {
+    await S.saveAiKey("k1", "a");
+    const chain = S.aiChain();
+    const first = chain.complete(ASK).catch((e) => e.kind);
+    await new Promise((done) => setTimeout(done, 10));
+    await S.saveAiKey("k2", "a");
+    const second = chain.complete(ASK).catch((e) => e.kind);
+    await new Promise((done) => setTimeout(done, 10));
+    release();
+    assert.deepEqual(await Promise.all([first, second]), ["other", "other"]);
+    // Each call asked A once, with the key as it was then; nothing again.
+    assert.deepEqual(
+      sent.map((r) => [r.host, r.auth]),
+      [
+        ["a.example", "Bearer k1"],
+        ["a.example", "Bearer k2"],
+      ],
+    );
+  } finally {
+    tearDown();
+  }
+});
