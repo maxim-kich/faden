@@ -1394,8 +1394,8 @@ export function ProofreadLayer({
   }>({ wide: true, left: ITEM_LEFT, at: {} });
   const [opened, setOpened] = useState<string | null>(null);
   const keys = entries.map((e) => e.key).join(",");
-  const latest = useRef({ entries, markdown, view });
-  latest.current = { entries, markdown, view };
+  const latest = useRef({ docId, entries, markdown, view });
+  latest.current = { docId, entries, markdown, view };
 
   // Where each range is, and whether the margin has room for the items.
   // Reading the editor's places costs time in proportion to the text, so
@@ -1413,7 +1413,9 @@ export function ProofreadLayer({
     if (!el || !scroller || !article) return;
     // Read now, not from the last drawing: a switch of view has just
     // brought every range to the new view's text.
-    const { view } = latest.current;
+    // The open document's, also when a resize calls the first drawing's
+    // measure after the writer has opened another file.
+    const { docId, view } = latest.current;
     const entries = entriesOf(docId);
     const markdown = proofreadText(docId) ?? latest.current.markdown;
     measured.current = { markdown, at: performance.now() };

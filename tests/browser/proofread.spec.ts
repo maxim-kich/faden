@@ -2372,6 +2372,45 @@ for (const width of [1300, 1400, 1900])
       .toBe(true);
   });
 
+test("in a file opened after another file's proofread has ended, the review card stays beside the text as the file panel is hidden and shown", async ({
+  page,
+}) => {
+  // With the file panel open the writing moves left to make room for the
+  // card; with it hidden there is room without that.
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await card(page).getByRole("button", { name: "Accept all" }).click();
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(item(page)).toHaveCount(0);
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill("Research log");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await editor(page).fill("I recieve teh letter.");
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("1 of 2 suggestions");
+  const beside = () =>
+    card(page).evaluate(
+      (el) =>
+        el.getBoundingClientRect().left >
+        document.querySelector(".tiptap")!.getBoundingClientRect().right,
+    );
+  await expect.poll(beside).toBe(true);
+  await page.getByRole("button", { name: "Hide files" }).click();
+  await expect.poll(beside).toBe(true);
+  await page.getByRole("button", { name: "Show files" }).click();
+  await expect(page.getByRole("button", { name: "Hide files" })).toBeVisible();
+  // Measured again after the change of size.
+  await expect(page.locator(".document-scroll")).toHaveAttribute(
+    "data-proofread-room",
+    "",
+  );
+  await expect.poll(beside).toBe(true);
+});
+
 test("the review card stays in view while a long page scrolls, its list scrolling inside it", async ({
   page,
 }) => {
