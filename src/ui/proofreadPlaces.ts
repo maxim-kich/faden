@@ -271,6 +271,47 @@ function makeMap(editor: Editor, markdown: string) {
     const e = byReading.get(r);
     return e === undefined ? null : { e, offset: k };
   }
+  /**
+   * Where editor paragraph `e`'s character `k` is in the reading, for a
+   * paragraph that doesn't read the same on both sides (an address in it
+   * is read as one character): by the words just before it, or just
+   * after, that occur exactly once in its top-level block on each side.
+   */
+  function back(
+    e: number,
+    k: number,
+  ): { block: number; offset: number } | null {
+    const t = topOf[e];
+    if (!readIn[t]?.length) return null;
+    if (!evened.has(t)) evened.set(t, both(t));
+    const { read: R, shown: S } = evened.get(t)!;
+    const c = S.index.get(e)?.[k];
+    if (c === undefined) return null;
+    // At the start or the end of the block's words: the reading's too.
+    let at: number | null = !S.text.slice(0, c).trim()
+      ? 0
+      : !S.text.slice(c).trim()
+        ? R.text.trimEnd().length
+        : null;
+    // Else the fewest words just before, or just after, that occur once
+    // on each side; never past the address, which the reading lacks.
+    for (const before of [true, false]) {
+      for (let n = 1; at === null && n <= 64; n++) {
+        const [a, z] = before ? [c - n, c] : [c, c + n];
+        if (a < 0 || z > S.text.length) break;
+        const part = S.text.slice(a, z);
+        const inRead = occurrences(R.text, part);
+        if (!inRead.n) break;
+        if (inRead.n === 1 && occurrences(S.text, part).n === 1)
+          at = inRead.at + (c - a);
+      }
+    }
+    if (at === null) return null;
+    const here = R.from[at];
+    if (here) return { block: here.key, offset: here.offset };
+    const last = R.from[at - 1];
+    return last ? { block: last.key, offset: last.offset + 1 } : null;
+  }
   return {
     places,
     blocks,
@@ -280,6 +321,7 @@ function makeMap(editor: Editor, markdown: string) {
      *  editor's blocks can't be found in this Markdown. */
     ranges,
     locate,
+    back,
     find,
     /** The editor paragraph reading block `r` is in or paired with. */
     pairOf: (r: number) => {
@@ -333,35 +375,27 @@ export function editorSelection(
 ): TextRange | null {
   const { from, to, empty } = editor.state.selection;
   if (empty) return null;
-  const { places, blocks, align, ranges } = editorMap(editor, markdown);
+  const { places, blocks, align, back } = editorMap(editor, markdown);
   let start: number | null = null;
   let end: number | null = null;
   blocks.forEach((b, e) => {
     const first = b.pos + 1;
     const last = first + b.node.content.size;
     if (last < from || first > to) return;
-    if (align[e] < 0) {
-      // A paragraph that reads differently from the Markdown (an address in
-      // it is read as one character): all of its top-level block.
-      const whole = ranges?.[editor.state.doc.resolve(b.pos).index(0)];
-      if (!whole || whole.to <= whole.from) return;
-      start ??= whole.from;
-      end = whole.to;
-      return;
-    }
     const offset = (pos: number) => {
       const i = b.at.findIndex((p) => p >= pos);
       return i < 0 ? b.text.length : i;
     };
-    const a = places.toMarkdown({
-      block: align[e],
-      offset: offset(Math.max(from, first)),
-    });
+    // A paragraph that reads differently from the Markdown (an address in
+    // it is read as one character) is placed by the words around.
+    const place = (k: number) =>
+      align[e] < 0 ? back(e, k) : { block: align[e], offset: k };
+    const from_ = place(offset(Math.max(from, first)));
+    const to_ = place(offset(Math.min(to, last)));
+    if (!from_ || !to_) return;
+    const a = places.toMarkdown(from_);
     // An end stays before closing syntax: the end of "plan" in `**plan**`.
-    const z = places.toMarkdown(
-      { block: align[e], offset: offset(Math.min(to, last)) },
-      -1,
-    );
+    const z = places.toMarkdown(to_, -1);
     if (a === null || z === null) return;
     if (start === null) start = a;
     end = z;

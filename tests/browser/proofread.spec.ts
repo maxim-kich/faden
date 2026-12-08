@@ -358,6 +358,36 @@ test("a selection in a paragraph with a web address is proofread from the button
   );
 });
 
+test("a selection in a list item with a web address is proofread alone, not the whole list", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page);
+  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await page
+    .locator(".cm-content")
+    .fill(
+      "- I recieve teh mail.\n- A wierd site https://example.com here.\n- A teh end.\n",
+    );
+  await page.getByRole("button", { name: "Visual editor" }).click();
+  await select(page, "A wierd site");
+  const release = model.hold();
+  await selectionButton(page).click();
+  // The shade covers the selected item only, not the list.
+  const shade = (await page.locator(".proofread-overlay").boundingBox())!;
+  const item2 = (await editor(page).locator("li").nth(1).boundingBox())!;
+  expect(shade.height).toBeLessThan(item2.height * 1.5);
+  release();
+  // Only the selected item gets suggestions.
+  await expect(item(page)).toContainText("1 of 1 suggestions");
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(editor(page).locator("li")).toHaveText([
+    "I recieve teh mail.",
+    "A weird site https://example.com here.",
+    "A teh end.",
+  ]);
+});
+
 test("the formatting bar's proofread button comes last, after Undo and Redo, which have a divider on each side", async ({
   page,
 }) => {
