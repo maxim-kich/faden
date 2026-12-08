@@ -1077,8 +1077,12 @@ function begin(
     hasKey: !!chain.finisher(),
     online: navigator.onLine || aiInUse().local,
   });
-  if (result.ok) chains.set(result.job.id, chain);
-  else {
+  if (result.ok) {
+    chains.set(result.job.id, chain);
+    // A move to another provider, or a request out longer than usual, is
+    // said on the running note.
+    chain.onChange(notify);
+  } else {
     addNotice(
       {
         docId,
@@ -1667,7 +1671,14 @@ function Item({
       <div ref={ref} className="proofread-item running" role="status">
         <span className="proofread-text">
           <RunningIcon size={14} className="proofread-spin" />
-          <span>Proofreading</span>
+          <span>
+            {chains.get(job.id)?.moved()
+              ? `Proofreading with ${chains.get(job.id)!.finisher()?.name}`
+              : "Proofreading"}
+          </span>
+          {chains.get(job.id)?.slow() && (
+            <small>Taking longer than usual</small>
+          )}
           {job.pieces > 1 && (
             <small>
               {job.piecesDone} of {job.pieces}

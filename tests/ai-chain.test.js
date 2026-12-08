@@ -67,7 +67,7 @@ function setUp(answer) {
   globalThis.fetch = async (url, init) => {
     const host = new URL(url).host;
     sent.push({ host, auth: init.headers.Authorization });
-    return answer(host, sent.length);
+    return answer(host, sent.length, init);
   };
   return sent;
 }
@@ -588,6 +588,58 @@ test("a provider counts as connected once it has, until its key is removed or it
     await S.saveAiKey("key-a", "a");
     await S.saveAiKey(null, "a");
     assert.equal(checked("a"), false);
+  } finally {
+    tearDown();
+  }
+});
+
+test("no answer in its time moves on at once when another is set up; with none left the tries stay; a request out long is said", async () => {
+  // A never answers; B answers.
+  const sent = setUp((host, n, init) =>
+    host === "a.example"
+      ? new Promise((_, reject) =>
+          init.signal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          ),
+        )
+      : ok(),
+  );
+  try {
+    const chain = S.aiChain({ perProvider: 50, slowAfter: 20 });
+    const changes = [];
+    chain.onChange(() => changes.push([chain.moved(), chain.slow()]));
+    await chain.complete(ASK);
+    assert.equal(chain.moved(), true);
+    assert.deepEqual(
+      sent.map((r) => r.host),
+      ["a.example", "b.example"],
+    );
+    // It said a request was out long, then the move.
+    assert.ok(changes.some(([, slow]) => slow));
+    assert.ok(changes.some(([moved]) => moved));
+    assert.equal(chain.slow(), false);
+  } finally {
+    tearDown();
+  }
+  // Only one set up: a hang is tried again by the engine, as before.
+  const one = setUp(
+    (host, n, init) =>
+      new Promise((_, reject) =>
+        init.signal.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        ),
+      ),
+  );
+  try {
+    S.removeAiProvider("b");
+    const chain = S.aiChain({ perProvider: 30, slowAfter: 1000 });
+    await assert.rejects(
+      chain.complete(ASK),
+      (e) => e.retryable && /too long/.test(e.message),
+    );
+    await assert.rejects(chain.complete(ASK), (e) => e.retryable);
+    assert.equal(one.length, 2);
+    assert.equal(chain.moved(), false);
   } finally {
     tearDown();
   }

@@ -1087,6 +1087,33 @@ test("when the first provider fails, the next one takes over: the note says whic
   ).toContainText("First needs a key.");
 });
 
+test("while a proofread goes on with the next provider, its running note says which", async ({
+  page,
+}) => {
+  await twoProviders(page);
+  let release = () => {};
+  const gate = new Promise<void>((done) => (release = done));
+  // Second answers only when let; meanwhile the proofread runs with it.
+  await page.route(
+    "https://second.example/v1/chat/completions",
+    async (route) => {
+      if (route.request().method() !== "OPTIONS") await gate;
+      await route.fallback();
+    },
+  );
+  const editor = page.locator(".tiptap");
+  await editor.fill("I read teh letter.");
+  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await expect(page.locator(".proofread-item.running")).toContainText(
+    "Proofreading with Second",
+  );
+  release();
+  await expect(editor).toHaveText("I read the letter.");
+  await expect(page.locator(".proofread-item")).toContainText(
+    "Proofread with Second",
+  );
+});
+
 test("a second OpenRouter key is added beside the first, with its own name", async ({
   page,
 }) => {
