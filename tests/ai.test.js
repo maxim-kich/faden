@@ -390,6 +390,7 @@ test("the key and settings are kept on this device, and a refused save says so",
     lost: [],
     plain: true,
     plainKeys: [],
+    failed: {},
     settings: { model: "a/b", edits: "approve" },
     unsaved: [],
   });

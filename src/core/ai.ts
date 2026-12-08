@@ -100,19 +100,28 @@ export class AiError extends Error {
   readonly retryable: boolean;
   /** Seconds to wait before trying again, when the provider says. */
   readonly retryAfter: number | null;
+  /** The provider refused the request as it was put, and the next try asks
+   *  it another way: not the provider failing. */
+  readonly stepDown: boolean;
   constructor(
     kind: AiErrorKind,
     message = aiErrorText(kind),
     {
       retryable = kind === "rate-limit" || kind === "offline",
       retryAfter = null,
-    }: { retryable?: boolean; retryAfter?: number | null } = {},
+      stepDown = false,
+    }: {
+      retryable?: boolean;
+      retryAfter?: number | null;
+      stepDown?: boolean;
+    } = {},
   ) {
     super(message);
     this.name = "AiError";
     this.kind = kind;
     this.retryable = retryable;
     this.retryAfter = retryAfter;
+    this.stepDown = stepDown;
   }
 }
 
@@ -217,12 +226,14 @@ export function readAiConnection(value: unknown): AiConnection {
   };
 }
 
-/** One provider in Settings → AI's list. OpenRouter is there at most once;
- *  its key and model are kept where they were before there was a list (its
- *  own key, and AiSettings). An OpenAI-compatible one has its own name (as
- *  the writer calls it), address and model, and its own key. */
+/** One provider in Settings → AI's list, each with its own key. OpenRouter
+ *  may be there several times (several keys); the first one, id
+ *  "openrouter", keeps its key and model where they were before there was a
+ *  list (its own key, and AiSettings), the others their own `model`. Each
+ *  may have the writer's own name for it. An OpenAI-compatible one has its
+ *  own name, address and model. */
 export type AiProviderEntry =
-  | { id: "openrouter"; kind: "openrouter" }
+  | { id: string; kind: "openrouter"; name?: string; model?: string }
   | {
       id: string;
       kind: "openai";
@@ -247,8 +258,17 @@ export function readAiProviders(value: unknown): AiProviderEntry[] | null {
     const { id, kind, name, address, model } = item as Record<string, unknown>;
     if (typeof id !== "string" || !/^[\w-]{1,40}$/.test(id) || seen.has(id))
       continue;
-    if (kind === "openrouter" && id === "openrouter")
-      list.push(OPENROUTER_ENTRY);
+    if (kind === "openrouter")
+      list.push({
+        id,
+        kind,
+        ...(typeof name === "string" && name.trim()
+          ? { name: name.slice(0, 80) }
+          : {}),
+        ...(id !== "openrouter" && typeof model === "string" && model.trim()
+          ? { model: model.trim() }
+          : {}),
+      });
     else if (kind === "openai" && id !== "openrouter")
       list.push({
         id,

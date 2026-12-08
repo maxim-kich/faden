@@ -688,7 +688,6 @@ test("what earlier versions stored is read in: an OpenRouter setup, and the one 
   const a = S.addAiProvider("openai");
   const b = S.addAiProvider("openai");
   assert.notEqual(a, b);
-  assert.equal(S.addAiProvider("openrouter"), "openrouter", "only once");
   assert.equal(S.aiState().providers.length, 4);
   S.updateAiProvider(a, {
     name: "Work server",

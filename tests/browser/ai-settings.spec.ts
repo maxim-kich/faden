@@ -985,55 +985,55 @@ async function twoProviders(page: Page) {
   return { first, proofreads };
 }
 
-test("when the provider in use fails, the note offers the next one by name, and nothing goes to it before that click", async ({
+test("when the first provider fails, the next one takes over: the note says which finished it, and Settings says why the first failed", async ({
   page,
 }) => {
   const { first, proofreads } = await twoProviders(page);
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
   await page.getByRole("button", { name: "Proofread the page" }).click();
-  const note = page.locator(".proofread-item").filter({ hasText: "First" });
-  await expect(note).toContainText("First needs a key.");
-  expect(first.length).toBeGreaterThan(0);
-  expect(proofreads()).toHaveLength(0);
-  await note.getByRole("button", { name: "Try with Second" }).click();
   await expect(editor).toHaveText("I read the letter.");
+  // First was asked to proofread once, then never again; Second finished
+  // it.
+  expect(
+    first.filter((path) => path.endsWith("/chat/completions")),
+  ).toHaveLength(1);
   expect(proofreads().length).toBeGreaterThan(0);
+  await expect(page.locator(".proofread-item")).toContainText(
+    "Proofread with Second",
+  );
+  const dialog = await openAi(page);
+  await expect(stateOf(providerItem(dialog, "First"))).toHaveText(
+    "Needs a key",
+  );
+  await expect(
+    (await openProvider(dialog, "First")).getByRole("status"),
+  ).toContainText("First needs a key.");
 });
 
-test("“Try with” a provider removed since sends nothing, to it or any other", async ({
+test("a second OpenRouter key is added beside the first, with its own name", async ({
   page,
 }) => {
-  const { first, proofreads } = await twoProviders(page);
-  const editor = page.locator(".tiptap");
-  await editor.fill("I read teh letter.");
-  await page.getByRole("button", { name: "Proofread the page" }).click();
-  const note = page.locator(".proofread-item").filter({ hasText: "First" });
-  await expect(
-    note.getByRole("button", { name: "Try with Second" }),
-  ).toBeVisible();
-  const asked = first.length;
-  // Second removed meanwhile.
+  await start(page);
   const dialog = await openAi(page);
-  const second = await openProvider(dialog, "Second");
-  await second.getByRole("button", { name: "Remove provider" }).click();
-  await second
-    .getByRole("button", { name: "Remove Second and its key" })
-    .click();
-  await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "First"]);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  await note.getByRole("button", { name: "Try with Second" }).click();
-  await expect(page.locator(".proofread-item")).toContainText(
-    "Second isn’t set up in Settings → AI any more, so nothing was sent.",
+  await dialog.getByRole("button", { name: "Add provider" }).click();
+  await page.getByRole("menuitem", { name: "OpenRouter" }).click();
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["OpenRouter", "OpenRouter 2"]);
+  const id = await providerItem(dialog, "OpenRouter 2").getAttribute(
+    "data-provider",
   );
-  expect(proofreads()).toHaveLength(0);
-  expect(first.length).toBe(asked);
-  await expect(editor).toHaveText("I read teh letter.");
+  const second = dialog.locator(`li[data-provider="${id}"]`);
+  await expect(second.getByLabel("Name")).toBeFocused();
+  await second.getByLabel("Name").fill("Spare key");
+  await typeKey(second, `${KEY}-2`);
+  await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "Spare key"]);
+  await typeKey(await openProvider(dialog, "OpenRouter"), KEY);
+  await expectKey(providerItem(dialog, "OpenRouter"), KEY);
+  await expectKey(await openProvider(dialog, "Spare key"), `${KEY}-2`);
 });
 
-// Keeping proofreads across a reload is behind the hidden flag
-// keepProofreads (off for everyone in this release).
 test.describe("kept across a reload (keepProofreads)", () => {
   test.use({ flags: "keepProofreads" });
   test("a proofread kept midway doesn't go on after a reload when its provider now sends elsewhere: it stops and sends nothing", async ({
