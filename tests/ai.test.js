@@ -50,7 +50,7 @@ async function failsWith(promise, kind) {
 test("settings read as stored, with anything missing or unknown at its default", () => {
   const fallback = { model: AI.DEFAULT_AI_MODEL, edits: "approve" };
   assert.deepEqual(AI.defaultAiSettings(), fallback);
-  assert.equal(AI.DEFAULT_AI_MODEL, "anthropic/claude-haiku-5.5");
+  assert.equal(AI.DEFAULT_AI_MODEL, "google/gemma-4-26b-a4b-it");
   for (const junk of [null, undefined, "x", 3, [], {}])
     assert.deepEqual(AI.readAiSettings(junk), fallback);
   assert.deepEqual(AI.readAiSettings({ model: "  a/b ", edits: "auto" }), {

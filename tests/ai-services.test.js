@@ -541,49 +541,50 @@ test("OpenRouter's list is asked without the key, and holds only models that ans
 
 test("a looser reply still goes through the proofread's own checks", async () => {
   const markdown = "Teh cat sat.";
-  const blocks = P.proofreadBlocks(markdown);
-  const { ai, sent } = other((url, init) =>
-    JSON.parse(init.body).response_format
-      ? refuse("response_format is not supported")
-      : reply(
-          `Sure:\n${JSON.stringify({
-            edits: [
-              {
-                block: 1,
-                original: "Teh",
-                replacement: "The",
-                context: "Teh cat",
-                kind: "typo",
-                reason: "Typo.",
-              },
-              // Not in the text: left out.
-              {
-                block: 1,
-                original: "dog",
-                replacement: "cat",
-                context: "dog",
-                kind: "typo",
-                reason: "Made up.",
-              },
-            ],
-          })}`,
-        ),
-  );
-  // Through the engine, whose retries take the simpler ways.
+  const fixes = {
+    fixes: [
+      { n: 1, text: "The cat sat." },
+      // No such sentence: left out.
+      { n: 7, text: "A dog sat." },
+    ],
+  };
+  // Each step down: the service refuses every form more exact than `takes`.
+  const forms = ["json_schema", "json_object", "words"];
+  for (const takes of forms) {
+    const { ai, sent } = other((url, init) => {
+      const asked = JSON.parse(init.body).response_format?.type ?? "words";
+      if (forms.indexOf(asked) < forms.indexOf(takes))
+        return refuse("response_format is not supported");
+      return reply(
+        asked === "words"
+          ? `Sure:\n${JSON.stringify(fixes)}`
+          : JSON.stringify(fixes),
+      );
+    });
+    // Through the engine, whose retries take the simpler ways.
+    const result = await P.proofread(ai, markdown, { wait: async () => {} });
+    assert.deepEqual(
+      sent.map((r) => r.body.response_format?.type ?? "words"),
+      forms.slice(0, forms.indexOf(takes) + 1),
+      takes,
+    );
+    assert.deepEqual(
+      result.edits.map((e) => [e.from, e.to, e.replacement]),
+      [[0, 3, "The"]],
+      takes,
+    );
+    assert.equal(result.failures.length, 0, takes);
+    // The shape in words names the sentences' fixes.
+    if (takes === "words")
+      assert.match(sent.at(-1).body.messages[0].content, /"fixes"/);
+  }
+
+  // A reply without "fixes" is unreadable, never "nothing found".
+  const { ai } = other(() => reply(JSON.stringify({ edits: [] })));
   const result = await P.proofread(ai, markdown, { wait: async () => {} });
-  // Two refused, one in words; then the engine's second reading, which
-  // goes straight to the way that worked (remembered per model).
-  assert.equal(sent.length, 4);
-  assert.deepEqual(
-    sent.map((r) => r.body.response_format?.type ?? "words"),
-    ["json_schema", "json_object", "words", "words"],
-  );
-  assert.deepEqual(
-    result.edits.map((e) => [e.from, e.to, e.replacement]),
-    [[0, 3, "The"]],
-  );
-  assert.equal(result.failures.length, 0);
-  assert.ok(blocks.length > 0);
+  assert.deepEqual(result.edits, []);
+  assert.equal(result.failures.length, 1);
+  assert.match(result.failures[0].error.message, /couldn’t be read/);
 });
 
 // --- What is stored ---

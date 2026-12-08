@@ -191,8 +191,7 @@ type Running = {
   before: Omit<ProofreadResult, "pieces">;
   /** Pieces done, before a reload and since. */
   done: Set<number>;
-  /** What each piece done since came to: for a piece read twice, its
-   *  first reading until its second is in. */
+  /** What each piece done since came to. */
   answers: Map<number, PieceAnswer>;
   requests: number;
   /** The most requests it may make: what it was allowed when it started,
@@ -547,8 +546,6 @@ export function createProofreads({
       },
       onAnswer: (piece: number, answer: PieceAnswer) => {
         state.done.add(piece);
-        // A piece read twice reports again after its second reading: what
-        // both came to stands in place of the first reading.
         state.answers.set(piece, answer);
       },
       // The count is kept before each request is sent, so reloading

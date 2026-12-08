@@ -165,8 +165,10 @@ export type AiSettings = {
   edits: AiEdits;
 };
 
-/** Small, fast and cheap, follows a schema, and reads many languages. */
-export const DEFAULT_AI_MODEL = "anthropic/claude-haiku-5.5";
+/** Small, fast and cheap, follows a schema, and reads many languages:
+ *  in a test on real writing in several languages it found more mistakes
+ *  than Claude Haiku 5.5, as accurately, for less. */
+export const DEFAULT_AI_MODEL = "google/gemma-4-26b-a4b-it";
 
 export const defaultAiSettings = (): AiSettings => ({
   model: DEFAULT_AI_MODEL,

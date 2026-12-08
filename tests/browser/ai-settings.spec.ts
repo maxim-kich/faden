@@ -113,6 +113,7 @@ const OPENROUTER_MODELS = {
     { id: "zeta/large", name: "Zeta: Large" },
     { id: "anthropic/claude-haiku-5.5", name: "Anthropic: Claude Haiku 5.5" },
     { id: "openai/gpt-5.4-mini", name: "OpenAI: GPT-5.4 Mini" },
+    { id: "google/gemma-4-26b-a4b-it", name: "Google: Gemma 4 26B A4B" },
     { id: "alpha/tiny", name: "Alpha: Tiny" },
   ],
 };
@@ -180,7 +181,7 @@ test("OpenRouter is the one provider at first; its key is kept on this device, h
   await expect(stateOf(item)).toHaveText("Not checked yet");
   // Set up: the header shows the model, and that it is the one in use.
   await expect(item.locator("[data-header]")).toContainText(
-    "anthropic/claude-haiku-5.5",
+    "google/gemma-4-26b-a4b-it",
   );
   await expect(item.locator("[data-header]")).toContainText("In use");
   await item.getByRole("button", { name: "Show key" }).click();
@@ -333,11 +334,12 @@ test("the model is chosen from OpenRouter's list, a few recommended first, or ty
   await typeKey(item, KEY);
   const model = modelButton(item);
   // The model's id, as the provider names it in a request.
-  await expect(model).toHaveText("anthropic/claude-haiku-5.5");
+  await expect(model).toHaveText("google/gemma-4-26b-a4b-it");
   await model.click();
   const list = page.getByRole("listbox");
   const recommended = page.getByRole("group", { name: "Recommended" });
   await expect(recommended.getByRole("option")).toHaveText([
+    /Gemma 4 26B/,
     /Claude Haiku 5\.5/,
     /GPT-5\.4 Mini/,
   ]);
@@ -405,6 +407,7 @@ test("the model, the choice of edits and the order of providers work from the ke
   await expect(modelButton(item)).toHaveText("openai/gpt-5.4-mini");
   // Arrows move in the list.
   await page.keyboard.press("Enter");
+  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(modelButton(item)).toHaveText("openai/gpt-5.4-mini");
@@ -804,21 +807,12 @@ function otherService(
         return json(route, 400, {
           error: { message: "response_format json_schema is not supported" },
         });
-      const blocks: string[] = JSON.parse(
+      const sentences: string[] = JSON.parse(
         body.messages.at(-1).content,
-      ).blocks.map((b: { text: string }) => b.text);
-      const edits = blocks.flatMap((text, i) =>
+      ).sentences.map((b: { text: string }) => b.text);
+      const fixes = sentences.flatMap((text, i) =>
         text.includes("teh")
-          ? [
-              {
-                block: i + 1,
-                original: "teh",
-                replacement: "the",
-                context: "teh",
-                kind: "spelling",
-                reason: "Misspelled.",
-              },
-            ]
+          ? [{ n: i + 1, text: text.replaceAll("teh", "the") }]
           : [],
       );
       return json(route, 200, {
@@ -826,7 +820,7 @@ function otherService(
         choices: [
           {
             message: {
-              content: `\`\`\`json\n${JSON.stringify({ edits })}\n\`\`\``,
+              content: `\`\`\`json\n${JSON.stringify({ fixes })}\n\`\`\``,
             },
             finish_reason: "stop",
           },
@@ -895,7 +889,7 @@ test("an OpenAI-compatible provider: its name, address, own key and model, Conne
   const openRouterItem = await openProvider(dialog, "OpenRouter");
   await expectKey(openRouterItem, KEY);
   await expect(modelButton(openRouterItem)).toHaveText(
-    "anthropic/claude-haiku-5.5",
+    "google/gemma-4-26b-a4b-it",
   );
   await expectKey(item, "other-key-1");
   // OpenRouter was never asked anything.
@@ -927,8 +921,18 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
   const proofreads = service.asked.filter((r) =>
     r.path.endsWith("/chat/completions"),
   );
-  // Refused as a schema, taken as a JSON object, which the engine's second
-  // reading asks for straight away; no key, as none was set.
+  // Refused as a schema, taken as a JSON object, which the next proofread
+  // asks for straight away; no key, as none was set.
+  await expect
+    .poll(() =>
+      service.asked
+        .filter((r) => r.path.endsWith("/chat/completions"))
+        .map((r) => r.body.response_format?.type),
+    )
+    .toEqual(["json_schema", "json_object"]);
+  await editor.fill("I saw teh cat.");
+  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await expect(editor).toHaveText("I saw the cat.");
   await expect
     .poll(() =>
       service.asked
@@ -1060,8 +1064,8 @@ test.describe("kept across a reload (keepProofreads)", () => {
             body: JSON.stringify({ data: [{ id: "m" }] }),
           });
         const body = route.request().postDataJSON();
-        const first: string = JSON.parse(body.messages.at(-1).content).blocks[0]
-          .text;
+        const first: string = JSON.parse(body.messages.at(-1).content)
+          .sentences[0].text;
         asked.push({ host: new URL(route.request().url()).host, first });
         if (!first.startsWith("Alpha")) return; // never answered
         return route.fulfill({
@@ -1070,7 +1074,7 @@ test.describe("kept across a reload (keepProofreads)", () => {
           contentType: "application/json",
           body: JSON.stringify({
             choices: [
-              { message: { content: '{"edits":[]}' }, finish_reason: "stop" },
+              { message: { content: '{"fixes":[]}' }, finish_reason: "stop" },
             ],
           }),
         });
@@ -1214,7 +1218,7 @@ test("the key is never in the writing, a backup or an export", async ({
   const backup = await backUp(page);
   expect(backup).toContain("A short piece.");
   expect(backup).not.toContain(KEY);
-  expect(backup).not.toContain("claude-haiku");
+  expect(backup).not.toContain("gemma-4");
 
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await page.getByRole("menuitem", { name: "Export…" }).click();

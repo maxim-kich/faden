@@ -801,7 +801,7 @@ export function whyNotPlaced(
     typeof found !== "string"
       ? "It overlaps another fix's place."
       : SYNTAX.test(change.insert)
-        ? "It changes Markdown formatting, which is made by reading its paragraph anew: refused when the paragraph holds a comment, the editor shows it differently, or it can't be told apart from another."
+        ? "Its stretch holds Markdown formatting marks, so it is made by reading its paragraph anew: refused when the paragraph holds a comment, the editor shows it differently, or it can't be told apart from another."
         : found;
   // The paragraph on both sides, and where they first differ.
   const place = map.places.toReading(change.from, 1);

@@ -796,8 +796,9 @@ const blockedOf = (s: Suggestion) => placing.get(s.id)?.made === false;
  * The card beside a ready proofread's text in Approve mode, kept in view
  * while the page scrolls: where the review is ("3 of 7"), previous and
  * next, and Hide. Each suggestion is a row of its changed letters and a
- * dot for its kind; the current one opens with its kind in words, its
- * reason, and Accept and Reject. Accept all and Reject all stay at the
+ * dot for its kind; the current one opens with its kind in words (and a
+ * reason, for one kept from an earlier version that gave them), and
+ * Accept and Reject. Accept all and Reject all stay at the
  * foot. Hidden, it folds to a tab that says how many wait.
  */
 export function ReviewCard({
@@ -1077,10 +1078,12 @@ export function ReviewCard({
                     <Dot kind={kind} named={false} />
                     {kind.word}
                   </span>
-                  <span className="proofread-review-why">
-                    {spacesOnly(s) && "Only spaces change. "}
-                    {s.reason}
-                  </span>
+                  {(spacesOnly(s) || s.reason) && (
+                    <span className="proofread-review-why">
+                      {spacesOnly(s) && "Only spaces change. "}
+                      {s.reason}
+                    </span>
+                  )}
                   {stuck && (
                     <span className="proofread-srcnote">
                       Only in the Markdown source
@@ -1443,7 +1446,7 @@ function spacesInWords(s: Suggestion) {
 /**
  * The open document's suggestions in the text: the diff, and a popover at
  * the suggestion the writer points at (or puts the caret in, by keyboard
- * or a tap) with its kind, its reason, Accept and Reject. Typing goes on
+ * or a tap) with its kind, Accept and Reject. Typing goes on
  * as usual; a suggestion whose words change goes away.
  */
 export function ReviewMarks({
@@ -1685,7 +1688,8 @@ export function ReviewMarks({
           }}
         >
           <p>
-            <strong>{KIND[s.kind] ?? s.kind}</strong> {s.reason}
+            <strong>{KIND[s.kind] ?? s.kind}</strong>
+            {s.reason && ` ${s.reason}`}
           </p>
           <div className="proofread-actions">
             <Act

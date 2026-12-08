@@ -1,9 +1,10 @@
 # AI proofreading
 
 AI proofreading finds typos, spelling mistakes, small grammar slips (a
-missing article, say), and slips in punctuation and
-formatting. It doesn't rewrite your text. Settings → AI is where you set it
-up.
+missing article, say), and slips in punctuation. It doesn't rewrite your
+text, and it never changes formatting: Markdown such as `*`, `#`, a list's
+marker or a link stays as you wrote it, even where it looks wrong.
+Settings → AI is where you set it up.
 
 You bring your own AI provider: [OpenRouter](https://openrouter.ai), which
 passes requests on to many AI models with one key, or a service that speaks
@@ -46,8 +47,8 @@ it shows the provider's name, its state ("Connected", "Not checked yet",
 - **Model**: click it for OpenRouter's list, with a few small, fast and cheap
   models first under "Recommended". Type to search by name. The list holds
   only models that can answer in the form proofreading needs. A model that
-  isn't listed can be typed: choose "Use “…”". The default is Claude Haiku
-  5.5 (`anthropic/claude-haiku-5.5`).
+  isn't listed can be typed: choose "Use “…”". The default is Gemma 4 26B
+  (`google/gemma-4-26b-a4b-it`).
 
 ### OpenAI-compatible
 
@@ -173,16 +174,16 @@ A space is shown with a small sign. Your text, what you copy, and what you
 export stay as you wrote them until you accept.
 
 - **In the text**: point at a suggestion, or put the cursor in it, and a
-  small box says what kind of slip it is and why, with **Accept** and
+  small box says what kind of slip it is, with **Accept** and
   **Reject**. On a touch screen, tap it. From the keyboard, Tab from the
   text reaches the box's buttons. Escape closes the box until the cursor
   leaves that suggestion.
 - **Beside the text**: a card lists every suggestion, one line each, as
-  its changed letters with a coloured dot for its kind (spelling, typo,
-  grammar, punctuation, formatting; pointing at the dot names it). It
+  its changed letters with a coloured dot for its kind (spelling, grammar
+  or punctuation; pointing at the dot names it). It
   says where you are ("3 of 7"); the arrows go to the previous and next
   one, and the text scrolls to it. The current one opens: its kind in
-  words, why it is suggested, and **Accept** and **Reject**. Click another
+  words, and **Accept** and **Reject**. Click another
   to open it and go to it in the text. Pointing at a suggestion in the
   card marks it in the text, and pointing at one in the text marks it in
   the card. The card stays in view while you scroll, its list scrolling
@@ -239,7 +240,9 @@ bottom of the screen, above the formatting bar, while its text is in view.
   its key.
 - When you start a proofread, the text goes from this device straight to
   the provider in use. For a selection, the paragraphs it is in are sent;
-  only the selected text is changed.
+  only the selected text is changed. The text is read once, sent as
+  numbered sentences; a request is sent again only when it failed for a
+  passing reason or its answer came back unchanged, at most twice more.
 - With OpenRouter, Faden asks it to use only providers that don't keep or
   train on what they are sent. With another provider, Faden can't promise
   anything about what it keeps: its own terms apply.

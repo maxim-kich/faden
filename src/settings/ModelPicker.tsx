@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
  *  first in the list, when OpenRouter still offers them. */
 const RECOMMENDED = [
   DEFAULT_AI_MODEL,
+  "anthropic/claude-haiku-5.5",
   "openai/gpt-5.4-mini",
   "google/gemini-3.1-flash-lite",
   "mistralai/mistral-small-2603",
