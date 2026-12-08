@@ -508,11 +508,15 @@ function ProviderItem({
     shown.state === "ok" && shown.creditLeft !== null
       ? `${dollars(shown.creditLeft)} left`
       : null;
-  const second = about.model
-    ? aiModelName(about.model)
+  // The model only once the provider has connected; before that, nothing
+  // about a model (a server on this computer says so: that is its address).
+  const second = entry.checked
+    ? about.model
+      ? aiModelName(about.model)
+      : "No model yet"
     : entry.kind === "openai" && about.local
       ? "On this computer"
-      : "No model yet";
+      : null;
 
   return (
     <li
@@ -559,7 +563,7 @@ function ProviderItem({
             {index + 1}
           </span>
           <span
-            className="grid min-w-0 flex-1"
+            className="flex min-h-9 min-w-0 flex-1 flex-col justify-center"
             // Start-aligned, as a button centres its text (an inline style:
             // the stylesheet that loads at start stays as it is).
             style={{ textAlign: "start" }}
@@ -567,9 +571,11 @@ function ProviderItem({
             <span className="w-full truncate text-sm font-medium text-foreground">
               {about.name}
             </span>
-            <span className="w-full truncate text-xs text-muted-foreground">
-              {second}
-            </span>
+            {second && (
+              <span className="w-full truncate text-xs text-muted-foreground">
+                {second}
+              </span>
+            )}
           </span>
           {credit && (
             <span

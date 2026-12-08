@@ -799,7 +799,11 @@ test("what earlier versions stored is read in: OpenRouter's key, model and edits
   expect(await order(dialog)).toEqual(["api.example.com", "OpenRouter"]);
   const custom = providerItem(dialog, "api.example.com");
   await expect(custom.locator("[data-header]")).toContainText("In use");
-  await expect(custom.locator("[data-header]")).toContainText("local-small");
+  // Its model is said once it has connected here; until then nothing about
+  // a model.
+  await expect(custom.locator("[data-header]")).not.toContainText(
+    "local-small",
+  );
   await expectKey(await openProvider(dialog, "api.example.com"), "other-key-1");
   const openRouterItem = await openProvider(dialog, "OpenRouter");
   await expectKey(openRouterItem, KEY);
@@ -1098,6 +1102,9 @@ test("a second OpenRouter key is added beside the first, with its own name", asy
   );
   const second = dialog.locator(`li[data-provider="${id}"]`);
   await expect(second.getByLabel("Name")).toBeFocused();
+  // No key yet: nothing about a model on its row, though it has its default.
+  await expect(stateOf(second)).toHaveText("Not set up");
+  await expect(second.locator("[data-header]")).not.toContainText("Claude");
   await second.getByLabel("Name").fill("Spare key");
   await typeKey(second, `${KEY}-2`);
   await expect.poll(() => order(dialog)).toEqual(["OpenRouter", "Spare key"]);
