@@ -1408,7 +1408,9 @@ export function ProofreadLayer({
         const state = entry.job?.status ?? "notice";
         return (
           <div key={entry.key} className="proofread-entry">
-            {p && state === "running" && (
+            {/* Only a whole page's: a shade over a selection's paragraphs
+                would cover more than the words being proofread. */}
+            {p && state === "running" && entry.whole && (
               <div
                 className="proofread-overlay"
                 style={{

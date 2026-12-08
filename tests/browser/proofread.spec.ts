@@ -291,9 +291,10 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   const release = model.hold();
   await button.click();
 
-  // While it runs: the overlay and the item beside the text, and no line.
+  // While it runs: the item beside the text, and no line, and no shade
+  // over its paragraph, which would cover more than the selection.
   await expect(item(page)).toHaveText("Proofreading");
-  await expect(page.locator(".proofread-overlay")).toHaveCount(1);
+  await expect(page.locator(".proofread-overlay")).toHaveCount(0);
   await expect(page.locator(".proofread-line")).toHaveCount(0);
   // Only the selection was sent.
   await expect.poll(() => model.asked).toEqual([["I recieve teh letter."]]);
@@ -371,13 +372,7 @@ test("a selection in a list item with a web address is proofread alone, not the 
     );
   await page.getByRole("button", { name: "Visual editor" }).click();
   await select(page, "A wierd site");
-  const release = model.hold();
   await selectionButton(page).click();
-  // The shade covers the selected item only, not the list.
-  const shade = (await page.locator(".proofread-overlay").boundingBox())!;
-  const item2 = (await editor(page).locator("li").nth(1).boundingBox())!;
-  expect(shade.height).toBeLessThan(item2.height * 1.5);
-  release();
   // Only the selected item gets suggestions.
   await expect(item(page)).toContainText("1 of 1 suggestions");
   await item(page).getByRole("button", { name: "Accept all" }).click();
@@ -386,6 +381,61 @@ test("a selection in a list item with a web address is proofread alone, not the 
     "A weird site https://example.com here.",
     "A teh end.",
   ]);
+});
+
+test("a selection over middle paragraphs of a longer file shows no shade while it runs, and only it is proofread", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page);
+  // Paragraphs made with line breaks, as typed with Shift+Enter: the
+  // whole file is one paragraph in the editor.
+  const lines = [
+    "The first line.",
+    "",
+    "I recieve teh letter.",
+    "- a wierd day",
+    "",
+    "Another teh line.",
+    "",
+    "The last teh line.",
+  ];
+  await editor(page).click();
+  for (const [i, line] of lines.entries()) {
+    if (i) await page.keyboard.press("Shift+Enter");
+    if (line) await page.keyboard.insertText(line);
+  }
+  await page.evaluate(() => {
+    const root = document.querySelector(".tiptap")!;
+    const find = (text: string) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let n = walker.nextNode(); n; n = walker.nextNode())
+        if ((n as Text).data.includes(text))
+          return [n, (n as Text).data.indexOf(text)] as const;
+      throw new Error(text);
+    };
+    const [a, i] = find("I recieve");
+    const [z, j] = find("Another teh line.");
+    const range = document.createRange();
+    range.setStart(a, i);
+    range.setEnd(z, j + "Another teh line.".length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  const release = model.hold();
+  await selectionButton(page).click();
+  await expect(item(page)).toHaveText("Proofreading");
+  // No shade: over its paragraph it would cover the whole file.
+  await expect(page.locator(".proofread-overlay")).toHaveCount(0);
+  await expect
+    .poll(() => model.asked.flat())
+    .toEqual(["I recieve teh letter.", "- a wierd day", "Another teh line."]);
+  release();
+  await expect(item(page)).toContainText("1 of 4 suggestions");
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(editor(page)).toContainText(
+    "The first line.I receive the letter.- a weird dayAnother the line.The last teh line.",
+  );
 });
 
 test("the formatting bar's proofread button comes last, after Undo and Redo, which have a divider on each side", async ({
@@ -596,6 +646,8 @@ test("a running proofread can be cancelled and leaves nothing behind; a clean te
   const release = model.hold();
   await pageButton(page).click();
   await expect(item(page)).toHaveText("Proofreading");
+  // A whole page's proofread shades the text while it runs.
+  await expect(page.locator(".proofread-overlay")).toHaveCount(1);
   await item(page).getByRole("button", { name: "Cancel proofread" }).click();
   await expect(item(page)).toHaveCount(0);
   await expect(page.locator(".proofread-overlay, .proofread-line")).toHaveCount(
