@@ -1650,7 +1650,7 @@ const NOTE_LEAVING = 240;
  * with reduced motion. The copy is hidden from screen readers and can't
  * be used.
  */
-function leaveBehind(el: HTMLElement) {
+function leaveBehind(el: HTMLElement, id: string) {
   const layer = el.closest(".proofread-layer");
   if (!layer || !el.isConnected) return;
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1666,8 +1666,13 @@ function leaveBehind(el: HTMLElement) {
     top: `${at.top - from.top}px`,
     width: `${at.width}px`,
   });
-  layer.append(copy);
-  window.setTimeout(() => copy.remove(), NOTE_LEAVING + 60);
+  // Only if the note has really gone: one drawn anew (another element for
+  // the same note) stays as it is.
+  requestAnimationFrame(() => {
+    if (notices.has(id) || !layer.isConnected) return;
+    layer.append(copy);
+    window.setTimeout(() => copy.remove(), NOTE_LEAVING + 60);
+  });
 }
 
 /**
@@ -1773,7 +1778,8 @@ function Item({
   outer.current = ref;
   const noteEl = useRef<HTMLDivElement | null>(null);
   const [noteRef] = useState(() => (el: HTMLDivElement | null) => {
-    if (!el && noteEl.current) leaveBehind(noteEl.current);
+    const id = noteEl.current?.dataset.notice;
+    if (!el && noteEl.current && id) leaveBehind(noteEl.current, id);
     noteEl.current = el;
     outer.current(el);
   });
@@ -1857,6 +1863,7 @@ function Item({
   return (
     <div
       ref={noteRef}
+      data-notice={notice.id}
       className={cn("proofread-item", notice.kind)}
       role={notice.kind === "failed" ? "alert" : "status"}
       {...going.handlers}
