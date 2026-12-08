@@ -66,7 +66,6 @@ See [Links between files](links.md).
 | Typewriter            | Ctrl+Shift+L          |
 | Full screen           | Ctrl+Shift+Enter      |
 | Version history       | Ctrl+Alt+Shift+H      |
-| Proofread with AI     | Ctrl+Alt+P            |
 | Turn off your own CSS | Ctrl+Shift+,          |
 
 Settings → Keybindings lists every shortcut and lets you change most of

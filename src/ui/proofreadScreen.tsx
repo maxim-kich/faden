@@ -1,5 +1,5 @@
 // AI proofreading on screen, from the click to the result: starting a
-// proofread, the line, overlay and item beside a running one, and what
+// proofread, the overlay and item beside a running one, and what
 // happens when its answer arrives. Auto makes the edits as one undoable
 // step; Approve leaves the suggestions waiting for the writer's review
 // (proofreadReview.tsx). Loaded on first use
@@ -1055,21 +1055,13 @@ export function startProofread({
   whole,
   docId,
 }: {
-  /** Left out (the shortcut): the selection if there is one, else the
-   *  whole page. */
-  whole?: boolean;
+  whole: boolean;
   /** The file the button was used in. This code may arrive after the
    *  writer has switched to another file: then a whole page is still that
    *  file's, and a selection, which is gone, starts nothing. */
   docId?: string;
 }) {
   if (!host) return;
-  // The shortcut sends the writing: never from a dialog's own field.
-  if (
-    whole === undefined &&
-    document.activeElement?.closest('[role="dialog"], [role="alertdialog"]')
-  )
-    return;
   if (!aiState().key) {
     host.openAiSettings();
     return;
@@ -1084,8 +1076,7 @@ export function startProofread({
   const now = current(doc.id);
   if (!now) return;
   const range = whole ? null : selectionOf(here, now.text);
-  // From the shortcut (`whole` not given): the selection, else the page.
-  if (whole === false && !range) return;
+  if (!whole && !range) return;
   begin(doc.id, now, range);
 }
 
@@ -1283,16 +1274,21 @@ function placeOf(
   }
 }
 
-/** Room the items take to the right of the text: the line and the column
- *  of the selection buttons, the item, and a little space after it. */
-const ITEM_ROOM = 272;
+/** An item's width (proofread.css). */
+const ITEM_WIDTH = 216;
+/** The items' least distance from the text's right edge: clear of the
+ *  column of the selection buttons. */
+const ITEM_LEFT = 48;
+/** Room the items take to the right of the text: an item centred between
+ *  the text and the edge of the view, as far from either. */
+const ITEM_ROOM = 2 * ITEM_LEFT + ITEM_WIDTH;
 /** While the writer types, places are read again at most this often. */
 const MEASURE_MS = 150;
 
 /**
- * Every proofread of the open document, drawn over the page: a line at the
- * right side of its text, a calm moving overlay on the blocks while it
- * runs, and to the right of the line an item that says how it goes. The
+ * Every proofread of the open document, drawn over the page: a calm
+ * moving overlay on the blocks while it runs, and to the right of the
+ * text an item that says how it goes. The
  * items sit in the margin, as comment cards do; where there is no room
  * for them (phones, narrow windows), at the text's right edge.
  */
@@ -1329,8 +1325,10 @@ export function ProofreadLayer({
   const entries = entriesOf(docId);
   const [places, setPlaces] = useState<{
     wide: boolean;
+    /** The items' left edge, from the text's right edge. */
+    left: number;
     at: Record<string, Place | null>;
-  }>({ wide: true, at: {} });
+  }>({ wide: true, left: ITEM_LEFT, at: {} });
   const [opened, setOpened] = useState<string | null>(null);
   const keys = entries.map((e) => e.key).join(",");
   const latest = useRef({ entries, markdown, view });
@@ -1360,7 +1358,9 @@ export function ProofreadLayer({
     const gutter = parseFloat(style.paddingRight) || 0;
     const width = parseFloat(style.maxWidth) || article.offsetWidth;
     const free = Math.max(0, scroller.clientWidth - width);
-    let wide = free / 2 + gutter >= ITEM_ROOM;
+    // The room right of the text, to the edge of the view.
+    let room = free / 2 + gutter;
+    let wide = room >= ITEM_ROOM;
     if (!wide && entries.length && free + gutter >= ITEM_ROOM) {
       // The writing moves left as far as it needs to, as for comments.
       scroller.dataset.proofreadRoom = "";
@@ -1369,6 +1369,7 @@ export function ProofreadLayer({
         `${Math.ceil(ITEM_ROOM - gutter - free / 2)}px`,
       );
       wide = true;
+      room = ITEM_ROOM;
     } else {
       delete scroller.dataset.proofreadRoom;
       scroller.style.removeProperty("--proofread-room");
@@ -1387,8 +1388,12 @@ export function ProofreadLayer({
         view && entry.notice?.kind !== "ended"
           ? placeOf(view, markdown, entry, origin, mapOf)
           : null;
+    // Centred in that room.
+    const left = Math.round(Math.max(ITEM_LEFT, (room - ITEM_WIDTH) / 2));
     setPlaces((old) =>
-      JSON.stringify(old) === JSON.stringify({ wide, at }) ? old : { wide, at },
+      JSON.stringify(old) === JSON.stringify({ wide, left, at })
+        ? old
+        : { wide, left, at },
     );
   };
   const schedule = () => {
@@ -1548,6 +1553,7 @@ export function ProofreadLayer({
     <div
       ref={layer}
       className={cn("proofread-layer", !places.wide && "compact")}
+      style={{ "--proofread-left": `${places.left}px` } as React.CSSProperties}
     >
       <ReviewMarks docId={docId} markdown={markdown} view={view} />
       {entries.map((entry) => {
@@ -1562,12 +1568,6 @@ export function ProofreadLayer({
                   top: p.blockTop - 3,
                   height: p.blockBottom - p.blockTop + 6,
                 }}
-              />
-            )}
-            {p && (
-              <div
-                className={cn("proofread-line", state)}
-                style={{ top: p.top, height: Math.max(p.bottom - p.top, 4) }}
               />
             )}
             <Item

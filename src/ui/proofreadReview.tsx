@@ -42,6 +42,7 @@ import {
 } from "./proofreadMarks";
 import type { ProofreadView } from "./proofreadHub";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 
 /** How the writer's review of one proofread goes, and its tally: every
  *  line the writer reads about it is made from this. */
@@ -562,12 +563,15 @@ function Act({
   act,
   decides,
   unavailable,
+  tip,
   tabIndex,
   className,
   onClick,
   children,
 }: {
   label?: string;
+  /** Its hover text, when shorter than its name. */
+  tip?: string;
   act?: string;
   /** Accepts or rejects: the second click of a double click, which would
    *  land on whatever moved into its place, is ignored. */
@@ -584,7 +588,7 @@ function Act({
       type="button"
       className={className}
       aria-label={label}
-      title={unavailable ?? label}
+      title={unavailable ?? tip ?? label}
       aria-disabled={unavailable ? true : undefined}
       aria-description={unavailable}
       data-act={act}
@@ -597,6 +601,35 @@ function Act({
     >
       {children}
     </button>
+  );
+}
+
+/** A button at the card's foot: the primary one, or the quiet one beside
+ *  it, as in dialogs and on comment cards. It keeps the caret in the text,
+ *  and the second click of a double click is ignored, as it would land on
+ *  whatever moved into its place. */
+function FootButton({
+  primary,
+  onClick,
+  children,
+}: {
+  primary?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant={primary ? "default" : "ghost"}
+      className="flex-1"
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => {
+        if (event.detail <= 1) onClick();
+      }}
+    >
+      {children}
+    </Button>
   );
 }
 
@@ -1102,28 +1135,28 @@ export function ReviewCard({
                       label={`Accept: ${said(s)}${
                         stuck ? " (can’t be made in this view)" : ""
                       }`}
+                      tip="Accept"
                       act="accept"
                       decides
                       unavailable={stuck ? BLOCKED_TIP : undefined}
-                      className="proofread-action primary"
+                      className="proofread-decide-icon"
                       onClick={() => {
                         keepFocus(card.current, "accept", () => accept(s));
                       }}
                     >
-                      <Check size={13} aria-hidden />
-                      Accept
+                      <Check size={14} aria-hidden />
                     </Act>
                     <Act
                       label={`Reject: ${said(s)}`}
+                      tip="Reject"
                       act="reject"
                       decides
-                      className="proofread-action"
+                      className="proofread-decide-icon"
                       onClick={() => {
                         keepFocus(card.current, "reject", () => reject(s));
                       }}
                     >
-                      <X size={13} aria-hidden />
-                      Reject
+                      <X size={14} aria-hidden />
                     </Act>
                   </div>
                 </>
@@ -1171,42 +1204,34 @@ export function ReviewCard({
                 }}
               />
             </div>
-            <Act
-              className="proofread-action primary wide"
-              onClick={openSourceView}
-            >
+            <FootButton primary onClick={openSourceView}>
               Open in Markdown source
-            </Act>
-            <Act
-              decides
-              className="proofread-action quiet wide"
-              onClick={() => {
-                keepFocus(card.current, "none", () => rejectAll(job));
-              }}
+            </FootButton>
+            <FootButton
+              onClick={() =>
+                keepFocus(card.current, "none", () => rejectAll(job))
+              }
             >
               Reject all
-            </Act>
+            </FootButton>
           </>
         ) : (
           <div className="proofread-review-frow">
-            <Act
-              decides
-              className="proofread-action"
-              onClick={() => {
-                keepFocus(card.current, "none", () => acceptAll(job));
-              }}
+            <FootButton
+              primary
+              onClick={() =>
+                keepFocus(card.current, "none", () => acceptAll(job))
+              }
             >
               Accept all
-            </Act>
-            <Act
-              decides
-              className="proofread-action"
-              onClick={() => {
-                keepFocus(card.current, "none", () => rejectAll(job));
-              }}
+            </FootButton>
+            <FootButton
+              onClick={() =>
+                keepFocus(card.current, "none", () => rejectAll(job))
+              }
             >
               Reject all
-            </Act>
+            </FootButton>
           </div>
         )}
       </div>
