@@ -250,9 +250,10 @@ bottom of the screen, above the formatting bar, while its text is in view.
   the provider in use. If that one fails, it goes to the next provider in
   your list, and so on; only to providers you added. For a selection, the
   paragraphs it is in are sent; only the selected text is changed. The text
-  is read once, sent as numbered sentences; a request is sent again only
-  when it failed for a passing reason or its answer came back unchanged, at
-  most twice more.
+  is read once, sent as numbered sentences. A request is sent again only
+  when it failed for a passing reason or its answer came back unchanged (at
+  most twice more), or when its reply was cut off: then its paragraphs are
+  sent again in two halves.
 - With OpenRouter, Faden asks it to use only providers that don't keep or
   train on what they are sent. With another provider, Faden can't promise
   anything about what it keeps: its own terms apply.

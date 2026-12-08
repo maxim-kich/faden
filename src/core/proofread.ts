@@ -8,6 +8,7 @@
 // edits and applies suggestions is in proofreadJobs.ts; how the visual
 // editor finds these positions in its text is in readingPlaces.ts.
 import { diffArrays } from "diff";
+import { marked, type Token } from "marked";
 import { AiError, aiErrorText, type AiProvider, type AiSchema } from "./ai";
 import { markdownSpans } from "../replace";
 import { overlaps, type TextRange } from "./textChanges";
@@ -418,10 +419,14 @@ export function readFixes(
   data: unknown,
   sentences: readonly ProofreadSentence[],
   protect: readonly TextRange[],
+  /** The whole Markdown, for its link definitions. */
+  markdown = "",
 ): PieceReading {
   const items = (data as { fixes?: unknown } | null)?.fixes;
   if (!Array.isArray(items)) return { edits: [], echoed: false };
-  const found: ProofreadEdit[] = [];
+  // Each number once. The same number with two different texts: the model
+  // contradicts itself, and nothing of that sentence is kept.
+  const texts = new Map<number, string | null>();
   let same = 0;
   for (const item of items) {
     if (!item || typeof item !== "object") continue;
@@ -429,64 +434,207 @@ export function readFixes(
     if (typeof n !== "number" || typeof text !== "string") continue;
     const sentence = sentences[n - 1];
     if (!sentence || BROKEN.test(text)) continue;
-    // Compared composed (an accented letter can be one character or a
-    // letter and a mark, and the model may answer in the other form), with
-    // a way back to the writer's characters.
-    const space = composedWithMap(sentence.text);
     const fixed = text.normalize("NFC");
-    // The sentence as it was sent: nothing corrected.
-    if (fixed === space.text) {
-      same++;
-      continue;
-    }
-    for (const run of changedRuns(tokens(space.text), tokens(fixed))) {
-      const from0 = space.back.get(run.from);
-      const to0 = space.back.get(run.to);
-      if (from0 === undefined || to0 === undefined) continue;
-      const was = sentence.text.slice(from0, to0);
-      // The fix in the form of the words it replaces: decomposed only when
-      // they are wholly decomposed, else composed.
-      const decomposed =
-        was === was.normalize("NFD") && was !== was.normalize("NFC");
-      const now = run.insert.normalize(decomposed ? "NFD" : "NFC");
-      const at = sentence.at + from0;
-      // The whole run must be small: a rewrite of several words is not
-      // let through as many small edits.
-      if (!smallEdits(sentence.block.text, at, was, now).length) continue;
-      // Its changes apart, where unchanged text with a space in it lies
-      // between them ("recieve teh" is two slips, and an unchanged "_"
-      // between two fixes doesn't take them both down). Apart only when
-      // each part replaces something: a part that only puts words in or
-      // only takes them out may belong with the next ("cold.My neighbour"
-      // → "cold. My neighbour" is one change). Together, too, if two parts
-      // would overlap once widened to whole words.
-      const changes = spacedChanges(was, now);
-      const apart = changes.every((c) => c.original && c.insert);
-      const parts = apart
-        ? changes.flatMap((c) =>
-            placeSmall(
-              sentence.block,
-              at + c.from,
-              c.original,
-              c.insert,
-              protect,
-            ),
-          )
-        : [];
-      const clash = parts.some((a, i) =>
-        parts.some((b, j) => i < j && a.from < b.to && b.from < a.to),
-      );
-      found.push(
-        ...(!apart || clash
-          ? placeSmall(sentence.block, at, was, now, protect)
-          : parts),
-      );
-    }
+    if (fixed === sentence.text.normalize("NFC")) same++;
+    const before = texts.get(n);
+    texts.set(n, before === undefined || before === fixed ? fixed : null);
+  }
+  const check = structureCheck(markdown);
+  const found: ProofreadEdit[] = [];
+  for (const [n, fixed] of texts) {
+    if (fixed === null) continue;
+    found.push(...sentenceEdits(sentences[n - 1], fixed, protect, check));
   }
   return {
     edits: withoutOverlaps(found),
     echoed: items.length > 0 && same === items.length,
   };
+}
+
+/** The most a returned sentence may differ from the one sent, in
+ *  characters changed (edit distance), as a share of its length; and a
+ *  floor for short sentences. More is another sentence, not a correction
+ *  of this one: on real writing with human corrections, this left out
+ *  3.6% of the corrections a proofread can make, and every sentence
+ *  returned under its neighbour's number. */
+export const SENTENCE_CHANGE = 0.35;
+export const SENTENCE_CHANGE_FLOOR = 3;
+
+/** The edits that one returned sentence comes to; see readFixes. */
+function sentenceEdits(
+  sentence: ProofreadSentence,
+  fixed: string,
+  protect: readonly TextRange[],
+  check: StructureCheck,
+): ProofreadEdit[] {
+  // Compared composed (an accented letter can be one character or a
+  // letter and a mark, and the model may answer in the other form), with
+  // a way back to the writer's characters.
+  const space = composedWithMap(sentence.text);
+  // The sentence as it was sent: nothing corrected.
+  if (fixed === space.text) return [];
+  let runs = changedRuns(tokens(space.text), tokens(fixed));
+  // Too much changed in all: dropped whole, however small each change.
+  const changed = runs.reduce(
+    (n, r) => n + distance(space.text.slice(r.from, r.to), r.insert),
+    0,
+  );
+  if (
+    changed >
+    Math.max(SENTENCE_CHANGE_FLOOR, SENTENCE_CHANGE * [...space.text].length)
+  )
+    return [];
+  // A word taken out in one place and put in at another is a move: its
+  // two halves are one change, or none ("what is it" → "what it is"
+  // accepted in part would lose the word).
+  const joined = joinMoves(space.text, runs);
+  runs = joined.runs;
+  const { moved } = joined;
+  const found: ProofreadEdit[] = [];
+  runs.forEach((run, i) => {
+    const from0 = space.back.get(run.from);
+    const to0 = space.back.get(run.to);
+    if (from0 === undefined || to0 === undefined) return;
+    const was = sentence.text.slice(from0, to0);
+    // The fix in the form of the words it replaces: decomposed only when
+    // they are wholly decomposed, else composed.
+    const decomposed =
+      was === was.normalize("NFD") && was !== was.normalize("NFC");
+    const now = run.insert.normalize(decomposed ? "NFD" : "NFC");
+    const at = sentence.at + from0;
+    const place = (
+      from: number,
+      original: string,
+      insert: string,
+      whole = false,
+    ) =>
+      placeSmall(sentence.block, from, original, insert, protect, check, whole);
+    if (moved.has(i)) {
+      found.push(...place(at, was, now, true));
+      return;
+    }
+    // The whole run must be small: a rewrite of several words is not
+    // let through as many small edits.
+    if (!smallEdits(sentence.block.text, at, was, now).length) return;
+    // Its changes apart, where unchanged text with a space in it lies
+    // between them ("recieve teh" is two slips, and an unchanged "_"
+    // between two fixes doesn't take them both down). Apart only when
+    // each part replaces something: a part that only puts words in or
+    // only takes them out may belong with the next ("cold.My neighbour"
+    // → "cold. My neighbour" is one change). Together, too, if two parts
+    // would overlap once widened to whole words.
+    const changes = spacedChanges(was, now);
+    const apart = changes.every((c) => c.original && c.insert);
+    const parts = apart
+      ? changes.flatMap((c) => place(at + c.from, c.original, c.insert))
+      : [];
+    const clash = parts.some((a, k) =>
+      parts.some((b, j) => k < j && a.from < b.to && b.from < a.to),
+    );
+    found.push(...(!apart || clash ? place(at, was, now) : parts));
+  });
+  return together(sentence.block, withoutOverlaps(found), check);
+}
+
+/**
+ * A sentence's edits, as long as any two of them, or all, made together
+ * leave the block's Markdown as it was: two changes of spaces can make
+ * "* odd *" emphasis though neither does alone. Otherwise only those that
+ * change letters stay, if they pass the same test; else none.
+ */
+function together(
+  block: ProofreadBlock,
+  edits: ProofreadEdit[],
+  check: StructureCheck,
+): ProofreadEdit[] {
+  const inBlock = (list: readonly ProofreadEdit[]) =>
+    list.map((e) => ({
+      from: e.from - block.from,
+      to: e.from - block.from + (e.to - e.from),
+      replacement: e.replacement,
+    }));
+  const fine = (list: readonly ProofreadEdit[]) =>
+    list.length < 2 ||
+    (check(block, inBlock(list)) &&
+      list.every((a, i) =>
+        list.every((b, j) => j <= i || check(block, inBlock([a, b]))),
+      ));
+  if (fine(edits)) return edits;
+  const letters = (t: string) => t.replace(/[^\p{L}\p{N}\p{M}]/gu, "");
+  const words = edits.filter(
+    (e) => letters(e.original) !== letters(e.replacement),
+  );
+  return fine(words) ? words : [];
+}
+
+type Run = { from: number; to: number; insert: string };
+
+/** The characters it takes to change `a` into `b` (edit distance). Long
+ *  stretches count their longer length, which is never less. */
+function distance(a: string, b: string) {
+  const x = [...a];
+  const y = [...b];
+  if (x.length > 200 || y.length > 200) return Math.max(x.length, y.length);
+  let row = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= y.length; j++)
+      next[j] = Math.min(
+        row[j] + 1,
+        next[j - 1] + 1,
+        row[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1),
+      );
+    row = next;
+  }
+  return row[y.length];
+}
+
+/**
+ * `runs` of a change to `text`, with every move joined into one run: a
+ * word one run takes out and another puts in, from the first of the two
+ * to the last, with what lies between. `moved` holds the joined runs'
+ * places in the list.
+ */
+function joinMoves(
+  text: string,
+  runs: readonly Run[],
+): { runs: Run[]; moved: Set<number> } {
+  const words = (t: string) =>
+    tokens(t)
+      .filter(isWord)
+      .map((w) => w.toLowerCase());
+  const outOf = runs.map((r) => words(text.slice(r.from, r.to)));
+  const into = runs.map((r) => words(r.insert));
+  // For each run, the last run a move joins it to.
+  const reach = runs.map((_, i) => i);
+  runs.forEach((_, i) =>
+    runs.forEach((_, j) => {
+      if (
+        i !== j &&
+        outOf[i].some((w) => into[j].includes(w) && !into[i].includes(w))
+      ) {
+        const [lo, hi] = i < j ? [i, j] : [j, i];
+        reach[lo] = Math.max(reach[lo], hi);
+      }
+    }),
+  );
+  const joined: Run[] = [];
+  const moved = new Set<number>();
+  for (let i = 0; i < runs.length;) {
+    let end = reach[i];
+    for (let k = i; k <= end; k++) end = Math.max(end, reach[k]);
+    if (end === i) {
+      joined.push(runs[i++]);
+      continue;
+    }
+    let insert = runs[i].insert;
+    for (let k = i + 1; k <= end; k++)
+      insert += text.slice(runs[k - 1].to, runs[k].from) + runs[k].insert;
+    moved.add(joined.length);
+    joined.push({ from: runs[i].from, to: runs[end].to, insert });
+    i = end + 1;
+  }
+  return { runs: joined, moved };
 }
 
 /**
@@ -577,7 +725,7 @@ export async function proofreadPiece(
       reasoning: false,
       signal: stop.signal,
     });
-    return readFixes(reply.data, sentences, protect);
+    return readFixes(reply.data, sentences, protect, markdown);
   } catch (e) {
     if (late && !signal?.aborted)
       throw new AiError("other", `${provider.name} took too long to answer.`, {
@@ -594,7 +742,9 @@ export async function proofreadPiece(
  * The small edits `original` → `replacement` at `at` in `where` comes to,
  * placed in the Markdown: split word by word (smallEdits), each one kept
  * only when it stays out of protected parts, takes in whole characters,
- * and changes no Markdown syntax. Its kind is guessed (guessKind).
+ * changes no Markdown syntax and leaves the block's Markdown structure as
+ * it was (`check`). `whole`: one edit as it is, not split, when it is
+ * small enough. Its kind is guessed (guessKind).
  */
 function placeSmall(
   where: ProofreadBlock,
@@ -602,9 +752,16 @@ function placeSmall(
   original: string,
   replacement: string,
   protect: readonly TextRange[],
+  check: StructureCheck,
+  whole = false,
 ): ProofreadEdit[] {
   const found: ProofreadEdit[] = [];
-  for (const edit of smallEdits(where.text, at, original, replacement)) {
+  const edits = whole
+    ? fits(original, replacement)
+      ? [{ from: at, to: at + original.length, original, replacement }]
+      : []
+    : smallEdits(where.text, at, original, replacement);
+  for (const edit of edits) {
     const from = where.from + edit.from;
     const to = where.from + edit.to;
     // At the start of a line, a space, - + * = # > or "1." makes a list,
@@ -646,6 +803,9 @@ function placeSmall(
       UNTOUCHED.test(edit.replacement)
     )
       continue;
+    // Nor one that, made, makes the block read as other Markdown: "[A] (url)"
+    // becoming a link, emphasis, code, a hard line break.
+    if (!check(where, [edit])) continue;
     found.push({
       from,
       to,
@@ -657,6 +817,75 @@ function placeSmall(
     });
   }
   return found;
+}
+
+/** Whether an edit is small enough as it is: no line break, at most
+ *  EDIT_WORDS words and EDIT_CHARS characters each side. */
+const fits = (was: string, insert: string) =>
+  !/[\r\n]/.test(was) &&
+  !/[\r\n]/.test(insert) &&
+  wordCount(was) <= EDIT_WORDS &&
+  wordCount(insert) <= EDIT_WORDS &&
+  was.length <= EDIT_CHARS &&
+  insert.length <= EDIT_CHARS;
+
+/** Whether edits of a block (positions in its text, in order, apart)
+ *  leave its Markdown structure as it was. */
+type StructureCheck = (
+  block: ProofreadBlock,
+  edits: readonly { from: number; to: number; replacement: string }[],
+) => boolean;
+
+/**
+ * A StructureCheck for blocks of `markdown`: the block is read as Markdown
+ * (with the document's link definitions, which make "[a][b]" a link)
+ * before and after the edit, and what it is made of must be the same: the
+ * same links to the same addresses, emphasis, code, line breaks, headings,
+ * lists and quotes, in the same order, whatever the words.
+ */
+function structureCheck(markdown: string): StructureCheck {
+  const definitions = (
+    markdown.match(/^ {0,3}\[[^\]\n]+\]:[^\n]*$/gm) ?? []
+  ).join("\n");
+  const shape = (text: string) =>
+    shapeOf(
+      marked.lexer(definitions ? `${text}\n\n${definitions}` : text, {
+        gfm: true,
+      }),
+    );
+  const before = new Map<ProofreadBlock, string>();
+  return (block, edits) => {
+    let was = before.get(block);
+    if (was === undefined) before.set(block, (was = shape(block.text)));
+    let text = block.text;
+    for (const e of [...edits].sort((a, b) => b.from - a.from))
+      text = text.slice(0, e.from) + e.replacement + text.slice(e.to);
+    return shape(text) === was;
+  };
+}
+
+/** What Markdown tokens are made of, without their words. */
+function shapeOf(tokens: readonly Token[]): string {
+  let out = "";
+  for (const token of tokens) {
+    const t = token as Token & {
+      tokens?: Token[];
+      items?: Token[];
+      href?: string;
+      depth?: number;
+      ordered?: boolean;
+    };
+    if (t.type === "space") continue;
+    if (t.type === "text" || t.type === "escape") {
+      if (t.tokens?.length) out += shapeOf(t.tokens);
+      else if (!out.endsWith("#")) out += "#";
+      continue;
+    }
+    out += `<${t.type}${t.href !== undefined ? ` ${t.href}` : ""}${
+      t.depth !== undefined ? ` ${t.depth}` : ""
+    }${t.ordered ? " ordered" : ""}>${shapeOf(t.tokens ?? t.items ?? [])}</>`;
+  }
+  return out;
 }
 
 // Whole characters: a letter with the marks that follow it.

@@ -461,12 +461,11 @@ test("a corrected sentence becomes edits at its own place, and a returned senten
   assert.equal(mixed.echoed, false);
   assert.deepEqual(pairsOf(mixed.edits), [["teh", "the"]]);
   assert.equal(read([]).echoed, false);
-  // A rewrite of one stretch is dropped; the sentence's small fix stays.
+  // Changed too much in all: the whole sentence is dropped, its small
+  // fix too.
   assert.deepEqual(
-    pairsOf(
-      read([{ n: 2, text: "The dog was lying lazily on teh rug." }]).edits,
-    ),
-    [["Teh", "The"]],
+    read([{ n: 2, text: "The dog was lying lazily on teh rug." }]).edits,
+    [],
   );
   // Half a character is never placed.
   assert.deepEqual(read([{ n: 1, text: "Teh cat sat\uD83D." }]).edits, []);
@@ -2342,5 +2341,93 @@ test("a line never becomes a heading, a list item or code, and no space is put a
       ]),
     ),
     [["havent", "haven't"]],
+  );
+});
+
+// --- A returned sentence that isn't a correction of the one sent ---
+
+/** The edits for `md` when the model returns `fixes` as they are. */
+const fixesFor = (md, fixes) =>
+  P.readFixes(
+    { fixes },
+    P.proofreadSentences(P.proofreadBlocks(md)),
+    P.protectedRanges(md),
+    md,
+  ).edits;
+
+test("a sentence returned under another's number changes nothing, however small each change", () => {
+  assert.deepEqual(
+    fixesFor("The cat is safe. The dog is sick.", [
+      { n: 1, text: "The dog is sick." },
+    ]),
+    [],
+  );
+  // A long sentence with one rewritten stretch: that stretch is dropped,
+  // its small fix stays.
+  assert.deepEqual(
+    pairsOf(
+      fixesFor(
+        "In the morning we walked along teh old river and talked about the summer we spent there.",
+        [
+          {
+            n: 1,
+            text: "In the morning we walked along the old river and chatted at length about the summer we spent there.",
+          },
+        ],
+      ),
+    ),
+    [["teh", "the"]],
+  );
+});
+
+test("the same sentence number returned twice with different texts changes nothing", () => {
+  assert.deepEqual(
+    fixesFor("She will walk home.", [
+      { n: 1, text: "She will run home." },
+      { n: 1, text: "He will walk home." },
+    ]),
+    [],
+  );
+  // The same text twice counts once.
+  assert.deepEqual(
+    pairsOf(
+      fixesFor("She will walk hme.", [
+        { n: 1, text: "She will walk home." },
+        { n: 1, text: "She will walk home." },
+      ]),
+    ),
+    [["hme", "home"]],
+  );
+});
+
+test("a word moved within a sentence is one suggestion, never half of it", () => {
+  const md = "I know what is it.";
+  const edits = fixesFor(md, [{ n: 1, text: "I know what it is." }]);
+  assert.deepEqual(pairsOf(edits), [["is it", "it is"]]);
+  // Each suggestion alone leaves every word there.
+  for (const e of edits)
+    assert.equal(applyEdits(md, [e]), "I know what it is.");
+});
+
+test("a change that would make the text read as other Markdown is dropped, though it changes only a space", () => {
+  for (const [md, fixed] of [
+    ["[A] (url) is here.", "[A](url) is here."],
+    ["Some * odd * stars and teh end.", "Some *odd* stars and the end."],
+    ["A ` b ` and teh end.", "A `b` and the end."],
+  ]) {
+    const kept = pairsOf(fixesFor(md, [{ n: 1, text: fixed }]));
+    assert.ok(
+      kept.every(([o]) => o === "teh"),
+      `${md}: ${JSON.stringify(kept)}`,
+    );
+  }
+  // A plain fix beside a link is kept.
+  assert.deepEqual(
+    pairsOf(
+      fixesFor("See [the guide](url) for teh rest.", [
+        { n: 1, text: "See [the guide](url) for the rest." },
+      ]),
+    ),
+    [["teh", "the"]],
   );
 });
