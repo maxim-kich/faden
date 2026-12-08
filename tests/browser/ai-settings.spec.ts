@@ -1111,6 +1111,8 @@ test("when the first provider fails, the next one takes over: the note says whic
   await expect(stateOf(providerItem(dialog, "First"))).toHaveText(
     "Needs a key",
   );
+  // The one that can be used now, and finished it, is the one in use.
+  await expect(stateOf(providerItem(dialog, "Second"))).toHaveText("In use");
   await expect(
     (await openProvider(dialog, "First")).getByRole("status"),
   ).toContainText("First needs a key.");
@@ -1400,4 +1402,45 @@ test("the key is never in the writing, a backup or an export", async ({
     .poll(async () => JSON.stringify(await storedEntries(page)))
     .toContain("A short piece.");
   expect(JSON.stringify(await storedEntries(page))).not.toContain(KEY);
+});
+
+test("Settings → AI fits a 320-wide screen with a connected provider open, with no sideways scroll", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  const openRouter = answerOpenRouter(page, (route) => {
+    if (new URL(route.request().url()).pathname === "/api/v1/models")
+      return openRouter.json(route, 200, OPENROUTER_MODELS);
+    return openRouter.json(route, 200, {
+      data: { label: "sk-or-v1-tes…", limit: 5, limit_remaining: 4.5 },
+    });
+  });
+  await openRouter.ready;
+  await start(page);
+  const dialog = await openAi(page);
+  const item = await openProvider(dialog, "OpenRouter");
+  await typeKey(item, KEY);
+  await page.keyboard.press("Enter");
+  await expect(item.locator("[data-credit]")).toHaveText("$4.50 left");
+  await expect(stateOf(item)).toHaveText("In use");
+  // Nothing in the dialog passes its right edge, and nothing scrolls along.
+  const over = await dialog.evaluate((box) => {
+    const edge = box.getBoundingClientRect().right;
+    return [...box.querySelectorAll("*")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.right > edge + 0.5;
+      })
+      .map((el) => el.outerHTML.slice(0, 80));
+  });
+  expect(over).toEqual([]);
+  expect(await item.evaluate((li) => li.scrollWidth <= li.clientWidth)).toBe(
+    true,
+  );
+  // The name is there in full.
+  const name = item.locator("[data-header] .truncate").first();
+  await expect(name).toHaveText("OpenRouter");
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
 });

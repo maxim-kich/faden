@@ -12,6 +12,7 @@ import {
   Suspense,
   useEffect,
   useId,
+  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -130,6 +131,17 @@ export function AiSettingsSection() {
   const { providers, settings, unsaved } = state;
   const id = useId();
   const inUse = aiInUse(state);
+  // A row's Connect that failed is said here too: it is redrawn then.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  // "In use": the first provider set up that hasn't failed the last time
+  // it was asked (by Connect or in a proofread). A proofread still goes
+  // down the list from the top, passing over one that fails.
+  const usable = (p: AiProviderEntry) =>
+    aiDescribe(p, state).ready &&
+    !state.failed[p.id] &&
+    !state.lost.includes(p.id) &&
+    found.get(setupOf(state, p))?.state !== "failed";
+  const inUseId = providers.find(usable)?.id ?? null;
   // Whether each saved key can still be read, to say which can't.
   useEffect(() => void aiCheckKeys().catch(() => {}), []);
   // Open accordions. At first: the first provider, when none is set up.
@@ -252,7 +264,8 @@ export function AiSettingsSection() {
               state={state}
               index={index}
               count={shown.length}
-              inUse={inUse.ready && inUse.id === entry.id}
+              inUse={inUseId === entry.id}
+              onChecked={redraw}
               open={open.has(entry.id)}
               dragged={dragging?.id === entry.id}
               onToggle={() => toggle(entry.id)}
@@ -371,6 +384,7 @@ function ProviderItem({
   onToggle,
   onMove,
   onDragStart,
+  onChecked,
 }: {
   entry: AiProviderEntry;
   state: AiState;
@@ -382,6 +396,8 @@ function ProviderItem({
   onToggle(): void;
   onMove(to: number, keepFocus: boolean): void;
   onDragStart(event: ReactPointerEvent): void;
+  /** A Connect finished, well or not. */
+  onChecked(): void;
 }) {
   const id = useId();
   const about = aiDescribe(entry, state);
@@ -454,6 +470,7 @@ function ProviderItem({
     if (connecting.current !== controller) return;
     connecting.current = null;
     setConnect(result);
+    onChecked();
   };
 
   // An OpenRouter key is checked once while the page is open, when its row
@@ -529,7 +546,7 @@ function ProviderItem({
   return (
     <li
       data-provider={entry.id}
-      className={cn("grid", dragged && "bg-accent/60")}
+      className={cn("grid grid-cols-1", dragged && "bg-accent/60")}
     >
       <div className="flex items-center gap-1 px-2 py-1.5">
         <button
@@ -593,26 +610,30 @@ function ProviderItem({
               </span>
             )}
           </span>
-          {credit && (
-            <span
-              data-credit
-              className="shrink-0 text-xs whitespace-nowrap text-muted-foreground"
-            >
-              {credit}
-            </span>
-          )}
-          <span
-            data-state-of={entry.id}
-            className={cn(
-              "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap",
-              pill.tone === "ok"
-                ? "bg-accent text-primary"
-                : pill.tone === "bad"
-                  ? "bg-error-surface text-destructive"
-                  : "bg-muted text-muted-foreground",
+          {/* On a very narrow screen the credit goes under the state, so
+              the name keeps its room. */}
+          <span className="flex shrink-0 items-center gap-2.5 max-[359px]:flex-col-reverse max-[359px]:items-end max-[359px]:gap-0.5">
+            {credit && (
+              <span
+                data-credit
+                className="shrink-0 text-xs whitespace-nowrap text-muted-foreground"
+              >
+                {credit}
+              </span>
             )}
-          >
-            {pill.text}
+            <span
+              data-state-of={entry.id}
+              className={cn(
+                "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium whitespace-nowrap",
+                pill.tone === "ok"
+                  ? "bg-accent text-primary"
+                  : pill.tone === "bad"
+                    ? "bg-error-surface text-destructive"
+                    : "bg-muted text-muted-foreground",
+              )}
+            >
+              {pill.text}
+            </span>
           </span>
           {open ? (
             <ChevronUp

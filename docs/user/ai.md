@@ -17,7 +17,9 @@ sees your text.
 Open Settings → AI. **Providers** comes first: each provider has a row that
 opens and closes. Closed, a row shows its place in the order, the
 provider's name, its model, and its state at the right: "In use" on the
-one that proofreads, "Ready" on one set up and waiting its turn, "Not set
+first one in the order that is set up and didn't fail the last time it was
+asked (a proofread still goes down the list from the top, passing over
+one that fails), "Ready" on one set up and waiting its turn, "Not set
 up", or what went wrong, such as "Key refused". An OpenRouter row also
 shows what its key can still spend, such as "$4.50 left", once OpenRouter
 has said: Faden asks it once, the first time the row is shown with a key
