@@ -118,21 +118,17 @@ larger one usually does better.
   selection, below the comment button if comments are on. Click it.
 - **The whole page**: click the proofread button in the formatting bar at
   the bottom.
-- **From the keyboard**: Ctrl+Alt+P (⌘⌥P on a Mac) proofreads the
-  selected text, or the whole page when nothing is selected, in the visual
-  editor and in the Markdown source. Settings → Keybindings can change it.
 
 Settings → AI says which provider receives the text. Until a provider is
 set up (a key for OpenRouter; an address and a model for an
-OpenAI-compatible one), the buttons and the shortcut open Settings → AI
-instead and send nothing. A proofread that can't start says why: on hover
-over a button, and beside the text for the shortcut.
+OpenAI-compatible one), the buttons open Settings → AI instead and send
+nothing. While a proofread can't start, its button is dimmed, and a screen
+reader says why.
 
-While a proofread runs, a line at the right side of its text and a soft
-moving shade over its paragraphs show what is being proofread, and a note
-beside it says that an AI proofread is in progress. You can go on writing:
-your edits are kept, and the proofread's edits follow your text. You can
-cancel it from the note. The file panel shows a moving icon beside every
+While a proofread runs, a soft moving shade over its paragraphs shows what
+is being proofread, and a note beside it says that an AI proofread is in
+progress. You can go on writing: your edits are kept, and the proofread's
+edits follow your text. You can cancel it from the note. The file panel shows a moving icon beside every
 file where a proofread runs, also when you have switched to another file.
 
 Several proofreads can run at once, but never two on the same text. While

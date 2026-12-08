@@ -321,8 +321,7 @@ const pageButton = (page: Page) =>
   page.getByRole("button", { name: "Proofread the page" });
 const item = (page: Page) => page.locator(".proofread-item");
 /** Both buttons' hover text: what they do, and the shortcut. */
-const HOVER = /^Proofread \((Ctrl\+Alt\+P|⌘⌥P)\)$/;
-const SHORTCUT = "ControlOrMeta+Alt+KeyP";
+const HOVER = "Proofread";
 
 async function tooltipOf(page: Page, button: ReturnType<typeof pageButton>) {
   // From elsewhere, so a tooltip a click closed opens again.
@@ -346,25 +345,28 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   const release = model.hold();
   await button.click();
 
-  // While it runs: the line, the overlay and the item beside the text.
+  // While it runs: the overlay and the item beside the text, and no line.
   await expect(item(page)).toHaveText("Proofreading");
-  await expect(page.locator(".proofread-line.running")).toHaveCount(1);
   await expect(page.locator(".proofread-overlay")).toHaveCount(1);
-  await expect
-    .poll(() => page.locator(".proofread-line").evaluate((l) => l.clientHeight))
-    .toBeGreaterThan(10);
+  await expect(page.locator(".proofread-line")).toHaveCount(0);
   // Only the selection was sent.
   await expect.poll(() => model.asked).toEqual([["I recieve teh letter."]]);
   // The same text can't be proofread twice; the whole page can't start
   // beside it; other text can.
   await select(page, "recieve teh");
   await expect(selectionButton(page)).toHaveAttribute("aria-disabled", "true");
+  // A word or two on hover; the whole reason is read out with it.
+  await expect(selectionButton(page)).toHaveAttribute("title", "Proofreading");
   await expect(selectionButton(page)).toHaveAttribute(
-    "title",
+    "aria-description",
     "A proofread is in progress.",
   );
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
   await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+    "Proofreading",
+  );
+  await expect(pageButton(page)).toHaveAttribute(
+    "aria-description",
     "A proofread is in progress.",
   );
   await select(page, "A wierd day.");
@@ -387,6 +389,41 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 });
 
+test("the formatting bar's proofread button comes last, after Undo and Redo, which have a divider on each side", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await fakeModel(page);
+  await start(page);
+  const order = await page
+    .locator(".formatbar")
+    .evaluate((bar) =>
+      [...bar.children].map((el) =>
+        el.getAttribute("role") === "separator" ||
+        el.getAttribute("data-orientation") === "vertical"
+          ? "|"
+          : (el.getAttribute("aria-label") ?? el.textContent ?? ""),
+      ),
+    );
+  expect(order[0]).toBe("Edit Markdown source");
+  expect(order[1]).toBe("|");
+  expect(order.slice(-5)).toEqual([
+    "|",
+    "Undo",
+    "Redo",
+    "|",
+    "Proofread the page",
+  ]);
+  // Each divider is drawn, as a short line.
+  for (const line of await page
+    .locator('.formatbar > [data-orientation="vertical"]')
+    .all()) {
+    const box = (await line.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(12);
+    expect(box.width).toBeGreaterThan(0);
+  }
+});
+
 test("the whole page is proofread from the formatting bar; Approve shows the review, with Accept all and Reject all", async ({
   page,
 }) => {
@@ -402,6 +439,19 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   expect(model.asked[0]).toEqual(["I recieve teh letter.", "A wierd day."]);
   // Waiting suggestions block a new proofread of the same text.
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
+  // Its hover text: the button was just clicked, so from the writing.
+  await editor(page).click();
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+    "AI proofread",
+  );
+  // The foot's pair is the dialogs' own: Accept all the primary button,
+  // Reject all the quiet one beside it.
+  await expect(
+    item(page).getByRole("button", { name: "Accept all" }),
+  ).toHaveAttribute("data-variant", "default");
+  await expect(
+    item(page).getByRole("button", { name: "Reject all" }),
+  ).toHaveAttribute("data-variant", "ghost");
   await item(page).getByRole("button", { name: "Reject all" }).click();
   await expect(item(page)).toContainText(
     "3 rejected. Your text wasn’t changed.",
@@ -549,7 +599,9 @@ test("with no key the button opens Settings → AI and sends nothing; offline it
 
   await context.setOffline(true);
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText("Offline");
+  await expect(pageButton(page)).toHaveAttribute(
+    "aria-description",
     "Proofreading needs an internet connection.",
   );
   await context.setOffline(false);
@@ -571,7 +623,6 @@ test("in the source view a proofread starts, shows its progress and makes its ed
   const release = model.hold();
   await selectionButton(page).click();
   await expect(item(page)).toHaveText("Proofreading");
-  await expect(page.locator(".proofread-line.running")).toHaveCount(1);
   await expect.poll(() => model.asked).toEqual([["A wierd day."]]);
   release();
   await expect(item(page)).toContainText("1 edit made");
@@ -899,7 +950,7 @@ for (const fromSource of [true, false])
     await expect(item(page)).toContainText("2 suggestions");
     await (fromSource ? toVisual(page) : toSource(page));
     await expect(item(page)).toContainText("2 suggestions");
-    await expect(page.locator(".proofread-line")).toHaveCount(1);
+    await expect.poll(() => drawn(page)).toHaveLength(2);
     await item(page).getByRole("button", { name: "Accept all" }).click();
     await expect(item(page)).toContainText("2 accepted.");
     if (fromSource)
@@ -923,7 +974,7 @@ test("in a file whose two forms are the same, suggestions are shown and accepted
   await expect(item(page)).toContainText("2 suggestions");
   await toSource(page);
   await expect(item(page)).toContainText("2 suggestions");
-  await expect(page.locator(".proofread-line")).toHaveCount(1);
+  await expect.poll(() => drawn(page)).toHaveLength(2);
   await item(page).getByRole("button", { name: "Accept all" }).click();
   await expect(item(page)).toContainText("2 accepted.");
   await expect(page.locator(".cm-content")).toHaveText("I receive the letter.");
@@ -968,7 +1019,9 @@ test("when proofreading can't be loaded, the page stays and the buttons say so o
   await editor(page).fill("I recieve teh letter.");
   await select(page, "recieve");
   await pageButton(page).click();
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText("Try again");
+  await expect(pageButton(page)).toHaveAttribute(
+    "aria-description",
     "Proofreading couldn’t be loaded. Check your internet connection and try again.",
   );
   // The page and the writing are still there; no button beside the text.
@@ -1705,7 +1758,7 @@ test.describe("with comments", () => {
     ).toHaveCount(0);
     await expect(
       card(page).getByRole("button", { name: "Open in Markdown source" }),
-    ).toHaveClass(/primary/);
+    ).toHaveAttribute("data-variant", "default");
     // The current one's Accept says it can't be used here, and does nothing.
     const accept = card(page).getByRole("button", { name: /^Accept:/ });
     await expect(accept).toHaveAttribute("aria-disabled", "true");
@@ -2233,63 +2286,7 @@ test("a plain fix is drawn and made in the visual editor though its paragraph re
   await expect(editor(page)).toContainText("Tom & Ann saw the plan, and");
 });
 
-test("the shortcut proofreads the selection, or else the whole page, in both views", async ({
-  page,
-}) => {
-  const model = await fakeModel(page);
-  await start(page);
-  await editor(page).fill("I recieve teh letter.");
-  await page.keyboard.press("Enter");
-  await page.keyboard.type("A wierd day.");
-  // A selection: only its paragraph is sent.
-  await select(page, "A wierd day.");
-  await page.keyboard.press(SHORTCUT);
-  await expect(card(page)).toContainText("1 of 1 suggestions");
-  // The first of its two readings.
-  expect(model.asked[0]).toEqual(["A wierd day."]);
-  const sent = model.asked.length;
-  // That text is waiting: the shortcut on it again is refused, and says why
-  // beside the text. (Its paragraph, as a whole: the drawn suggestion
-  // splits its words in the page.)
-  await page.evaluate(() => {
-    const range = document.createRange();
-    range.selectNodeContents(document.querySelectorAll(".tiptap p")[1]);
-    getSelection()!.removeAllRanges();
-    getSelection()!.addRange(range);
-  });
-  await page.keyboard.press(SHORTCUT);
-  await expect(
-    item(page).filter({ hasText: "waiting for your decision" }),
-  ).toHaveCount(1);
-  expect(model.asked).toHaveLength(sent);
-  await card(page).getByRole("button", { name: "Reject all" }).click();
-  await item(page).getByRole("button", { name: "Dismiss" }).first().click();
-
-  // In the source view, with nothing selected: the whole page.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
-  const source = page.locator(".cm-content");
-  await source.click();
-  await page.keyboard.press(SHORTCUT);
-  await expect(card(page)).toContainText("1 of 3 suggestions");
-  expect(model.asked[sent]).toEqual(["I recieve teh letter.", "A wierd day."]);
-});
-
-test("with no key the shortcut opens Settings → AI and sends nothing", async ({
-  page,
-}) => {
-  const model = await fakeModel(page);
-  await start(page, { key: false });
-  await editor(page).fill("I recieve teh letter.");
-  await page.keyboard.press(SHORTCUT);
-  await expect(
-    page
-      .getByRole("dialog", { name: "Settings" })
-      .getByRole("heading", { name: "AI proofreading" }),
-  ).toBeVisible();
-  expect(model.asked).toEqual([]);
-});
-
-test("the current row opens with its kind, reason and labelled buttons; others are one line with a dot", async ({
+test("the current row opens with its kind, reason, and icons to accept and reject at its top right; others are one line with a dot", async ({
   page,
 }) => {
   await fakeModel(page);
@@ -2300,12 +2297,31 @@ test("the current row opens with its kind, reason and labelled buttons; others a
   await expect(first).toHaveClass(/current/);
   await expect(first.locator(".proofread-kindline")).toHaveText("Spelling");
   await expect(first).toContainText("Misspelled word.");
-  await expect(first.getByRole("button", { name: /^Accept:/ })).toHaveText(
-    "Accept",
-  );
-  await expect(first.getByRole("button", { name: /^Reject:/ })).toHaveText(
-    "Reject",
-  );
+  // Icons with no words, named for screen readers, short on hover.
+  const accept = first.getByRole("button", { name: /^Accept:/ });
+  const reject = first.getByRole("button", { name: /^Reject:/ });
+  await expect(accept).toHaveText("");
+  await expect(accept).toHaveAttribute("title", "Accept");
+  await expect(reject).toHaveText("");
+  await expect(reject).toHaveAttribute("title", "Reject");
+  // Side by side at the row's top right, Accept first, clear of the
+  // kind's line beside them. Measured in one frame: the card slides in.
+  const at = await first.evaluate((li) => {
+    const box = (el: Element) => el.getBoundingClientRect();
+    const row = box(li);
+    const [a, r] = [...li.querySelectorAll(".proofread-decide-icon")].map(box);
+    const kind = box(li.querySelector(".proofread-kindline")!);
+    return {
+      top: a.top - row.top,
+      right: row.right - r.right,
+      apart: r.left - a.right,
+      clear: a.left - kind.right,
+    };
+  });
+  expect(at.top).toBeLessThan(8);
+  expect(at.right).toBeLessThan(8);
+  expect(at.apart).toBeGreaterThanOrEqual(0);
+  expect(at.clear).toBeGreaterThanOrEqual(0);
   // Only the changed letters, with the whole change for screen readers.
   await expect(first.locator(".proofread-word del")).toHaveText("ie");
   await expect(first.locator(".proofread-word ins")).toHaveText("ei");
@@ -2359,6 +2375,37 @@ test("Hide folds the card to a tab that says how many wait; the marks stay, and 
     card(page).locator(".current .proofread-row-main"),
   ).toBeFocused();
 });
+
+for (const width of [1300, 1400, 1900])
+  test(`the review card sits centred in the room right of the text, inside the view (${width}px)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await fakeModel(page);
+    await start(page);
+    await threeSlips(page);
+    await expect(card(page)).toBeVisible();
+    // Once it has slid in.
+    await expect
+      .poll(() =>
+        card(page).evaluate((el) => {
+          const article = el.closest(".proofread-layer")!.parentElement!;
+          const scroller = el.closest(".document-scroll")!;
+          const box = el.getBoundingClientRect();
+          const text =
+            article.getBoundingClientRect().right -
+            parseFloat(getComputedStyle(article).paddingRight);
+          const edge =
+            scroller.getBoundingClientRect().left + scroller.clientWidth;
+          // As far from the text as from the edge, and clear of the
+          // selection buttons beside the text.
+          const left = box.left - text;
+          const right = edge - box.right;
+          return left >= 46 && Math.abs(left - right) < 8;
+        }),
+      )
+      .toBe(true);
+  });
 
 test("the review card stays in view while a long page scrolls, its list scrolling inside it", async ({
   page,
@@ -2443,18 +2490,6 @@ test("from the keyboard, the rows are one stop, the arrows go between them, and 
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeFocused();
   await expect(card(page)).toBeVisible();
-});
-
-test("the shortcut does nothing from a dialog's field", async ({ page }) => {
-  const model = await fakeModel(page);
-  await start(page);
-  await editor(page).fill("I recieve teh letter.");
-  await page.keyboard.press("ControlOrMeta+o");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toBeVisible();
-  await page.keyboard.press(SHORTCUT);
-  await expect(item(page)).toHaveCount(0);
-  expect(model.asked).toEqual([]);
 });
 
 test.describe("with a comment open beside it", () => {
@@ -2627,7 +2662,7 @@ test.describe("with suggestions the visual editor can't make", () => {
     );
     await expect(
       card(page).getByRole("button", { name: "Open in Markdown source" }),
-    ).toHaveClass(/primary/);
+    ).toHaveAttribute("data-variant", "default");
     const items = card(page).locator("li");
     for (const n of [0, 1]) await expect(items.nth(n)).toHaveClass(/blk/);
     await expect(items.nth(0)).toContainText("Only in the Markdown source");
@@ -3020,7 +3055,6 @@ test.describe("kept across a reload (keepProofreads)", () => {
     // Going on, as before the reload: the item, the line, the shade and the
     // file panel's icon.
     await expect(item(page)).toContainText("1 of 3 parts");
-    await expect(page.locator(".proofread-line.running")).toHaveCount(1);
     await expect(page.locator(".proofread-overlay")).toHaveCount(1);
     await expect(
       page.getByRole("img", { name: "AI proofread in progress" }),
@@ -3227,19 +3261,16 @@ test.describe("kept across a reload (keepProofreads)", () => {
     await expect
       .poll(async () => (await kept(page)).map((r) => r.kind))
       .toEqual(["notice"]);
-    const line = page.locator(".proofread-line.notice");
-    const height = () => line.evaluate((l) => l.getBoundingClientRect().height);
-
-    // The same text: beside its own paragraph only.
+    // The same text: beside its own paragraph, the second.
     await page.reload();
     await expect(item(page)).toContainText("2 edits made");
-    await expect(line).toHaveCount(1);
-    const own = await height();
-    const paragraph = await page
-      .locator(".tiptap p")
-      .nth(1)
-      .evaluate((p) => p.getBoundingClientRect().height);
-    expect(own).toBeLessThan(paragraph * 1.5);
+    const top = (el: ReturnType<typeof item>) =>
+      el.evaluate((e) => e.getBoundingClientRect().top);
+    const second = await top(page.locator(".tiptap p").nth(1));
+    const first = await top(page.locator(".tiptap p").first());
+    await expect
+      .poll(async () => Math.abs((await top(item(page))) - second))
+      .toBeLessThan(Math.abs(second - first) / 2 + 1);
 
     // As if the file had been changed while closed: the note doesn't come
     // back on another text.

@@ -26,13 +26,9 @@ import { parseArgs } from "node:util";
 // buttons: the formatting bar's button, what loads the button beside a
 // selection, and the file panel's mark are always shown (1.4 kB); the
 // engine and the rest of its screen load on first use. Raised in December
-// 2026 to 407.7 kB so that no shortcut takes a character typed with AltGr
-// (on Windows AltGr arrives as Ctrl+Alt): every shortcut is matched from
-// the start, so the check has to be there too. Raised in December 2026 to
-// 407.8 kB, as the owner agreed on 2026-12-07, for the hidden flag that
-// keeps proofreads across a reload (keepProofreads, off by default): its
-// name and the check at start that loads proofreading when it is on.
-export const BUDGET = { js: 407.8, css: 18.5 };
+// 2026 to 407.7 kB for the proofread buttons' short hover words, which say
+// a button's state in a word or two from the first load.
+export const BUDGET = { js: 407.7, css: 18.5 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

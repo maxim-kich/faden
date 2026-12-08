@@ -5,6 +5,7 @@ import { useEffect, useState, type ComponentProps } from "react";
 import { createLucideIcon } from "lucide-react";
 import {
   LOAD_FAILED,
+  buttonTitle,
   OFFLINE,
   loadFailed,
   prefetchProofreading as prefetch,
@@ -13,7 +14,6 @@ import {
   useProofreading,
 } from "./proofreadHub";
 import { Tool } from "./Tool";
-import { useShortcutLabel, withShortcut } from "../useKeybindings";
 
 /** Proofreading's icon: a line of text, a wavy slip mark and a tick,
  *  drawn on the app's 24-unit grid. Its moving form, for a proofread that
@@ -42,7 +42,6 @@ export function ProofreadTool({
 }) {
   const screen = useProofreading();
   const online = useOnline();
-  const shortcut = useShortcutLabel("proofread");
   // Once loaded, the screen knows when no connection is needed: for a
   // model on this computer.
   const reason = screen
@@ -51,15 +50,12 @@ export function ProofreadTool({
       ? null
       : OFFLINE;
   // A failed load leaves the button working: a click tries again.
-  const title =
-    reason ??
-    (!screen && loadFailed()
-      ? LOAD_FAILED
-      : withShortcut("Proofread", shortcut));
+  const failed = !screen && loadFailed();
   return (
     <Tool
-      title={title}
+      title={buttonTitle(reason, failed)}
       label="Proofread the page"
+      aria-description={reason ?? (failed ? LOAD_FAILED : undefined)}
       aria-disabled={reason ? true : undefined}
       className="aria-disabled:cursor-default aria-disabled:opacity-50"
       onPointerEnter={prefetch}
