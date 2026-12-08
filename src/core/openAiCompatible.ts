@@ -66,8 +66,8 @@ export function openAiCompatible({
   const unreachable = () => {
     if (!where.ok) return aiErrorText("offline", name);
     return where.local
-      ? `Couldn’t reach the server at ${where.host}. Check that it is running and that it accepts requests from ${
-          origin ? `this app (${origin})` : "this app"
+      ? `Couldn’t reach the server at ${where.host}. Check that it is running and that it allows requests from web pages (often a setting called CORS)${
+          origin ? `, such as this app at ${origin}` : ""
         }. Some browsers don’t let a web page reach a server on this computer; then use another browser or the desktop app.`
       : `Couldn’t reach ${name}. Check the address and your internet connection. If both are right, the provider may not accept requests from a browser.`;
   };

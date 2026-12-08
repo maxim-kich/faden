@@ -1618,13 +1618,13 @@ function Item({
       <div ref={ref} className="proofread-item running" role="status">
         <span className="proofread-text">
           <RunningIcon size={14} className="proofread-spin" />
-          <span>
+          <span className="proofread-label">
             {chains.get(job.id)?.moved()
               ? `Proofreading with ${chains.get(job.id)!.finisher()?.name}`
               : "Proofreading"}
           </span>
           {chains.get(job.id)?.slow() && (
-            <small>Taking longer than usual</small>
+            <small className="proofread-slow">Taking longer than usual</small>
           )}
           {job.pieces > 1 && (
             <small>

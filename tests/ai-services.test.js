@@ -410,7 +410,8 @@ test("a service that can't be reached, or refuses the page, says so in plain wor
   const refused = await failsWith(local.ai.complete(ASK), "offline");
   assert.match(refused.message, /server at localhost:1234/);
   assert.match(refused.message, /running/);
-  assert.match(refused.message, /this app \(https:\/\/writer\.example\)/);
+  assert.match(refused.message, /often a setting called CORS/);
+  assert.match(refused.message, /this app at https:\/\/writer\.example\./);
   assert.match(refused.message, /another browser or the desktop app/);
   // Stopped by the writer: stopped, not unreachable.
   const controller = new AbortController();

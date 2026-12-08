@@ -140,14 +140,26 @@
   .proofread-item:not(.review):not(.round) > .proofread-text {
     padding-top: 3px;
   }
+  /* The icon, what runs and the count of parts on one line; "Taking
+     longer than usual" on a line of its own under what runs. */
   .proofread-item.running > .proofread-text {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 8px;
+    column-gap: 8px;
+  }
+  .proofread-item.running > .proofread-text > .proofread-label {
+    flex: 1 1 0;
+    min-width: 0;
   }
   .proofread-item.running > .proofread-text > small {
-    margin: 0 0 0 auto;
+    margin: 0;
     font-variant-numeric: tabular-nums;
+  }
+  .proofread-item.running > .proofread-text > .proofread-slow {
+    order: 1;
+    flex-basis: 100%;
+    margin: 1px 0 0 22px;
   }
   .proofread-bar {
     position: absolute;

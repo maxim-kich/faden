@@ -510,7 +510,7 @@ test("the model, the choice of edits and the order of providers work from the ke
   ).toHaveText("openai/gpt-5.4-mini");
 });
 
-test("providers are put in order by dragging a closed one by its handle; the first set up is in use", async ({
+test("providers are put in order by dragging one by its handle, closed or open; the first set up is in use", async ({
   page,
 }) => {
   await start(page);
@@ -550,26 +550,38 @@ test("providers are put in order by dragging a closed one by its handle; the fir
   await expect(
     providerItem(dialog, "Beta").locator("[data-header]"),
   ).not.toContainText("In use");
-  // An open row isn't dragged: its handle says the arrow keys only, with
-  // no drag cursor, and they move it.
+  // An open row is dragged too, and stays open with what was typed in it
+  // (a key not yet saved: it is saved as the field is left).
   const alpha = await openProvider(dialog, "Alpha");
+  await keyField(alpha).fill("alpha-key");
   const alphaHandle = alpha.locator("[data-handle]");
   await expect(alphaHandle).toHaveAttribute(
     "aria-description",
-    "Use the up and down arrow keys.",
-  );
-  expect(await alphaHandle.getAttribute("title")).toBeNull();
-  expect(await alphaHandle.evaluate((e) => getComputedStyle(e).cursor)).toBe(
-    "default",
-  );
-  await expect(
-    dialog.getByRole("button", { name: "Move Beta" }),
-  ).toHaveAttribute(
-    "aria-description",
     "Drag, or use the up and down arrow keys.",
   );
+  const grip = (await alphaHandle.boundingBox())!;
+  const top = (await dialog
+    .getByRole("button", { name: "Move Beta" })
+    .boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, top.y - 20, { steps: 8 });
+  await page.mouse.up();
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["Alpha", "Beta", "OpenRouter"]);
+  await expect(alpha.locator("[data-header]")).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await expect(alpha.getByLabel("Address")).toHaveValue(
+    "https://alpha.example/v1",
+  );
+  await alpha.getByLabel("Name").click();
+  await expectKey(alpha, "alpha-key");
+  // And its arrow keys move it.
   await alphaHandle.focus();
-  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowDown");
   await expect
     .poll(() => order(dialog))
     .toEqual(["Beta", "Alpha", "OpenRouter"]);
@@ -1235,7 +1247,7 @@ test("a server without a list of models connects all the same: the model is type
   await expect(stateOf(item)).not.toHaveText("Choose a model");
 });
 
-test("a model on this computer is reached without a key; a server or service that doesn't accept the page's requests says so in plain words", async ({
+test("a model on this computer is reached without a key, and the one model it lists is chosen; a server or service that doesn't accept the page's requests says so in plain words", async ({
   page,
 }) => {
   const open = await serverHere({ cors: true });
@@ -1247,11 +1259,10 @@ test("a model on this computer is reached without a key; a server or service tha
     // A server here that allows the page's requests: no key, plain http.
     await item.getByLabel("Address").fill(open.address);
     await item.getByRole("button", { name: "Connect", exact: true }).click();
-    await expect(stateOf(item)).toHaveText("Choose a model");
-    expect(open.asked).toContain("GET /v1/models");
-    await modelButton(item).click();
-    await page.getByRole("option", { name: "here-small" }).click();
+    // It lists one model: that one is chosen, with nothing more to pick.
     await expect(modelButton(item)).toContainText("here-small");
+    await expect(stateOf(item)).toHaveText("In use");
+    expect(open.asked).toContain("GET /v1/models");
 
     // One that doesn't allow them: the browser refuses its answer.
     await item.getByLabel("Address").fill(closed.address);
@@ -1259,7 +1270,7 @@ test("a model on this computer is reached without a key; a server or service tha
     const origin = await page.evaluate(() => location.origin);
     await expect(stateOf(item)).toHaveText("Can’t reach it");
     await expect(item.getByRole("status")).toHaveText(
-      `Couldn’t reach the server at ${closed.host}. Check that it is running and that it accepts requests from this app (${origin}). Some browsers don’t let a web page reach a server on this computer; then use another browser or the desktop app.`,
+      `Couldn’t reach the server at ${closed.host}. Check that it is running and that it allows requests from web pages (often a setting called CORS), such as this app at ${origin}. Some browsers don’t let a web page reach a server on this computer; then use another browser or the desktop app.`,
     );
 
     // A service elsewhere whose answer the browser refuses fails the same

@@ -452,6 +452,49 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   await expect(item(page)).toHaveCount(0);
 });
 
+test("a proofread taking longer than usual says so on a line under what runs, also on a narrow phone", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const model = await fakeModel(page);
+  await start(page, { edits: "auto" });
+  await editor(page).fill("I recieve teh letter.");
+  const release = model.hold();
+  await pageButton(page).click();
+  await expect(item(page)).toHaveText("Proofreading");
+  await page.clock.fastForward(16_000);
+  const slow = item(page).getByText("Taking longer than usual");
+  await expect(slow).toBeVisible();
+  // Under the label, starting where it starts, on one line; × stays at
+  // the top right. Measured at one moment: the note may still slide in.
+  const laidOut = () =>
+    item(page).evaluate((note) => {
+      const box = (selector: string) =>
+        note.querySelector(selector)!.getBoundingClientRect();
+      const label = box(".proofread-label");
+      const slow = box(".proofread-slow");
+      const close = box('[aria-label="Cancel proofread"]');
+      const size = parseFloat(
+        getComputedStyle(note.querySelector(".proofread-slow")!).fontSize,
+      );
+      return {
+        under: slow.top >= label.bottom - 1,
+        aligned: Math.abs(slow.left - label.left) < 2,
+        oneLine: slow.height < size * 2,
+        closeAtTop: close.top < slow.top && close.left >= label.right - 1,
+      };
+    });
+  const right = { under: true, aligned: true, oneLine: true, closeAtTop: true };
+  expect(await laidOut()).toEqual(right);
+  // On a narrow phone the note is its icon at the text's edge until tapped.
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.locator(".proofread-item.round button").click();
+  await expect(slow).toBeVisible();
+  expect(await laidOut()).toEqual(right);
+  release();
+  await expect(editor(page)).toHaveText("I receive the letter.");
+});
+
 test("a running proofread can be cancelled and leaves nothing behind; a clean text says so", async ({
   page,
 }) => {

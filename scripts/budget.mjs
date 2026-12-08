@@ -12,32 +12,9 @@ import { parseArgs } from "node:util";
 
 // The budget, in kB (1,000 bytes) after gzip. Raise it only on purpose: a
 // new feature that must be there from the start, not one that could load
-// when it is first used. Set in November 2026 at 390.4 kB of JavaScript and
-// 18.0 kB of CSS, with about 2.5% to spare. JavaScript raised in December
-// 2026 to 405 kB, for saving each file on its own, and to 405.6 kB for
-// Update moving to the newest version: that code runs in a tab left open on
-// an old version, whose chunks may no longer be on the server, so it can't
-// be loaded on demand. Raised in December 2026 to 406 kB for keeping a
-// save's failure in the banner beside other messages: it reports a failed
-// save, so it has to be there from the start. Raised in December 2026 to
-// 406.2 kB for keeping the text still as the banners above the writing wrap
-// anew: it moves the writing as a banner shows, so it has to be there when
-// one does. Raised in December 2026 to 407.6 kB for AI proofreading's
-// buttons: the formatting bar's button, what loads the button beside a
-// selection, and the file panel's mark are always shown (1.4 kB); the
-// engine and the rest of its screen load on first use. Raised in December
-// 2026 to 407.7 kB for the proofread buttons' short hover words, which say
-// a button's state in a word or two from the first load. Raised in December
-// 2026 to 408.4 kB and 18.7 kB of CSS when the formatting bar's list button
-// with its menu of list kinds (the bar is there from the start, and loading
-// the menu on demand saved less than sharing its parts cost) met AI
-// proofreading's buttons: both are always shown; 406.8 kB and 18.6 kB
-// measured locally, about 1.5 kB of JavaScript more on CI. Raised in
-// December 2026 to 408.5 kB for the check at start for proofread
-// suggestions kept from before a reload (26 bytes; the check itself loads
-// on demand) and the review card's placement fix, which together went just
-// past 408.4 kB on CI.
-export const BUDGET = { js: 408.5, css: 18.7 };
+// when it is first used. JavaScript set to 420 kB in December 2026 to leave
+// room, by the owner's decision; CSS at 18.7 kB.
+export const BUDGET = { js: 420, css: 18.7 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;

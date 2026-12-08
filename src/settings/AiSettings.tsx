@@ -1,6 +1,6 @@
 // Settings → AI: the writer's AI providers, one accordion each, in the order
-// they chose (drag a closed one by its handle, or use its arrow keys or Move
-// up and Move down); the first one set up proofreads. OpenRouter needs a
+// they chose (drag one, open or closed, by its handle, or use its arrow
+// keys); the first one set up proofreads. OpenRouter needs a
 // key and a model; an OpenAI-compatible provider (another service, or a
 // model on this computer) an address, a model and maybe a key. And Approve
 // or Auto, for every provider. All of it is kept on this device only
@@ -459,8 +459,15 @@ function ProviderItem({
         // The list for the model, at once: it sends no key and no writing.
         void aiModels(entry.id).catch(() => undefined);
       } else {
-        await aiModels(entry.id, true);
-        result = { state: "ok", creditLeft: null, model: about.model };
+        const listed = await aiModels(entry.id, true);
+        // A server that lists one model (often the one it has running):
+        // chosen at once, the writer can still change it.
+        let model = about.model;
+        if (listed.length === 1 && listed[0].id !== model) {
+          model = listed[0].id;
+          await saving(() => updateAiProvider(entry.id, { model }));
+        }
+        result = { state: "ok", creditLeft: null, model };
       }
       found.set(now, result);
       // Connected again: an earlier failure in a proofread is over, and
@@ -561,25 +568,16 @@ function ProviderItem({
           type="button"
           data-handle={entry.id}
           aria-label={`Move ${about.name}, number ${index + 1} of ${count}`}
-          // A closed row is dragged; the arrow keys move any row, an open
-          // one too.
-          aria-description={
-            open
-              ? "Use the up and down arrow keys."
-              : "Drag, or use the up and down arrow keys."
-          }
-          title={open ? undefined : "Drag to change the order"}
-          onPointerDown={(event) => !open && onDragStart(event)}
+          aria-description="Drag, or use the up and down arrow keys."
+          title="Drag to change the order"
+          onPointerDown={onDragStart}
           onKeyDown={(event) => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
               onMove(index + (event.key === "ArrowUp" ? -1 : 1), true);
             }
           }}
-          className={cn(
-            open ? "cursor-default" : "cursor-pointer",
-            "touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-          )}
+          className="cursor-pointer touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
         >
           <GripVertical className="size-4" aria-hidden />
         </button>
