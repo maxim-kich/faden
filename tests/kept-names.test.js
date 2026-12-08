@@ -25,7 +25,6 @@ const S = await loadTs("store/saved.ts");
 const F = await loadTs("flags.ts");
 const A = await loadTs("platform/ai.ts");
 const AS = await loadTs("platform/aiSecrets.ts");
-const PK = await loadTs("platform/proofreadKept.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
 test("stored writing keeps its keys", () => {
@@ -52,7 +51,6 @@ test("Settings → AI keeps its keys on this device", () => {
 });
 
 test("kept proofreads keep their names on this device", async () => {
-  assert.equal(PK.PROOFREADS_KEPT_KEY, "faden.proofreads.kept");
   // The store's module opens its database as it loads: read its names.
   const text = readFileSync(
     new URL("../src/platform/proofreadStore.ts", import.meta.url),

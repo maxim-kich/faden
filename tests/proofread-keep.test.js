@@ -522,8 +522,7 @@ function fakeLocks() {
 test("the device's store makes the writes to a record in the order they were asked for", async () => {
   const records = fakeRecords();
   const locks = fakeLocks();
-  const flags = [];
-  const kept = S.keptStore(records, locks, (on) => flags.push(on));
+  const kept = S.keptStore(records, locks);
   const record = { v: 1, id: "a" };
   // Written, then at once written again and removed: as Accept all does
   // after leaving out a suggestion it couldn't place.
@@ -533,7 +532,6 @@ test("the device's store makes the writes to a record in the order they were ask
   await settle();
   assert.equal(records.map.size, 0);
   assert.equal(locks.held.size, 0, "its hold is let go");
-  assert.equal(flags.at(-1), false, "nothing is kept");
   // Removed before its first write had its lock: the same.
   void kept.store.put("b", record);
   await kept.store.remove("b");
@@ -557,7 +555,7 @@ test("the device's store makes the writes to a record in the order they were ask
       return records.set(id, value);
     },
   };
-  const chained = S.keptStore(flaky, fakeLocks(), () => {});
+  const chained = S.keptStore(flaky, fakeLocks());
   records.map.set("e", record);
   void chained.store.put("e", record).catch(() => {});
   await chained.store.remove("e");
@@ -565,7 +563,7 @@ test("the device's store makes the writes to a record in the order they were ask
   // Without Web Locks nothing is kept, and nothing is read back.
   const plainRecords = fakeRecords();
   plainRecords.map.set("d", record);
-  const plain = S.keptStore(plainRecords, undefined, () => {});
+  const plain = S.keptStore(plainRecords, undefined);
   await assert.rejects(plain.store.put("x", record));
   assert.equal(plainRecords.map.has("x"), false);
   assert.deepEqual(await plain.all(), []);
@@ -582,7 +580,7 @@ test("a record written again and again is written once per turn, the latest each
       return records.set(id, value);
     },
   };
-  const kept = S.keptStore(counted, fakeLocks(), () => {});
+  const kept = S.keptStore(counted, fakeLocks());
   const writes = [1, 2, 3, 4, 5].map((n) =>
     kept.store.put("a", { v: 1, id: "a", n }),
   );
@@ -1034,8 +1032,8 @@ test("a tab takes a record up from what is stored once it holds its lock, never 
   // Two tabs: one store, one set of locks.
   const records = fakeRecords();
   const locks = fakeLocks();
-  const first = S.keptStore(records, locks, () => {});
-  const second = S.keptStore(records, locks, () => {});
+  const first = S.keptStore(records, locks);
+  const second = S.keptStore(records, locks);
   await first.store.put("p", { v: 1, id: "p", requests: 3 });
   // The second tab reads it while the first still holds it: not its own.
   const [[, seen]] = await second.all();

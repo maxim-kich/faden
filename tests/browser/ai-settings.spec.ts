@@ -1032,87 +1032,92 @@ test("“Try with” a provider removed since sends nothing, to it or any other"
   await expect(editor).toHaveText("I read teh letter.");
 });
 
-test("a proofread kept midway doesn't go on after a reload when its provider now sends elsewhere: it stops and sends nothing", async ({
-  page,
-}) => {
-  // Answers the first part; the others stay out when the page goes.
-  const allow = {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "Authorization, Content-Type",
-  };
-  const asked: { host: string; first: string }[] = [];
-  for (const base of [
-    "https://first.example/v1",
-    "https://elsewhere.example/v1",
-  ])
-    await page.route(`${base}/**`, async (route) => {
-      if (route.request().method() === "OPTIONS")
-        return route.fulfill({ status: 204, headers: allow });
-      if (route.request().method() === "GET")
+// Keeping proofreads across a reload is behind the hidden flag
+// keepProofreads (off for everyone in this release).
+test.describe("kept across a reload (keepProofreads)", () => {
+  test.use({ flags: "keepProofreads" });
+  test("a proofread kept midway doesn't go on after a reload when its provider now sends elsewhere: it stops and sends nothing", async ({
+    page,
+  }) => {
+    // Answers the first part; the others stay out when the page goes.
+    const allow = {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Headers": "Authorization, Content-Type",
+    };
+    const asked: { host: string; first: string }[] = [];
+    for (const base of [
+      "https://first.example/v1",
+      "https://elsewhere.example/v1",
+    ])
+      await page.route(`${base}/**`, async (route) => {
+        if (route.request().method() === "OPTIONS")
+          return route.fulfill({ status: 204, headers: allow });
+        if (route.request().method() === "GET")
+          return route.fulfill({
+            status: 200,
+            headers: allow,
+            contentType: "application/json",
+            body: JSON.stringify({ data: [{ id: "m" }] }),
+          });
+        const body = route.request().postDataJSON();
+        const first: string = JSON.parse(body.messages.at(-1).content).blocks[0]
+          .text;
+        asked.push({ host: new URL(route.request().url()).host, first });
+        if (!first.startsWith("Alpha")) return; // never answered
         return route.fulfill({
           status: 200,
           headers: allow,
           contentType: "application/json",
-          body: JSON.stringify({ data: [{ id: "m" }] }),
+          body: JSON.stringify({
+            choices: [
+              { message: { content: '{"edits":[]}' }, finish_reason: "stop" },
+            ],
+          }),
         });
-      const body = route.request().postDataJSON();
-      const first: string = JSON.parse(body.messages.at(-1).content).blocks[0]
-        .text;
-      asked.push({ host: new URL(route.request().url()).host, first });
-      if (!first.startsWith("Alpha")) return; // never answered
-      return route.fulfill({
-        status: 200,
-        headers: allow,
-        contentType: "application/json",
-        body: JSON.stringify({
-          choices: [
-            { message: { content: '{"edits":[]}' }, finish_reason: "stop" },
-          ],
-        }),
       });
-    });
-  await start(page);
-  let dialog = await openAi(page);
-  const item = await addOpenAi(dialog);
-  await item.getByLabel("Address").fill("https://first.example/v1");
-  await modelButton(item).click();
-  await searchModels(page).fill("m");
-  await page.keyboard.press("Enter");
-  await expect(modelButton(item)).toHaveText("m");
-  await expect(page.getByRole("listbox")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
+    await start(page);
+    let dialog = await openAi(page);
+    const item = await addOpenAi(dialog);
+    await item.getByLabel("Address").fill("https://first.example/v1");
+    await modelButton(item).click();
+    await searchModels(page).fill("m");
+    await page.keyboard.press("Enter");
+    await expect(modelButton(item)).toHaveText("m");
+    await expect(page.getByRole("listbox")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
 
-  const long = ["Alpha", "Beta", "Gamma"].map(
-    (name) => `${name} has a slip. ${"Words to read on. ".repeat(220)}End.`,
-  );
-  const editor = page.locator(".tiptap");
-  await editor.focus();
-  for (const [i, paragraph] of long.entries()) {
-    if (i) await page.keyboard.press("Enter");
-    await page.keyboard.insertText(paragraph);
-  }
-  await expect
-    .poll(async () =>
-      (await savedWorkspace(page))?.docs.map((d: any) => d.markdown),
-    )
-    .toContain(long.join("\n\n"));
-  await page.getByRole("button", { name: "Proofread the page" }).click();
-  await expect(page.locator(".proofread-item")).toContainText("1 of 3 parts");
+    const long = ["Alpha", "Beta", "Gamma"].map(
+      (name) => `${name} has a slip. ${"Words to read on. ".repeat(220)}End.`,
+    );
+    const editor = page.locator(".tiptap");
+    await editor.focus();
+    for (const [i, paragraph] of long.entries()) {
+      if (i) await page.keyboard.press("Enter");
+      await page.keyboard.insertText(paragraph);
+    }
+    await expect
+      .poll(async () =>
+        (await savedWorkspace(page))?.docs.map((d: any) => d.markdown),
+      )
+      .toContain(long.join("\n\n"));
+    await page.getByRole("button", { name: "Proofread the page" }).click();
+    await expect(page.locator(".proofread-item")).toContainText("1 of 3 parts");
 
-  // The provider's address changed while parts were out; then a reload.
-  dialog = await openAi(page);
-  const changed = await openProvider(dialog, "first.example");
-  await changed.getByLabel("Address").fill("https://elsewhere.example/v1");
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-  const before = asked.length;
-  await page.reload();
-  await expect(page.locator(".proofread-item")).toContainText(
-    "isn’t set up in Settings → AI",
-  );
-  expect(asked.slice(before)).toEqual([]);
-  expect(asked.some((a) => a.host === "elsewhere.example")).toBe(false);
+    // The provider's address changed while parts were out; then a reload.
+    dialog = await openAi(page);
+    const changed = await openProvider(dialog, "first.example");
+    await changed.getByLabel("Address").fill("https://elsewhere.example/v1");
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    const before = asked.length;
+    await page.reload();
+    await expect(page.locator(".proofread-item")).toContainText(
+      "isn’t set up in Settings → AI",
+    );
+    expect(asked.slice(before)).toEqual([]);
+    expect(asked.some((a) => a.host === "elsewhere.example")).toBe(false);
+  });
 });
 
 /** A real server on this computer, as a program that runs a model offers
