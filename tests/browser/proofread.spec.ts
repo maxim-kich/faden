@@ -335,6 +335,29 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   await expect(editor(page)).toHaveText("I recieve teh letter.A wierd day.");
 });
 
+test("a selection in a paragraph with a web address is proofread from the button beside it", async ({
+  page,
+}) => {
+  // The address is read as one character, never sent as words, so the
+  // paragraph reads differently in the editor: the button still starts.
+  const model = await fakeModel(page);
+  await start(page);
+  await editor(page).fill(
+    "I recieve teh letter from https://example.com today.",
+  );
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("A wierd day.");
+  await select(page, "I recieve teh letter");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("1 of 2 suggestions");
+  expect(model.asked).toHaveLength(1);
+  expect(model.asked[0][0]).toContain("I recieve teh letter from");
+  await item(page).getByRole("button", { name: "Accept all" }).click();
+  await expect(editor(page)).toHaveText(
+    "I receive the letter from https://example.com today.A wierd day.",
+  );
+});
+
 test("the formatting bar's proofread button comes last, after Undo and Redo, which have a divider on each side", async ({
   page,
 }) => {

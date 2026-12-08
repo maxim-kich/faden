@@ -333,13 +333,22 @@ export function editorSelection(
 ): TextRange | null {
   const { from, to, empty } = editor.state.selection;
   if (empty) return null;
-  const { places, blocks, align } = editorMap(editor, markdown);
+  const { places, blocks, align, ranges } = editorMap(editor, markdown);
   let start: number | null = null;
   let end: number | null = null;
   blocks.forEach((b, e) => {
     const first = b.pos + 1;
     const last = first + b.node.content.size;
-    if (last < from || first > to || align[e] < 0) return;
+    if (last < from || first > to) return;
+    if (align[e] < 0) {
+      // A paragraph that reads differently from the Markdown (an address in
+      // it is read as one character): all of its top-level block.
+      const whole = ranges?.[editor.state.doc.resolve(b.pos).index(0)];
+      if (!whole || whole.to <= whole.from) return;
+      start ??= whole.from;
+      end = whole.to;
+      return;
+    }
     const offset = (pos: number) => {
       const i = b.at.findIndex((p) => p >= pos);
       return i < 0 ? b.text.length : i;
