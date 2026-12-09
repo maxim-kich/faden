@@ -81,7 +81,7 @@ const swStamp = (body) => /const VERSION = "([^"]*)"/.exec(body)?.[1] ?? null;
  * - `staging`: whether it is staging (by default, when the address is
  *   staging's).
  * - `headers`: the _headers text the site was built with (by default the
- *   committed one).
+ *   committed one); null when it isn't known, and its checks are left out.
  * Returns:
  * - `failed`: how many checks failed;
  * - `waiting`: every check ran, and the only failures are ones a deploy
@@ -108,7 +108,10 @@ export async function verify(
   const base = new URL(address);
   const fetchFrom = (path, asked = {}, from = base) =>
     get(path, asked, from, signal);
-  const rules = parseRules(staging ? stagingHeaders(headers) : headers);
+  const rules =
+    headers === null
+      ? null
+      : parseRules(staging ? stagingHeaders(headers) : headers);
   let failed = 0;
   let spreading = 0;
   function check(ok, what, detail, { spread = false } = {}) {
@@ -122,6 +125,7 @@ export async function verify(
   }
   /** Every header _headers gives `file` is in `answer`, as written. */
   function asWritten(answer, file, indent = "  ") {
+    if (!rules) return;
     const wrong = Object.entries(headersFor(rules, file))
       .filter(([name, value]) => answer.headers[name] !== value)
       .map(([name]) => name);

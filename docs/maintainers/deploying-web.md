@@ -133,7 +133,9 @@ Deploys run from the **Deploy web app** workflow
      exactly the version it noted (after a failed publish too, since a
      reading taken then could be out of date). Going back counts only when
      Cloudflare runs that version alone and the live site serves its
-     commit and build again. It tries twice; if neither succeeds, the run
+     commit and build again. That check leaves out the headers
+     `public/_headers` gives: the checkout's file is the new version's,
+     not the one gone back to. It tries twice; if neither succeeds, the run
      ends as `ROLLBACK FAILED`, with the command to go back by hand.
 
    If `main` has moved on during the wait, it still publishes its own
@@ -165,16 +167,21 @@ live is in that run and in the `production` deployment record. A tag is
 never removed after a rollback.
 
 **Waiting for a deploy to spread.** Just after a publish a site may still
-serve the old version. The checks then try again every 30 seconds, for 5
-minutes at most; a check still running then is stopped, its requests
-aborted, and counts as failed. They try again only when every check has run
-and the only failures are ones a deploy still spreading explains: the site
-serves a whole, older build (answering 200, with a build stamp as the build
-writes it, and no newer version), or its page and `sw.js` come from two such
-builds. On the first publish to an address, which the deploy attaches then,
-they also wait while the address doesn't answer at all: its DNS record and
-certificate are new, and can take a few minutes. Any other failure ends it
-at once.
+serve the old version for a moment. So after publishing, and after going
+back, the deploy first asks the site every 3 seconds which commit and build
+its page names, for 90 seconds at most, until it is the one just published
+(or gone back to) three reads in a row, since the edge can still flip back
+to the old version after the first; one line in the log says how long it
+waited. Then the full check runs, whether or not that commit showed up. If
+it fails, the checks try again every 30 seconds, for 5 minutes at most; a
+check still running then is stopped, its requests aborted, and counts as
+failed. They try again only when every check has run and the only failures
+are ones a deploy still spreading explains: the site serves a whole, older
+build (answering 200, with a build stamp as the build writes it, and no
+newer version), or its page and `sw.js` come from two such builds. On the
+first publish to an address, which the deploy attaches then, they also wait
+while the address doesn't answer at all: its DNS record and certificate are
+new, and can take a few minutes. Any other failure ends it at once.
 
 **If the Live job itself is stopped** (cancelled, killed at its time
 limit, or its runner lost), no rollback is attempted, and no job can say

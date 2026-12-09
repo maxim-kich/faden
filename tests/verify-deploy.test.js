@@ -402,6 +402,23 @@ test("every header public/_headers gives must be sent as written, on pages, sw.j
   );
 });
 
+test("with headers: null (the check after going back) headers from another _headers don't fail; the rest is still checked", async (t) => {
+  // The version gone back to was built with its own _headers.
+  const older = await standIn(t, {
+    headers: { "Content-Security-Policy": "default-src 'self'; img-src *" },
+  });
+  assert.ok((await run(older, expect)).failed > 0);
+  const back = await run(older, { ...expect, headers: null });
+  assert.deepEqual(back.fails, []);
+  assert.ok(!back.lines.some((l) => /public\/_headers/.test(l)));
+  // What the page itself must be still counts.
+  const broken = await run(
+    await standIn(t, { headers: { "X-Content-Type-Options": "sniff" } }),
+    { ...expect, headers: null },
+  );
+  assert.ok(broken.fails.some((l) => /nosniff/.test(l)));
+});
+
 test("staging must send all of the live site's headers and its own two, and every other site neither", async (t) => {
   const plain = await standIn(t);
   const marked = await standIn(t, { staging: true });

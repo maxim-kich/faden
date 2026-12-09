@@ -43,7 +43,12 @@ import {
   succeeded,
   summary,
 } from "./deploy-order.mjs";
-import { publishArgs, refuseNpmFlags, waitForCheck } from "./release.mjs";
+import {
+  publishArgs,
+  refuseNpmFlags,
+  waitForCheck,
+  waitForServed,
+} from "./release.mjs";
 import { redact } from "./secrets.mjs";
 import { buildDigest, prepareStaging } from "./staging.mjs";
 import { formatDecision, readFormats } from "./stored-formats.mjs";
@@ -203,8 +208,17 @@ export async function deploy(
     },
     prepare = prepareStaging,
     wrangler = {},
-    check = (address, options) =>
-      waitForCheck((signal) => verify(address, { ...options, signal })),
+    // First until the edge serves the commit just published (a moment
+    // after Wrangler returns, it may still serve the one before), then the
+    // full check.
+    check = async (address, options) => {
+      await waitForServed(
+        () => readPage(address),
+        { commit: options.commit, stamp: options.build },
+        { log: (line) => console.log(redact(line)) },
+      );
+      return waitForCheck((signal) => verify(address, { ...options, signal }));
+    },
     checkOnce = (address, options) =>
       verify(address, options).then((r) => ({ ...r, ok: !r.failed })),
     page = readPage,
@@ -213,12 +227,16 @@ export async function deploy(
     lastVerified = lastVerifiedCommit,
     // After going back: only that the live site serves `commit` and
     // `stamp` again counts; the version gone back to was checked when it
-    // went live. The full check is printed.
-    confirm = (address, { commit, stamp }, log) =>
-      waitForCheck(async (signal) => {
+    // went live. It is waited for as after a publish, then the full check
+    // is printed, without the header checks: the checkout's _headers is
+    // the new version's, not the one gone back to.
+    confirm = async (address, { commit, stamp }, log) => {
+      await waitForServed(() => readPage(address), { commit, stamp }, { log });
+      return waitForCheck(async (signal) => {
         const result = await verify(address, {
           commit,
           staging: false,
+          headers: null,
           signal,
           log,
         });
@@ -227,7 +245,8 @@ export async function deploy(
           result.sameBuild &&
           stampOf(result.page ?? "") === stamp;
         return { failed: back ? 0 : 1, waiting: !back };
-      }),
+      });
+    },
     formats = readFormats,
     tags = { state: tagState, release: tagRelease },
     log = (text) => console.log(redact(text)),

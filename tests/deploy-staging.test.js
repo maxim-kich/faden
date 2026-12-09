@@ -26,8 +26,10 @@ import {
 import {
   publishArgs,
   refuseNpmFlags,
+  SERVED,
   WAIT,
   waitForCheck,
+  waitForServed,
 } from "../scripts/release.mjs";
 import { redact, secretValues } from "../scripts/secrets.mjs";
 import {
@@ -879,6 +881,91 @@ test("reviewer's case: a secret split by an escaped line break, as in a JSON str
   // A JSON.stringify'd split token (a real line break becomes \n).
   const quoted = JSON.stringify(`${TOKEN.slice(0, 9)}\n${TOKEN.slice(9)}`);
   assert.equal(redact(quoted, secrets), '"[hidden]"');
+});
+
+test("after a publish, the site is asked every few seconds until it serves the commit 3 reads in a row, for at most SERVED.limit, and the wait is said in one line", async () => {
+  assert.deepEqual(SERVED, { limit: 90000, every: 3000, inARow: 3 });
+  const NEW = "a".repeat(40);
+  const OLD = "b".repeat(40);
+  let clock = 0;
+  let slept = [];
+  let lines = [];
+  const options = {
+    now: () => clock,
+    sleep: async (ms) => {
+      slept.push(ms);
+      clock += ms;
+    },
+    log: (line) => lines.push(line),
+  };
+  /** Answers in turn, then the last one again; each read takes 100 ms. */
+  const pages = (list) => {
+    const left = [...list];
+    return async () => {
+      clock += 100;
+      return left.length > 1 ? left.shift() : left[0];
+    };
+  };
+  const fresh = { commit: NEW, stamp: "1".repeat(16) };
+  const stale = { commit: OLD, stamp: "2".repeat(16) };
+  // Served at once: still read 3 times, 3 s apart.
+  assert.deepEqual(
+    await waitForServed(pages([fresh]), { commit: NEW }, options),
+    { served: true, waited: 6 },
+  );
+  assert.deepEqual(slept, [3000, 3000]);
+  assert.deepEqual(lines, [
+    `The site serves commit ${NEW}, 3 reads in a row (waited 6 s).`,
+  ]);
+  // The edge serves the version before for a moment; no answer counts as
+  // not yet too.
+  clock = 0;
+  slept = [];
+  lines = [];
+  const later = await waitForServed(
+    pages([stale, null, stale, fresh]),
+    { commit: NEW, stamp: fresh.stamp },
+    options,
+  );
+  assert.deepEqual(later, { served: true, waited: 16 });
+  assert.deepEqual(slept, Array(5).fill(3000));
+  assert.deepEqual(lines, [
+    `The site serves commit ${NEW}, 3 reads in a row (waited 16 s).`,
+  ]);
+  // The edge flips back to the version before: the count starts again.
+  clock = 0;
+  slept = [];
+  lines = [];
+  const flipping = await waitForServed(
+    pages([fresh, stale, fresh, fresh, stale, fresh]),
+    { commit: NEW },
+    options,
+  );
+  assert.deepEqual(flipping, { served: true, waited: 22 });
+  assert.equal(slept.length, 7);
+  // The commit with another build isn't it.
+  clock = 0;
+  slept = [];
+  lines = [];
+  const otherBuild = await waitForServed(
+    pages([{ commit: NEW, stamp: "3".repeat(16) }]),
+    { commit: NEW, stamp: fresh.stamp },
+    options,
+  );
+  assert.equal(otherBuild.served, false);
+  // Never served: it gives up within the limit and says so.
+  clock = 0;
+  slept = [];
+  lines = [];
+  const never = await waitForServed(pages([stale]), { commit: NEW }, options);
+  assert.equal(never.served, false);
+  assert.ok(clock <= SERVED.limit);
+  assert.ok(slept.length >= 25);
+  assert.equal(lines.length, 1);
+  assert.match(
+    lines[0],
+    /didn't serve commit a{40} 3 reads in a row within 90 s/,
+  );
 });
 
 test("a site is checked again only while a deploy still spreads, for at most WAIT.limit, the checks' own time included", async () => {
