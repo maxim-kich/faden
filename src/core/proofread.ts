@@ -455,12 +455,15 @@ function swapDistance(a: string, b: string) {
  * it, never searched for. A run that isn't a small edit, changes Markdown
  * syntax, meets a protected part or a part of a character is dropped, and
  * the sentence's other runs stay. A sentence returned as it was sent is
- * ignored; `echoed` says that every one was.
+ * ignored; `echoed` says that every one was. With `within` (a selection),
+ * only changes in sentences that meet it count as dropped: the rest of a
+ * block is sent only to be read with it.
  */
 export function readFixes(
   data: unknown,
   sentences: readonly ProofreadSentence[],
   protect: readonly TextRange[],
+  within?: TextRange,
 ): PieceReading {
   const items = (data as { fixes?: unknown } | null)?.fixes;
   if (!Array.isArray(items)) return { edits: [], echoed: false, dropped: 0 };
@@ -479,23 +482,28 @@ export function readFixes(
     const before = texts.get(n);
     texts.set(n, before === undefined || before === fixed ? fixed : null);
   }
+  const meets = (r: TextRange) =>
+    !within || (r.from < within.to && r.to > within.from);
   const found: ProofreadEdit[] = [];
   let dropped = 0;
   for (const [n, fixed] of texts) {
+    const s = sentences[n - 1];
+    const from = s.block.from + s.at;
+    const counts = meets({ from, to: from + s.text.length });
     if (fixed === null || BROKEN.test(fixed)) {
-      dropped++;
+      if (counts) dropped++;
       continue;
     }
-    const sentence = sentenceEdits(sentences[n - 1], fixed, protect);
+    const sentence = sentenceEdits(s, fixed, protect);
     found.push(...sentence.edits);
-    dropped += sentence.dropped;
+    if (counts) dropped += sentence.dropped;
   }
   const edits = withoutOverlaps(found);
   return {
     edits,
     echoed: items.length > 0 && same === items.length,
     // Those that overlapped another are left out too.
-    dropped: dropped + found.length - edits.length,
+    dropped: dropped + found.filter(meets).length - edits.filter(meets).length,
   };
 }
 
@@ -788,6 +796,8 @@ export async function proofreadPiece(
   protect: readonly TextRange[] = protectedRanges(markdown),
   // Several providers one after another (Settings → AI) need more.
   timeout = provider.timeout ?? REQUEST_SECONDS * 1000,
+  /** A selection: see readFixes. */
+  within?: TextRange,
 ): Promise<PieceReading> {
   const sentences = proofreadSentences(blocks);
   const stop = new AbortController();
@@ -812,7 +822,7 @@ export async function proofreadPiece(
       reasoning: false,
       signal: stop.signal,
     });
-    return readFixes(reply.data, sentences, protect);
+    return readFixes(reply.data, sentences, protect, within);
   } catch (e) {
     if (late && !signal?.aborted)
       throw new AiError("other", `${provider.name} took too long to answer.`, {
@@ -1385,6 +1395,7 @@ export async function proofread(
       signal,
       protect,
       timeout,
+      within,
     );
     return { ...reading, edits: readEditsIn(reading.edits, within) };
   };

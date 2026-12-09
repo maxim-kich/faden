@@ -535,6 +535,31 @@ for (const width of [1280, 320])
     ).toBe(true);
   });
 
+test("a rewrite outside a selection, in its paragraph, gives No slips found; a rewrite inside it is said as too large", async ({
+  page,
+}) => {
+  await fakeModel(page);
+  // The paragraph is sent whole, and the model rewrites only the sentence
+  // after the selection.
+  await answerWith(page, [{ n: 2, text: "Our hound slept near an entrance." }]);
+  await start(page);
+  await editor(page).fill("I read the letter. The dog lay by the door.");
+  await select(page, "I read the letter.");
+  await selectionButton(page).click();
+  await expect(item(page)).toHaveText("No slips found.");
+
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await fakeModel(page);
+  await answerWith(page, [{ n: 1, text: "Yesterday I opened every letter." }]);
+  // Another stretch of the same sentence: the very same selection again
+  // is no change of selection, so its button wouldn't show anew.
+  await select(page, "read the letter.");
+  await selectionButton(page).click();
+  await expect(item(page)).toHaveText(
+    "The model’s changes were too large to place, so none are shown.",
+  );
+});
+
 test("the whole page is proofread from the formatting bar; Approve shows the review, with Accept all and Reject all", async ({
   page,
 }) => {
