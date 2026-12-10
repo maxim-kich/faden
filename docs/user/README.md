@@ -36,8 +36,8 @@ Open Settings with Ctrl+, or the gear button.
 - **Storage and backup**: where your writing is saved, your backups, version
   history and the space it uses.
 - **Keybindings**: every shortcut. Click one and press the keys you want.
-- **AI**: the AI service and its key, the model and how edits are made,
-  for AI proofreading. See [AI proofreading](ai.md).
+- **AI**: turns AI proofreading on, then the AI service and its key, the
+  model and how edits are made. See [AI proofreading](ai.md).
 - **About**: the version, a link to the source code, the licenses, and on
   the web, whether Faden works offline.
 

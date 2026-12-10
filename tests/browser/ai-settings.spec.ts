@@ -1,7 +1,7 @@
 import { test, expect, type Locator, type Page, type Route } from "./test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { backUp, savedWorkspace, storedEntries } from "./helpers";
+import { backUp, savedWorkspace, storedEntries, waitForSave } from "./helpers";
 
 // A made-up key: OpenRouter is never asked for real. Each test answers its
 // requests itself.
@@ -16,10 +16,17 @@ async function openAi(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("tab", { name: "AI", exact: true }).click();
   await expect(
-    dialog.getByRole("heading", { name: "AI proofreading" }),
+    dialog.getByRole("heading", { name: "AI functionality" }),
   ).toBeVisible();
+  // Off until the writer turns it on; then the providers show.
+  const on = aiSwitch(dialog);
+  if ((await on.getAttribute("aria-checked")) !== "true") await on.click();
+  await expect(on).toBeChecked();
   return dialog;
 }
+/** Settings → AI's switch for AI proofreading. */
+const aiSwitch = (dialog: Locator) =>
+  dialog.getByRole("switch", { name: "Use AI proofreading" });
 
 /** A provider's accordion, by the name it shows. */
 const providerItem = (dialog: Locator, name: string) =>
@@ -232,6 +239,170 @@ test("OpenRouter is the one provider at first; its key is kept on this device, h
   await expect(page.locator(".tiptap")).toBeVisible();
   dialog = await openAi(page);
   await expectKey(providerItem(dialog, "OpenRouter"), "");
+});
+
+test("AI proofreading is off at first: no proofread button, and Settings → AI shows only its switch until it is turned on", async ({
+  page,
+}) => {
+  await start(page);
+  const proofread = page.getByRole("button", { name: "Proofread the page" });
+  const selection = page.getByRole("button", {
+    name: "Proofread the selection",
+  });
+  // The formatting bar is there, without the button.
+  await expect(
+    page.getByRole("button", { name: "Bold", exact: true }),
+  ).toBeVisible();
+  await expect(proofread).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("tab", { name: "AI", exact: true }).click();
+  const on = aiSwitch(dialog);
+  await expect(on).not.toBeChecked();
+  await expect(dialog.getByRole("heading", { name: "Providers" })).toHaveCount(
+    0,
+  );
+  await expect(dialog.getByRole("radio", { name: /Auto/ })).toHaveCount(0);
+  await on.click();
+  await expect(on).toBeChecked();
+  await expect(
+    dialog.getByRole("heading", { name: "Providers" }),
+  ).toBeVisible();
+  await expect(dialog.getByRole("radio", { name: /Approve/ })).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(proofread).toBeVisible();
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("Some text to proofread.");
+  await waitForSave(page);
+  // Kept on this device: still on after a reload, and off again once
+  // turned off.
+  await page.reload();
+  await expect(proofread).toBeVisible();
+  const selectAll = async () => {
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+a");
+    await expect
+      .poll(() => page.evaluate(() => String(getSelection())))
+      .toBe("Some text to proofread.");
+  };
+  await selectAll();
+  await expect(selection).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+,");
+  await dialog.getByRole("tab", { name: "AI", exact: true }).click();
+  await on.click();
+  await expect(on).not.toBeChecked();
+  await expect(dialog.getByRole("heading", { name: "Providers" })).toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(proofread).toHaveCount(0);
+  // Text selected: no button beside it either, though it has loaded.
+  await selectAll();
+  await expect(selection).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await expect(proofread).toHaveCount(0);
+});
+
+test("turning AI proofreading off with a key saved asks first, then deletes every key from this device", async ({
+  page,
+}) => {
+  await start(page);
+  const dialog = await openAi(page);
+  const item = await openProvider(dialog, "OpenRouter");
+  await typeKey(item, KEY);
+  await expect(stateOf(item)).toHaveText("In use");
+  const keysStored = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage).filter(
+        (name) =>
+          name === "faden.ai.key" ||
+          name.startsWith("faden.ai.secret.") ||
+          name.startsWith("faden.ai.key."),
+      ),
+    );
+  await expect.poll(keysStored).toEqual(["faden.ai.secret.openrouter"]);
+  const on = aiSwitch(dialog);
+  const ask = page.getByRole("dialog", { name: "Turn off AI proofreading?" });
+  // Cancel: still on, the key kept.
+  await on.click();
+  await expect(ask).toContainText("This deletes your AI keys");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(on).toBeChecked();
+  await expect(stateOf(item)).toHaveText("In use");
+  expect(await keysStored()).toEqual(["faden.ai.secret.openrouter"]);
+  // Escape closes only the question.
+  await on.click();
+  await expect(ask).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(on).toBeChecked();
+  // Confirmed: off, and no key left.
+  await on.click();
+  await ask.getByRole("button", { name: "Turn off and delete keys" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(on).not.toBeChecked();
+  await expect(dialog.getByRole("heading", { name: "Providers" })).toHaveCount(
+    0,
+  );
+  expect(await keysStored()).toEqual([]);
+  // Off again with no key: no question.
+  await on.click();
+  await expect(on).toBeChecked();
+  await expect(stateOf(providerItem(dialog, "OpenRouter"))).toHaveText(
+    "Not set up",
+  );
+  await on.click();
+  await expect(on).not.toBeChecked();
+  await expect(ask).toHaveCount(0);
+});
+
+test("a choice of the switch this device refuses to save says so, and counts until Faden closes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === "faden.ai.on")
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      return setItem.call(this, key, value);
+    };
+  });
+  await start(page);
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("tab", { name: "AI", exact: true }).click();
+  const on = aiSwitch(dialog);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await on.click();
+  await expect(on).toBeChecked();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "This choice isn’t saved: this browser didn’t let Faden save it. It counts until Faden closes.",
+  );
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Proofread the page" }),
+  ).toBeVisible();
+});
+
+test("a device with AI set up before the switch came keeps it on", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("set-up")) {
+      sessionStorage.setItem("set-up", "1");
+      localStorage.setItem("faden.ai.key", "sk-or-v1-test-key-not-real-0");
+    }
+  });
+  await start(page);
+  await expect(
+    page.getByRole("button", { name: "Proofread the page" }),
+  ).toBeVisible();
 });
 
 test("a key is saved encrypted once it is typed, never half-typed, and never in plain text in storage", async ({

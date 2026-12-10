@@ -540,6 +540,53 @@ export function removeAiProvider(id: string) {
   void saveAiKey(null, id).catch(() => {});
 }
 
+/** The names every key on this device is stored under: encrypted, or in
+ *  plain text (also one no provider in the list has any more). */
+function keyNames() {
+  const names = plainNames();
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const name = localStorage.key(i);
+      if (name?.startsWith(AI_SECRET_PREFIX)) names.push(name);
+    }
+  } catch {
+    // Unreadable storage: none.
+  }
+  return names;
+}
+
+/** Whether this device keeps any provider's key (also one this tab holds
+ *  because storage refused to save it). */
+export function aiHasKeys() {
+  return keyNames().length > 0 || Object.values(aiState().keys).some(Boolean);
+}
+
+/** Removes every provider's key from this device, for AI proofreading
+ *  turned off. The providers, their addresses and models stay. Throws
+ *  AiSaveError when storage refuses to remove one. */
+export function forgetAiKeys() {
+  let refusal: unknown = null;
+  for (const p of aiState().providers)
+    try {
+      aiMarkChecked(p.id, false);
+    } catch {
+      // Only whether it was checked: the key is what counts.
+    }
+  const names = new Set(keyNames());
+  for (const p of aiState().providers)
+    if (aiState().keys[p.id]) {
+      names.add(keyName(p.id));
+      names.add(secretName(p.id));
+    }
+  for (const name of names)
+    try {
+      save(name, null);
+    } catch (e) {
+      refusal = e;
+    }
+  if (refusal) throw refusal;
+}
+
 /** A provider as a writer reads it: its name, the model asked, whether it
  *  is set up enough to send a request, and whether it is a server on this
  *  computer. */

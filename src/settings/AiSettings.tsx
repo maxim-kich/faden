@@ -1,7 +1,8 @@
-// Settings → AI: the writer's AI providers, one accordion each, in the order
-// they chose (drag one, open or closed, by its handle, or use its arrow
-// keys); the first one set up proofreads. OpenRouter needs a
-// key and a model; an OpenAI-compatible provider (another service, or a
+// Settings → AI: a switch for AI proofreading, off until the writer turns
+// it on (src/platform/aiSwitch.ts). Then the writer's AI providers, one
+// accordion each, in the order they chose (drag one, open or closed, by its
+// handle, or use its arrow keys); the first one set up proofreads.
+// OpenRouter needs a key and a model; an OpenAI-compatible provider (another service, or a
 // model on this computer) an address, a model and maybe a key. And Approve
 // or Auto, for every provider. All of it is kept on this device only
 // (src/platform/ai.ts), never in the writing's settings, so it is saved here
@@ -45,7 +46,9 @@ import {
   aiKey,
   aiModelName,
   aiDescribe,
+  aiHasKeys,
   aiInUse,
+  forgetAiKeys,
   aiModels,
   aiProvider,
   aiState,
@@ -65,7 +68,23 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import {
+  aiOn,
+  aiOnUnsaved,
+  setAiOn,
+  subscribeAiOn,
+} from "../platform/aiSwitch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // With its list, on demand: see ModelPicker.tsx.
@@ -134,7 +153,94 @@ const saving = (save: () => void | Promise<void>): Promise<void> => {
   }
 };
 
+/** Settings → AI: the switch first; the providers and the choice of edits
+ *  only while it is on. Off, nothing below it runs, so nothing is asked of
+ *  a provider either. */
 export function AiSettingsSection() {
+  const on = useSyncExternalStore(subscribeAiOn, aiOn);
+  const unsavedChoice = useSyncExternalStore(subscribeAiOn, aiOnUnsaved);
+  // Turning it off with keys saved asks first: the keys are deleted.
+  const [asking, setAsking] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const turn = (next: boolean) => {
+    if (next || !aiHasKeys()) return setAiOn(next);
+    setRefused(null);
+    setAsking(true);
+  };
+  const turnOff = () => {
+    try {
+      forgetAiKeys();
+    } catch (e) {
+      if (!(e instanceof AiSaveError)) throw e;
+      setRefused("This browser didn’t let Faden delete the keys.");
+      return;
+    }
+    setAiOn(false);
+    setAsking(false);
+  };
+  return (
+    <div className="grid grid-cols-1 gap-8">
+      <SettingsSection title="AI functionality">
+        <SettingsRow
+          title="Use AI proofreading"
+          htmlFor="ai-on"
+          description={
+            <>
+              Finds typos, spelling, grammar and punctuation slips. It doesn’t
+              rewrite your text. A proofread sends the text to the AI provider
+              you set up below.{" "}
+              <a
+                href={AI_GUIDE}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2"
+              >
+                Learn more
+              </a>
+            </>
+          }
+          control={<Switch id="ai-on" checked={on} onCheckedChange={turn} />}
+        />
+        {unsavedChoice && (
+          <p role="alert" className="px-4 py-3 text-sm text-destructive">
+            This choice isn’t saved: this browser didn’t let Faden save it. It
+            counts until Faden closes.
+          </p>
+        )}
+      </SettingsSection>
+      {on && <AiSetup />}
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent showCloseButton={false} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Turn off AI proofreading?</DialogTitle>
+            <DialogDescription>
+              This deletes your AI keys from this device. To proofread again
+              later, turn it back on and enter the keys again.
+            </DialogDescription>
+          </DialogHeader>
+          {refused && (
+            <p role="alert" className="text-sm text-destructive">
+              {refused}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="button" variant="destructive" onClick={turnOff}>
+              Turn off and delete keys
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
+/** The providers and the choice of edits, while AI proofreading is on. */
+function AiSetup() {
   const state = useSyncExternalStore(subscribeAi, aiState);
   const { providers, settings, unsaved } = state;
   const id = useId();
@@ -305,27 +411,9 @@ export function AiSettingsSection() {
         </div>
       </SettingsSection>
 
-      <SettingsSection
-        title="AI proofreading"
-        description={
-          <>
-            Finds typos, spelling, grammar and punctuation slips. It doesn’t
-            rewrite your text.{" "}
-            <a
-              href={AI_GUIDE}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2"
-            >
-              Learn more
-            </a>
-          </>
-        }
-      >
+      <SettingsSection title="Edits">
         <fieldset className="grid gap-2 px-4 py-3.5">
-          <legend className="float-left mb-1 text-sm font-medium text-foreground">
-            Edits
-          </legend>
+          <legend className="sr-only">Edits</legend>
           {EDITS.map((choice) => (
             <label
               key={choice.value}

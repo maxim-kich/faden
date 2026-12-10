@@ -25,7 +25,7 @@ export const welcomeMarkdown = (desktop: boolean) =>
 - **Appearance:** light or dark, themes, fonts and text size.
 - **Storage and backup:** back up your writing, or restore a backup.
 - **Keybindings:** keyboard shortcuts.
-- **AI:** your own AI provider, for proofreading.
+- **AI:** turn on proofreading with your own AI provider.
 - **About:** ${desktop ? "Faden’s version" : "Faden’s version, and whether it works offline"}.
 
 This is an ordinary file. Edit it, rename it or delete it, and press + above your files to start a new one.
