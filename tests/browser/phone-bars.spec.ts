@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "./test";
-import { animationsDone, keys, pressTab, settle } from "./helpers";
+import {
+  animationsDone,
+  keys,
+  pressTab,
+  settle,
+  switchSource,
+} from "./helpers";
 
 const UPRIGHT = { width: 390, height: 800 };
 const formatbar = (page: Page) => page.locator(".formatbar");
@@ -143,9 +149,7 @@ test.describe("upright", () => {
       await open(page);
       const text = source ? page.locator(".cm-content") : writing(page);
       if (source) {
-        await page
-          .getByRole("button", { name: "Edit Markdown source" })
-          .click();
+        await switchSource(page);
         await expect(text).toBeVisible();
       }
       // A tap low on the screen, where the keyboard will be.
@@ -440,9 +444,7 @@ for (const { name, size, heights } of [
       }) => {
         await open(page);
         if (source) {
-          await page
-            .getByRole("button", { name: "Edit Markdown source" })
-            .click();
+          await switchSource(page);
           await expect(page.locator(".cm-content")).toBeVisible();
         }
         await page.getByRole("button", { name: /^Typewriter mode/ }).click();

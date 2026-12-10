@@ -249,6 +249,8 @@ export default [
   ],
   // Where proofreads are kept across a reload, loaded with proofreading.
   [/^src\/platform\/proofreadStore\.ts$/, ["proofread"]],
+  // Which files open in their Markdown source: every spec that switches.
+  [/^src\/platform\/sourceViews\.ts$/, ALL],
   // The review of a proofread's suggestions: its card at the text's edge
   // is placed with the phone's formatting bar and beside comment cards.
   [
@@ -332,8 +334,8 @@ export default [
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
   // Spec files that mention the formatting bar's class name or label, its
-  // buttons ("Edit Markdown source", "Visual editor", "Bold", "Numbered
-  // list", "Quote", "Undo", the link button), the text style picker
+  // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
+  // the text style picker
   // ("Text style", "Normal text", "Heading"), or that rebind its keys. The
   // list button with its menu of list kinds is part of the bar.
   [

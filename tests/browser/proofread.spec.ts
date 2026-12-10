@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { test, expect, type Locator, type Page, type Route } from "./test";
-import { savedWorkspace } from "./helpers";
+import { savedWorkspace, switchSource } from "./helpers";
 
 // AI proofreading from the click to the result. OpenRouter is never asked
 // for real: a route answers as the model would, finding a few known slips
@@ -364,13 +364,13 @@ test("a selection in a list item with a web address is proofread alone, not the 
 }) => {
   const model = await fakeModel(page);
   await start(page);
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await page
     .locator(".cm-content")
     .fill(
       "- I recieve teh mail.\n- A wierd site https://example.com here.\n- A teh end.\n",
     );
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await select(page, "A wierd site");
   await selectionButton(page).click();
   // Only the selected item gets suggestions.
@@ -454,8 +454,6 @@ test("the formatting bar's proofread button comes last, after Undo and Redo, whi
           : (el.getAttribute("aria-label") ?? el.textContent ?? ""),
       ),
     );
-  expect(order[0]).toBe("Edit Markdown source");
-  expect(order[1]).toBe("|");
   expect(order.slice(-5)).toEqual([
     "|",
     "Undo",
@@ -798,7 +796,7 @@ test("in the source view a proofread starts, shows its progress and makes its ed
   await editor(page).fill("I recieve teh letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect(source).toBeVisible();
   await select(page, "A wierd day.");
@@ -846,7 +844,7 @@ test("an answer that arrives after switching to the source view is made there", 
   const release = model.hold();
   await pageButton(page).click();
   await expect(item(page)).toHaveText("Proofreading");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect(source).toBeVisible();
   release();
@@ -864,7 +862,7 @@ test("after a switch of view there is no Undo in the item; it points to History,
   await editor(page).fill("I recieve teh letter.");
   await pageButton(page).click();
   await expect(item(page)).toContainText("2 edits made");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect(page.locator(".cm-content")).toBeVisible();
   await expect(item(page)).toContainText(
     "2 edits made. The text from before is in History.",
@@ -872,7 +870,7 @@ test("after a switch of view there is no Undo in the item; it points to History,
   await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   // The visual editor opens anew from the text: still no Undo there, and
   // History holds the text from before.
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(editor(page)).toHaveText("I receive the letter.");
   await expect(item(page).getByRole("button", { name: "Undo" })).toHaveCount(0);
   await item(page).getByRole("button", { name: "History" }).click();
@@ -947,13 +945,11 @@ async function openFile(page: Page, text: string, title = "Letter") {
 }
 
 async function toSource(page: Page) {
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect(page.locator(".cm-content")).toBeVisible();
 }
 async function toVisual(page: Page) {
-  await page
-    .getByRole("button", { name: "Visual editor", exact: true })
-    .click();
+  await switchSource(page);
   await expect(editor(page)).toBeVisible();
 }
 
@@ -1410,7 +1406,7 @@ for (const edits of ["approve", "auto"])
     await expect(editor(page)).toContainText("job unrelated idea,");
     // The full stop goes right after the word, before the spaces of the
     // line break, which stay as they were.
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     await expect(page.locator(".cm-content")).toContainText("toxic.  ");
     await expect(page.locator(".cm-content")).not.toContainText("toxic .");
     await expect(page.locator(".cm-content")).toContainText("my wife ");
@@ -1507,7 +1503,7 @@ test("Approve shows each suggestion as a diff in the text, which stays as writte
   });
   expect(await copied(page)).toBe("I recieve teh letter.");
   // So does the Markdown.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect.poll(() => drawn(page, ".cm-content")).toHaveLength(3);
   expect(await written(page, ".cm-content")).toBe(ORIGINAL);
 });
@@ -1611,7 +1607,7 @@ test("in the source view the review shows the same diff and card", async ({
   await editor(page).fill("I recieve teh letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect(source).toBeVisible();
   await pageButton(page).click();
@@ -1627,7 +1623,7 @@ test("in the source view the review shows the same diff and card", async ({
   await going(page, "wierd").hover();
   await popover(page).getByRole("button", { name: "Reject" }).click();
   await expect.poll(() => drawn(page, ".cm-content")).toHaveLength(1);
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(going(page, "recieve")).toBeVisible();
   await expect(card(page)).toContainText("1 of 1 suggestions");
 });
@@ -1727,7 +1723,7 @@ test("the diff and accepting work in a file written in its own Markdown style", 
 }) => {
   await fakeModel(page);
   await start(page);
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await source.click();
   // As an imported file: `*` bullets, `_` for italic, a final line break.
@@ -1740,7 +1736,7 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
   await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await pageButton(page).click();
   await expect(card(page)).toContainText("1 of 3 suggestions");
   await expect.poll(() => drawn(page)).toEqual(["receive", "the", "weird"]);
@@ -1809,11 +1805,11 @@ const settled = (page: Page) =>
 /** Writes `markdown` as the file's whole text, in the source view, and
  *  goes back to the visual editor. */
 async function writeMarkdown(page: Page, markdown: string) {
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(markdown);
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(editor(page)).toBeVisible();
 }
 
@@ -1875,7 +1871,7 @@ test.describe("with comments", () => {
     ).toHaveAttribute("aria-disabled", "true");
     await expect(card(page)).toContainText("Only in the Markdown source");
     await expect(card(page)).toContainText("1 of 2 suggestions");
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     await card(page).getByRole("button", { name: "Accept all" }).click();
     await expect(page.locator(".cm-content")).toContainText(
       "Please read the old weird note.",
@@ -2064,7 +2060,7 @@ test("when the source view's diff can't be loaded, the card says so, and it is t
   await editor(page).fill("I recieve teh letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await pageButton(page).click();
   await expect(card(page)).toContainText(
     "The suggestions can’t be shown in the text here.",
@@ -2106,7 +2102,7 @@ test("in paragraphs that start or end with a space, the review lines up with the
   await expect(going(page, "wierd")).toBeVisible();
 
   // The source view draws the last one at the same words.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect.poll(() => drawn(page, ".cm-content")).toEqual(["weird"]);
   await card(page).getByRole("button", { name: "Accept all" }).click();
@@ -2124,11 +2120,11 @@ test("with many suggestions the list scrolls on its own, points at the text both
     { length: 25 },
     (_, i) => `Line ${i + 1} has teh slip.`,
   ).join("\n\n");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.insertText(`${lines}\n`);
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await pageButton(page).click();
   await expect(card(page)).toContainText("1 of 25 suggestions");
   // Every one is drawn in the text at once.
@@ -2203,7 +2199,7 @@ test("a change of spaces only shows a sign for each space, in the card and in th
   const gone = page.locator(".tiptap .proofread-del.space");
   await expect(gone).toHaveCount(1);
   await expect(page.locator(".tiptap .proofread-ins")).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect(page.locator(".cm-content .proofread-del.space")).toHaveText(
     " ",
   );
@@ -2224,7 +2220,7 @@ test("in the source view, pointing at an item highlights it in the text and clic
     (_, i) => `Line ${i + 1} has teh slip.`,
   ).join("\n\n");
   await writeMarkdown(page, `${lines}\n`);
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await page.locator(".cm-content").click();
   await page.keyboard.press("ControlOrMeta+Home");
   await pageButton(page).click();
@@ -2457,7 +2453,7 @@ test("at a line's end, a fix is drawn over its own word, not the spaces of the b
   await popover(page).getByRole("button", { name: "Accept" }).click();
   await decideRow(wief, "Accept");
   await expect(card(page)).toContainText("of 3");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect(source).toContainText("Is my boss toxic.  ");
   await expect(source).not.toContainText("toxic .");
@@ -2703,7 +2699,7 @@ test("only the changed letters are drawn, in the visual editor and the source vi
   const visual = await letters(".tiptap");
   await expect(visual.gone).toHaveText("ie");
   await expect(visual.come).toHaveText("ei");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = await letters(".cm-content");
   await expect(source.gone).toHaveText("ie");
   await expect(source.come).toHaveText("ei");

@@ -9,6 +9,7 @@ import {
   openImportMenu,
   pressTab,
   settle,
+  switchSource,
   tabReachesButtons,
 } from "./helpers";
 async function openWriter(page: any) {
@@ -283,9 +284,7 @@ test("source formatting returns typing focus to the editor after choosing a styl
 }) => {
   await openWriter(page);
   await page.locator(".tiptap").fill("My source paragraph.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", {
     name: "Markdown source editor",
     exact: true,
@@ -388,9 +387,7 @@ test("source link insertion returns to the source caret after the dialog closes"
 }) => {
   await openWriter(page);
   await page.locator(".tiptap").fill("My paragraph.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", {
     name: "Markdown source editor",
     exact: true,
@@ -573,24 +570,38 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     "Rename file",
     "Move file",
     "Find",
-    "Show formatting",
+    "Formatting",
+    "Markdown",
     "Version history",
     "Save version…",
     "Delete file…",
   ]);
-  // Its check shows whether formatting is on, and it turns it off and on.
-  const item = page.getByRole("menuitemcheckbox", { name: "Show formatting" });
+  // Its switch, on the right, shows whether formatting is on, and it turns
+  // it off and on.
+  const item = page.getByRole("menuitemcheckbox", {
+    name: "Formatting",
+    exact: true,
+  });
   await expect(item).toHaveAttribute("aria-checked", "true");
-  await expect(item.locator("svg")).toBeVisible();
+  const drawn = item.locator('[aria-hidden="true"]');
+  await expect(drawn).toBeVisible();
+  const [row, knob] = [
+    (await item.boundingBox())!,
+    (await drawn.boundingBox())!,
+  ];
+  expect(row.x + row.width - (knob.x + knob.width)).toBeLessThanOrEqual(12);
+  // Flipping it leaves the menu open, as a switch does.
   await item.press("Enter");
-  await expect(menu).toHaveCount(0);
-  await expect(formatbar).toHaveCount(0);
-  await trigger.click();
   await expect(item).toHaveAttribute("aria-checked", "false");
-  await expect(item.locator("svg")).toHaveCount(0);
-  await item.press("Enter");
-  await expect(menu).toHaveCount(0);
+  await expect(item).toBeFocused();
+  await expect(drawn).toBeVisible();
+  await expect(formatbar).toHaveCount(0);
+  await item.click();
+  await expect(item).toHaveAttribute("aria-checked", "true");
+  await expect(menu).toBeVisible();
   await expect(formatbar).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 
   // A file's own menu shows no shortcuts either.
   await page

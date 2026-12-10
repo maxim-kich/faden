@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
+import { setShowsSource, showsSource } from "./platform/sourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
@@ -123,7 +124,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuSeparator,
@@ -336,7 +337,8 @@ export default function App() {
   editorRef.current = editor;
 
   const [source, setSource] = useState<SourceHandle | null>(null);
-  const [sourceMode, setSourceMode] = useState(false);
+  /** Counts changes to which files show their source (sourceViews.ts). */
+  const [, setSourceViews] = useState(0);
   const [editorEpoch, setEditorEpoch] = useState(0);
   /** The blocks of the file switched to its Markdown source. */
   const switched = useRef<{ id: string; anchors: Block[] } | null>(null);
@@ -557,7 +559,6 @@ export default function App() {
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
-    setSourceMode(false);
     setBlocks([]);
     setMenu(null);
     // In safe mode the safe-mode notice stays; CSS can't apply anyway.
@@ -690,7 +691,8 @@ export default function App() {
       current = false;
     };
   }, [doc?.id, doc?.markdown, doc?.fileHandle, doc?.fileHash]);
-  const usingSource = sourceMode || !!doc?.sourceOnlyReason;
+  // Each file keeps its own choice of view, on this device.
+  const usingSource = (!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason;
   const ready = usingSource ? !!source : !!editor;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
@@ -815,7 +817,6 @@ export default function App() {
     setWorkspace((w) => (w ? { ...w, activeId: id } : w));
     setEditor(null);
     setSource(null);
-    setSourceMode(false);
     setBlocks([]);
     setSelection("");
     setMenu(null);
@@ -882,7 +883,6 @@ export default function App() {
     setTitleDraft(d.title);
     setEditor(null);
     setSource(null);
-    setSourceMode(false);
     setBlocks([]);
     setDialog(null);
     setMenu(null);
@@ -983,7 +983,6 @@ export default function App() {
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
-    setSourceMode(false);
     setBlocks([]);
     setMenu(null);
     setFilter("");
@@ -1257,7 +1256,7 @@ export default function App() {
             anchors: anchorsForSource(editor, doc.markdown),
           }
         : null;
-    setSourceMode((v) => !v);
+    setShowsSource(doc.id, !showsSource(doc.id));
     setEditor(null);
     setSource(null);
     setBlocks([]);
@@ -1619,7 +1618,6 @@ export default function App() {
       if (workspace.activeId === dialog.id) {
         setEditor(null);
         setSource(null);
-        setSourceMode(false);
       }
     }
     if (dialog.type === "deleteFolder") {
@@ -2048,7 +2046,11 @@ export default function App() {
               </Tool>
               <WriterMenu
                 open={menu === "app"}
-                onOpenChange={(open) => setMenu(open ? "app" : null)}
+                onOpenChange={(open) => {
+                  setMenu(open ? "app" : null);
+                  // Its Markdown source switch opens without a wait.
+                  if (open) SourceEditor.preload();
+                }}
                 trigger={
                   <Tool title="File menu">
                     <MoreHorizontal size={19} />
@@ -2139,14 +2141,20 @@ export default function App() {
                 <DropdownMenuItem onSelect={() => openFind()}>
                   Find
                 </DropdownMenuItem>
-                {/* The check sits on the right, so the names line up. */}
-                <DropdownMenuCheckboxItem
-                  className="pr-8 pl-2 [&>span:first-child]:right-2 [&>span:first-child]:left-auto"
+                <DropdownMenuSwitchItem
                   checked={toolbar}
                   onCheckedChange={setToolbar}
                 >
-                  Show formatting
-                </DropdownMenuCheckboxItem>
+                  Formatting
+                </DropdownMenuSwitchItem>
+                {/* Kept for each file: each file opens as it was left. */}
+                <DropdownMenuSwitchItem
+                  checked={usingSource}
+                  disabled={!!doc.sourceOnlyReason}
+                  onCheckedChange={toggleSource}
+                >
+                  Markdown
+                </DropdownMenuSwitchItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => openHistory()}>
                   Version history
@@ -2215,9 +2223,6 @@ export default function App() {
           <FormatBar
             phone={phone}
             usingSource={usingSource}
-            sourceOnlyReason={doc.sourceOnlyReason}
-            preloadSource={SourceEditor.preload}
-            toggleSource={toggleSource}
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}
@@ -2283,7 +2288,12 @@ export default function App() {
                   onOpenLink={openLink}
                   onReady={(handle) => {
                     setSource(handle);
-                    setSourceMode(true);
+                    // A file that opened in the source for its syntax
+                    // stays there once the syntax is gone.
+                    if (!showsSource(doc.id)) {
+                      setShowsSource(doc.id, true);
+                      setSourceViews((n) => n + 1);
+                    }
                     editorReady(handle);
                   }}
                   onChange={(markdown, next, byWriter) =>

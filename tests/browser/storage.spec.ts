@@ -2,7 +2,7 @@
 // cleanup, and backups. The browser's storage answers are stubbed, so each
 // case runs the same in every browser.
 import { test, expect, type Page } from "./test";
-import { savedWorkspace, storedEntries } from "./helpers";
+import { savedWorkspace, storedEntries, switchSource } from "./helpers";
 
 type Stub = {
   persisted?: boolean;
@@ -544,10 +544,10 @@ test("opening writes nothing; switching files and views writes only which file i
   expect(await page.evaluate(() => (window as any).puts)).toEqual([]);
   await page.getByRole("button", { name: "Beta", exact: true }).click();
   await expect(writing).toContainText("Beta text.");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await expect(source).toContainText("Beta **text**.");
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(writing).toContainText("Beta text.");
   await page.getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(writing).toContainText("A line here.");

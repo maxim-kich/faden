@@ -9,6 +9,7 @@ import {
   savedWorkspace,
   settle,
   storedEntries,
+  switchSource,
 } from "./helpers";
 
 const writing = (page: Page) =>
@@ -1131,10 +1132,7 @@ for (const source of [false, true])
       await page.setViewportSize({ width: 1280, height: 800 });
       await start(page);
       await writing(page).fill("A quiet paragraph.");
-      if (source)
-        await page
-          .getByRole("button", { name: "Edit Markdown source", exact: true })
-          .click();
+      if (source) await switchSource(page);
       await openFromFileMenu(page, "Version history");
       await expect(panel(page)).toBeVisible();
       const text = source ? page.locator(".cm-content") : writing(page);

@@ -1,7 +1,8 @@
 import { test, expect } from "./test";
 
-// The Markdown source view is loaded on demand. Pointing at its button starts
-// loading it, so switching shows the source at once, never a loading notice.
+// The Markdown source view is loaded on demand. Opening the File menu, where
+// its switch is, starts loading it, so switching shows the source at once,
+// never a loading notice.
 test("the source view loads on demand and opens without a loading flash", async ({
   page,
 }) => {
@@ -26,16 +27,15 @@ test("the source view loads on demand and opens without a loading flash", async 
         w.flashed = true;
     }).observe(document.body, { childList: true, subtree: true });
   });
-  const toggle = page.getByRole("button", {
-    name: "Edit Markdown source",
-    exact: true,
-  });
-  await toggle.hover();
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
   await expect.poll(loaded).toBeTruthy();
   // Its file has arrived, but not yet everything it imports. Importing the
   // same module waits until it has run, as the app does.
   await page.evaluate(async (url) => void (await import(url)), await loaded());
-  await toggle.click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Markdown", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
   await expect(
     page.getByRole("textbox", { name: "Markdown source editor" }),
   ).toContainText("A first line.");

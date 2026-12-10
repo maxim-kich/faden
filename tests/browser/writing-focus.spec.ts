@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./test";
-import { keys, waitForSave, replaceKeys } from "./helpers";
+import { keys, waitForSave, replaceKeys, switchSource } from "./helpers";
 
 async function start(page: Page) {
   await page.goto("/");
@@ -402,7 +402,7 @@ test.describe("writing focus", () => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
     await page.keyboard.press("ControlOrMeta+Shift+L");
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     await page.getByRole("textbox", { name: "Markdown source editor" }).click();
     await page.keyboard.press(keys.documentEnd);
     // Upwards, away from the caret at the end.
@@ -430,7 +430,7 @@ test.describe("writing focus", () => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
     await page.keyboard.press("ControlOrMeta+Shift+L");
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     const source = page.getByRole("textbox", {
       name: "Markdown source editor",
     });
@@ -540,7 +540,7 @@ test.describe("writing focus", () => {
     await expect(page.locator(".tiptap")).toContainText("lantern");
 
     // The same in the source view.
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     const source = page.getByRole("textbox", {
       name: "Markdown source editor",
     });
@@ -667,7 +667,7 @@ test.describe("writing focus", () => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
     await page.keyboard.press("ControlOrMeta+Shift+L");
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     const source = page.getByRole("textbox", {
       name: "Markdown source editor",
     });

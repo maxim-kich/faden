@@ -26,9 +26,6 @@ const styleShort = (level: number) => (level ? `H${level}` : "Aa");
 export function FormatBar({
   phone,
   usingSource,
-  sourceOnlyReason,
-  preloadSource,
-  toggleSource,
   textLevel,
   setTextLevel,
   ready,
@@ -41,11 +38,6 @@ export function FormatBar({
 }: {
   phone: boolean;
   usingSource: boolean;
-  /** Why the open file can only be edited as Markdown source, if it can. */
-  sourceOnlyReason: string | undefined;
-  preloadSource: () => void;
-  /** Switches between the visual editor and the Markdown source. */
-  toggleSource: () => void;
   textLevel: number;
   setTextLevel: (level: number) => void;
   ready: boolean;
@@ -96,20 +88,6 @@ export function FormatBar({
       // the keyboard stays up and the selection stays put.
       onMouseDown={(event) => phone && event.preventDefault()}
     >
-      <Tool
-        title={usingSource ? "Visual editor" : "Edit Markdown source"}
-        active={usingSource}
-        disabled={!!sourceOnlyReason}
-        onPointerEnter={preloadSource}
-        onFocus={preloadSource}
-        onClick={toggleSource}
-      >
-        Md
-      </Tool>
-      <Separator
-        orientation="vertical"
-        className="mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
-      />
       {phone ? (
         <PhoneTextStyle
           level={textLevel}

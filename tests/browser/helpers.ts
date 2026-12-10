@@ -344,3 +344,17 @@ export async function holdSaveEnds(page: Page) {
     },
   };
 }
+
+/** Switches the open file between the visual editor and its Markdown
+ *  source, by the switch in the File menu, and closes the menu, which the
+ *  switch leaves open. */
+export async function switchSource(page: Page) {
+  // A click on the File menu while a menu still closes would be lost.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Markdown", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
