@@ -37,6 +37,30 @@ type TreeDialog = {
   folder?: string;
 };
 
+/** A folder's chevron when its name opens a Scroll: a click on it opens
+ *  or closes the folder in the panel and nothing else. Not a button of its
+ *  own, so Tab doesn't stop twice on each folder; ← and → do the same. */
+function ChevronSlot({
+  icon,
+  onToggle,
+}: {
+  icon: ReactNode;
+  onToggle: () => void;
+}) {
+  return (
+    <i
+      className="tree-chevron"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      {icon}
+    </i>
+  );
+}
+
 /** The file tree: folders and files in the writer's order, each row with
     its menu. Dragging and keyboard moves come from `reorder`, which the
     caller owns. Rows keep `data-tree-path` and `aria-current`: focus
@@ -53,6 +77,8 @@ export function FileTree({
   setMenu,
   openWriterDialog,
   setExportScope,
+  scroll,
+  openScroll,
 }: {
   workspace: Workspace;
   folders: string[];
@@ -68,6 +94,11 @@ export function FileTree({
   setMenu: (menu: string | null) => void;
   openWriterDialog: (next: TreeDialog) => void;
   setExportScope: (scope: ExportScope) => void;
+  /** The folder open as a Scroll, if one is. */
+  scroll?: string | null;
+  /** With Scrolls on: a folder's name opens its Scroll, and only the
+   *  chevron (or ← and → on the name) opens and closes it here. */
+  openScroll?: (folder: string) => void;
 }) {
   const words = useFolderWords();
   // A plain function, not a component, so folders nest exactly as before.
@@ -76,43 +107,76 @@ export function FileTree({
       {treeChildren(workspace, parent, folders).map((child) => {
         if (child.kind === "folder") {
           const folder = child.path;
+          const expanded = !collapsed.includes(folder);
+          const folderRow = reorder.row(child, parent, depth, expanded);
+          const setExpanded = (open: boolean) =>
+            setCollapsed((old) =>
+              open ? old.filter((item) => item !== folder) : [...old, folder],
+            );
+          const chevron = expanded ? (
+            <ChevronDown size={14} />
+          ) : (
+            <ChevronRight size={14} />
+          );
           return (
             <Collapsible
               key={folder}
               className="tree-folder"
-              open={!collapsed.includes(folder)}
-              onOpenChange={(open) =>
-                setCollapsed((old) =>
-                  open
-                    ? old.filter((item) => item !== folder)
-                    : [...old, folder],
-                )
-              }
+              open={expanded}
+              onOpenChange={setExpanded}
             >
               <div
-                {...reorder.row(
-                  child,
-                  parent,
-                  depth,
-                  !collapsed.includes(folder),
+                {...folderRow}
+                className={cn(
+                  folderRow.className,
+                  scroll === folder && "selected",
                 )}
               >
-                <CollapsibleTrigger asChild>
+                {openScroll ? (
                   <TreeName
                     variant="ghost"
                     className="tree-name folder-name justify-start"
-                    aria-expanded={!collapsed.includes(folder)}
-                    onKeyDown={reorder.keyDown(child, parent)}
+                    aria-expanded={expanded}
+                    aria-current={scroll === folder ? "page" : undefined}
+                    onClick={() => openScroll(folder)}
+                    onKeyDown={(event) => {
+                      const key = event.key;
+                      if (
+                        (key === "ArrowRight" || key === "ArrowLeft") &&
+                        !event.altKey &&
+                        !event.ctrlKey &&
+                        !event.metaKey &&
+                        !event.shiftKey
+                      ) {
+                        event.preventDefault();
+                        setExpanded(key === "ArrowRight");
+                        return;
+                      }
+                      reorder.keyDown(child, parent)(event);
+                    }}
                   >
-                    {collapsed.includes(folder) ? (
-                      <ChevronRight size={14} />
-                    ) : (
-                      <ChevronDown size={14} />
-                    )}
+                    {/* The chevron alone opens and closes the folder here. */}
+                    <ChevronSlot
+                      onToggle={() => setExpanded(!expanded)}
+                      icon={chevron}
+                    />
                     <FolderIcon size={15} />
                     <span>{folder.split("/").at(-1)}</span>
                   </TreeName>
-                </CollapsibleTrigger>
+                ) : (
+                  <CollapsibleTrigger asChild>
+                    <TreeName
+                      variant="ghost"
+                      className="tree-name folder-name justify-start"
+                      aria-expanded={expanded}
+                      onKeyDown={reorder.keyDown(child, parent)}
+                    >
+                      {chevron}
+                      <FolderIcon size={15} />
+                      <span>{folder.split("/").at(-1)}</span>
+                    </TreeName>
+                  </CollapsibleTrigger>
+                )}
                 <WriterMenu
                   open={menu === `folder:${folder}`}
                   onOpenChange={(open) =>
@@ -213,14 +277,17 @@ export function FileTree({
         return (
           <div
             {...row}
-            className={cn(row.className, file.id === doc.id && "selected")}
+            className={cn(
+              row.className,
+              file.id === doc.id && !scroll && "selected",
+            )}
             key={file.id}
           >
             <TreeName
               variant="ghost"
               className="tree-name justify-start"
               onClick={() => selectDoc(file.id)}
-              aria-current={file.id === doc.id ? "page" : undefined}
+              aria-current={file.id === doc.id && !scroll ? "page" : undefined}
               onKeyDown={reorder.keyDown(child, parent)}
             >
               <FileText size={15} />

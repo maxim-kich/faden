@@ -17,6 +17,7 @@ import { CommentMark, type CommentHub } from "./commentMark";
 import type { Block, WritingDoc } from "./types";
 import { WritingFocus, setWritingFade } from "./writingFocus";
 import { useTypingPause, type HoldTyping } from "./ui/typingPause";
+import { contentWithAnchors } from "./ui/editorContent";
 /** The link destination when the caret is inside one link, or a selection lies within it. */
 export function linkAt(state: EditorState): string | null {
   const { $from, from, to, empty } = state.selection;
@@ -108,6 +109,88 @@ export function getSelectedBlocks(editor: TiptapEditor): Block[] {
       ).length,
     }));
 }
+/** What the visual editor does with clicks and keys, a file's or a Scroll's. */
+export function writingEditorProps(linkCallback: {
+  current?: (href: string) => void;
+}): EditorProps {
+  return {
+    handleDOMEvents: {
+      // A click inside the text places the caret; it must never follow a
+      // link (WebKit can act on target="_blank" inside editable content).
+      click(_view, event) {
+        if ((event.target as Element | null)?.closest?.("a"))
+          event.preventDefault();
+        return false;
+      },
+    },
+    handleClick(_view, _pos, event) {
+      const anchor = (event.target as Element).closest?.("a");
+      if (!anchor || (!event.ctrlKey && !event.metaKey)) return false;
+      event.preventDefault();
+      const href = anchor.getAttribute("href");
+      if (href) linkCallback.current?.(href);
+      return true;
+    },
+    handleKeyDown(view, event) {
+      if (
+        event.key === "Enter" &&
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey
+      ) {
+        // Keyboard equivalent of Ctrl/⌘-click: open the link at the caret.
+        const href = linkAt(view.state);
+        if (!href) return false;
+        event.preventDefault();
+        linkCallback.current?.(href);
+        return true;
+      }
+      if (
+        view.composing ||
+        !["Backspace", "Delete", "Enter"].includes(event.key)
+      )
+        return false;
+      const selection = view.dom.ownerDocument.getSelection();
+      if (
+        !selection?.anchorNode ||
+        !selection.focusNode ||
+        !view.dom.contains(selection.anchorNode) ||
+        !view.dom.contains(selection.focusNode)
+      )
+        return false;
+      try {
+        // Native caret movement (for example Home) can precede the browser's
+        // asynchronous selectionchange event. Mutation keys must use the
+        // visible selection, not a previous ProseMirror caret position.
+        const anchor = view.posAtDOM(
+          selection.anchorNode,
+          selection.anchorOffset,
+        );
+        const head = view.posAtDOM(selection.focusNode, selection.focusOffset);
+        if (
+          view.state.doc.resolve(anchor).parent.isTextblock &&
+          view.state.doc.resolve(head).parent.isTextblock &&
+          (view.state.selection.anchor !== anchor ||
+            view.state.selection.head !== head)
+        )
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.create(view.state.doc, anchor, head),
+            ),
+          );
+      } catch {
+        /* Leave non-text and transient DOM selections to ProseMirror. */
+      }
+      return false;
+    },
+    attributes: {
+      "aria-label": "Document text",
+      role: "textbox",
+      "aria-multiline": "true",
+      spellcheck: "true",
+    },
+  };
+}
 export default function WritingEditor({
   doc,
   onReady,
@@ -160,32 +243,7 @@ export default function WritingEditor({
         content: doc.markdown,
         contentType: "markdown",
       });
-      const content = parser.getJSON();
-      let index = 0;
-      for (const anchor of doc.sourceAnchors) {
-        if (
-          anchor.size !== anchor.text.length ||
-          doc.markdown.slice(anchor.pos, anchor.pos + anchor.size) !==
-            anchor.text
-        )
-          continue;
-        const nodes =
-          parser.markdown!.parse(anchor.text.trimEnd()).content || [];
-        // Only a one-to-one top-level text block has an unambiguous identity.
-        if (
-          nodes.length === 1 &&
-          ["paragraph", "heading", "codeBlock"].includes(nodes[0].type!)
-        ) {
-          const candidate = content.content?.[index];
-          if (
-            candidate &&
-            JSON.stringify(candidate) ===
-              JSON.stringify(parser.schema.nodeFromJSON(nodes[0]).toJSON())
-          )
-            candidate.attrs = { ...candidate.attrs, id: anchor.id };
-        }
-        index += nodes.length;
-      }
+      const content = contentWithAnchors(doc, parser, parser.getJSON());
       parser.destroy();
       return { content, contentType: "json" as const };
     }
@@ -201,89 +259,7 @@ export default function WritingEditor({
     ],
     [],
   );
-  const editorProps = useMemo<EditorProps>(
-    () => ({
-      handleDOMEvents: {
-        // A click inside the text places the caret; it must never follow a
-        // link (WebKit can act on target="_blank" inside editable content).
-        click(_view, event) {
-          if ((event.target as Element | null)?.closest?.("a"))
-            event.preventDefault();
-          return false;
-        },
-      },
-      handleClick(_view, _pos, event) {
-        const anchor = (event.target as Element).closest?.("a");
-        if (!anchor || (!event.ctrlKey && !event.metaKey)) return false;
-        event.preventDefault();
-        const href = anchor.getAttribute("href");
-        if (href) linkCallback.current?.(href);
-        return true;
-      },
-      handleKeyDown(view, event) {
-        if (
-          event.key === "Enter" &&
-          (event.ctrlKey || event.metaKey) &&
-          !event.shiftKey &&
-          !event.altKey
-        ) {
-          // Keyboard equivalent of Ctrl/⌘-click: open the link at the caret.
-          const href = linkAt(view.state);
-          if (!href) return false;
-          event.preventDefault();
-          linkCallback.current?.(href);
-          return true;
-        }
-        if (
-          view.composing ||
-          !["Backspace", "Delete", "Enter"].includes(event.key)
-        )
-          return false;
-        const selection = view.dom.ownerDocument.getSelection();
-        if (
-          !selection?.anchorNode ||
-          !selection.focusNode ||
-          !view.dom.contains(selection.anchorNode) ||
-          !view.dom.contains(selection.focusNode)
-        )
-          return false;
-        try {
-          // Native caret movement (for example Home) can precede the browser's
-          // asynchronous selectionchange event. Mutation keys must use the
-          // visible selection, not a previous ProseMirror caret position.
-          const anchor = view.posAtDOM(
-            selection.anchorNode,
-            selection.anchorOffset,
-          );
-          const head = view.posAtDOM(
-            selection.focusNode,
-            selection.focusOffset,
-          );
-          if (
-            view.state.doc.resolve(anchor).parent.isTextblock &&
-            view.state.doc.resolve(head).parent.isTextblock &&
-            (view.state.selection.anchor !== anchor ||
-              view.state.selection.head !== head)
-          )
-            view.dispatch(
-              view.state.tr.setSelection(
-                TextSelection.create(view.state.doc, anchor, head),
-              ),
-            );
-        } catch {
-          /* Leave non-text and transient DOM selections to ProseMirror. */
-        }
-        return false;
-      },
-      attributes: {
-        "aria-label": "Document text",
-        role: "textbox",
-        "aria-multiline": "true",
-        spellcheck: "true",
-      },
-    }),
-    [],
-  );
+  const editorProps = useMemo(() => writingEditorProps(linkCallback), []);
   // The Markdown last told: an edit changed it if its own differs.
   const told = useRef<string | null>(null);
   function serialize(editor: TiptapEditor) {

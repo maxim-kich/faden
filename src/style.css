@@ -211,6 +211,13 @@
     background: var(--sidebar-row-selected);
     color: var(--sidebar-foreground);
   }
+  /* With Scrolls, the chevron alone opens and closes a folder here. */
+  .tree-chevron {
+    display: inline-flex;
+    cursor: pointer;
+    padding: 8px 3px;
+    margin: -8px -3px;
+  }
   .tree-name {
     display: flex;
     align-items: center;

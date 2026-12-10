@@ -403,6 +403,19 @@ export default [
   // Typing told to the app after a pause: every edit in either editor.
   [/^src\/core\/pause\.ts$|^src\/ui\/typingPause\.ts$/, ALL, desktop],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
+  // A Scroll: its rules, its editor and its look load only when one opens,
+  // behind the flag "scrolls".
+  [
+    /^src\/core\/scroll\.ts$|^src\/ui\/(ScrollEditor\.tsx|scrollNodes\.ts|scroll\.css)$/,
+    ["scrolls"],
+  ],
+  // Whether Scrolls are on, read by every file panel's folder rows; which
+  // Scroll is open, read as the app starts; a file's content for the
+  // visual editor, read whenever one opens.
+  [
+    /^src\/ui\/(scrollsOn|editorContent)\.ts$|^src\/platform\/openScroll\.ts$/,
+    ALL,
+  ],
 
   [/^tests\/[^/]+\.(test\.)?js$/, NONE],
   [/^tests\/browser\/affects\.mjs$/, NONE],

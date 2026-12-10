@@ -70,6 +70,14 @@ test("each file's view keeps its key on this device", () => {
   assert.match(text, /SOURCE_VIEWS_KEY = "faden.sourceViews";/);
 });
 
+test("the open Scroll keeps its key on this device", () => {
+  const text = readFileSync(
+    new URL("../src/platform/openScroll.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /OPEN_SCROLL_KEY = "faden.openScroll";/);
+});
+
 test("records keep their keys, made and read back by the code's own builders", () => {
   const s = { workspace: "w1", person: "p1", device: "d1" };
   const expected = {

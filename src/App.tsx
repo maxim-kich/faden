@@ -15,6 +15,7 @@ import { FileText, Focus, MoreHorizontal, PanelLeft } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
 import { setShowsSource, showsSource } from "./platform/sourceViews";
+import { openScroll, setOpenScroll } from "./platform/openScroll";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
@@ -145,6 +146,8 @@ import { ErrorBanner, RestoreBanner } from "./ui/Banners";
 import { FormatBar } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
+import { scrollsOn } from "./ui/scrollsOn";
+import type { ScrollSave } from "./ui/ScrollEditor";
 import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
@@ -154,6 +157,9 @@ import {
   type ProofreadView,
 } from "./ui/proofreadHub";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
+const ScrollEditor = lazyPart(() => import("./ui/ScrollEditor"), {
+  fallback: <p>Opening…</p>,
+});
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
 const ProjectReplaceDialog = lazy(() => import("./ProjectReplaceDialog"));
@@ -332,7 +338,13 @@ export default function App() {
     },
   });
   const [editor, setEditor] = useState<Editor | null>(null);
-  editorRef.current = editor;
+  // The folder open as a Scroll, if one is, and its editor. A file's own
+  // tools (Find, comments, proofreading, versions) take only `editor`; the
+  // writing tools any text has (formatting, links) take `writing`.
+  const [scroll, setScroll] = useState<string | null>(null);
+  const [scrollEditor, setScrollEditor] = useState<Editor | null>(null);
+  const writing = scroll ? scrollEditor : editor;
+  editorRef.current = writing;
 
   const [source, setSource] = useState<SourceHandle | null>(null);
   /** Counts changes to which files show their source (sourceViews.ts). */
@@ -720,15 +732,16 @@ export default function App() {
     };
   }, [doc?.id, doc?.markdown, doc?.fileHandle, doc?.fileHash]);
   // Each file keeps its own choice of view, on this device.
-  const usingSource = (!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason;
-  const ready = usingSource ? !!source : !!editor;
+  const usingSource =
+    !scroll && ((!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason);
+  const ready = usingSource ? !!source : !!writing;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
   caret.current = () => {
     if (usingSource) return source?.caret();
-    return editor && !editor.isDestroyed
-      ? editor.view.coordsAtPos(editor.state.selection.head)
+    return writing && !writing.isDestroyed
+      ? writing.view.coordsAtPos(writing.state.selection.head)
       : null;
   };
   const opened = !!doc;
@@ -783,7 +796,7 @@ export default function App() {
   }, [opened, phone]);
   // Re-render formatting controls when the caret moves, not only on edits.
   const format = useEditorState({
-    editor,
+    editor: writing,
     selector: ({ editor: e }) =>
       e && !e.isDestroyed
         ? {
@@ -834,7 +847,8 @@ export default function App() {
   }, [dialog?.type]);
   const selectDoc = (id: string, term?: string, record = true) => {
     const previous = latest.current?.activeId;
-    if (previous === id && !term) {
+    setScroll(null);
+    if (previous === id && !term && !scroll) {
       setDialog(null);
       setMenu(null);
       return;
@@ -852,6 +866,76 @@ export default function App() {
     setPendingFind(term || null);
     if (window.innerWidth < 760) setSidebar(false);
   };
+  /** Opens a folder as a Scroll: every file below it on one page. */
+  function showScroll(folder: string) {
+    if (scroll === folder) return;
+    setScroll(folder);
+    setFindVisible(false);
+    if (historyOpen) closeHistory(false);
+    setPreviewId(null);
+    setEditor(null);
+    setSource(null);
+    setBlocks([]);
+    setSelection("");
+    setMenu(null);
+    setDialog(null);
+    if (window.innerWidth < 760) setSidebar(false);
+  }
+  /** Saves one file of the open Scroll (ui/ScrollEditor.tsx). */
+  function saveFromScroll({
+    id,
+    markdown,
+    content,
+    changed,
+    before,
+  }: ScrollSave) {
+    patch(id, (old) => {
+      if (!changed) return { ...old, content };
+      // Written elsewhere since the Scroll read it: kept as a version.
+      const kept =
+        old.markdown !== before
+          ? {
+              ...old,
+              revisions: recordRevision(old.revisions, {
+                markdown: old.markdown,
+                at: old.updated,
+              }),
+            }
+          : old;
+      return {
+        ...kept,
+        markdown,
+        content,
+        sourceAnchors: undefined,
+        sourceOnlyReason: undefined,
+        originalMarkdown: old.originalMarkdown ?? old.markdown,
+        updated: new Date().toISOString(),
+        revisions: autosaveRevisions(kept, markdown),
+      };
+    });
+  }
+  // The Scroll that was open on this device opens again; a folder that is
+  // gone (deleted, or renamed in another tab) closes it.
+  const scrollRestored = useRef(false);
+  useEffect(() => {
+    if (!workspace) return;
+    const key = workspace.id ?? "";
+    const known = allFolders(workspace);
+    if (!scrollRestored.current) {
+      scrollRestored.current = true;
+      const folder = openScroll(key);
+      if (folder && scrollsOn(workspace.settings) && known.includes(folder))
+        setScroll(folder);
+      return;
+    }
+    // Gone, or Scrolls turned off in Settings: the file opens again.
+    if (scroll && (!known.includes(scroll) || !scrollsOn(workspace.settings)))
+      setScroll(null);
+  }, [workspace?.docs, workspace?.folders, workspace?.settings, scroll]);
+  useEffect(() => {
+    if (workspace && scrollRestored.current)
+      setOpenScroll(workspace.id ?? "", scroll);
+  }, [scroll]);
   function jump(id: string) {
     if (usingSource) source?.jump(id);
     else {
@@ -908,6 +992,9 @@ export default function App() {
     );
     const d = revisions?.length ? { ...made, revisions } : made;
     setWorkspace((w) => (w ? addFile(w, d, folder, revisions) : w));
+    // A new file in the open Scroll shows there; any other opens alone.
+    if (scroll && folder !== scroll && !folder.startsWith(`${scroll}/`))
+      setScroll(null);
     setTitleDraft(d.title);
     setEditor(null);
     setSource(null);
@@ -945,6 +1032,7 @@ export default function App() {
     const { remap } = plan;
     setWorkspace(plan.workspace);
     setCollapsed((old) => old.map(remap));
+    setScroll((open) => open && remap(open));
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
@@ -1085,13 +1173,13 @@ export default function App() {
     linkTarget.current = null;
     let label = selection,
       href = "";
-    if (!usingSource && editor) {
-      href = linkAt(editor.state) || "";
+    if (!usingSource && writing) {
+      href = linkAt(writing.state) || "";
       // Editing an existing link covers the whole link, not just the caret.
-      if (href) editor.chain().extendMarkRange("link").run();
-      const { from, to, empty } = editor.state.selection;
+      if (href) writing.chain().extendMarkRange("link").run();
+      const { from, to, empty } = writing.state.selection;
       if (!empty) {
-        label = editor.state.doc.textBetween(from, to, " ");
+        label = writing.state.doc.textBetween(from, to, " ");
         linkTarget.current = { from, to, label, href };
       }
     }
@@ -1101,8 +1189,8 @@ export default function App() {
   }
   function removeLink() {
     const target = linkTarget.current;
-    if (editor && target)
-      editor
+    if (writing && target)
+      writing
         .chain()
         .focus()
         .setTextSelection(target)
@@ -1120,12 +1208,12 @@ export default function App() {
       return;
     }
     if (usingSource) source?.insertLink(label || value, value);
-    else if (editor) {
+    else if (writing) {
       const target = linkTarget.current;
       const text = label.trim() ? label : target?.label || value;
       if (target && text === target.label)
         // Same text: keep its other formatting and change only the address.
-        editor
+        writing
           .chain()
           .focus()
           .setTextSelection(target)
@@ -1133,10 +1221,10 @@ export default function App() {
           .setTextSelection(target.to)
           .run();
       else
-        editor
+        writing
           .chain()
           .focus()
-          .insertContentAt(target ?? editor.state.selection, {
+          .insertContentAt(target ?? writing.state.selection, {
             type: "text",
             text,
             marks: [{ type: "link", attrs: { href: value } }],
@@ -1193,7 +1281,7 @@ export default function App() {
   const focusText = useRef(() => {});
   focusText.current = () => {
     if (usingSource) source?.focus();
-    else if (editor && !editor.isDestroyed) editor.view.focus();
+    else if (writing && !writing.isDestroyed) writing.view.focus();
   };
   /**
    * Back to the text, at once: what just closed (or `close` closes) is first
@@ -1509,6 +1597,7 @@ export default function App() {
     toggleHistory: () => {},
     escapeHistory,
     previewing: false,
+    scrollOpen: false,
     openSettings,
     disableCustomCss,
     settingsOpen: !!settingsOpen,
@@ -1526,6 +1615,7 @@ export default function App() {
     toggleHistory: () => (historyOpen ? closeHistory() : openHistory()),
     escapeHistory,
     previewing: !!preview,
+    scrollOpen: !!scroll,
     openSettings,
     disableCustomCss,
     settingsOpen: !!settingsOpen,
@@ -1611,6 +1701,12 @@ export default function App() {
       if (
         actions.current.previewing &&
         ["link", "replace", "replaceAll", "find"].includes(command)
+      )
+        return;
+      // A Scroll has no Find, replacing or versions yet.
+      if (
+        actions.current.scrollOpen &&
+        ["history", "replace", "replaceAll", "find"].includes(command)
       )
         return;
       if (command === "goBack") actions.current.goBack();
@@ -1801,12 +1897,12 @@ export default function App() {
   const setTextLevel = (level: number) => {
     if (usingSource) source?.format(level ? "heading" : "paragraph", level);
     else if (level)
-      editor
+      writing
         ?.chain()
         .focus()
         .setHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 })
         .run();
-    else editor?.chain().focus().setParagraph().run();
+    else writing?.chain().focus().setParagraph().run();
   };
   const updateGoals = (update: (goals: Goals) => Goals) =>
     setWorkspace((w) => (w ? { ...w, goals: update(w.goals ?? {}) } : w));
@@ -1933,6 +2029,8 @@ export default function App() {
           flushTyping();
           setExportScope(scope);
         }}
+        scroll={scroll}
+        openScroll={scrollsOn(workspace.settings) ? showScroll : undefined}
       />
     </Sidebar>
   );
@@ -2007,58 +2105,68 @@ export default function App() {
                   <PanelLeft size={18} />
                 </Tool>
               )}
-              <span
-                className="title-field"
-                data-value={titleDraft || "Untitled"}
-              >
-                <input
-                  className="document-title"
-                  aria-label="Document title"
-                  title={`${doc.folder ? `${doc.folder}/` : ""}${doc.title}.md`}
-                  placeholder="Untitled"
-                  size={1}
-                  spellCheck={false}
-                  value={titleDraft}
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onBlur={() => {
-                    if (revertTitle.current) {
-                      revertTitle.current = false;
-                      setTitleDraft(doc.title);
-                      return;
-                    }
-                    if (titleDraft.trim() === doc.title) return;
-                    // An empty or invalid name never leaves the file
-                    // "Untitled"; the stored name comes back.
-                    if (
-                      !titleDraft.trim() ||
-                      !renameDocument(doc.id, titleDraft)
-                    )
-                      setTitleDraft(doc.title);
-                  }}
-                  onKeyDown={(e) => {
-                    // Leaving the field saves the name, so it is left at
-                    // once: a frame later, a backup may have been restored,
-                    // and its file would take the name.
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      focusWriting();
-                    }
-                    if (e.key === "Escape") {
-                      revertTitle.current = true;
-                      focusWriting();
-                    }
-                  }}
-                />
-              </span>
+              {scroll ? (
+                <span className="title-field" data-value={folderName(scroll)}>
+                  <span className="document-title" title={scroll}>
+                    {folderName(scroll)}
+                  </span>
+                </span>
+              ) : (
+                <span
+                  className="title-field"
+                  data-value={titleDraft || "Untitled"}
+                >
+                  <input
+                    className="document-title"
+                    aria-label="Document title"
+                    title={`${doc.folder ? `${doc.folder}/` : ""}${doc.title}.md`}
+                    placeholder="Untitled"
+                    size={1}
+                    spellCheck={false}
+                    value={titleDraft}
+                    onChange={(e) => setTitleDraft(e.target.value)}
+                    onBlur={() => {
+                      if (revertTitle.current) {
+                        revertTitle.current = false;
+                        setTitleDraft(doc.title);
+                        return;
+                      }
+                      if (titleDraft.trim() === doc.title) return;
+                      // An empty or invalid name never leaves the file
+                      // "Untitled"; the stored name comes back.
+                      if (
+                        !titleDraft.trim() ||
+                        !renameDocument(doc.id, titleDraft)
+                      )
+                        setTitleDraft(doc.title);
+                    }}
+                    onKeyDown={(e) => {
+                      // Leaving the field saves the name, so it is left at
+                      // once: a frame later, a backup may have been restored,
+                      // and its file would take the name.
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        focusWriting();
+                      }
+                      if (e.key === "Escape") {
+                        revertTitle.current = true;
+                        focusWriting();
+                      }
+                    }}
+                  />
+                </span>
+              )}
             </div>
             <div className="topbar-actions">
               <span className="document-status">
-                <WritingGoals
-                  workspace={workspace}
-                  doc={doc}
-                  selectedWords={selectedWords}
-                  onGoals={updateGoals}
-                />
+                {!scroll && (
+                  <WritingGoals
+                    workspace={workspace}
+                    doc={doc}
+                    selectedWords={selectedWords}
+                    onGoals={updateGoals}
+                  />
+                )}
                 {/* Saving is quiet; only a problem shows up here. */}
                 <span
                   className={cn(
@@ -2077,7 +2185,9 @@ export default function App() {
                 </span>
                 <OfflineBadge />
               </span>
-              {Comments && comments && <Comments.CommentCount c={comments} />}
+              {Comments && comments && !scroll && (
+                <Comments.CommentCount c={comments} />
+              )}
               <Tool
                 title={titled("Typewriter mode", "typewriter")}
                 active={writingFocus.settings.typewriter}
@@ -2108,7 +2218,7 @@ export default function App() {
                 }
               >
                 {/* In the browser, Markdown is one of the formats in Export…. */}
-                {desktop && (
+                {desktop && !scroll && (
                   <DropdownMenuItem
                     onSelect={() => {
                       saveFile();
@@ -2118,7 +2228,7 @@ export default function App() {
                     Save selected file
                   </DropdownMenuItem>
                 )}
-                {desktop && (
+                {desktop && !scroll && (
                   <DropdownMenuItem
                     onSelect={() => {
                       saveFile(true);
@@ -2131,40 +2241,50 @@ export default function App() {
                 <DropdownMenuItem
                   onSelect={() => {
                     flushTyping();
-                    setExportScope({ kind: "doc", id: doc.id });
+                    setExportScope(
+                      scroll
+                        ? { kind: "folder", folder: scroll }
+                        : { kind: "doc", id: doc.id },
+                    );
                     setMenu(null);
                   }}
                 >
                   Export…
                 </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    openWriterDialog({
-                      type: "renameFile",
-                      value: doc.title,
-                      id: doc.id,
-                    });
-                    setMenu(null);
-                  }}
-                >
-                  Rename file
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onSelect={() => {
-                    openWriterDialog({
-                      type: "moveFile",
-                      value: "",
-                      id: doc.id,
-                    });
-                    setMenu(null);
-                  }}
-                >
-                  Move file
-                </DropdownMenuItem>
+                {!scroll && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      openWriterDialog({
+                        type: "renameFile",
+                        value: doc.title,
+                        id: doc.id,
+                      });
+                      setMenu(null);
+                    }}
+                  >
+                    Rename file
+                  </DropdownMenuItem>
+                )}
+                {!scroll && (
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      openWriterDialog({
+                        type: "moveFile",
+                        value: "",
+                        id: doc.id,
+                      });
+                      setMenu(null);
+                    }}
+                  >
+                    Move file
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openFind()}>
-                  Find
-                </DropdownMenuItem>
+                {!scroll && (
+                  <DropdownMenuItem onSelect={() => openFind()}>
+                    Find
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuSwitchItem
                   checked={toolbar}
                   onCheckedChange={setToolbar}
@@ -2172,31 +2292,37 @@ export default function App() {
                   Formatting
                 </DropdownMenuSwitchItem>
                 {/* Kept for each file: each file opens as it was left. */}
-                <DropdownMenuSwitchItem
-                  checked={usingSource}
-                  disabled={!!doc.sourceOnlyReason}
-                  onCheckedChange={toggleSource}
-                >
-                  Markdown
-                </DropdownMenuSwitchItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openHistory()}>
-                  Version history
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  variant="destructive"
-                  onSelect={() => {
-                    openWriterDialog({
-                      type: "deleteFile",
-                      value: "",
-                      id: doc.id,
-                    });
-                    setMenu(null);
-                  }}
-                >
-                  Delete file…
-                </DropdownMenuItem>
+                {!scroll && (
+                  <DropdownMenuSwitchItem
+                    checked={usingSource}
+                    disabled={!!doc.sourceOnlyReason}
+                    onCheckedChange={toggleSource}
+                  >
+                    Markdown
+                  </DropdownMenuSwitchItem>
+                )}
+                {!scroll && <DropdownMenuSeparator />}
+                {!scroll && (
+                  <DropdownMenuItem onSelect={() => openHistory()}>
+                    Version history
+                  </DropdownMenuItem>
+                )}
+                {!scroll && <DropdownMenuSeparator />}
+                {!scroll && (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => {
+                      openWriterDialog({
+                        type: "deleteFile",
+                        value: "",
+                        id: doc.id,
+                      });
+                      setMenu(null);
+                    }}
+                  >
+                    Delete file…
+                  </DropdownMenuItem>
+                )}
               </WriterMenu>
             </div>
           </header>
@@ -2247,15 +2373,19 @@ export default function App() {
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}
-            editor={editor}
+            editor={writing}
             source={source}
             format={format}
             linkTitle={titled("Link", "link")}
             openLinkDialog={openLinkDialog}
-            proofread={<ProofreadTool docId={doc.id} markdown={doc.markdown} />}
+            proofread={
+              !scroll && (
+                <ProofreadTool docId={doc.id} markdown={doc.markdown} />
+              )
+            }
           />
         )}
-        {(findVisible || findLeaving) && (
+        {(findVisible || findLeaving) && !scroll && (
           <FindBar
             key={doc.id}
             leaving={!findVisible}
@@ -2295,7 +2425,27 @@ export default function App() {
                 syntax is removed.
               </p>
             )}
-            {usingSource ? (
+            {scroll ? (
+              <ScrollEditor
+                key={scroll}
+                folder={scroll}
+                workspace={workspace}
+                docs={() => latest.current?.docs ?? []}
+                fade={writingFocus.settings.typewriter}
+                onOpenLink={openLink}
+                onReady={setScrollEditor}
+                onSave={saveFromScroll}
+                onOpenFile={(id) => selectDoc(id)}
+                onNewFile={() =>
+                  openWriterDialog({
+                    type: "newFile",
+                    value: "",
+                    folder: scroll,
+                  })
+                }
+                hold={holdTyping}
+              />
+            ) : usingSource ? (
               <Suspense fallback={<p>Opening source…</p>}>
                 <SourceEditor
                   key={`source-${doc.id}-${editorEpoch}`}
@@ -2360,7 +2510,9 @@ export default function App() {
                 onSelection={(_, quote) => setSelection(quote)}
               />
             )}
-            {Comments && comments && <Comments.CommentMargin c={comments} />}
+            {Comments && comments && !scroll && (
+              <Comments.CommentMargin c={comments} />
+            )}
             <ProofreadSelectionButton
               view={proofreadView}
               docId={doc.id}
@@ -2369,9 +2521,9 @@ export default function App() {
               besideComment={
                 !!comments && !comments.editing && !comments.hidden
               }
-              hidden={!!preview}
+              hidden={!!preview || !!scroll}
             />
-            {Proofreading && (
+            {Proofreading && !scroll && (
               <Proofreading.ProofreadLayer
                 docId={doc.id}
                 markdown={doc.markdown}
@@ -2380,7 +2532,7 @@ export default function App() {
             )}
           </article>
         </div>
-        {(historyOpen || historyLeaving !== null) && (
+        {(historyOpen || historyLeaving !== null) && !scroll && (
           <HistoryPanel
             key={historyOpen ? historyRound : historyLeaving!}
             leaving={!historyOpen}
@@ -2399,11 +2551,13 @@ export default function App() {
             onDuplicate={duplicateVersion}
           />
         )}
-        {Comments && comments && <Comments.CommentsLayer c={comments} />}
+        {Comments && comments && !scroll && (
+          <Comments.CommentsLayer c={comments} />
+        )}
         {editor && !usingSource && !focus && !preview && (
           <SectionNav editor={editor} scroller={documentScroll} />
         )}
-        {editor && (
+        {writing && (
           <LinkActions
             open={showLinkActions}
             anchor={caretAnchor}

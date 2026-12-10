@@ -1,0 +1,58 @@
+@layer components {
+  /* Each file of a Scroll starts with its name. As in an export with
+     chapters, the name stands as the chapter's heading, unless the file
+     starts with a heading of its own: then it is only a small label. */
+  .scroll-editor .scroll-file + .scroll-file,
+  .scroll-editor .scroll-folder + .scroll-file,
+  .scroll-editor .scroll-file + .scroll-folder {
+    margin-top: 3em;
+  }
+  .scroll-editor .scroll-title {
+    font-size: 1.9em;
+    font-weight: 600;
+    line-height: 1.35;
+    letter-spacing: -0.4px;
+    margin: 0 0 0.6em;
+    user-select: none;
+    cursor: default;
+  }
+  .scroll-editor .scroll-title:has(+ :is(h1, h2, h3, h4, h5, h6)),
+  .scroll-editor .scroll-folder {
+    font-family: var(--font-interface);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.4px;
+    line-height: 1.5;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin: 0 0 0.6em;
+  }
+  .scroll-editor .scroll-title:has(+ :is(h1, h2, h3, h4, h5, h6)) + * {
+    margin-top: 0;
+  }
+  .scroll-editor .scroll-folder {
+    user-select: none;
+    cursor: default;
+    padding-bottom: 0.4em;
+    border-bottom: 1px solid var(--rule);
+  }
+  .scroll-notice {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--muted-foreground);
+  }
+  .scroll-notice ul {
+    margin: 0.8em 0 1.2em;
+    padding-left: 1.2em;
+  }
+  .scroll-notice li button {
+    text-decoration: underline;
+    color: var(--foreground);
+  }
+  .scroll-problem {
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--destructive);
+    margin: 0 0 1.5em;
+  }
+}

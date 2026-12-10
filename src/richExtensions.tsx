@@ -84,11 +84,13 @@ export const SafeImage = Image.extend({
     return ReactNodeViewRenderer(ImageView);
   },
 });
-export function baseExtensions() {
+/** `document: false` leaves out the usual top node, for a Scroll's own. */
+export function baseExtensions({ document = true } = {}) {
   return [
     StarterKit.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: false,
+      ...(document ? {} : { document: false as const }),
     }),
     // Typing after a link continues as plain text instead of growing the link.
     Link.extend({ inclusive: () => false }).configure({ openOnClick: false }),
