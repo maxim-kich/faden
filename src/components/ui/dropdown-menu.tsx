@@ -109,15 +109,21 @@ function DropdownMenuCheckboxItem({
 
 /** A checkbox item drawn as its name with a switch on the right, like the
  *  Switch component. It stays a menu item for the keyboard and for
- *  assistive technology; the switch is only drawn. */
+ *  assistive technology; the switch is only drawn. Flipping it leaves the
+ *  menu open, as a switch does. */
 function DropdownMenuSwitchItem({
   className,
   children,
+  onSelect,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
   return (
     <DropdownMenuPrimitive.CheckboxItem
       data-slot="dropdown-menu-switch-item"
+      onSelect={(event) => {
+        onSelect?.(event);
+        event.preventDefault();
+      }}
       className={cn(
         "group relative flex cursor-default items-center justify-between gap-4 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:outline-1 focus:outline-solid focus:-outline-offset-1 focus:outline-ring focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
         className,

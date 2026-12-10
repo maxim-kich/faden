@@ -35,6 +35,7 @@ test("the source view loads on demand and opens without a loading flash", async 
   await page
     .getByRole("menuitemcheckbox", { name: "Markdown", exact: true })
     .click();
+  await page.keyboard.press("Escape");
   await expect(
     page.getByRole("textbox", { name: "Markdown source editor" }),
   ).toContainText("A first line.");

@@ -590,15 +590,18 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     (await drawn.boundingBox())!,
   ];
   expect(row.x + row.width - (knob.x + knob.width)).toBeLessThanOrEqual(12);
+  // Flipping it leaves the menu open, as a switch does.
   await item.press("Enter");
-  await expect(menu).toHaveCount(0);
-  await expect(formatbar).toHaveCount(0);
-  await trigger.click();
   await expect(item).toHaveAttribute("aria-checked", "false");
+  await expect(item).toBeFocused();
   await expect(drawn).toBeVisible();
-  await item.press("Enter");
-  await expect(menu).toHaveCount(0);
+  await expect(formatbar).toHaveCount(0);
+  await item.click();
+  await expect(item).toHaveAttribute("aria-checked", "true");
+  await expect(menu).toBeVisible();
   await expect(formatbar).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
 
   // A file's own menu shows no shortcuts either.
   await page
