@@ -158,6 +158,7 @@ const saving = (save: () => void | Promise<void>): Promise<void> => {
  *  a provider either. */
 export function AiSettingsSection() {
   const on = useSyncExternalStore(subscribeAiOn, aiOn);
+  const unsavedChoice = useSyncExternalStore(subscribeAiOn, aiOnUnsaved);
   // Turning it off with keys saved asks first: the keys are deleted.
   const [asking, setAsking] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
@@ -202,7 +203,7 @@ export function AiSettingsSection() {
           description="Shows the proofread buttons. A proofread sends the text to the AI provider you set up below."
           control={<Switch id="ai-on" checked={on} onCheckedChange={turn} />}
         />
-        {aiOnUnsaved() && (
+        {unsavedChoice && (
           <p role="alert" className="px-4 py-3 text-sm text-destructive">
             This choice isn’t saved: this browser didn’t let Faden save it. It
             counts until Faden closes.
