@@ -351,7 +351,7 @@ test("with the file panel out of view the update shows as a notice instead, clea
   // wraps onto two. Either way the notice clears it.
   for (const { width, rows } of [
     { width: 320, rows: 1 },
-    { width: 260, rows: 2 },
+    { width: 230, rows: 2 },
   ]) {
     await page.setViewportSize({ width, height: 700 });
     await expect

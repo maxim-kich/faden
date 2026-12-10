@@ -279,7 +279,9 @@ test("AI proofreading is off at first: no proofread button, and Settings → AI 
   await page.reload();
   await expect(proofread).toBeVisible();
   const selectAll = async () => {
-    await page.locator(".tiptap").click();
+    // Focused, not clicked: a click inside the text already selected
+    // collapses it a moment later, after the Ctrl+A.
+    await page.locator(".tiptap").focus();
     await page.keyboard.press("ControlOrMeta+a");
     await expect
       .poll(() => page.evaluate(() => String(getSelection())))
