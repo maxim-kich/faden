@@ -11,19 +11,14 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
-import {
-  FileText,
-  Folder,
-  Focus,
-  MoreHorizontal,
-  PanelLeft,
-} from "lucide-react";
+import { FileText, Focus, MoreHorizontal, PanelLeft } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
 import { setShowsSource, showsSource } from "./platform/sourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
+import { flagOn } from "./flags";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
 import { useLeaving } from "./useLeaving";
 // Creates the storage as it loads; it stays ahead of ./versions, which
@@ -111,6 +106,8 @@ import {
   planMoveFolder,
   planRename,
 } from "./core/files";
+import { folderWords } from "./core/folderWords";
+import { FolderIcon, FolderWordsProvider } from "./ui/folderWords";
 import {
   importable,
   importFolder,
@@ -239,6 +236,8 @@ export default function App() {
     saveWorkspace,
     waitForSaves,
   );
+  // "folder" or "Scroll" in what the writer reads.
+  const words = folderWords(flagOn("scrolls") && !!workspace?.settings.scrolls);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState(
     safeMode
@@ -922,7 +921,7 @@ export default function App() {
   }
   function renameDocument(id: string, title: string, folder?: string) {
     if (!workspace) return false;
-    const plan = planRename(workspace, id, title, folder);
+    const plan = planRename(workspace, id, title, folder, words);
     if (!plan) return false;
     if (!plan.ok) {
       setError(plan.error);
@@ -940,7 +939,7 @@ export default function App() {
   /** Renames or moves a folder with everything inside it; links follow. */
   function moveFolder(before: string, value: string) {
     if (!workspace) return false;
-    const plan = planMoveFolder(workspace, before, value);
+    const plan = planMoveFolder(workspace, before, value, words);
     if (!plan.ok) {
       setError(plan.error);
       return false;
@@ -1074,7 +1073,7 @@ export default function App() {
       else setError("");
     } else
       setError(
-        "This link does not match a file. Check the file name and folder path.",
+        `This link does not match a file. Check the file name and ${words.folder} path.`,
       );
   }
   function openLinkDialog() {
@@ -1642,7 +1641,7 @@ export default function App() {
       return;
     }
     if (dialog.type === "newFolder") {
-      const added = addFolder(workspace, dialog.folder || "", value);
+      const added = addFolder(workspace, dialog.folder || "", value, words);
       if (!added.ok) return setError(added.error);
       setWorkspace(added.workspace);
     }
@@ -1652,7 +1651,7 @@ export default function App() {
       const folder = dialog.folder!;
       // Only its name: a slash would move it.
       if (!value || value.includes("/") || !validFolder(value))
-        return setError("Enter a folder name without slashes.");
+        return setError(`Enter a ${words.folder} name without slashes.`);
       const renamed = inFolder(parentOf(folder), value);
       if (!moveFolder(folder, renamed)) return;
       dialogReturnRow.current = renamed;
@@ -1665,7 +1664,7 @@ export default function App() {
       }
     }
     if (dialog.type === "deleteFolder") {
-      const deleted = deleteFolder(workspace, dialog.folder!);
+      const deleted = deleteFolder(workspace, dialog.folder!, words);
       if (!deleted.ok) return setError(deleted.error);
       setWorkspace(deleted.workspace);
     }
@@ -1866,7 +1865,9 @@ export default function App() {
                 .map((f) => ({
                   id: f,
                   name: f ? folderName(f) : "Top level",
-                  detail: f ? parentOf(f) || "Top level" : "Not in a folder",
+                  detail: f
+                    ? parentOf(f) || "Top level"
+                    : `Not in a ${words.folder}`,
                 }))
             : workspace.docs
                 .filter(
@@ -1933,7 +1934,7 @@ export default function App() {
       />
     </Sidebar>
   );
-  return (
+  const page = (
     <div
       ref={app}
       className={`app ${focus ? "focus-mode" : ""} ${sidebar ? "sidebar-open" : "sidebar-closed"}`}
@@ -2455,13 +2456,13 @@ export default function App() {
             title={
               {
                 newFile: "New file",
-                newFolder: "New folder",
+                newFolder: `New ${words.folder}`,
                 renameFile: "Rename file",
                 moveFile: "Move file",
-                renameFolder: "Rename folder",
-                moveFolder: "Move folder",
+                renameFolder: `Rename ${words.folder}`,
+                moveFolder: `Move ${words.folder}`,
                 deleteFile: "Delete file",
-                deleteFolder: "Delete folder",
+                deleteFolder: `Delete ${words.folder}`,
                 link: linkTarget.current?.href ? "Edit link" : "Insert link",
                 quickopen: "Open a file",
               }[dialog.type]
@@ -2522,7 +2523,7 @@ export default function App() {
               <>
                 {searchList(
                   dialog.value,
-                  "Find a folder",
+                  `Find a ${words.folder}`,
                   `Move “${dialogFile?.title ?? folderName(dialogFolder)}” to…`,
                 )}
                 {dialogError}
@@ -2582,14 +2583,18 @@ export default function App() {
                 {naming && (
                   <label className="panel-search">
                     {namesFolder ? (
-                      <Folder size={16} aria-hidden />
+                      <FolderIcon size={16} aria-hidden />
                     ) : (
                       <FileText size={16} aria-hidden />
                     )}
                     <Input
                       className={PANEL_FIELD}
-                      aria-label={namesFolder ? "Folder name" : "File name"}
-                      placeholder={namesFolder ? "Folder name…" : "File name…"}
+                      aria-label={
+                        namesFolder ? `${words.Folder} name` : "File name"
+                      }
+                      placeholder={
+                        namesFolder ? `${words.Folder} name…` : "File name…"
+                      }
                       value={dialog.value}
                       onChange={(e) =>
                         setDialog({ ...dialog, value: e.target.value })
@@ -2611,7 +2616,7 @@ export default function App() {
                     !error && (
                       <p className="panel-hint">
                         {creating
-                          ? `${namesFolder ? "New folder" : "New file"} ${
+                          ? `${namesFolder ? `New ${words.folder}` : "New file"} ${
                               dialogFolder
                                 ? `in “${folderName(dialogFolder)}”`
                                 : "at the top level"
@@ -2755,4 +2760,5 @@ export default function App() {
       )}
     </div>
   );
+  return <FolderWordsProvider value={words}>{page}</FolderWordsProvider>;
 }

@@ -14,6 +14,7 @@ import {
   type TreeLayout,
 } from "./export/manuscript";
 import { allFolders, treeChildren } from "./treeOrder";
+import { useFolderWords } from "./ui/folderWords";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -104,6 +105,7 @@ export default function ExportDialog({
   desktop?: FileSaver;
 }) {
   const ids = useId();
+  const words = useFolderWords();
   const start = useMemo(remembered, []);
   const [format, setFormat] = useState<ExportFormat>(start.format);
   const [scope, setScope] = useState<ExportScope>(initialScope);
@@ -282,7 +284,7 @@ export default function ExportDialog({
                 <p className="text-xs text-muted-foreground">
                   {count
                     ? `${files(count)} compiled into one manuscript, in the order of the file list.`
-                    : "This folder has no files yet."}
+                    : `This ${words.folder} has no files yet.`}
                 </p>
               )}
             </div>

@@ -19,6 +19,7 @@ import {
   validTitle,
   type MakeDoc,
 } from "./names";
+import { FOLDER_WORDS, type FolderWords } from "./folderWords";
 
 export type Failed = { ok: false; error: string };
 
@@ -66,6 +67,7 @@ export function planRename(
   id: string,
   title: string,
   folder?: string,
+  words: FolderWords = FOLDER_WORDS,
 ):
   | null
   | Failed
@@ -86,12 +88,12 @@ export function planRename(
   if (!validTitle(after.title) || !validFolder(after.folder))
     return {
       ok: false,
-      error: "Use a file name without slashes, and a relative folder path.",
+      error: `Use a file name without slashes, and a relative ${words.folder} path.`,
     };
   if (collision(workspace.docs, after))
     return {
       ok: false,
-      error: "A file with that name already exists in this folder.",
+      error: `A file with that name already exists in this ${words.folder}.`,
     };
   if (before.title === after.title && before.folder === after.folder)
     return { ok: true, unchanged: true };
@@ -114,6 +116,7 @@ export function planMoveFolder(
   workspace: Workspace,
   before: string,
   value: string,
+  words: FolderWords = FOLDER_WORDS,
 ):
   | Failed
   | { ok: true; unchanged: true }
@@ -126,7 +129,7 @@ export function planMoveFolder(
   if (!value || !validFolder(value) || value.startsWith(`${before}/`))
     return {
       ok: false,
-      error: "Enter a valid folder path outside this folder.",
+      error: `Enter a valid ${words.folder} path outside this ${words.folder}.`,
     };
   if (value === before) return { ok: true, unchanged: true };
   const remap = (path: string) =>
@@ -144,7 +147,7 @@ export function planMoveFolder(
         remap(f).toLowerCase() === value.toLowerCase(),
     )
   )
-    return { ok: false, error: "That folder already exists." };
+    return { ok: false, error: `That ${words.folder} already exists.` };
   const affected = workspace.docs.filter(
     (d) => d.folder === before || d.folder.startsWith(`${before}/`),
   );
@@ -251,6 +254,7 @@ export function deleteFile(
 export function deleteFolder(
   workspace: Workspace,
   folder: string,
+  words: FolderWords = FOLDER_WORDS,
 ): Failed | { ok: true; workspace: Workspace } {
   if (
     workspace.docs.some(
@@ -259,7 +263,7 @@ export function deleteFolder(
   )
     return {
       ok: false,
-      error: "Move or delete the files inside this folder first.",
+      error: `Move or delete the files inside this ${words.folder} first.`,
     };
   return {
     ok: true,
@@ -277,13 +281,14 @@ export function addFolder(
   workspace: Workspace,
   parent: string,
   value: string,
+  words: FolderWords = FOLDER_WORDS,
 ): Failed | { ok: true; workspace: Workspace } {
   // "Essays/Notes" still makes both.
   const path = inFolder(parent, value);
   if (!value || !validFolder(value))
-    return { ok: false, error: "Enter a valid folder name." };
+    return { ok: false, error: `Enter a valid ${words.folder} name.` };
   if (allFolders(workspace).some((f) => f.toLowerCase() === path.toLowerCase()))
-    return { ok: false, error: "That folder already exists." };
+    return { ok: false, error: `That ${words.folder} already exists.` };
   return {
     ok: true,
     workspace: {

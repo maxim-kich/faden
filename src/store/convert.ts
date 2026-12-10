@@ -69,6 +69,7 @@ const SETTINGS_FIELDS = {
     "appearance",
     "writingFocus",
     "keybindings",
+    "scrolls",
   ],
 };
 const BODY_FIELDS = [

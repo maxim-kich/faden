@@ -307,6 +307,7 @@ export type PrefsRecord = {
   appearance?: AppearanceSettings;
   writingFocus?: FocusSettings;
   keybindings?: KeybindingOverrides;
+  scrolls?: boolean;
 };
 export type GoalsRecord = { daily?: number };
 /** One writing session's words on one day; a day's words are the sum. */

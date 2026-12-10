@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  FolderPlus,
   PanelLeft,
   Plus,
   Search,
@@ -20,6 +19,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
 import { Tool } from "./Tool";
+import { NewFolderIcon, useFolderWords } from "./folderWords";
 
 /** The files sidebar: search, new file and folder, the tree, Settings,
     statistics and the update button. The caller renders one element of it,
@@ -56,6 +56,7 @@ export function Sidebar({
   /** The file tree, shown when there is no search. */
   children: ReactNode;
 }) {
+  const words = useFolderWords();
   return (
     <aside
       className={cn("sidebar", mobile && "h-full w-full border-0")}
@@ -86,10 +87,10 @@ export function Sidebar({
         {!filter && (
           <div className="file-actions">
             <Tool
-              title="New folder"
+              title={`New ${words.folder}`}
               onClick={() => openWriterDialog({ type: "newFolder", value: "" })}
             >
-              <FolderPlus size={16} />
+              <NewFolderIcon size={16} />
             </Tool>
             <Tool
               title="New file"

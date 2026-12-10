@@ -173,6 +173,9 @@ export type Settings = {
   writingFocus?: FocusSettings;
   /** Shortcuts the writer changed; missing ones use the defaults. */
   keybindings?: KeybindingOverrides;
+  /** Folders open as Scrolls, and the screen says "Scroll" for "folder";
+   *  only while the `scrolls` flag is on. Missing means off. */
+  scrolls?: boolean;
   /** Days automatic versions are kept (history.ts); missing means 30. */
   keepVersionsDays?: number;
 };

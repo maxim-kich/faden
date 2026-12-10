@@ -1,7 +1,7 @@
 // The search and list in Open a file, Insert link and Move. Loaded on demand
 // as one part (onDemand.tsx), so its rows always appear together.
 import { useState } from "react";
-import { FileText, Folder } from "lucide-react";
+import { FileText } from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -10,6 +10,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { FolderIcon, useFolderWords } from "./ui/folderWords";
 
 /** A file or folder; `id` can be empty (the top level). */
 export type SearchListItem = { id: string; name: string; detail: string };
@@ -45,6 +46,7 @@ export default function SearchList({
       !focused.closest("input, textarea")
     );
   });
+  const words = useFolderWords();
   const unchosen = chooseFirst && !query.trim() && items.length > 0;
   return (
     <Command
@@ -62,14 +64,16 @@ export default function SearchList({
         onValueChange={onQuery}
       />
       <CommandList>
-        <CommandEmpty>No {kind} found.</CommandEmpty>
+        <CommandEmpty>
+          No {kind === "files" ? "files" : words.folders} found.
+        </CommandEmpty>
         {/* The list always selects its first item. This hidden one, which
             does nothing, stands before the others until one is chosen. */}
         {unchosen && (
           <CommandItem value="unchosen" className="hidden" data-none />
         )}
         {items.length > 0 && (
-          <CommandGroup heading={kind === "files" ? "Files" : "Folders"}>
+          <CommandGroup heading={kind === "files" ? "Files" : words.Folders}>
             {items.map(({ id, name, detail }) => (
               <CommandItem
                 key={id}
@@ -77,7 +81,7 @@ export default function SearchList({
                 value={`item:${id}`}
                 onSelect={() => onPick(id)}
               >
-                {kind === "files" ? <FileText /> : <Folder />}
+                {kind === "files" ? <FileText /> : <FolderIcon />}
                 <span className="min-w-0">
                   <span className="block truncate">{name}</span>
                   <small className="block truncate">{detail}</small>

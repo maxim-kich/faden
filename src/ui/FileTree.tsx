@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
-  Folder,
   MoreHorizontal,
 } from "lucide-react";
 import { ReorderItems, type TreeReorder } from "../treeReorder";
@@ -20,6 +19,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Tool, TreeName, WriterMenu } from "./Tool";
 import { ProofreadMark } from "./ProofreadButtons";
+import { FolderIcon, useFolderWords } from "./folderWords";
 
 /** The dialogs a tree row's menu opens. */
 type TreeDialog = {
@@ -69,6 +69,7 @@ export function FileTree({
   openWriterDialog: (next: TreeDialog) => void;
   setExportScope: (scope: ExportScope) => void;
 }) {
+  const words = useFolderWords();
   // A plain function, not a component, so folders nest exactly as before.
   const tree = (parent = "", depth = 0): ReactNode => (
     <>
@@ -108,7 +109,7 @@ export function FileTree({
                     ) : (
                       <ChevronDown size={14} />
                     )}
-                    <Folder size={15} />
+                    <FolderIcon size={15} />
                     <span>{folder.split("/").at(-1)}</span>
                   </TreeName>
                 </CollapsibleTrigger>
@@ -120,7 +121,10 @@ export function FileTree({
                   side="right"
                   align="start"
                   trigger={
-                    <Tool title="More" label={`Folder actions: ${folder}`}>
+                    <Tool
+                      title="More"
+                      label={`${words.Folder} actions: ${folder}`}
+                    >
                       <MoreHorizontal size={15} />
                     </Tool>
                   }
@@ -143,7 +147,7 @@ export function FileTree({
                       setMenu(null);
                     }}
                   >
-                    New folder
+                    New {words.folder}
                   </DropdownMenuItem>
                   <DropdownMenuItem
                     onSelect={() => {

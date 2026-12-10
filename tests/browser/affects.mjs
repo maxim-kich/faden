@@ -181,6 +181,9 @@ export default [
       "writing-focus",
     ],
   ],
+  // The folder words ("folder" or "Scroll") and icons: in the file tree,
+  // the sidebar and the dialogs on every page that shows the files.
+  [/^src\/(core|ui)\/folderWords\.tsx?$/, ALL],
   // Reading imported files, and the hash a desktop file is compared by.
   // Every spec that imports Markdown files through the file or folder
   // picker; the desktop app imports files and compares their hash.
