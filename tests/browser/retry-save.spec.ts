@@ -1010,7 +1010,16 @@ test("as the error banner grows, shrinks again and is dismissed, the line being 
   await page.evaluate(() => {
     IDBObjectStore.prototype.put = (window as any).put;
   });
-  await typeKey(page, " B");
+  // Until now the line hasn't moved.
+  expect(await caret.tops()).toEqual([top]);
+  await page.keyboard.insertText(" B");
+  await expect(writing(page)).toContainText("A B");
+  await settle(page);
+  // Typing may bring the caret's line into view by itself (a pixel, when
+  // the banner left it a fraction under the edge): from here on, the
+  // banner doesn't move it. Its save comes after the writer pauses.
+  const seen = await caret.tops();
+  const typed = seen[seen.length - 1];
   await expect(status(page)).toHaveText("Saved");
   await expect(alert(page)).not.toContainText("no more room");
   expect((await alert(page).boundingBox())!.height).toBeLessThan(grown);
@@ -1020,7 +1029,10 @@ test("as the error banner grows, shrinks again and is dismissed, the line being 
     .click();
   await expect(alert(page)).toHaveCount(0);
   await settle(page);
-  expect(await caret.tops()).toEqual([top]);
+  // Within a pixel: the banner's height is fractional, scroll positions
+  // are whole pixels.
+  for (const at of (await caret.tops()).slice(seen.length - 1))
+    expect(Math.abs(at - typed)).toBeLessThanOrEqual(1);
 });
 
 /** The error banner's height, as the writing makes room for it. */

@@ -71,6 +71,11 @@ export const proofreads = createProofreads({
   store: proofreadStore,
 });
 
+/** Whether proofreading follows the file's text: a proofread runs in it,
+ *  or suggestions wait. It follows each edit as made, so the app tells it
+ *  typing at once rather than after a pause. */
+export const followsTyping = (docId: string) => proofreads.tracked().has(docId);
+
 /** What a finished proofread left to say, beside its text. */
 export type ProofreadNotice = {
   id: string;

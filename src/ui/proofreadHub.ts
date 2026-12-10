@@ -115,6 +115,10 @@ export function loadProofreading(): Promise<Screen> {
 
 /** Whether the last try to load the rest failed. */
 export const loadFailed = () => failed;
+/** Whether proofreading follows each edit of the file's text now
+ *  (proofreadScreen's `followsTyping`); never before it is loaded. */
+export const proofreadFollows = (docId: string) =>
+  !!screen?.followsTyping(docId);
 
 /** Starts a proofread of the selection or the whole open page. A failed
  *  load is said by the button (loadFailed), never thrown away. */

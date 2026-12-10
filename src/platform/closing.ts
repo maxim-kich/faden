@@ -25,10 +25,12 @@ const closingOf = (session: Session) => {
 
 /** Whether leaving the page now would lose what the writer didn't agree to
  *  leave unsaved, or a save to a file on disk failed since the page agreed
- *  to close: `beforeunload` then asks to stay. */
+ *  to close: `beforeunload` then asks to stay. Typing that waits for a pause,
+ *  or a Settings edit held back, is unsaved too. */
 export function leavingLoses(session: Session) {
   const { leaving: left, closedAt } = closingOf(session);
   return (
+    session.waiting() ||
     (closedAt !== null && session.fileFailures() !== closedAt) ||
     (session.unsaved() && session.get() !== left?.workspace) ||
     [...session.fileSaves().keys()].some((f) => !left?.files.has(f))

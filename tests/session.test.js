@@ -1249,3 +1249,127 @@ test("finishing and file tracking work when taken off the session", async () => 
   assert.equal(await done, true);
   assert.equal(passes, 2);
 });
+
+// Typing held until a pause (`hold`): the editor's text is the newest
+// writing until the edit is applied.
+const typed = (session, text) => () => session.set((w) => ({ ...w, text }));
+
+test("a held edit counts as unsaved and waiting until it is applied", () => {
+  const session = createSession(counting());
+  const w = { text: "a" };
+  session.set(w);
+  assert.equal(session.waiting(), false);
+  const release = session.hold(typed(session, "ab"));
+  assert.equal(session.unsaved(), true);
+  assert.equal(session.waiting(), true);
+  // Reading isn't applying: only flush and changes do.
+  assert.equal(session.get(), w);
+  release();
+  assert.equal(session.waiting(), false);
+  assert.equal(session.get(), w);
+});
+
+test("flush applies a held edit once, and then nothing", () => {
+  const session = createSession(counting());
+  session.set({ text: "a" });
+  let applied = 0;
+  session.hold(() => {
+    applied++;
+    typed(session, "ab")();
+  });
+  session.flush();
+  session.flush();
+  assert.equal(applied, 1);
+  assert.deepEqual(session.get(), { text: "ab" });
+  assert.equal(session.waiting(), false);
+});
+
+test("a change applies the held edit first and builds on it", () => {
+  const session = createSession(counting());
+  session.set({ text: "a", title: "One" });
+  session.hold(typed(session, "ab"));
+  session.set((w) => ({ ...w, title: "Two" }));
+  assert.deepEqual(session.get(), { text: "ab", title: "Two" });
+  assert.equal(session.waiting(), false);
+});
+
+test("finishing applies a held edit and saves it", async () => {
+  const { ports, session } = finishing();
+  session.set({ text: "a" });
+  session.save();
+  await settle();
+  ports.calls[0].ok();
+  await settle();
+  session.hold(typed(session, "ab"));
+  const done = session.finishSaves();
+  await settle();
+  assert.deepEqual(ports.calls[1].w, { text: "ab" });
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+  assert.equal(session.unsaved(), false);
+});
+
+test("flushAll applies held edits and runs the finishing functions", () => {
+  const session = createSession(counting());
+  session.set({ text: "a" });
+  const order = [];
+  session.beforeFinish(() => order.push("settings"));
+  session.hold(() => {
+    order.push("typing");
+    typed(session, "ab")();
+  });
+  assert.equal(session.flushAll(), true);
+  assert.deepEqual(order, ["typing", "settings"]);
+  assert.deepEqual(session.get(), { text: "ab" });
+});
+
+test("a finishing function's waiting counts as waiting, not as unsaved", () => {
+  const session = createSession(counting());
+  session.set({ text: "a" });
+  session.save();
+  let held = true;
+  session.beforeFinish(
+    () => (held = false),
+    () => held,
+  );
+  assert.equal(session.waiting(), true);
+  session.flushAll();
+  assert.equal(session.waiting(), false);
+});
+
+test("a held edit that throws doesn't stop the others, and is thrown on its own", async () => {
+  const session = createSession(counting());
+  session.set({ text: "a" });
+  let ok;
+  const thrown = await collectingThrown(async () => {
+    session.hold(() => {
+      throw new Error("broken");
+    });
+    session.hold(typed(session, "ab"));
+    ok = session.flushAll();
+  });
+  assert.equal(ok, false);
+  assert.deepEqual(session.get(), { text: "ab" });
+  assert.deepEqual(
+    thrown.map((e) => e.message),
+    ["broken"],
+  );
+});
+
+test("a failed save with typing held meanwhile tells no failure, and finishing saves the typing", async () => {
+  const { ports, session } = finishing();
+  const heard = listen(session);
+  session.set({ text: "a" });
+  const done = session.finishSaves();
+  await settle();
+  session.hold(() => session.set((w) => ({ ...w, text: "ab" })));
+  ports.calls[0].fail(new Error("disk"));
+  await settle();
+  assert.equal(
+    heard.some((e) => e.kind === "failed"),
+    false,
+  );
+  assert.deepEqual(ports.calls[1].w, { text: "ab" });
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+});

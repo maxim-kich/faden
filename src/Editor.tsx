@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import {
   EditorContent,
   useEditor,
@@ -17,6 +16,7 @@ import { parseSourceBlocks } from "./sourceModel";
 import { CommentMark, type CommentHub } from "./commentMark";
 import type { Block, WritingDoc } from "./types";
 import { WritingFocus, setWritingFade } from "./writingFocus";
+import { useTypingPause, type HoldTyping } from "./ui/typingPause";
 /** The link destination when the caret is inside one link, or a selection lies within it. */
 export function linkAt(state: EditorState): string | null {
   const { $from, from, to, empty } = state.selection;
@@ -112,6 +112,9 @@ export default function WritingEditor({
   doc,
   onReady,
   onChange,
+  onBlocks,
+  hold,
+  urgent,
   onSelection,
   onUnsafe,
   onOpenLink,
@@ -125,9 +128,9 @@ export default function WritingEditor({
   commentHub?: CommentHub;
   onOpenLink?: (href: string) => void;
   onReady: (e: TiptapEditor) => void;
-  /** `changed`: the Markdown changed. `byWriter`: the writer caused it:
-   *  every change but the editor's own setup and highlights, which say they
-   *  are no edit, and the app's own reading of a file it opens. */
+  /** The text as the file opens, and then the writer's edits, told once the
+   *  writer pauses (`hold`). `changed`: the Markdown changed. `byWriter`:
+   *  the writer caused it, which the opening doesn't. */
   onChange: (
     markdown: string,
     content: JSONContent,
@@ -135,6 +138,13 @@ export default function WritingEditor({
     changed: boolean,
     byWriter: boolean,
   ) => void;
+  /** The blocks, after a change that is no edit: the editor's own setup
+   *  (block ids) and highlights (comments, Find). */
+  onBlocks: (blocks: Block[]) => void;
+  /** Holds the writer's edits until they are told (the session's `hold`). */
+  hold?: HoldTyping;
+  /** Whether each edit is to be told at once, not after a pause. */
+  urgent?: () => boolean;
   onUnsafe?: (reason: string) => void;
   onSelection: (id: string, quote: string) => void;
 }) {
@@ -274,14 +284,30 @@ export default function WritingEditor({
     }),
     [],
   );
-  // The document last turned into Markdown, and that Markdown.
-  const serialized = useRef<{ doc: ProseMirrorNode; markdown: string }>(null);
+  // The Markdown last told: an edit changed it if its own differs.
+  const told = useRef<string | null>(null);
   function serialize(editor: TiptapEditor) {
     const json = editor.getJSON();
     const markdown = editor.markdown!.serialize(json);
-    serialized.current = { doc: editor.state.doc, markdown };
+    told.current = markdown;
     return { markdown, json };
   }
+  // The editor the writer types in. Its text stays readable once it is
+  // destroyed, for typing told as it goes.
+  const typed = useRef<TiptapEditor | null>(null);
+  // Turning a long text into Markdown is the costliest part of a keystroke:
+  // done once the writer pauses, or when the app asks for the text first.
+  const typing = useTypingPause(
+    () => {
+      const editor = typed.current;
+      if (!editor) return;
+      const before = told.current;
+      const { markdown, json } = serialize(editor);
+      onChange(markdown, json, getBlocks(editor), markdown !== before, true);
+    },
+    hold,
+    urgent,
+  );
   const editor = useEditor({
     extensions,
     editorProps,
@@ -289,26 +315,18 @@ export default function WritingEditor({
     onUpdate: ({ editor, transaction }) => {
       // StrictMode may emit delayed create events from a detached editor.
       if (!editor.view.dom.isConnected) return;
-      // Every change is the writer's, whenever it comes, but one that says
-      // it is no edit: the editor's own setup (block ids), and highlights
-      // (comments, Find), mark themselves so.
-      const byWriter = transaction.getMeta("addToHistory") !== false;
-      // Serializing a long text is the costliest part of a keystroke: the
-      // text before this change is usually the one serialized last time.
-      const last = serialized.current;
-      const before =
-        last?.doc === transaction.before
-          ? last.markdown
-          : editor.markdown!.serialize(transaction.before.toJSON());
-      const { markdown, json } = serialize(editor);
-      onChange(
-        markdown,
-        json,
-        getBlocks(editor),
-        byWriter && before !== markdown,
-        byWriter,
-      );
+      // Every change of the text is the writer's, whenever it comes, but
+      // one that says it is no edit: the editor's own setup (block ids), and
+      // highlights (comments, Find), mark themselves so.
+      if (transaction.getMeta("addToHistory") === false) {
+        // Typing that waits tells the blocks too.
+        if (!typing.waiting()) onBlocks(getBlocks(editor));
+        return;
+      }
+      typed.current = editor;
+      typing.changed();
     },
+    onBlur: () => typing.flush(),
     onSelectionUpdate: ({ editor }) => {
       if (!editor.view.dom.isConnected) return;
       const { $from, from, to } = editor.state.selection;
@@ -323,6 +341,7 @@ export default function WritingEditor({
   });
   useEffect(() => {
     if (editor) {
+      typed.current = editor;
       const { markdown, json } = serialize(editor);
       if (!markdownEquivalent(doc.markdown, markdown)) {
         onUnsafe?.("This document needs Source mode to preserve its Markdown.");

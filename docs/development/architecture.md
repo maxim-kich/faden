@@ -60,6 +60,15 @@ The writing is held in memory as one **workspace**: files with their text,
 folders, their order, settings and goals. Every change is saved shortly
 after it is made, without the writer doing anything.
 
+**Typing waits for a pause.** While the writer types, the editor's own
+document is the newest text: it is turned into Markdown, put into the
+workspace and saved once the writer pauses for half a second, and at least
+every two seconds of unbroken typing (`src/core/pause.ts`). Until then the
+session holds the edit (`hold` in `src/core/session.ts`): it counts as
+unsaved, and it is applied first whenever anything changes the workspace,
+reads the open file's text to act on it (`flushTyping` in `App.tsx`), or the
+page goes.
+
 **Records.** The workspace is stored as many small records, one per file
 body, folder, version list and so on, each under a key that never changes
 (`src/store/`). A save converts the workspace into records, compares them

@@ -118,6 +118,7 @@ export default function SettingsDialog({
   desktop,
   onCloseAutoFocus,
   flushRef,
+  waitingRef,
   newVersion,
 }: {
   open: boolean;
@@ -144,6 +145,8 @@ export default function SettingsDialog({
   onCloseAutoFocus?: (event: Event) => void;
   /** Lets the app save a held-back edit, e.g. before the desktop app closes. */
   flushRef?: { current: () => void };
+  /** Lets the app ask whether an edit is held back, e.g. as the page goes. */
+  waitingRef?: { current: () => boolean };
   /** Moving to a new version waiting to take over, offered in About. */
   newVersion?: UpdateProps;
 }) {
@@ -202,6 +205,7 @@ export default function SettingsDialog({
     save();
   };
   if (flushRef) flushRef.current = flush;
+  if (waitingRef) waitingRef.current = () => pending.current !== null;
   // When settings change (this dialog's own save, a restored backup, the
   // custom CSS shortcut), the draft becomes the new settings plus any edit
   // still waiting to be saved. A restore saves waiting edits first.

@@ -155,6 +155,7 @@ import { FileTree } from "./ui/FileTree";
 import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
+  proofreadFollows,
   setProofreadHost,
   useProofreadingLoaded,
   type ProofreadView,
@@ -280,6 +281,8 @@ export default function App() {
   const settingsReturnFocus = useRef<HTMLElement | null>(null);
   // Saves a settings edit the dialog is still holding back.
   const flushSettings = useRef(() => {});
+  // Whether the dialog holds an edit back.
+  const settingsWaiting = useRef(() => false);
   // While Settings is open, it shows its own live preview.
   useAppearance(
     workspace?.settings.appearance,
@@ -499,6 +502,9 @@ export default function App() {
       if (latest.current) setError(COPY_FAILED);
       else setLoadError(COPY_FAILED);
     };
+    // Typing still held belongs in the safety copy: applied on every pass,
+    // so typing during the copy's save makes a new workspace, copied again.
+    session.flush();
     // The open writing if there is any by now, otherwise what is saved.
     const previous = latest.current ?? staged.saved;
     if (previous && staged.copy?.of !== previous) {
@@ -645,6 +651,25 @@ export default function App() {
   useEffect(() => {
     save();
   }, [workspace]);
+  /** Typing an editor holds until the writer pauses (core/pause.ts): it
+   *  shows as saving, and is applied before anything else changes the
+   *  writing or reads it to act on it (`flushTyping`). */
+  const [holdTyping] = useState(() => (apply: () => void) => {
+    setSaveState((state) => (state === "Not saved" ? state : "Saving…"));
+    return session.hold(apply);
+  });
+  /** Applies typing an editor still holds, for what reads the open file's
+   *  text next. Clicks outside the text, keyboard commands and the page
+   *  going do it too (below, and platform/leaving.ts). */
+  const flushTyping = () => session.flush();
+  useEffect(() => {
+    const outside = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest?.(".tiptap, .cm-content")) session.flush();
+    };
+    window.addEventListener("pointerdown", outside, true);
+    return () => window.removeEventListener("pointerdown", outside, true);
+  }, []);
   /** Keeps track of a save to a file on disk, to wait for it before closing
    *  (see the session). */
   function trackFileSave(saving: Promise<boolean>, handle?: string) {
@@ -652,7 +677,14 @@ export default function App() {
   }
   // A Settings edit still held back is saved at the start of every pass of
   // finishing saves.
-  useEffect(() => session.beforeFinish(() => flushSettings.current()), []);
+  useEffect(
+    () =>
+      session.beforeFinish(
+        () => flushSettings.current(),
+        () => settingsWaiting.current(),
+      ),
+    [],
+  );
   /** Before the window closes or reloads: true once nothing is left to
    *  save, false if a save failed, "slow" after SAVE_WAIT (see the session). */
   const finishSaves = (failures?: number) => session.finishSaves(failures);
@@ -923,6 +955,7 @@ export default function App() {
     return true;
   }
   function saveFile(saveAs = false) {
+    flushTyping();
     const active = latest.current?.docs.find(
       (d) => d.id === latest.current?.activeId,
     );
@@ -1201,6 +1234,7 @@ export default function App() {
     setFindRequest((r) => ({ replace, n: r.n + 1 }));
   }
   function openProjectReplace(options?: Partial<ReplaceOptions>) {
+    flushTyping();
     setMenu(null);
     if (!projectReplace)
       focusBeforeReplace.current = document.activeElement as HTMLElement | null;
@@ -1247,13 +1281,18 @@ export default function App() {
   /** Between the visual editor and the Markdown source. */
   function toggleSource() {
     if (!doc) return;
+    // The source opens on the text as typed so far.
+    flushTyping();
+    const markdown =
+      latest.current?.docs.find((d) => d.id === doc.id)?.markdown ??
+      doc.markdown;
     // The blocks as the visual editor has them, for the source
     // to keep: held here, not written, until the writer edits.
     switched.current =
       !usingSource && editor
         ? {
             id: doc.id,
-            anchors: anchorsForSource(editor, doc.markdown),
+            anchors: anchorsForSource(editor, markdown),
           }
         : null;
     setShowsSource(doc.id, !showsSource(doc.id));
@@ -1363,6 +1402,8 @@ export default function App() {
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
   function openHistory(save = false) {
+    // The panel compares versions with the text as typed so far.
+    flushTyping();
     // A fresh panel each time, even over one still sliding out.
     if (!historyOpen) setHistoryRound((n) => n + 1);
     setHistoryOpen(true);
@@ -1448,6 +1489,7 @@ export default function App() {
     requestAnimationFrame(() => focusable.focus());
   }
   function saveShortcut() {
+    flushTyping();
     // Browsers autosave to this device. Ctrl/⌘+S confirms that instead of
     // filling Downloads; File menu → Export… downloads a copy.
     if (desktop) saveFile();
@@ -1562,6 +1604,8 @@ export default function App() {
       ).find((id) => isCommand(event, id));
       if (!command) return;
       event.preventDefault();
+      // What the command reads or changes includes the text as typed.
+      session.flush();
       // A previewed version is read only; editing shortcuts wait for it.
       if (
         actions.current.previewing &&
@@ -1882,7 +1926,10 @@ export default function App() {
         menu={menu}
         setMenu={setMenu}
         openWriterDialog={openWriterDialog}
-        setExportScope={setExportScope}
+        setExportScope={(scope) => {
+          flushTyping();
+          setExportScope(scope);
+        }}
       />
     </Sidebar>
   );
@@ -2080,6 +2127,7 @@ export default function App() {
                 )}
                 <DropdownMenuItem
                   onSelect={() => {
+                    flushTyping();
                     setExportScope({ kind: "doc", id: doc.id });
                     setMenu(null);
                   }}
@@ -2296,6 +2344,8 @@ export default function App() {
                     }
                     editorReady(handle);
                   }}
+                  hold={holdTyping}
+                  urgent={() => proofreadFollows(doc.id)}
                   onChange={(markdown, next, byWriter) =>
                     byWriter
                       ? changed(doc.id, markdown, undefined, next, true)
@@ -2322,6 +2372,9 @@ export default function App() {
                   patch(doc.id, (d) => ({ ...d, sourceOnlyReason: reason }));
                   setEditor(null);
                 }}
+                hold={holdTyping}
+                urgent={() => proofreadFollows(doc.id)}
+                onBlocks={setBlocks}
                 onChange={(markdown, content, next, didChange, byWriter) => {
                   setBlocks(next);
                   // Opening a file changes nothing in the writing: only
@@ -2648,6 +2701,7 @@ export default function App() {
               restoreFromCopy(copy.id);
             }}
             flushRef={flushSettings}
+            waitingRef={settingsWaiting}
             newVersion={updateProps}
             onCloseAutoFocus={(event) => {
               event.preventDefault();

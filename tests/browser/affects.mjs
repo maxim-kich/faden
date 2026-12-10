@@ -80,7 +80,7 @@ const BUILT = specs("cloudflare offline welcome");
 const ONE = specs("lazy-parts");
 // What every writer does: type, save, reload, leave. A module that App.tsx
 // or start-up code calls on ordinary renders or saves needs at least these.
-const CORE = specs("retry-save writer");
+const CORE = specs("retry-save typing-pause writer");
 
 const desktop = { desktop: true };
 
@@ -397,6 +397,8 @@ export default [
     ],
     desktop,
   ],
+  // Typing told to the app after a pause: every edit in either editor.
+  [/^src\/core\/pause\.ts$|^src\/ui\/typingPause\.ts$/, ALL, desktop],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
 
   [/^tests\/[^/]+\.(test\.)?js$/, NONE],

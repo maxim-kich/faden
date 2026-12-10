@@ -270,6 +270,9 @@ test("prices stay in the visual editor and Source-only files say why", async ({
   await expect(toggle).toBeChecked();
   await expect(toggle).toBeEnabled();
   await page.keyboard.press("Escape");
+  // Until its exit animation ends, the closing menu takes the next press of
+  // its button for a click outside and closes the menu that press opens.
+  await expect(page.getByRole("menu")).toHaveCount(0);
   await source.click();
   await page.keyboard.press(keys.documentEnd);
   await page.keyboard.type(" Then $x$ math.");

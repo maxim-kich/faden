@@ -27,6 +27,7 @@ import {
 } from "@codemirror/commands";
 import { markdown as markdownLanguage } from "@codemirror/lang-markdown";
 import { parseSourceBlocks } from "./sourceModel";
+import { useTypingPause, type HoldTyping } from "./ui/typingPause";
 import { linkAtPosition } from "./documentLinks";
 import { findInSource, replacementFor, type TextMatch } from "./replace";
 import type { Block, Comment } from "./types";
@@ -124,8 +125,14 @@ type Props = {
   onOpenComment?: (id: string) => void;
   onOpenLink?: (href: string) => void;
   onReady(handle: SourceHandle): void;
-  /** `byWriter`: the writer caused it; opening the source is not. */
+  /** The text as the source opens, and then the writer's edits, told once
+   *  the writer pauses (`hold`). `byWriter`: the writer caused it; opening
+   *  the source is not. */
   onChange(markdown: string, blocks: Block[], byWriter: boolean): void;
+  /** Holds the writer's edits until they are told (the session's `hold`). */
+  hold?: HoldTyping;
+  /** Whether each edit is to be told at once, not after a pause. */
+  urgent?: () => boolean;
   onSelection(id: string, quote: string): void;
   /** Fades every paragraph but the one with the caret (typewriter mode). */
   fade?: boolean;
@@ -137,6 +144,14 @@ export default function SourceEditor(props: Props) {
   const focusOptions = useRef(new Compartment());
   const callbacks = useRef(props);
   callbacks.current = props;
+  // Reading and parsing a long text is the costliest part of a keystroke:
+  // done once the writer pauses, or when the app asks for the text first.
+  const tell = useRef(() => {});
+  const typing = useTypingPause(
+    () => tell.current(),
+    props.hold,
+    () => !!callbacks.current.urgent?.(),
+  );
   useEffect(() => {
     if (!container.current) return;
     let blocks = parseSourceBlocks(
@@ -146,9 +161,37 @@ export default function SourceEditor(props: Props) {
     // Preserve identities when undo restores blocks that were previously removed.
     const versions = new Map<string, Block[]>();
     versions.set(callbacks.current.markdown, blocks);
-    const at = (pos: number) =>
-      blocks.find((b) => pos >= b.pos && pos < b.pos + b.size) ??
-      blocks[blocks.length - 1];
+    // While typing waits, the blocks last parsed, only moved along by the
+    // edits since: enough to tell which block the caret is in.
+    let placed: Block[] | null = null;
+    /** The blocks of the text as it is now, parsed if typing changed it. */
+    const current = () => {
+      if (placed) {
+        const value = view.state.sliceDoc();
+        blocks = versions.get(value) ?? parseSourceBlocks(value, blocks);
+        versions.set(value, blocks);
+        if (versions.size > 100) versions.delete(versions.keys().next().value!);
+        placed = null;
+      }
+      return blocks;
+    };
+    tell.current = () => {
+      const list = current();
+      callbacks.current.onChange(
+        view.state.sliceDoc(),
+        list.map((b) => ({ ...b })),
+        true,
+      );
+      // The caret's block, as the parsed blocks have it.
+      emitSelection(view);
+    };
+    const at = (pos: number) => {
+      const list = placed ?? blocks;
+      return (
+        list.find((b) => pos >= b.pos && pos < b.pos + b.size) ??
+        list[list.length - 1]
+      );
+    };
     const emitSelection = (view: EditorView) => {
       const { from, to } = view.state.selection.main;
       callbacks.current.onSelection(
@@ -157,6 +200,7 @@ export default function SourceEditor(props: Props) {
       );
     };
     const decorationsFor = (view: EditorView) => {
+      if (!callbacks.current.showFocus) return Decoration.none;
       const currentBlocks = parseSourceBlocks(view.state.sliceDoc(), blocks);
       const ranges = [];
       for (const block of currentBlocks) {
@@ -202,6 +246,10 @@ export default function SourceEditor(props: Props) {
             ...defaultKeymap,
           ]),
           EditorView.domEventHandlers({
+            blur() {
+              typing.flush();
+              return false;
+            },
             click(event, view) {
               if (!event.metaKey && !event.ctrlKey) return false;
               const pos = view.posAtCoords({
@@ -263,16 +311,12 @@ export default function SourceEditor(props: Props) {
           }),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              const value = update.state.sliceDoc();
-              blocks = versions.get(value) ?? parseSourceBlocks(value, blocks);
-              versions.set(value, blocks);
-              if (versions.size > 100)
-                versions.delete(versions.keys().next().value!);
-              callbacks.current.onChange(
-                value,
-                blocks.map((b) => ({ ...b })),
-                true,
-              );
+              placed = (placed ?? blocks).map((b) => {
+                const pos = update.changes.mapPos(b.pos, -1);
+                const end = update.changes.mapPos(b.pos + b.size, -1);
+                return { ...b, pos, size: end - pos };
+              });
+              typing.changed();
             }
             if (update.docChanged || update.selectionSet)
               emitSelection(update.view);
@@ -374,11 +418,11 @@ export default function SourceEditor(props: Props) {
           userEvent: "input.replace",
         });
       },
-      getBlocks: () => blocks.map((b) => ({ ...b })),
+      getBlocks: () => current().map((b) => ({ ...b })),
       getSelectedBlocks: () => {
         const { from, to } = view.state.selection.main;
         if (from === to) return [];
-        return blocks
+        return current()
           .filter((b) => b.pos < to && b.pos + b.size > from)
           .map((b) => ({
             ...b,
@@ -393,14 +437,14 @@ export default function SourceEditor(props: Props) {
         replace(from, to, text, from + text.length);
       },
       showBlock: (id) => {
-        const block = blocks.find((b) => b.id === id);
+        const block = current().find((b) => b.id === id);
         if (block)
           view.dispatch({
             effects: EditorView.scrollIntoView(block.pos, { y: "center" }),
           });
       },
       jump: (id) => {
-        const block = blocks.find((b) => b.id === id);
+        const block = current().find((b) => b.id === id);
         if (!block) return;
         view.dispatch({
           selection: { anchor: block.pos },
@@ -409,7 +453,7 @@ export default function SourceEditor(props: Props) {
         view.focus();
       },
       replaceBlock: (id, before, after) => {
-        const block = blocks.find((b) => b.id === id);
+        const block = current().find((b) => b.id === id);
         if (
           !block ||
           block.text !== before ||
@@ -597,7 +641,7 @@ export default function SourceEditor(props: Props) {
         );
       },
       formatBlock: (id, command, level) => {
-        const block = blocks.find((b) => b.id === id);
+        const block = current().find((b) => b.id === id);
         if (!block) throw new Error("This source block no longer exists.");
         view.dispatch({
           selection: EditorSelection.single(
@@ -618,6 +662,7 @@ export default function SourceEditor(props: Props) {
       canUndo: () => undoDepth(view.state) > 0,
       canRedo: () => redoDepth(view.state) > 0,
       moveSection: (id, direction) => {
+        const blocks = current();
         const index = blocks.findIndex((b) => b.id === id);
         if (index < 0) return;
         const block = blocks[index];
@@ -716,6 +761,8 @@ export default function SourceEditor(props: Props) {
     );
     emitSelection(view);
     return () => {
+      // Typing still waiting is told while the text is still there.
+      typing.flush();
       editorView.current = null;
       view.destroy();
     };

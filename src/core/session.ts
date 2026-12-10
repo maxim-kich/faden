@@ -28,9 +28,25 @@ export interface Session {
   ): void;
   subscribe(listener: () => void): () => void;
 
+  /** Holds an edit not made yet: typing that waits for a pause. `apply`
+   *  makes it, with `set`. Until then the writing counts as unsaved; it is
+   *  applied before any other change (`set`), by `flush`, and before every
+   *  pass of finishing. Returns how to withdraw it once its owner applied
+   *  it. */
+  hold(apply: () => void): () => void;
+  /** Applies every held edit now, for what reads the writing next. */
+  flush(): void;
+  /** Applies every held edit and runs the `beforeFinish` functions, for a
+   *  last save as the page goes. False if one threw. */
+  flushAll(): boolean;
+  /** Whether something waits to be saved that isn't in the writing yet: a
+   *  held edit, or what a `beforeFinish` function says it holds back. */
+  waiting(): boolean;
+
   save(): Promise<boolean>;
   /** The writing last saved. Any newer writing isn't saved yet. */
   stored(): Workspace | null;
+  /** Whether the newest writing, or an edit held for it, isn't saved. */
   unsaved(): boolean;
   /** The end of the save queue: the newest save asked for. */
   saveQueue(): Promise<unknown>;
@@ -49,8 +65,9 @@ export interface Session {
   /** How many saves to files on disk have failed. */
   fileFailures(): number;
   /** Runs `flush` at the start of every pass of finishing. If it throws,
-   *  that finishing is false. */
-  beforeFinish(flush: () => void): () => void;
+   *  that finishing is false. `waiting` says whether it holds something
+   *  back now. */
+  beforeFinish(flush: () => void, waiting?: () => boolean): () => void;
   /** Before the window closes or reloads: true once nothing is left to
    *  save; false if a save failed; "slow" once `ports.slow` answers first. */
   finishSaves(failures?: number): Promise<boolean | "slow">;
@@ -61,7 +78,9 @@ export function createSession(ports: SessionPorts): Session {
   const listeners = new Set<() => void>();
   let saveQueue: Promise<unknown> = Promise.resolve();
   let stored: Workspace | null = null;
-  const unsaved = () => latest !== stored;
+  /** Edits not made yet (`hold`). */
+  const held = new Set<() => void>();
+  const unsaved = () => latest !== stored || held.size > 0;
   let saveFailure = "";
   // Each save is numbered as it is asked for (see `saved` in App.tsx).
   let saveCount = 0;
@@ -85,9 +104,27 @@ export function createSession(ports: SessionPorts): Session {
    *  failed. */
   const fileSaves = new Map<Promise<void>, string | undefined>();
   let fileFailures = 0;
-  const finishers = new Set<() => void>();
+  const finishers = new Map<() => void, (() => boolean) | undefined>();
+  /** Makes every held edit, each once. As in `tell`, one that throws doesn't
+   *  stop the others, and is thrown again on its own. False if one threw. */
+  const applyHeld = () => {
+    let ok = true;
+    for (const apply of [...held]) {
+      held.delete(apply);
+      try {
+        apply();
+      } catch (error) {
+        ok = false;
+        queueMicrotask(() => {
+          throw error;
+        });
+      }
+    }
+    return ok;
+  };
   let flushing = false;
-  /** Runs the functions registered with `beforeFinish`. False if one threw:
+  /** Makes the held edits and runs the functions registered with
+   *  `beforeFinish`. False if one threw:
    *  what it was to store may not be stored, so that finishing fails. As in
    *  `tell`, the others still run and the error is thrown again on its own,
    *  outside the save queue. A function that finishes saves itself doesn't
@@ -95,9 +132,9 @@ export function createSession(ports: SessionPorts): Session {
   const flush = () => {
     if (flushing) return true;
     flushing = true;
-    let ok = true;
+    let ok = applyHeld();
     try {
-      for (const finisher of [...finishers])
+      for (const finisher of [...finishers.keys()])
         try {
           finisher();
         } catch (error) {
@@ -122,7 +159,10 @@ export function createSession(ports: SessionPorts): Session {
         await saves;
         if (!unsaved() || saveQueue !== saves) continue;
         const tried = latest;
-        if (!(await session.save()) && latest === tried) return false;
+        // Failed with nothing newer, typing held meanwhile included: that
+        // finishing fails. Newer writing goes on to a pass of its own.
+        if (!(await session.save()) && latest === tried && !held.size)
+          return false;
       } else if (!fileSaves.size) return true;
       else await Promise.all(fileSaves.keys());
     }
@@ -132,6 +172,9 @@ export function createSession(ports: SessionPorts): Session {
     // Every change is made here, at once and only once, then told: what saves
     // or checks the writing sees a change before the page has rendered it.
     set(next) {
+      // A held edit is older than this change: made first, so this one
+      // builds on it.
+      applyHeld();
       latest = ports.track(
         latest,
         typeof next === "function" ? next(latest) : next,
@@ -149,6 +192,18 @@ export function createSession(ports: SessionPorts): Session {
      * save never lands last. Resolves to whether it worked. A newer change has
      * a save of its own, which shows how it went.
      */
+    hold(apply) {
+      held.add(apply);
+      return () => {
+        held.delete(apply);
+      };
+    },
+    flush: () => {
+      applyHeld();
+    },
+    flushAll: () => flush(),
+    waiting: () =>
+      held.size > 0 || [...finishers.values()].some((waiting) => waiting?.()),
     save(): Promise<boolean> {
       const snapshot = latest;
       if (!snapshot) return Promise.resolve(true);
@@ -163,7 +218,8 @@ export function createSession(ports: SessionPorts): Session {
           },
           (e: Error) => {
             // An earlier save of this same writing may have stored it.
-            if (latest === snapshot && unsaved()) {
+            // Typing held meanwhile is newer writing, with a save of its own.
+            if (latest === snapshot && !held.size && unsaved()) {
               saveFailure = e.message;
               tell({ kind: "failed", error: e });
             }
@@ -198,8 +254,8 @@ export function createSession(ports: SessionPorts): Session {
     },
     fileSaves: () => fileSaves,
     fileFailures: () => fileFailures,
-    beforeFinish(finisher) {
-      finishers.add(finisher);
+    beforeFinish(finisher, waiting) {
+      finishers.set(finisher, waiting);
       return () => {
         finishers.delete(finisher);
       };

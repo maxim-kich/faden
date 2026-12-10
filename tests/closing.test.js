@@ -374,3 +374,40 @@ test("stopping stops listening to the window", async () => {
   t.stop();
   assert.throws(() => t.close());
 });
+
+test("leaving warns while typing waits for a pause, or Settings holds an edit back", async () => {
+  const t = await setUp();
+  assert.equal(leavingLoses(t.session), false);
+  const release = t.session.hold(() => t.session.set({ text: "One. Two." }));
+  assert.equal(leavingLoses(t.session), true);
+  release();
+  assert.equal(leavingLoses(t.session), false);
+  let settings = true;
+  const stop = t.session.beforeFinish(
+    () => (settings = false),
+    () => settings,
+  );
+  assert.equal(leavingLoses(t.session), true);
+  t.session.flushAll();
+  assert.equal(leavingLoses(t.session), false);
+  stop();
+  t.stop();
+});
+
+test("closing saves typing that waits for a pause before it closes", async () => {
+  const t = await setUp();
+  t.session.hold(() => t.session.set({ text: "One. Two." }));
+  t.close();
+  await settle();
+  assert.deepEqual(
+    t.saves.map((s) => s.text),
+    ["One. Two."],
+  );
+  t.saves.shift().resolve();
+  await settle();
+  assert.deepEqual(t.calls, ["backup One. Two."]);
+  t.backups.shift().resolve();
+  await settle();
+  assert.deepEqual(t.calls, ["backup One. Two.", "close"]);
+  t.stop();
+});
