@@ -31,3 +31,14 @@ test("storage that refuses keeps the choice until the page closes", () => {
   assert.equal(showsSource("c"), true);
   refuse = false;
 });
+
+test("a choice made in another tab stays when this one changes another file", () => {
+  stored.set(SOURCE_VIEWS_KEY, JSON.stringify(["b", "c", "other-tab"]));
+  setShowsSource("d", true);
+  assert.deepEqual(JSON.parse(stored.get(SOURCE_VIEWS_KEY)), [
+    "b",
+    "c",
+    "other-tab",
+    "d",
+  ]);
+});
