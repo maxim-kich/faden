@@ -359,6 +359,37 @@ test("turning AI proofreading off with a key saved asks first, then deletes ever
   await expect(ask).toHaveCount(0);
 });
 
+test("a choice of the switch this device refuses to save says so, and counts until Faden closes", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key: string, value: string) {
+      if (key === "faden.ai.on")
+        throw new DOMException(
+          "The quota has been exceeded.",
+          "QuotaExceededError",
+        );
+      return setItem.call(this, key, value);
+    };
+  });
+  await start(page);
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("tab", { name: "AI", exact: true }).click();
+  const on = aiSwitch(dialog);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await on.click();
+  await expect(on).toBeChecked();
+  await expect(dialog.getByRole("alert")).toHaveText(
+    "This choice isn’t saved: this browser didn’t let Faden save it. It counts until Faden closes.",
+  );
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Proofread the page" }),
+  ).toBeVisible();
+});
+
 test("a device with AI set up before the switch came keeps it on", async ({
   page,
 }) => {

@@ -79,7 +79,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import { aiOn, setAiOn, subscribeAiOn } from "../platform/aiSwitch";
+import {
+  aiOn,
+  aiOnUnsaved,
+  setAiOn,
+  subscribeAiOn,
+} from "../platform/aiSwitch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // With its list, on demand: see ModelPicker.tsx.
@@ -197,6 +202,12 @@ export function AiSettingsSection() {
           description="Shows the proofread buttons. A proofread sends the text to the AI provider you set up below."
           control={<Switch id="ai-on" checked={on} onCheckedChange={turn} />}
         />
+        {aiOnUnsaved() && (
+          <p role="alert" className="px-4 py-3 text-sm text-destructive">
+            This choice isn’t saved: this browser didn’t let Faden save it. It
+            counts until Faden closes.
+          </p>
+        )}
       </SettingsSection>
       {on && <AiSetup />}
       <Dialog open={asking} onOpenChange={setAsking}>

@@ -41,8 +41,11 @@ export function aiOn(): boolean {
   return stored === "on" ? true : stored === "off" ? false : setUpBefore();
 }
 
+/** Whether storage refused to keep the last choice: the screen says so. */
+export const aiOnUnsaved = () => refused !== null;
+
 /** Turns AI proofreading on or off. A save storage refuses still counts
- *  here until the page closes. */
+ *  here until the page closes, and aiOnUnsaved says so. */
 export function setAiOn(on: boolean) {
   try {
     localStorage.setItem(AI_ON_KEY, on ? "on" : "off");
