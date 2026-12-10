@@ -111,9 +111,11 @@ export function FormatBar({
         >
           <SelectTrigger
             aria-label={`Text style: ${styleName(textLevel)}`}
-            className="h-8 w-[50px] gap-1 border-0 bg-transparent px-2 text-xs shadow-none"
+            className="h-8 w-auto gap-1 border-0 bg-transparent px-2 text-xs shadow-none"
           >
-            <SelectValue>{styleShort(textLevel)}</SelectValue>
+            <SelectValue>
+              <span className="style-label">{styleShort(textLevel)}</span>
+            </SelectValue>
           </SelectTrigger>
           <SelectContent
             side="top"

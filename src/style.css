@@ -379,6 +379,20 @@
   .formatbar > * {
     flex-shrink: 0;
   }
+  /* The text style label is as wide as its widest label, H4 (Aa is
+     narrower), in whatever font is in use, so the arrow beside it stays
+     put: an invisible H4 under it, with no height. It is drawn by CSS, so
+     it isn't read out. */
+  .style-label {
+    display: flex;
+    flex-direction: column;
+    font-variant-numeric: tabular-nums;
+  }
+  .style-label::after {
+    content: "H4";
+    height: 0;
+    visibility: hidden;
+  }
 
   .formatbar select {
     border: 0;

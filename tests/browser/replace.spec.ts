@@ -862,7 +862,8 @@ test("find is a panel in the right column: close at the top right, arrows by the
   const middle = (sidebar.x + sidebar.width + panel.x) / 2;
   const centre = async (selector: string) => {
     const at = (await page.locator(selector).first().boundingBox())!;
-    return Math.round(at.x + at.width / 2 - middle);
+    // + 0 turns -0 (a fraction of a pixel to the left) into 0.
+    return Math.round(at.x + at.width / 2 - middle) + 0;
   };
   await expect.poll(() => centre(".tiptap p")).toBe(0);
   await expect.poll(() => centre(".formatbar")).toBe(0);

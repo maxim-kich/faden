@@ -67,6 +67,29 @@ test("the shadcn style dropdown closes outside and applies a heading without los
   // Closed, it shows a short label and says the full name.
   await expect(style).toHaveText("Aa");
   await expect(style).toHaveAccessibleName("Text style: Normal text");
+  // The label fits inside the picker, and the arrow doesn't move with it.
+  // The drawn text fits the label's box, which clips what doesn't (half a
+  // pixel allowed for rounding), and the arrow stays where it is.
+  const layout = () =>
+    style.evaluate((trigger) => {
+      const value = trigger.querySelector("[data-slot=select-value]")!;
+      const range = document.createRange();
+      range.selectNodeContents(value);
+      const text = range.getBoundingClientRect();
+      const slot = value.getBoundingClientRect();
+      const arrow = trigger.querySelector("svg")!.getBoundingClientRect();
+      const box = trigger.getBoundingClientRect();
+      return {
+        fits:
+          text.left >= slot.left - 0.5 &&
+          text.right <= slot.right + 0.5 &&
+          slot.right <= arrow.left &&
+          arrow.right <= box.right,
+        arrow: Math.round(arrow.left - box.left),
+      };
+    });
+  const plain = await layout();
+  expect(plain.fits).toBe(true);
   await style.click();
   // Open, the list has the full names.
   await expect(page.getByRole("option")).toHaveText([
@@ -90,6 +113,7 @@ test("the shadcn style dropdown closes outside and applies a heading without los
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await expect(page.locator(".tiptap h2")).toHaveText("A selected passage.");
   await expect(style).toHaveText("H2");
+  expect(await layout()).toEqual(plain);
   await expect(style).toHaveAccessibleName("Text style: Heading 2");
   await page.keyboard.type(" Still mine.");
   await expect(page.locator(".tiptap h2")).toContainText("Still mine.");
