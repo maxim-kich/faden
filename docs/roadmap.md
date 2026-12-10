@@ -28,30 +28,34 @@ server that holds your text.
    text directly only when the writer chooses Auto in Settings → AI.
 2. **Versions in writers' words.** Named versions, compare, restore, and
    "try an alternative draft".
-3. **Waitlist** on the website.
+3. **Scrolls**, being built now and not yet switched on. A folder opens
+   as one page with every file below it, in the order of the file panel,
+   and the writer edits straight in it. Each file stays its own file, with its own
+   versions and comments. Settings chooses between Scrolls and folders.
+4. **Waitlist** on the website.
 
 ## Stage 2: accounts and private sync
 
-4. **Accounts by invitation** from the waitlist, with the privacy notice
+5. **Accounts by invitation** from the waitlist, with the privacy notice
    and legal pages updated first.
-5. **Encryption keys made on the device**, with a recovery key and a way to
+6. **Encryption keys made on the device**, with a recovery key and a way to
    approve a new device from an old one.
-6. **Sync between a person's own devices.**
+7. **Sync between a person's own devices.**
 
 ## Stage 3: working with others
 
-7. **Private share links** that the server cannot read.
-8. **Comments** from other people on shared documents.
-9. **Sharing with named people** who have accounts, with read, comment and
-   edit roles.
-10. **AI addressed in comments**, answering with suggestions.
+8. **Private share links** that the server cannot read.
+9. **Comments** from other people on shared documents.
+10. **Sharing with named people** who have accounts, with read, comment and
+    edit roles.
+11. **AI addressed in comments**, answering with suggestions.
 
 ## Stage 4: later
 
-11. **Live editing together.**
-12. **Team collaboration built on versions**: reviewing and merging a
+12. **Live editing together.**
+13. **Team collaboration built on versions**: reviewing and merging a
     collaborator's draft.
-13. **More ways to sign in**: passkeys, Apple, Facebook, X.
+14. **More ways to sign in**: passkeys, Apple, Facebook, X.
 
 ## Decisions
 
@@ -113,6 +117,9 @@ server that holds your text.
 
 - Each document has its own key. Text, title and comments are encrypted
   with it on the device.
+- Folder names and the order of files are part of the writing too, since a
+  Scroll is read in that order. They are encrypted on the device the same
+  way, and the server stores them as encrypted records, like documents.
 - Each person has a key pair, made silently on their first device. The
   private half never leaves their devices unencrypted.
 - The server stores only encrypted documents, and document keys locked for
@@ -136,6 +143,10 @@ server that holds your text.
   It needs no change to how documents are saved.
 - Never overwrite or merge silently. On a conflict both are kept, as
   versions. A version is saved before any incoming change is applied.
+- A Scroll is still separate files, so sync stays per file.
+- The order of a folder is its own record. If two devices change it at
+  once, the newer order wins and the other is kept as a version of the
+  order, so the writer can restore it. Nothing is lost silently.
 - Deletions travel as markers, so an old device cannot bring a deleted
   document back.
 - A device that meets a newer format than it knows stops syncing and says
@@ -155,6 +166,17 @@ server that holds your text.
   edit" can be enforced without the server reading anything.
 - Removing someone makes a new document key for what comes after. They
   keep what they already saw, and the app says so.
+- A shared Scroll has its own key. It unlocks the list of its files' keys,
+  their order and the folder names.
+- Dragging a file into a shared Scroll shares it, so the app asks first.
+  Dragging a file out stops sharing what comes after; the reader keeps
+  what they already saw. A new file made in a shared Scroll is shared
+  with it.
+- Removing someone from a shared Scroll makes new keys for every file in
+  it.
+- Changing the order of a shared Scroll counts as editing.
+- When a person has access to both a Scroll and a Scroll inside it, the
+  stronger role applies.
 - Link previews in chat apps show only a generic card. That is accepted.
 - A reported link can be switched off. Its content cannot be inspected.
 
@@ -166,7 +188,15 @@ server that holds your text.
 - Each change is encrypted on the device; the server orders and forwards
   the changes; devices merge them. Devices upload encrypted snapshots so
   the server can drop old changes.
+- A Scroll opens many documents at once. One connection carries all of
+  them.
 - Until then, Markdown stays the saved format.
+
+### Export
+
+- A Scroll exports as a folder does today: every file below it, in the
+  order of the file panel.
+- Folder names as part headings in exports come later.
 
 ### Cost
 
