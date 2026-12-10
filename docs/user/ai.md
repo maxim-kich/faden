@@ -149,10 +149,10 @@ OpenAI-compatible one), the buttons open Settings → AI instead and send
 nothing. While a proofread can't start, its button is dimmed, and a screen
 reader says why.
 
-While a proofread runs, a soft moving shade over its paragraphs shows what
-is being proofread, and a note beside it says that an AI proofread is in
-progress. You can go on writing: your edits are kept, and the proofread's
-edits follow your text. You can cancel it from the note. The file panel shows a moving icon beside every
+While a proofread runs, a note beside the text says that an AI proofread
+is in progress. While the whole page is being proofread, a soft moving shade
+over it shows that too. You can go on writing: your edits are kept, and the
+proofread's edits follow your text. You can cancel it from the note. The file panel shows a moving icon beside every
 file where a proofread runs, also when you have switched to another file.
 
 Several proofreads can run at once, but never two on the same text. While
