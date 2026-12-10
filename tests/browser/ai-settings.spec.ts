@@ -304,6 +304,61 @@ test("AI proofreading is off at first: no proofread button, and Settings → AI 
   await expect(proofread).toHaveCount(0);
 });
 
+test("turning AI proofreading off with a key saved asks first, then deletes every key from this device", async ({
+  page,
+}) => {
+  await start(page);
+  const dialog = await openAi(page);
+  const item = await openProvider(dialog, "OpenRouter");
+  await typeKey(item, KEY);
+  await expect(stateOf(item)).toHaveText("In use");
+  const keysStored = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage).filter(
+        (name) =>
+          name === "faden.ai.key" ||
+          name.startsWith("faden.ai.secret.") ||
+          name.startsWith("faden.ai.key."),
+      ),
+    );
+  await expect.poll(keysStored).toEqual(["faden.ai.secret.openrouter"]);
+  const on = aiSwitch(dialog);
+  const ask = page.getByRole("dialog", { name: "Turn off AI proofreading?" });
+  // Cancel: still on, the key kept.
+  await on.click();
+  await expect(ask).toContainText("This deletes your AI keys");
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(on).toBeChecked();
+  await expect(stateOf(item)).toHaveText("In use");
+  expect(await keysStored()).toEqual(["faden.ai.secret.openrouter"]);
+  // Escape closes only the question.
+  await on.click();
+  await expect(ask).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(ask).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(on).toBeChecked();
+  // Confirmed: off, and no key left.
+  await on.click();
+  await ask.getByRole("button", { name: "Turn off and delete keys" }).click();
+  await expect(ask).toHaveCount(0);
+  await expect(on).not.toBeChecked();
+  await expect(dialog.getByRole("heading", { name: "Providers" })).toHaveCount(
+    0,
+  );
+  expect(await keysStored()).toEqual([]);
+  // Off again with no key: no question.
+  await on.click();
+  await expect(on).toBeChecked();
+  await expect(stateOf(providerItem(dialog, "OpenRouter"))).toHaveText(
+    "Not set up",
+  );
+  await on.click();
+  await expect(on).not.toBeChecked();
+  await expect(ask).toHaveCount(0);
+});
+
 test("a device with AI set up before the switch came keeps it on", async ({
   page,
 }) => {

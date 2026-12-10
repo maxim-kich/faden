@@ -46,7 +46,9 @@ import {
   aiKey,
   aiModelName,
   aiDescribe,
+  aiHasKeys,
   aiInUse,
+  forgetAiKeys,
   aiModels,
   aiProvider,
   aiState,
@@ -67,6 +69,15 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { aiOn, setAiOn, subscribeAiOn } from "../platform/aiSwitch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
@@ -142,6 +153,25 @@ const saving = (save: () => void | Promise<void>): Promise<void> => {
  *  a provider either. */
 export function AiSettingsSection() {
   const on = useSyncExternalStore(subscribeAiOn, aiOn);
+  // Turning it off with keys saved asks first: the keys are deleted.
+  const [asking, setAsking] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const turn = (next: boolean) => {
+    if (next || !aiHasKeys()) return setAiOn(next);
+    setRefused(null);
+    setAsking(true);
+  };
+  const turnOff = () => {
+    try {
+      forgetAiKeys();
+    } catch (e) {
+      if (!(e instanceof AiSaveError)) throw e;
+      setRefused("This browser didn’t let Faden delete the keys.");
+      return;
+    }
+    setAiOn(false);
+    setAsking(false);
+  };
   return (
     <div className="grid grid-cols-1 gap-8">
       <SettingsSection
@@ -165,10 +195,36 @@ export function AiSettingsSection() {
           title="Use AI proofreading"
           htmlFor="ai-on"
           description="Shows the proofread buttons. A proofread sends the text to the AI provider you set up below."
-          control={<Switch id="ai-on" checked={on} onCheckedChange={setAiOn} />}
+          control={<Switch id="ai-on" checked={on} onCheckedChange={turn} />}
         />
       </SettingsSection>
       {on && <AiSetup />}
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent showCloseButton={false} className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Turn off AI proofreading?</DialogTitle>
+            <DialogDescription>
+              This deletes your AI keys from this device. To proofread again
+              later, turn it back on and enter the keys again.
+            </DialogDescription>
+          </DialogHeader>
+          {refused && (
+            <p role="alert" className="text-sm text-destructive">
+              {refused}
+            </p>
+          )}
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button type="button" variant="destructive" onClick={turnOff}>
+              Turn off and delete keys
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
