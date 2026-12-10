@@ -121,7 +121,6 @@ export function hostile(seed) {
     if (r.chance(0.4))
       d.content = { type: "doc", content: [{ type: "paragraph" }] };
     if (r.chance(0.4)) d.allowRemoteImages = r.chance(0.5);
-    if (r.chance(0.3)) d.sourceView = r.chance(0.5);
     if (r.chance(0.5))
       d.comments = [
         {

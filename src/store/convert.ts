@@ -80,13 +80,7 @@ const BODY_FIELDS = [
   "updated",
   "comments",
 ] as const;
-const MINE_FIELDS = [
-  "allowRemoteImages",
-  "sourceView",
-  "chat",
-  "proposals",
-  "translations",
-];
+const MINE_FIELDS = ["allowRemoteImages", "chat", "proposals", "translations"];
 const DOC_FIELDS = new Set([
   "id",
   // Versions stored elsewhere: those inline win, as when the app reads it.

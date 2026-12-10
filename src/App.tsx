@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
+import { setShowsSource, showsSource } from "./platform/sourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
@@ -336,6 +337,8 @@ export default function App() {
   editorRef.current = editor;
 
   const [source, setSource] = useState<SourceHandle | null>(null);
+  /** Counts changes to which files show their source (sourceViews.ts). */
+  const [, setSourceViews] = useState(0);
   const [editorEpoch, setEditorEpoch] = useState(0);
   /** The blocks of the file switched to its Markdown source. */
   const switched = useRef<{ id: string; anchors: Block[] } | null>(null);
@@ -688,8 +691,8 @@ export default function App() {
       current = false;
     };
   }, [doc?.id, doc?.markdown, doc?.fileHandle, doc?.fileHash]);
-  // Each file keeps its own choice of view.
-  const usingSource = !!doc?.sourceView || !!doc?.sourceOnlyReason;
+  // Each file keeps its own choice of view, on this device.
+  const usingSource = (!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason;
   const ready = usingSource ? !!source : !!editor;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
@@ -1253,7 +1256,7 @@ export default function App() {
             anchors: anchorsForSource(editor, doc.markdown),
           }
         : null;
-    patch(doc.id, (d) => ({ ...d, sourceView: !d.sourceView || undefined }));
+    setShowsSource(doc.id, !showsSource(doc.id));
     setEditor(null);
     setSource(null);
     setBlocks([]);
@@ -2290,8 +2293,10 @@ export default function App() {
                     setSource(handle);
                     // A file that opened in the source for its syntax
                     // stays there once the syntax is gone.
-                    if (!doc.sourceView)
-                      patch(doc.id, (d) => ({ ...d, sourceView: true }));
+                    if (!showsSource(doc.id)) {
+                      setShowsSource(doc.id, true);
+                      setSourceViews((n) => n + 1);
+                    }
                     editorReady(handle);
                   }}
                   onChange={(markdown, next, byWriter) =>

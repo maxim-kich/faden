@@ -60,6 +60,14 @@ test("kept proofreads keep their names on this device", async () => {
   assert.match(text, /PROOFREADS_STORE = "proofreads";/);
 });
 
+test("each file's view keeps its key on this device", () => {
+  const text = readFileSync(
+    new URL("../src/platform/sourceViews.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /SOURCE_VIEWS_KEY = "faden.sourceViews";/);
+});
+
 test("records keep their keys, made and read back by the code's own builders", () => {
   const s = { workspace: "w1", person: "p1", device: "d1" };
   const expected = {

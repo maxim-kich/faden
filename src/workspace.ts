@@ -360,7 +360,6 @@ export function validateWorkspace(value: unknown): Workspace {
       ) ||
       (d.allowRemoteImages !== undefined &&
         typeof d.allowRemoteImages !== "boolean") ||
-      (d.sourceView !== undefined && typeof d.sourceView !== "boolean") ||
       (d.revisions !== undefined && !validRevisions(d.revisions)) ||
       (d.sourceAnchors !== undefined &&
         (!Array.isArray(d.sourceAnchors) ||

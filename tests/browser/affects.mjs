@@ -249,6 +249,8 @@ export default [
   ],
   // Where proofreads are kept across a reload, loaded with proofreading.
   [/^src\/platform\/proofreadStore\.ts$/, ["proofread"]],
+  // Which files open in their Markdown source: every spec that switches.
+  [/^src\/platform\/sourceViews\.ts$/, ALL],
   // The review of a proofread's suggestions: its card at the text's edge
   // is placed with the phone's formatting bar and beside comment cards.
   [
