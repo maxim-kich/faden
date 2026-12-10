@@ -16,7 +16,7 @@ async function openAi(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await dialog.getByRole("tab", { name: "AI", exact: true }).click();
   await expect(
-    dialog.getByRole("heading", { name: "AI proofreading" }),
+    dialog.getByRole("heading", { name: "AI functionality" }),
   ).toBeVisible();
   // Off until the writer turns it on; then the providers show.
   const on = aiSwitch(dialog);

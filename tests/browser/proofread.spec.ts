@@ -773,7 +773,7 @@ test("with no key the button opens Settings → AI and sends nothing; offline it
   await pageButton(page).click();
   const dialog = page.getByRole("dialog", { name: "Settings" });
   await expect(
-    dialog.getByRole("heading", { name: "AI proofreading" }),
+    dialog.getByRole("heading", { name: "AI functionality" }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
@@ -3499,6 +3499,6 @@ for (const [what, content, finish, said] of [
     await expect(
       page
         .getByRole("dialog", { name: "Settings" })
-        .getByRole("heading", { name: "AI proofreading" }),
+        .getByRole("heading", { name: "AI functionality" }),
     ).toBeVisible();
   });

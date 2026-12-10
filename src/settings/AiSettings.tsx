@@ -180,27 +180,25 @@ export function AiSettingsSection() {
   };
   return (
     <div className="grid grid-cols-1 gap-8">
-      <SettingsSection
-        title="AI proofreading"
-        description={
-          <>
-            Finds typos, spelling, grammar and punctuation slips. It doesn’t
-            rewrite your text.{" "}
-            <a
-              href={AI_GUIDE}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2"
-            >
-              Learn more
-            </a>
-          </>
-        }
-      >
+      <SettingsSection title="AI functionality">
         <SettingsRow
           title="Use AI proofreading"
           htmlFor="ai-on"
-          description="Shows the proofread buttons. A proofread sends the text to the AI provider you set up below."
+          description={
+            <>
+              Finds typos, spelling, grammar and punctuation slips. It doesn’t
+              rewrite your text. A proofread sends the text to the AI provider
+              you set up below.{" "}
+              <a
+                href={AI_GUIDE}
+                target="_blank"
+                rel="noreferrer"
+                className="underline underline-offset-2"
+              >
+                Learn more
+              </a>
+            </>
+          }
           control={<Switch id="ai-on" checked={on} onCheckedChange={turn} />}
         />
         {unsavedChoice && (
