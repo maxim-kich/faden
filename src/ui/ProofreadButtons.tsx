@@ -10,6 +10,7 @@ import {
   loadFailed,
   prefetchProofreading as prefetch,
   startProofreading as start,
+  useAiOn,
   useOnline,
   useProofreading,
 } from "./proofreadHub";
@@ -29,9 +30,9 @@ export const ProofreadIcon = createLucideIcon("proofread", [
 ]);
 
 /**
- * The formatting bar's button: proofreads the whole page. Always shown;
- * with no key it opens Settings → AI. Disabled while it can't start, with
- * the reason on hover.
+ * The formatting bar's button: proofreads the whole page. Shown while AI
+ * proofreading is on in Settings → AI; with no key it opens Settings → AI.
+ * Disabled while it can't start, with the reason on hover.
  */
 export function ProofreadTool({
   docId,
@@ -42,6 +43,7 @@ export function ProofreadTool({
 }) {
   const screen = useProofreading();
   const online = useOnline();
+  const on = useAiOn();
   // Once loaded, the screen knows when no connection is needed: for a
   // model on this computer.
   const reason = screen
@@ -51,6 +53,7 @@ export function ProofreadTool({
       : OFFLINE;
   // A failed load leaves the button working: a click tries again.
   const failed = !screen && loadFailed();
+  if (!on) return null;
   return (
     <Tool
       title={buttonTitle(reason, failed)}
@@ -80,13 +83,15 @@ type Selection = typeof import("./ProofreadSelection").default;
 let loadedSelection: Selection | null = null;
 
 /**
- * The button beside a selection, loaded with the first selection. A failed
+ * The button beside a selection, loaded with the first selection while AI
+ * proofreading is on. A failed
  * load (offline before it was kept for offline use, say) shows no button
  * and never takes the page down; the next selection tries again.
  */
 export function ProofreadSelectionButton(props: ComponentProps<Selection>) {
   const [Part, setPart] = useState(() => loadedSelection);
-  const wanted = !Part && !!props.selection;
+  const on = useAiOn();
+  const wanted = on && !Part && !!props.selection;
   useEffect(() => {
     if (!wanted) return;
     let live = true;
@@ -101,5 +106,5 @@ export function ProofreadSelectionButton(props: ComponentProps<Selection>) {
       live = false;
     };
   }, [wanted, props.selection]);
-  return Part ? <Part {...props} /> : null;
+  return Part && on ? <Part {...props} /> : null;
 }

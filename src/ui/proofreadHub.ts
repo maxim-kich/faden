@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { Editor } from "@tiptap/react";
 import type { SourceHandle } from "../SourceEditor";
 import type { WritingDoc } from "../types";
+import { aiOn, subscribeAiOn } from "../platform/aiSwitch";
 
 type Screen = typeof import("./proofreadScreen");
 
@@ -150,3 +151,7 @@ function subscribeOnline(notify: () => void) {
 }
 /** Whether the browser says it is online. */
 export const useOnline = () => useSyncExternalStore(subscribeOnline, online);
+
+/** Whether AI proofreading is on (Settings → AI's switch); off, no
+ *  proofread button shows. Suggestions already waiting still show. */
+export const useAiOn = () => useSyncExternalStore(subscribeAiOn, aiOn);

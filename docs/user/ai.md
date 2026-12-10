@@ -4,7 +4,7 @@ AI proofreading finds typos, spelling mistakes, small grammar slips (a
 missing article, say), and slips in punctuation. It doesn't rewrite your
 text, and it never changes formatting: Markdown such as `*`, `#`, a list's
 marker or a link stays as you wrote it, even where it looks wrong.
-Settings → AI is where you set it up.
+It is off until you turn it on in Settings → AI.
 
 You bring your own AI provider: [OpenRouter](https://openrouter.ai), which
 passes requests on to many AI models with one key, or a service that speaks
@@ -14,7 +14,14 @@ sees your text.
 
 ## Setting it up
 
-Open Settings → AI. **Providers** comes first: each provider has a row that
+Open Settings → AI and turn on **Use AI proofreading**. Until then Faden
+shows no proofread button, and Settings → AI shows only this switch; it
+asks no provider anything. Turned on, it stays on, on this device. Turn
+it off to hide the buttons again: your providers and keys stay on this
+device, and suggestions already waiting still show. On a device where AI
+was set up before the switch came, it is on.
+
+**Providers** comes next: each provider has a row that
 opens and closes. Closed, a row shows its place in the order, the
 provider's name, its model, and its state at the right: "In use" on the
 first one in the order that is set up and didn't fail the last time it was

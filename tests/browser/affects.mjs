@@ -267,6 +267,8 @@ export default [
   // The formatting bar's proofread button, the file panel's mark and what
   // loads the rest: in the formatting bar and in every file row.
   [/^src\/ui\/(ProofreadButtons\.tsx|proofreadHub\.ts)$/, ALL],
+  // Settings → AI's switch, which shows or hides those buttons.
+  [/^src\/platform\/aiSwitch\.ts$/, ALL],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.

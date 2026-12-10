@@ -1,7 +1,8 @@
-// Settings → AI: the writer's AI providers, one accordion each, in the order
-// they chose (drag one, open or closed, by its handle, or use its arrow
-// keys); the first one set up proofreads. OpenRouter needs a
-// key and a model; an OpenAI-compatible provider (another service, or a
+// Settings → AI: a switch for AI proofreading, off until the writer turns
+// it on (src/platform/aiSwitch.ts). Then the writer's AI providers, one
+// accordion each, in the order they chose (drag one, open or closed, by its
+// handle, or use its arrow keys); the first one set up proofreads.
+// OpenRouter needs a key and a model; an OpenAI-compatible provider (another service, or a
 // model on this computer) an address, a model and maybe a key. And Approve
 // or Auto, for every provider. All of it is kept on this device only
 // (src/platform/ai.ts), never in the writing's settings, so it is saved here
@@ -65,7 +66,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { aiOn, setAiOn, subscribeAiOn } from "../platform/aiSwitch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // With its list, on demand: see ModelPicker.tsx.
@@ -134,7 +137,44 @@ const saving = (save: () => void | Promise<void>): Promise<void> => {
   }
 };
 
+/** Settings → AI: the switch first; the providers and the choice of edits
+ *  only while it is on. Off, nothing below it runs, so nothing is asked of
+ *  a provider either. */
 export function AiSettingsSection() {
+  const on = useSyncExternalStore(subscribeAiOn, aiOn);
+  return (
+    <div className="grid grid-cols-1 gap-8">
+      <SettingsSection
+        title="AI proofreading"
+        description={
+          <>
+            Finds typos, spelling, grammar and punctuation slips. It doesn’t
+            rewrite your text.{" "}
+            <a
+              href={AI_GUIDE}
+              target="_blank"
+              rel="noreferrer"
+              className="underline underline-offset-2"
+            >
+              Learn more
+            </a>
+          </>
+        }
+      >
+        <SettingsRow
+          title="Use AI proofreading"
+          htmlFor="ai-on"
+          description="Shows the proofread buttons. A proofread sends the text to the AI provider you set up below."
+          control={<Switch id="ai-on" checked={on} onCheckedChange={setAiOn} />}
+        />
+      </SettingsSection>
+      {on && <AiSetup />}
+    </div>
+  );
+}
+
+/** The providers and the choice of edits, while AI proofreading is on. */
+function AiSetup() {
   const state = useSyncExternalStore(subscribeAi, aiState);
   const { providers, settings, unsaved } = state;
   const id = useId();
@@ -305,27 +345,9 @@ export function AiSettingsSection() {
         </div>
       </SettingsSection>
 
-      <SettingsSection
-        title="AI proofreading"
-        description={
-          <>
-            Finds typos, spelling, grammar and punctuation slips. It doesn’t
-            rewrite your text.{" "}
-            <a
-              href={AI_GUIDE}
-              target="_blank"
-              rel="noreferrer"
-              className="underline underline-offset-2"
-            >
-              Learn more
-            </a>
-          </>
-        }
-      >
+      <SettingsSection title="Edits">
         <fieldset className="grid gap-2 px-4 py-3.5">
-          <legend className="float-left mb-1 text-sm font-medium text-foreground">
-            Edits
-          </legend>
+          <legend className="sr-only">Edits</legend>
           {EDITS.map((choice) => (
             <label
               key={choice.value}
