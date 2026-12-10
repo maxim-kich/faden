@@ -2,7 +2,7 @@
 // cleanup, and backups. The browser's storage answers are stubbed, so each
 // case runs the same in every browser.
 import { test, expect, type Page } from "./test";
-import { savedWorkspace, storedEntries } from "./helpers";
+import { savedWorkspace, storedEntries, switchSource } from "./helpers";
 
 type Stub = {
   persisted?: boolean;
@@ -479,7 +479,7 @@ test("with no room for the move to records, the writing opens and saves as befor
   );
 });
 
-test("opening writes nothing; switching files and views writes only which file is open", async ({
+test("opening writes nothing; switching files writes only which file is open, and views only the file's own record", async ({
   page,
 }) => {
   await start(page);
@@ -544,23 +544,31 @@ test("opening writes nothing; switching files and views writes only which file i
   expect(await page.evaluate(() => (window as any).puts)).toEqual([]);
   await page.getByRole("button", { name: "Beta", exact: true }).click();
   await expect(writing).toContainText("Beta text.");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await expect(source).toContainText("Beta **text**.");
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(writing).toContainText("Beta text.");
   await page.getByRole("button", { name: "Alpha", exact: true }).click();
   await expect(writing).toContainText("A line here.");
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await page.waitForTimeout(1000); // On purpose: a save would have started.
-  // Switching to Beta and back writes which file is open, twice, and
-  // nothing else: not the views, not what the editors work out, and not
-  // the id that guards the workspace, which hasn't changed.
-  expect(
-    (await page.evaluate(() => (window as any).puts as string[])).map((k) =>
-      k.replace(/^faden\.w\.[^.]+\.d\.[^.]+\./, ""),
-    ),
-  ).toEqual(["open", "open"]);
+  // Switching to Beta and back writes which file is open, twice. The
+  // views are Beta's own choice, written into Beta's own record, with the
+  // id every save of a record writes. Nothing else: not what the editors
+  // work out.
+  const written = (
+    await page.evaluate(() => (window as any).puts as string[])
+  ).map((k) =>
+    k
+      .replace(/^faden\.w\.[^.]+\.d\.[^.]+\./, "")
+      .replace(/^faden\.w\.[^.]+\.u\.[^.]+\./, ""),
+  );
+  expect(written.filter((k) => k === "open")).toEqual(["open", "open"]);
+  expect(written.filter((k) => k !== "open").length).toBeGreaterThan(0);
+  expect(new Set(written.filter((k) => k !== "open"))).toEqual(
+    new Set(["doc.beta", "margin.saveId.v1"]),
+  );
 });
 
 test("blank paragraphs typed in the visual editor are saved", async ({

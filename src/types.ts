@@ -151,6 +151,8 @@ export type WritingDoc = {
   sourceOnlyReason?: string;
   sourceAnchors?: Block[];
   allowRemoteImages?: boolean;
+  /** Opens in the Markdown source rather than the visual editor. */
+  sourceView?: boolean;
   updated: string;
   fileHandle?: string;
   fileHash?: string;

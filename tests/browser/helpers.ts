@@ -344,3 +344,14 @@ export async function holdSaveEnds(page: Page) {
     },
   };
 }
+
+/** Switches the open file between the visual editor and its Markdown
+ *  source, by the switch in the File menu. */
+export async function switchSource(page: Page) {
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Markdown source", exact: true })
+    .click();
+  // A click on the File menu while this one still closes would be lost.
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}

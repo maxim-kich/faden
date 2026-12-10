@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { writeServiceWorker } from "../../pwa/vite-plugin";
 import { built, ensureBuilt, root } from "./built";
+import { switchSource } from "./helpers";
 import { prepareStaging } from "../../scripts/staging.mjs";
 import { verify } from "../../scripts/verify-deploy.mjs";
 
@@ -250,11 +251,11 @@ test("Cloudflare serves the app with its headers, keeps /api/* free, and works o
 
   // The editors, Settings and a PDF's print page work under the policy.
   await page.goto(origin + "/");
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect(page.locator(".cm-content")).toContainText(
     "Written on Cloudflare.",
   );
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await page.keyboard.press("ControlOrMeta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings).toBeVisible();

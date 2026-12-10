@@ -18,7 +18,7 @@ import type { Server } from "node:http";
 import { startServer } from "../../server/index.js";
 import { writeServiceWorker } from "../../pwa/vite-plugin";
 import { built, ensureBuilt, root } from "./built";
-import { keys } from "./helpers";
+import { keys, switchSource } from "./helpers";
 import { NEWEST_WAIT, TAKE_OVER_WAIT } from "../../src/platform/newestUpdate";
 
 let dist = "";
@@ -137,9 +137,9 @@ test("after one visit the app opens and edits with no network", async ({
   ).toEqual([]);
 
   // Parts loaded on demand open and work.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   await expect(page.locator(".cm-content")).toContainText("Written offline.");
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await page.keyboard.press("ControlOrMeta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await expect(settings).toBeVisible();

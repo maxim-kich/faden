@@ -287,9 +287,11 @@ export type StoredTarget = {
 };
 export type TargetsRecord = { targets: StoredTarget[] };
 /** A person's own state for one document: the assistant's chat, its
- *  suggestions and translations, and whether remote images may load. */
+ *  suggestions and translations, whether remote images may load, and
+ *  whether it opens in the Markdown source. */
 export type MineRecord = {
   allowRemoteImages?: boolean;
+  sourceView?: boolean;
   chat: Message[];
   proposals: Proposal[];
   translations: Record<string, Record<string, Segment>>;

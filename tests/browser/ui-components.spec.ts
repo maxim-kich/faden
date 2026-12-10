@@ -9,6 +9,7 @@ import {
   openImportMenu,
   pressTab,
   settle,
+  switchSource,
   tabReachesButtons,
 } from "./helpers";
 async function openWriter(page: any) {
@@ -283,9 +284,7 @@ test("source formatting returns typing focus to the editor after choosing a styl
 }) => {
   await openWriter(page);
   await page.locator(".tiptap").fill("My source paragraph.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", {
     name: "Markdown source editor",
     exact: true,
@@ -388,9 +387,7 @@ test("source link insertion returns to the source caret after the dialog closes"
 }) => {
   await openWriter(page);
   await page.locator(".tiptap").fill("My paragraph.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", {
     name: "Markdown source editor",
     exact: true,
@@ -574,6 +571,7 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     "Move file",
     "Find",
     "Show formatting",
+    "Markdown source",
     "Version history",
     "Save version…",
     "Delete file…",

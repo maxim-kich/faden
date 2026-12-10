@@ -1,5 +1,12 @@
 import { test, expect, type Page } from "./test";
-import { backUp, holdSaveEnds, keys, savedWorkspace, settle } from "./helpers";
+import {
+  backUp,
+  holdSaveEnds,
+  keys,
+  savedWorkspace,
+  settle,
+  switchSource,
+} from "./helpers";
 
 const writing = (page: Page) =>
   page.getByRole("textbox", { name: "Document text" });
@@ -874,10 +881,7 @@ async function openLongFile(
 ) {
   await page.goto("/");
   await expect(status(page)).toHaveText("Saved");
-  if (source)
-    await page
-      .getByRole("button", { name: "Edit Markdown source", exact: true })
-      .click();
+  if (source) await switchSource(page);
   const text = source
     ? page.getByRole("textbox", { name: "Markdown source editor" })
     : writing(page);

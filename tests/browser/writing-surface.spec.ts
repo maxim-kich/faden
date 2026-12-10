@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "./test";
-import { appOnMac, holdFrames, keys } from "./helpers";
+import {
+  appOnMac,
+  holdFrames,
+  keys,
+  switchSource,
+  waitForSave,
+} from "./helpers";
 
 async function openWriter(page: Page) {
   await page.goto("/");
@@ -211,26 +217,66 @@ test("links open from the keyboard and from a touch-friendly action, and typing 
   await expect(page.locator(".tiptap a")).toHaveText("the notes");
 });
 
+test("each file keeps its own view, switched in the File menu", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Draft.md": "Draft text.", "Notes.md": "Notes." });
+  const title = page.getByRole("textbox", { name: "Document title" });
+  const files = page.getByRole("navigation", { name: "Documents" });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  const openFile = async (name: string) => {
+    await files.getByRole("button", { name, exact: true }).click();
+    await expect(title).toHaveValue(name);
+  };
+  // The Md button is gone from the formatting bar.
+  await expect(page.locator(".formatbar")).not.toContainText("Md");
+  await switchSource(page);
+  await expect(source).toContainText("Draft text.");
+  await openFile("Notes");
+  await expect(page.locator(".tiptap")).toHaveText("Notes.");
+  await openFile("Draft");
+  await expect(source).toContainText("Draft text.");
+  await waitForSave(page);
+  await page.reload();
+  await expect(title).toHaveValue("Draft");
+  await expect(source).toContainText("Draft text.");
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await expect(
+    page.getByRole("menuitemcheckbox", { name: "Markdown source" }),
+  ).toBeChecked();
+  await page.keyboard.press("Escape");
+  await switchSource(page);
+  await expect(page.locator(".tiptap")).toHaveText("Draft text.");
+});
+
 test("prices stay in the visual editor and Source-only files say why", async ({
   page,
 }) => {
   await openWriter(page);
   await importFiles(page, { "Budget.md": "It cost $20, or $5-$10." });
   await expect(page.locator(".tiptap")).toHaveText("It cost $20, or $5-$10.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await source.click();
   await page.keyboard.press(keys.documentEnd);
   await page.keyboard.type(" Still $3.");
-  await expect(
-    page.getByRole("button", { name: "Visual editor", exact: true }),
-  ).toBeEnabled();
+  const fileMenu = page.getByRole("button", { name: "File menu", exact: true });
+  const toggle = page.getByRole("menuitemcheckbox", {
+    name: "Markdown source",
+    exact: true,
+  });
+  await fileMenu.click();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await source.click();
+  await page.keyboard.press(keys.documentEnd);
   await page.keyboard.type(" Then $x$ math.");
-  await expect(
-    page.getByRole("button", { name: "Visual editor", exact: true }),
-  ).toBeDisabled();
+  await fileMenu.click();
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("note")).toContainText("Math needs");
 });
 
@@ -489,9 +535,7 @@ test("numbered list and quote also format Markdown source", async ({
 }) => {
   await openWriter(page);
   await page.locator(".tiptap").fill("One line.");
-  await page
-    .getByRole("button", { name: "Edit Markdown source", exact: true })
-    .click();
+  await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await source.click();
   await page.getByRole("button", { name: "List kinds" }).click();

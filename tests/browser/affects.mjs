@@ -330,8 +330,8 @@ export default [
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
   // Spec files that mention the formatting bar's class name or label, its
-  // buttons ("Edit Markdown source", "Visual editor", "Bold", "Numbered
-  // list", "Quote", "Undo", the link button), the text style picker
+  // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
+  // the text style picker
   // ("Text style", "Normal text", "Heading"), or that rebind its keys. The
   // list button with its menu of list kinds is part of the bar.
   [

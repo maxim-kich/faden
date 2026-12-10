@@ -7,6 +7,7 @@ import {
   openImportMenu,
   replaceKeys,
   settle,
+  switchSource,
   waitForSave,
 } from "./helpers";
 
@@ -356,13 +357,13 @@ test("comments follow a file through rename and the source view, and go with bac
   await expect(highlight(page)).toHaveText("discuss");
 
   // Edited in the Markdown source: text added before the passage.
-  await page.getByRole("button", { name: "Edit Markdown source" }).click();
+  await switchSource(page);
   const source = page.locator(".cm-content");
   await expect(source).toBeVisible();
   await source.click();
   await page.keyboard.press(keys.documentStart);
   await page.keyboard.type("# Heading\n\n");
-  await page.getByRole("button", { name: "Visual editor" }).click();
+  await switchSource(page);
   await expect(highlight(page)).toHaveText("discuss");
 
   const backup = JSON.parse(await backUp(page));
@@ -1743,13 +1744,13 @@ test.describe("with comments turned off", () => {
     ]);
     // The source view drops the editor's own marks, so now only the
     // anchors, kept up to date, can find the passages.
-    await page.getByRole("button", { name: "Edit Markdown source" }).click();
+    await switchSource(page);
     const source = page.locator(".cm-content");
     await source.click();
     await page.keyboard.press(keys.documentStart);
     await page.keyboard.type("# Heading\n\n");
     await nothingShows(page);
-    await page.getByRole("button", { name: "Visual editor" }).click();
+    await switchSource(page);
     await expect(passage(page)).toHaveText([
       "sideways",
       "counted all of the boats",
