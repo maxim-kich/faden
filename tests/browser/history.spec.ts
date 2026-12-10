@@ -60,10 +60,10 @@ test("save a named version, preview it with changes, restore it and undo the res
   test.slow();
   await start(page);
   await writing(page).fill("The first draft of my opening.");
-  // "Save version…" in the File menu opens the panel with the form ready.
-  await openFromFileMenu(page, "Save version…");
+  await openFromFileMenu(page, "Version history");
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).getByText("Current version")).toBeVisible();
+  await panel(page).getByRole("button", { name: "Save version…" }).click();
   await expect(
     page.getByRole("textbox", { name: "Version title" }),
   ).toBeFocused();
@@ -1259,7 +1259,8 @@ test("Export closed over a version preview focuses the preview", async ({
 }) => {
   await start(page);
   await writing(page).fill("First words.");
-  await openFromFileMenu(page, "Save version…");
+  await openFromFileMenu(page, "Version history");
+  await panel(page).getByRole("button", { name: "Save version…" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("First");
   await page.getByRole("button", { name: "Save version", exact: true }).click();
   await panel(page).getByRole("button", { name: /First/ }).first().click();

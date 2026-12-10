@@ -7,7 +7,6 @@ const {
   placeInOrder,
   placeBeside,
   stepInOrder,
-  sortAlphabetically,
   moveFolderOrder,
   sanitizeOrder,
   hasManualOrder,
@@ -112,14 +111,6 @@ test("renaming a file keeps its place; Move up and down stop at the ends", () =>
   w.order = stepInOrder(w, "Part One", "/Notes", 1);
   assert.deepEqual(titles(w, "Part One").at(-1), "Notes/");
   assert.deepEqual(stepInOrder(w, "Part One", "/Notes", 1), w.order);
-});
-
-test("Sort A–Z returns only that folder to alphabetical order", () => {
-  const w = book();
-  w.order = { "": ["pre"], "Part One": ["c", "b", "a"] };
-  w.order = sortAlphabetically(w, "Part One");
-  assert.deepEqual(w.order, { "": ["pre"] });
-  assert.deepEqual(titles(w, "Part One")[1], "Chapter A");
 });
 
 test("a renamed or moved folder keeps the order of its contents", () => {

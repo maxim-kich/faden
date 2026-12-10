@@ -6,7 +6,8 @@ import {
   followDialogs,
   holdTimers,
   keys,
-  openImportMenu,
+  openImport,
+  savedWorkspace,
   pressTab,
   settle,
   switchSource,
@@ -144,7 +145,7 @@ test("folder menus also close outside and dialog keyboard focus stays within the
   ).toBeFocused();
   // Tab stays in the dialog. (WebKit on macOS reaches only the text field,
   // as Safari does by default, and the dialog ignores ⌥Tab.)
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
     expect(
       await dialog.evaluate((node: Element) =>
@@ -573,7 +574,7 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
   await expect(tooltip).toHaveCount(0);
 });
 
-test("the File menu holds formatting and import, without shortcuts", async ({
+test("the File menu holds formatting, without shortcuts, and New file imports", async ({
   page,
 }) => {
   await openWriter(page);
@@ -590,14 +591,12 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     menu.locator('[role="menuitem"], [role="menuitemcheckbox"]'),
   ).toHaveText([
     "Export…",
-    "Import",
     "Rename file",
     "Move file",
     "Find",
     "Formatting",
     "Markdown",
     "Version history",
-    "Save version…",
     "Delete file…",
   ]);
   // Its switch, on the right, shows whether formatting is on, and it turns
@@ -637,23 +636,23 @@ test("the File menu holds formatting and import, without shortcuts", async ({
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 
-  // Importing works from its submenu, which fits on a small phone.
+  // The New file dialog imports files, also on a small phone.
   const nextChooser = catchFileChoosers(page);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 640 });
-    await openImportMenu(page);
-    const files = page.getByRole("menuitem", { name: "Import files" });
-    const folder = page.getByRole("menuitem", { name: "Import folder" });
+    // A phone's width hides the files: wait for that before looking.
+    if (width < 760)
+      await expect(
+        page.getByRole("button", { name: "Show files", exact: true }),
+      ).toBeVisible();
+    const files = await openImport(page);
     await expect(files).toBeVisible();
-    await expect(folder).toBeVisible();
     await animationsDone(page);
-    const box = (await page
-      .locator('[data-slot="dropdown-menu-sub-content"]')
-      .boundingBox())!;
+    const box = (await files.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const chooser = nextChooser();
-    await files.press("Enter");
+    await files.click();
     await (
       await chooser
     ).setFiles({
@@ -664,8 +663,39 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     await expect(
       page.getByRole("textbox", { name: "Document title" }),
     ).toHaveValue(`Imported ${width}`);
-    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
+
+  // New file in a folder imports into that folder; New folder imports a
+  // folder.
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await expect(await openImport(page, true)).toBeVisible();
+  await page.getByRole("textbox", { name: "Folder name" }).fill("Drafts");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "Folder actions: Drafts", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "New file", exact: true }).click();
+  const chooser = nextChooser();
+  await page.getByRole("button", { name: "Import files…" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "Inside.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("Inside text."),
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Inside");
+  await expect
+    .poll(
+      async () =>
+        (await savedWorkspace(page))?.docs.find(
+          (d: { title: string }) => d.title === "Inside",
+        )?.folder,
+    )
+    .toBe("Drafts");
 });
 
 /** Shows (or with the window's height, hides) an on-screen keyboard: the

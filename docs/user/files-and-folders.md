@@ -19,7 +19,8 @@ folders. Everything lives in one workspace.
 
 Drag a file or folder in the file panel. Drop it on a folder to move it
 inside, or on the edge between two rows to place it there. The order you
-choose is the order a folder is exported in.
+choose is the order a folder is exported in. Files and folders you haven't
+placed yourself come after the ones you have, in alphabetical order.
 
 Without a mouse: focus a row and press Alt+↑ or Alt+↓, or use **Move up**
 and **Move down** in its **…** menu. **Move…** picks a folder from a list.

@@ -123,11 +123,7 @@ import { Label } from "@/components/ui/label";
 import {
   DropdownMenuSwitchItem,
   DropdownMenuItem,
-  DropdownMenuPortal,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog as UiDialog } from "@/components/ui/dialog";
 import { SearchList, HistoryPanel, VersionPreview } from "./onDemand";
@@ -361,11 +357,12 @@ export default function App() {
   // Version history: the floating panel and the read-only preview it opens.
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRound, setHistoryRound] = useState(0);
-  const [saveVersionRequest, setSaveVersionRequest] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
   const importInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null),
+    // The folder the New file or New folder dialog imports into.
+    importInto = useRef(""),
     backupInput = useRef<HTMLInputElement>(null);
   /** Whether the newest writing isn't saved yet. */
   const unsaved = session.unsaved;
@@ -991,14 +988,18 @@ export default function App() {
     }
   }
   function addImported(
-    input: {
+    picked: {
       name: string;
       folder: string;
       markdown: string;
       file?: DesktopFile;
     }[],
   ) {
-    if (!latest.current || !input.length) return;
+    if (!latest.current || !picked.length) return;
+    const input = picked.map((item) => ({
+      ...item,
+      folder: [importInto.current, item.folder].filter(Boolean).join("/"),
+    }));
     for (const item of input)
       if (!validFolder(item.folder) || !validTitle(item.name))
         throw new Error("This file has an unsupported name or folder path.");
@@ -1018,6 +1019,9 @@ export default function App() {
     setBlocks([]);
     setMenu(null);
     setFilter("");
+    // On a phone, the imported file shows in place of the file sheet, as
+    // when a file is chosen there.
+    if (window.innerWidth < 760) setSidebar(false);
   }
   async function importFiles(files: FileList | null) {
     if (!files) return;
@@ -1400,19 +1404,17 @@ export default function App() {
     setFindVisible(false);
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
-  function openHistory(save = false) {
+  function openHistory() {
     // The panel compares versions with the text as typed so far.
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
     if (!historyOpen) setHistoryRound((n) => n + 1);
     setHistoryOpen(true);
     setMenu(null);
-    if (save) setSaveVersionRequest((n) => n + 1);
   }
   function closeHistory(refocus = true) {
     if (previewId) exitPreview(false);
     setHistoryOpen(false);
-    setSaveVersionRequest(0);
     if (refocus) focusWriting();
   }
   function exitPreview(refocus = true) {
@@ -2135,33 +2137,6 @@ export default function App() {
                 >
                   Export…
                 </DropdownMenuItem>
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger>
-                    {desktop ? "Open" : "Import"}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuPortal>
-                    <DropdownMenuSubContent>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setMenu(null);
-                          if (desktop) openNative();
-                          else importInput.current?.click();
-                        }}
-                      >
-                        {desktop ? "Open files" : "Import files"}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setMenu(null);
-                          if (desktop) openNative(true);
-                          else folderInput.current?.click();
-                        }}
-                      >
-                        {desktop ? "Open folder" : "Import folder"}
-                      </DropdownMenuItem>
-                    </DropdownMenuSubContent>
-                  </DropdownMenuPortal>
-                </DropdownMenuSub>
                 <DropdownMenuItem
                   onSelect={() => {
                     openWriterDialog({
@@ -2207,9 +2182,6 @@ export default function App() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => openHistory()}>
                   Version history
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => openHistory(true)}>
-                  Save version…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
@@ -2414,7 +2386,6 @@ export default function App() {
             leaving={!historyOpen}
             doc={doc}
             previewId={preview ? preview.id : null}
-            saveRequest={saveVersionRequest}
             notice={historyNotice}
             showChanges={showChanges}
             onShowChanges={setShowChanges}
@@ -2629,6 +2600,25 @@ export default function App() {
                 <PanelFooter
                   enter={naming ? (creating ? "Create" : "Rename") : undefined}
                 >
+                  {creating && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      type="button"
+                      onClick={() => {
+                        importInto.current = dialogFolder;
+                        setDialog(null);
+                        if (desktop) openNative(namesFolder);
+                        else
+                          (namesFolder
+                            ? folderInput
+                            : importInput
+                          ).current?.click();
+                      }}
+                    >
+                      {`${desktop ? "Open" : "Import"} ${namesFolder ? "folder" : "files"}…`}
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"

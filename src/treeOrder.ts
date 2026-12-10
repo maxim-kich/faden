@@ -128,15 +128,6 @@ export function stepInOrder(
   return placeInOrder(w, parent, key, to);
 }
 
-/** Returns a folder to alphabetical order. */
-export function sortAlphabetically(
-  w: Pick<Workspace, "order">,
-  parent: string,
-): TreeOrder {
-  const { [parent]: _, ...rest } = w.order ?? {};
-  return rest;
-}
-
 /**
  * The order after a folder is renamed or moved from `before` to `after`:
  * its contents keep their order, and a rename in place keeps its spot.

@@ -2,9 +2,10 @@
 
 ## Import
 
-**File → Import → Import files** or **Import folder** brings Markdown into
-your workspace. In the desktop app, the same commands are called **Open
-files** and **Open folder**.
+**Import files…** in the **New file** dialog, or **Import folder…** in the
+**New folder** dialog, brings Markdown into your workspace: at the top level,
+or into the folder the dialog was opened for. In the desktop app, they are
+called **Open files…** and **Open folder…**.
 
 - Faden reads `.md`, `.markdown` and `.txt` files, up to 2 MB each, in UTF-8.
   Other files in the selection are skipped. A file over 2 MB, or one that

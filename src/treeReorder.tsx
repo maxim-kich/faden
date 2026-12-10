@@ -12,10 +12,8 @@ import {
 import type { Workspace } from "./types";
 import {
   folderKey,
-  hasManualOrder,
   parentOf,
   placeBeside,
-  sortAlphabetically,
   stepInOrder,
   treeChildren,
   type TreeChild,
@@ -264,10 +262,6 @@ export function useTreeReorder({
       );
     };
   }
-  function sort(parent: string) {
-    setOrder((w) => sortAlphabetically(w, parent));
-    setStatus(`${parent ? parent.split("/").at(-1) : "Files"} sorted A–Z`);
-  }
 
   return {
     row,
@@ -276,19 +270,15 @@ export function useTreeReorder({
     keyDown,
     canStep,
     move,
-    sort,
     /** Read out after a keyboard move, for screen readers. */
     status,
-    manual: (parent: string) =>
-      !!workspace && hasManualOrder(workspace, parent),
   };
 }
 export type TreeReorder = ReturnType<typeof useTreeReorder>;
 
 /**
- * Move up / Move down for a row's menu, and Sort A–Z for a folder's
- * contents (in its own menu) or for the level a file sits in. Ends with a
- * separator, to sit above the menu's Delete.
+ * Move up / Move down for a row's menu. Ends with a separator, to sit above
+ * the menu's Delete.
  */
 export function ReorderItems({
   reorder,
@@ -301,7 +291,6 @@ export function ReorderItems({
   parent: string;
   close: () => void;
 }) {
-  const sortWhat = child.kind === "folder" ? child.path : parent;
   return (
     <>
       <DropdownMenuItem
@@ -322,16 +311,6 @@ export function ReorderItems({
       >
         Move down
       </DropdownMenuItem>
-      {reorder.manual(sortWhat) && (
-        <DropdownMenuItem
-          onSelect={() => {
-            reorder.sort(sortWhat);
-            close();
-          }}
-        >
-          {child.kind === "folder" ? "Sort contents A–Z" : "Sort A–Z"}
-        </DropdownMenuItem>
-      )}
       <DropdownMenuSeparator />
     </>
   );

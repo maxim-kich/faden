@@ -107,7 +107,8 @@ test("files can be put in the writer's own order by drag or keyboard, and it las
     "Chapter 1",
   ]);
 
-  // Renaming keeps the place; Sort A–Z goes back to alphabetical.
+  // Renaming keeps the place: there is no alphabetical sort, only the
+  // writer's own order.
   await page.getByRole("button", { name: "Chapter 2", exact: true }).click();
   const title = page.getByRole("textbox", {
     name: "Document title",
@@ -122,22 +123,9 @@ test("files can be put in the writer's own order by drag or keyboard, and it las
     "Chapter 1",
   ]);
   await page
-    .getByRole("button", { name: "File actions: Zebra", exact: true })
+    .getByRole("button", { name: "File actions: Chapter 1", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Sort A–Z", exact: true }).click();
-  await menuClosed(page);
-  await expect(names(page)).toHaveText([
-    "Chapter 1",
-    "Chapter 3",
-    "Untitled",
-    "Zebra",
-  ]);
-  await page
-    .getByRole("button", { name: "File actions: Zebra", exact: true })
-    .click();
-  await expect(
-    page.getByRole("menuitem", { name: "Sort A–Z", exact: true }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: /Sort/ })).toHaveCount(0);
   await expect(
     page.getByRole("menuitem", { name: /^Move down/ }),
   ).toBeDisabled();
