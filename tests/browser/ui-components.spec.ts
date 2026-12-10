@@ -570,22 +570,32 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     "Rename file",
     "Move file",
     "Find",
-    "Show formatting",
-    "Markdown source",
+    "Formatting",
+    "Markdown",
     "Version history",
     "Save version…",
     "Delete file…",
   ]);
-  // Its check shows whether formatting is on, and it turns it off and on.
-  const item = page.getByRole("menuitemcheckbox", { name: "Show formatting" });
+  // Its switch, on the right, shows whether formatting is on, and it turns
+  // it off and on.
+  const item = page.getByRole("menuitemcheckbox", {
+    name: "Formatting",
+    exact: true,
+  });
   await expect(item).toHaveAttribute("aria-checked", "true");
-  await expect(item.locator("svg")).toBeVisible();
+  const drawn = item.locator('[aria-hidden="true"]');
+  await expect(drawn).toBeVisible();
+  const [row, knob] = [
+    (await item.boundingBox())!,
+    (await drawn.boundingBox())!,
+  ];
+  expect(row.x + row.width - (knob.x + knob.width)).toBeLessThanOrEqual(12);
   await item.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(formatbar).toHaveCount(0);
   await trigger.click();
   await expect(item).toHaveAttribute("aria-checked", "false");
-  await expect(item.locator("svg")).toHaveCount(0);
+  await expect(drawn).toBeVisible();
   await item.press("Enter");
   await expect(menu).toHaveCount(0);
   await expect(formatbar).toBeVisible();

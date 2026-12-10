@@ -41,9 +41,11 @@ See [Links between files](links.md).
 
 ## Writing
 
-- The visual editor shows formatting as you type. **Edit Markdown source**
-  in the toolbar switches to the Markdown text, for anything the visual
-  editor can't show.
+- The visual editor shows formatting as you type. The **Markdown** switch
+  in the file menu (⋯, top right) shows the Markdown text instead, for
+  anything the visual editor can't show. Each file remembers its own view
+  on this device. The **Formatting** switch there shows or hides the
+  formatting bar.
 - **Focus mode** (Ctrl+Shift+F), **Typewriter** (Ctrl+Shift+L), which keeps
   the line you are writing in the middle of the screen, and **Full screen**
   (Ctrl+Shift+Enter).

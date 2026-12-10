@@ -33,7 +33,7 @@ test("the source view loads on demand and opens without a loading flash", async 
   // same module waits until it has run, as the app does.
   await page.evaluate(async (url) => void (await import(url)), await loaded());
   await page
-    .getByRole("menuitemcheckbox", { name: "Markdown source", exact: true })
+    .getByRole("menuitemcheckbox", { name: "Markdown", exact: true })
     .click();
   await expect(
     page.getByRole("textbox", { name: "Markdown source editor" }),

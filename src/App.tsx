@@ -124,7 +124,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-  DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuSeparator,
@@ -2141,23 +2141,20 @@ export default function App() {
                 <DropdownMenuItem onSelect={() => openFind()}>
                   Find
                 </DropdownMenuItem>
-                {/* The check sits on the right, so the names line up. */}
-                <DropdownMenuCheckboxItem
-                  className="pr-8 pl-2 [&>span:first-child]:right-2 [&>span:first-child]:left-auto"
+                <DropdownMenuSwitchItem
                   checked={toolbar}
                   onCheckedChange={setToolbar}
                 >
-                  Show formatting
-                </DropdownMenuCheckboxItem>
-                {/* Kept with the file: each file opens as it was left. */}
-                <DropdownMenuCheckboxItem
-                  className="pr-8 pl-2 [&>span:first-child]:right-2 [&>span:first-child]:left-auto"
+                  Formatting
+                </DropdownMenuSwitchItem>
+                {/* Kept for each file: each file opens as it was left. */}
+                <DropdownMenuSwitchItem
                   checked={usingSource}
                   disabled={!!doc.sourceOnlyReason}
                   onCheckedChange={toggleSource}
                 >
-                  Markdown source
-                </DropdownMenuCheckboxItem>
+                  Markdown
+                </DropdownMenuSwitchItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onSelect={() => openHistory()}>
                   Version history

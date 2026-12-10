@@ -243,7 +243,7 @@ test("each file keeps its own view, switched in the File menu", async ({
   await expect(source).toContainText("Draft text.");
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await expect(
-    page.getByRole("menuitemcheckbox", { name: "Markdown source" }),
+    page.getByRole("menuitemcheckbox", { name: "Markdown", exact: true }),
   ).toBeChecked();
   await page.keyboard.press("Escape");
   await switchSource(page);
@@ -263,7 +263,7 @@ test("prices stay in the visual editor and Source-only files say why", async ({
   await page.keyboard.type(" Still $3.");
   const fileMenu = page.getByRole("button", { name: "File menu", exact: true });
   const toggle = page.getByRole("menuitemcheckbox", {
-    name: "Markdown source",
+    name: "Markdown",
     exact: true,
   });
   await fileMenu.click();

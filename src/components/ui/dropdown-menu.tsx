@@ -107,6 +107,34 @@ function DropdownMenuCheckboxItem({
   );
 }
 
+/** A checkbox item drawn as its name with a switch on the right, like the
+ *  Switch component. It stays a menu item for the keyboard and for
+ *  assistive technology; the switch is only drawn. */
+function DropdownMenuSwitchItem({
+  className,
+  children,
+  ...props
+}: React.ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>) {
+  return (
+    <DropdownMenuPrimitive.CheckboxItem
+      data-slot="dropdown-menu-switch-item"
+      className={cn(
+        "group relative flex cursor-default items-center justify-between gap-4 rounded-sm px-2 py-1.5 text-sm outline-hidden select-none focus:bg-accent focus:outline-1 focus:outline-solid focus:-outline-offset-1 focus:outline-ring focus:text-accent-foreground data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        className,
+      )}
+      {...props}
+    >
+      {children}
+      <span
+        aria-hidden="true"
+        className="inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-full border border-transparent bg-input shadow-xs transition-colors group-data-[state=checked]:bg-accent-visible forced-colors:forced-color-adjust-none forced-colors:border-[CanvasText] forced-colors:bg-[Canvas] forced-colors:group-data-[state=checked]:bg-[Highlight]"
+      >
+        <span className="block size-4 rounded-full bg-background transition-transform group-data-[state=checked]:translate-x-[calc(100%-2px)] group-data-[state=checked]:bg-accent-visible-foreground forced-colors:bg-[CanvasText] forced-colors:group-data-[state=checked]:bg-[HighlightText]" />
+      </span>
+    </DropdownMenuPrimitive.CheckboxItem>
+  );
+}
+
 function DropdownMenuRadioGroup({
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.RadioGroup>) {
@@ -230,6 +258,7 @@ export {
   DropdownMenuLabel,
   DropdownMenuItem,
   DropdownMenuCheckboxItem,
+  DropdownMenuSwitchItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,

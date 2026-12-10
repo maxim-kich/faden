@@ -352,7 +352,7 @@ export async function switchSource(page: Page) {
   await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await page
-    .getByRole("menuitemcheckbox", { name: "Markdown source", exact: true })
+    .getByRole("menuitemcheckbox", { name: "Markdown", exact: true })
     .click();
   await expect(page.getByRole("menu")).toHaveCount(0);
 }
