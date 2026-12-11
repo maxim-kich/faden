@@ -1,6 +1,6 @@
 // The shell every dialog shares, apart from Settings, which has the same
 // frame around its own layout: a title or a field as the first row, what
-// follows it, and a footer with key hints and the buttons. The styles are
+// follows it, and a footer with the buttons. The styles are
 // .dialog-panel and .panel-… in style.css.
 import type { ComponentProps, ReactNode } from "react";
 import { X } from "lucide-react";
@@ -32,8 +32,8 @@ export function Panel({
   subtitle?: ReactNode;
   /** Only for screen readers. */
   description?: ReactNode;
-  /** In the first row on touch and small screens, where there are no key
-   *  hints. Off when the first row has buttons of its own. */
+  /** In the first row on touch and small screens. Off when the first row
+   *  has buttons of its own. */
   closeButton?: boolean;
 }) {
   return (
@@ -74,46 +74,7 @@ export function Panel({
   );
 }
 
-/**
- * The last row: the buttons, with the key hints under the box. The hints
- * are hidden (in style.css) on touch and small screens, and from screen readers, which say
- * how to use a list or a field themselves. `enter` says what Enter does.
- */
-export function PanelFooter({
-  list = false,
-  enter,
-  children,
-}: {
-  /** Arrow keys move through a list. */
-  list?: boolean;
-  enter?: string;
-  children?: ReactNode;
-}) {
-  const keys = (
-    <span className="panel-keys" aria-hidden>
-      {list && (
-        <span>
-          <kbd>↑</kbd>
-          <kbd>↓</kbd> Navigate
-        </span>
-      )}
-      {enter && (
-        <span className={list ? "panel-key-select" : undefined}>
-          <kbd>Enter</kbd> {enter}
-        </span>
-      )}
-      <span>
-        <kbd>Esc</kbd> Close
-      </span>
-    </span>
-  );
-  // Without buttons, no row: the hints sit under the box all the same.
-  return children ? (
-    <div className="panel-footer">
-      {keys}
-      {children}
-    </div>
-  ) : (
-    keys
-  );
+/** The last row: the dialog's buttons. */
+export function PanelFooter({ children }: { children: ReactNode }) {
+  return <div className="panel-footer">{children}</div>;
 }

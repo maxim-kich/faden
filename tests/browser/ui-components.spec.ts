@@ -875,10 +875,8 @@ test("search panels show keys with a mouse and a close button on small screens, 
     const { actual, expected } = await background();
     expect(actual).toBe(expected);
     seen.add(actual);
-    await expect(panel.locator(".panel-keys")).toHaveText(
-      "↑↓ NavigateEnter SelectEsc Close",
-    );
-    await expect(panel.locator(".panel-keys")).toBeVisible();
+    // No key hints: Esc and a click outside close it, as anywhere.
+    await expect(panel.locator("kbd")).toHaveCount(0);
     await expect(close).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
@@ -905,7 +903,6 @@ test("search panels show keys with a mouse and a close button on small screens, 
   // A small screen: the button closes it, and so does a tap outside.
   await page.setViewportSize({ width: 375, height: 740 });
   await open();
-  await expect(panel.locator(".panel-keys")).toBeHidden();
   await close.click();
   await expect(panel).toHaveCount(0);
   await open();
@@ -1109,7 +1106,6 @@ test.describe("on a touch screen", () => {
       await expect(fields.first()).toBeFocused();
       for (const field of await fields.all())
         await expect(field).toHaveCSS("font-size", "16px");
-      await expect(panel.locator(".panel-keys")).toBeHidden();
       await panel
         .getByRole("button", { name: /^(Close dialog|Cancel)$/ })
         .click();
@@ -1346,7 +1342,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     await expect(page.getByRole("dialog", { name, exact: true })).toBeVisible();
     await animationsDone(page);
     frames.add(JSON.stringify(await frame()));
-    await expect(dialog.locator(".panel-keys")).toBeVisible();
+    await expect(dialog.locator("kbd")).toHaveCount(0);
     // Deleting starts on Cancel; a name, in its field.
     if (name.startsWith("Delete"))
       await expect(

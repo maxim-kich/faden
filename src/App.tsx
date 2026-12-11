@@ -2488,7 +2488,6 @@ export default function App() {
               <>
                 {searchList(dialog.value, "Find file", "Search files…")}
                 {dialogError}
-                <PanelFooter list enter="Select" />
               </>
             ) : moving ? (
               <>
@@ -2498,7 +2497,6 @@ export default function App() {
                   `Move “${dialogFile?.title ?? folderName(dialogFolder)}” to…`,
                 )}
                 {dialogError}
-                <PanelFooter list enter="Move" />
               </>
             ) : linking ? (
               <>
@@ -2532,7 +2530,7 @@ export default function App() {
                     />
                     {dialogError}
                   </div>
-                  <PanelFooter list enter="Select">
+                  <PanelFooter>
                     {linkTarget.current?.href && (
                       <Button
                         type="button"
@@ -2597,9 +2595,7 @@ export default function App() {
                     )
                   )}
                 </div>
-                <PanelFooter
-                  enter={naming ? (creating ? "Create" : "Rename") : undefined}
-                >
+                <PanelFooter>
                   {creating && (
                     <Button
                       variant="ghost"
