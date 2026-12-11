@@ -336,6 +336,14 @@ export function validateWorkspace(value: unknown): Workspace {
   const goals = sanitizeGoals(w.goals);
   if (goals) w.goals = goals;
   else delete w.goals;
+  // Scroll switches too: anything but folder paths is dropped.
+  if (w.scrollFolders !== undefined) {
+    const scrolls = Array.isArray(w.scrollFolders)
+      ? w.scrollFolders.filter((f) => typeof f === "string" && f)
+      : [];
+    if (scrolls.length) w.scrollFolders = scrolls;
+    else delete w.scrollFolders;
+  }
   const validFolder = (f: unknown) =>
     typeof f === "string" &&
     (f === "" ||

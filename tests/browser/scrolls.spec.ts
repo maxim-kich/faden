@@ -1,102 +1,60 @@
-// Scrolls: the Settings switch, and the words that follow it.
+// Scrolls: a folder made one in its menu, and the folders inside it.
 import { test, expect, type Page } from "./test";
 import { savedWorkspace } from "./helpers";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-async function start(page: Page) {
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+/** The Scroll switch in the open ⋯ menu of a folder. */
+const scrollSwitch = (page: Page) =>
+  page.getByRole("menuitemcheckbox", { name: /^Scroll/ });
+/** The open menu's Scroll switch when a folder above (`outer`) turned it
+ *  on: on and disabled, saying so only on hover, and always as its
+ *  description. */
+async function expectTurnedOnAbove(page: Page, outer: string) {
+  const note = `Turned on in “${outer}”`;
+  const item = scrollSwitch(page);
+  await expect(item).toBeChecked();
+  await expect(item).toBeDisabled();
+  await expect(item).toHaveAccessibleName("Scroll");
+  await expect(item).toHaveAccessibleDescription(note);
+  await expect(page.getByText(note)).toBeHidden();
+  // A disabled item takes no pointer: what holds it does.
+  await item.locator("..").hover();
+  await expect(page.getByRole("tooltip")).toHaveText(note);
+  // Up onto the item above: the tooltip goes, the menu stays.
+  const box = (await item.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y - box.height, {
+    steps: 4,
+  });
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(item).toBeVisible();
+}
+/** Switches a folder on or off as a Scroll in its ⋯ menu (`words`: what its
+ *  menu button says before). */
+async function switchScroll(page: Page, folder: string, words = "Folder") {
+  await button(page, `${words} actions: ${folder}`).click();
+  await scrollSwitch(page).click();
+  await page.keyboard.press("Escape");
+  await expect(scrollSwitch(page)).toHaveCount(0);
+}
+
+// A Scroll: a folder opened as one page of all its files, once its switch
+// is on. One editor holds it; each file is saved on its own.
+
+/** Opens the app. */
+async function openWithScrolls(page: Page) {
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
 }
-async function scrollsSwitch(page: Page) {
-  await page.keyboard.press("ControlOrMeta+,");
-  const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog).toBeVisible();
-  return dialog.getByRole("switch", { name: "Open folders as Scrolls" });
-}
-const button = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true });
 
-test.describe("with the flag on", () => {
-  test.use({ flags: "scrolls" });
-
-  test("the switch makes the screen say Scroll, after a reload too, and folder again when off", async ({
-    page,
-  }) => {
-    await start(page);
-    await button(page, "New folder").click();
-    await page
-      .getByRole("textbox", { name: "Folder name", exact: true })
-      .fill("Book");
-    await button(page, "Create").click();
-    await expect(button(page, "Folder actions: Book")).toBeVisible();
-
-    const on = await scrollsSwitch(page);
-    await expect(on).not.toBeChecked();
-    await on.click();
-    await expect(on).toBeChecked();
-    await page.keyboard.press("Escape");
-    await expect(button(page, "New Scroll")).toBeVisible();
-    await expect(button(page, "Scroll actions: Book")).toBeVisible();
-    // A dialog: its title, field and hint.
-    await button(page, "New Scroll").click();
-    const dialog = page.getByRole("dialog", { name: "New Scroll" });
-    await expect(
-      dialog.getByRole("textbox", { name: "Scroll name", exact: true }),
-    ).toBeVisible();
-    await expect(dialog).toContainText("New Scroll at the top level");
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-
-    // Saved before the reload.
-    await expect
-      .poll(async () => (await savedWorkspace(page)).settings.scrolls)
-      .toBe(true);
-    await page.reload();
-    await expect(page.locator(".tiptap")).toBeVisible();
-    await expect(button(page, "Scroll actions: Book")).toBeVisible();
-    await button(page, "Scroll actions: Book").click();
-    await expect(
-      page.getByRole("menuitem", { name: "New Scroll", exact: true }),
-    ).toBeVisible();
-    await page.keyboard.press("Escape");
-
-    const off = await scrollsSwitch(page);
-    await expect(off).toBeChecked();
-    await off.click();
-    await expect(off).not.toBeChecked();
-    await page.keyboard.press("Escape");
-    await expect(button(page, "New folder")).toBeVisible();
-    await expect(button(page, "Folder actions: Book")).toBeVisible();
-    await expect(button(page, "New Scroll")).toHaveCount(0);
-  });
-});
-
-test("without the flag, Settings has no Scrolls switch", async ({ page }) => {
-  await start(page);
-  await page.keyboard.press("ControlOrMeta+,");
-  const dialog = page.getByRole("dialog", { name: "Settings" });
-  await expect(dialog.getByRole("switch").first()).toBeVisible();
-  await expect(
-    dialog.getByRole("switch", { name: "Open folders as Scrolls" }),
-  ).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await expect(button(page, "New folder")).toBeVisible();
-});
-
-// A Scroll: a folder opened as one page of all its files (behind the flag
-// "scrolls" and the switch). One editor holds it; each file is saved on its
-// own.
-
-/** Opens the app with Scrolls on: the flag, and the switch in Settings. */
-async function openWithScrolls(page: Page) {
-  await page.goto("/?flags=scrolls");
-  await expect(page.locator(".tiptap")).toBeVisible();
-  await (await scrollsSwitch(page)).click();
-  await page.keyboard.press("Escape");
-  await expect(button(page, "New Scroll")).toBeVisible();
+/** Imports "Novel" (importNovel) and makes it a Scroll. */
+async function importScroll(page: Page, extra: Record<string, string> = {}) {
+  await importNovel(page, extra);
+  await switchScroll(page, "Novel");
+  await expect(button(page, "Scroll actions: Novel")).toBeVisible();
 }
 
 /** Imports a folder "Novel" with a nested folder "Later". */
@@ -139,7 +97,7 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   const before = await stored(page);
 
   // The chevron: the folder closes and opens in the panel, nothing else.
@@ -219,7 +177,7 @@ test("Find steps through every file of the Scroll and Replace all saves each fil
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page, { "Beginning.md": "The rain began at night.\n" });
+  await importScroll(page, { "Beginning.md": "The rain began at night.\n" });
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   const before = await stored(page);
@@ -317,7 +275,7 @@ test("the word count counts the Scroll's files, and a selection in it", async ({
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   const count = page.locator(".word-count");
@@ -365,7 +323,7 @@ test("the rail's arrows and their keys go from file to file, named after it, and
 }) => {
   await openWithScrolls(page);
   // "Middle" has two headings: their marks show while the caret is in it.
-  await importNovel(page, {
+  await importScroll(page, {
     "Middle.md": "# Storm\n\nRain fell.\n\n## Thunder\n\nLoud.\n",
   });
   const panel = page.getByRole("navigation", { name: "Documents" });
@@ -540,7 +498,7 @@ test("a selection across two files is deleted from both, keeps both, and comes b
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
 
@@ -584,7 +542,7 @@ test("the Scroll follows the panel and keeps what was typed", async ({
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await scroll(page).getByText("Dawn came.").click();
   await page.keyboard.press("End");
@@ -635,7 +593,7 @@ test("a file typed in and then moved in the panel can still be undone", async ({
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await scroll(page).getByText("It was a dark night.").click();
   await page.keyboard.press("End");
@@ -672,7 +630,7 @@ test("a Scroll with a file the visual editor can't show doesn't open, and an emp
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page, {
+  await importScroll(page, {
     "Later/Notes.md": "A claim.[^1]\n\n[^1]: Source.\n",
   });
   const before = await stored(page);
@@ -709,12 +667,80 @@ test("a Scroll with a file the visual editor can't show doesn't open, and an emp
   await expect(titles(page)).toHaveText(["First"]);
 });
 
-test("with the switch off, a folder's name opens and closes it as before", async ({
+test("a plain folder opens and closes as before, and its switch makes it a Scroll and back, after a reload too", async ({
   page,
 }) => {
-  await page.goto("/?flags=scrolls");
-  await expect(page.locator(".tiptap")).toBeVisible();
+  await openWithScrolls(page);
+  // Settings has no Scrolls switch.
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await expect(settings.getByRole("switch").first()).toBeVisible();
+  await expect(settings.getByText(/Scroll/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+
   await importNovel(page);
+  // As before: no Scroll words, and the name opens and closes the folder.
+  await expect(button(page, "New folder")).toBeVisible();
+  await expect(button(page, "Folder actions: Novel")).toBeVisible();
+  await expect(button(page, "Folder actions: Novel/Later")).toBeVisible();
+  await folderName(page, "Novel").click();
+  await expect(
+    page.getByRole("button", { name: "Beginning", exact: true }),
+  ).toBeHidden();
+  await expect(scroll(page)).toHaveCount(0);
+  await folderName(page, "Novel").click();
+  await expect(
+    page.getByRole("button", { name: "Beginning", exact: true }),
+  ).toBeVisible();
+
+  await button(page, "Folder actions: Novel").click();
+  await expect(scrollSwitch(page)).not.toBeChecked();
+  await scrollSwitch(page).click();
+  // The menu stays open, as for a switch.
+  await expect(scrollSwitch(page)).toBeChecked();
+  await expect(
+    page.getByRole("menuitem", { name: "New Scroll", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Gone once it has faded out.
+  await expect(scrollSwitch(page)).toHaveCount(0);
+  await expect(button(page, "Scroll actions: Novel")).toBeVisible();
+  // The folder inside it is a Scroll too; the panel's own button is not.
+  await expect(button(page, "Scroll actions: Novel/Later")).toBeVisible();
+  await expect(button(page, "New folder")).toBeVisible();
+  await expect(button(page, "New Scroll")).toHaveCount(0);
+
+  // Its switch is on and can't be turned off there; a note names "Novel".
+  await button(page, "Scroll actions: Novel/Later").click();
+  await expectTurnedOnAbove(page, "Novel");
+  await page.keyboard.press("Escape");
+  await expect(scrollSwitch(page)).toHaveCount(0);
+  // And its name opens its own Scroll.
+  await folderName(page, "Later").click();
+  await expect(titles(page)).toHaveText(["Ending"]);
+
+  // Saved with the writing, and kept after a reload.
+  await expect
+    .poll(async () => (await savedWorkspace(page)).scrollFolders)
+    .toEqual(["Novel"]);
+  await page.reload();
+  await expect(button(page, "Scroll actions: Novel")).toBeVisible();
+  await expect(titles(page)).toHaveText(["Ending"]);
+
+  // Moved out of "Novel", "Later" is a plain folder again.
+  await button(page, "Scroll actions: Novel/Later").click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page.getByRole("option", { name: /^Top level/ }).click();
+  await expect(button(page, "Folder actions: Later")).toBeVisible();
+  await expect(scroll(page)).toHaveCount(0);
+
+  // Off: a folder again.
+  await switchScroll(page, "Novel", "Scroll");
+  await expect(button(page, "Folder actions: Novel")).toBeVisible();
+  await expect
+    .poll(async () => "scrollFolders" in (await savedWorkspace(page)))
+    .toBe(false);
   await folderName(page, "Novel").click();
   await expect(
     page.getByRole("button", { name: "Beginning", exact: true }),
@@ -722,12 +748,80 @@ test("with the switch off, a folder's name opens and closes it as before", async
   await expect(scroll(page)).toHaveCount(0);
 });
 
+test("a folder switched on inside a Scroll follows the outer switch, and keeps its own for when that is off", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page);
+  const later = async () => {
+    await button(page, "Scroll actions: Novel/Later").click();
+    return scrollSwitch(page);
+  };
+  // The inner folder first, then the outer one.
+  await switchScroll(page, "Novel/Later");
+  await switchScroll(page, "Novel");
+  let inner = await later();
+  await expectTurnedOnAbove(page, "Novel");
+  await page.keyboard.press("Escape");
+  await expect(inner).toHaveCount(0);
+
+  // The outer one off: the inner one is a Scroll by its own switch.
+  await switchScroll(page, "Novel", "Scroll");
+  await expect(button(page, "Folder actions: Novel")).toBeVisible();
+  inner = await later();
+  await expect(inner).toBeChecked();
+  await expect(inner).toBeEnabled();
+  await expect(inner).not.toHaveAccessibleDescription(/Turned on in/);
+  await page.keyboard.press("Escape");
+  await expect(inner).toHaveCount(0);
+
+  // Moved out and into a Scroll: the same.
+  await button(page, "Scroll actions: Novel/Later").click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page.getByRole("option", { name: /^Top level/ }).click();
+  await expect(button(page, "Scroll actions: Later")).toBeVisible();
+  await switchScroll(page, "Novel");
+  await button(page, "Scroll actions: Later").click();
+  await page.getByRole("menuitem", { name: "Move", exact: true }).click();
+  await page.getByRole("option", { name: "Novel Top level" }).click();
+  inner = await later();
+  await expectTurnedOnAbove(page, "Novel");
+  await page.keyboard.press("Escape");
+  await expect(inner).toHaveCount(0);
+  await expect
+    .poll(async () => (await savedWorkspace(page)).scrollFolders)
+    .toEqual(["Novel/Later", "Novel"]);
+  await switchScroll(page, "Novel", "Scroll");
+  await expect(button(page, "Scroll actions: Novel/Later")).toBeVisible();
+});
+
+test("turning the switch off on an open Scroll opens the file the caret is in, with what was typed", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  await scroll(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Thunder.");
+  await switchScroll(page, "Novel", "Scroll");
+  await expect(scroll(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Middle");
+  await expect(page.locator(".tiptap")).toContainText("Rain fell. Thunder.");
+  await expect
+    .poll(async () => (await stored(page)).Middle.markdown)
+    .toContain("Rain fell. Thunder.");
+});
+
 test("a reload just after typing in a Scroll warns first, and the text is kept", async ({
   page,
 }) => {
   await page.clock.install();
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
@@ -786,7 +880,7 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   const before = await stored(page);
@@ -846,7 +940,7 @@ test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps e
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   await markdownSwitch(page);
@@ -908,7 +1002,7 @@ test("in a Scroll's Markdown view, text dragged from one file drops into another
   page,
 }) => {
   await openWithScrolls(page);
-  await importNovel(page);
+  await importScroll(page);
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveCount(4);
   await markdownSwitch(page);

@@ -1,6 +1,6 @@
-// The folder words and icons on screen, the same for every part of it: the
-// app provides them once (App.tsx) from the writer's setting, and each part
-// reads them here instead of asking the setting itself.
+// The folder words and icons on screen: "folder" unless a part is about a
+// Scroll folder, whose rows and dialogs provide the Scroll words (FileTree,
+// App.tsx). Each part reads them here.
 import { createContext, useContext } from "react";
 import {
   Folder,

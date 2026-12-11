@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
 const { FLAGS_KEY, flagOn, resolveFlags } = await loadTs("flags.ts");
-const off = { comments: false, scrolls: false };
+const off = { comments: false };
 
 test("comments are off unless a list turns them on", () => {
   assert.equal(flagOn("comments"), false);
@@ -39,12 +39,11 @@ test("names that aren't flags change nothing", () => {
   assert.deepEqual(resolveFlags(list), { ...off, comments: false });
 });
 
-test("Scrolls are off unless a list turns them on", () => {
-  assert.equal(flagOn("scrolls"), false);
-  assert.deepEqual(resolveFlags(), off);
-  assert.deepEqual(resolveFlags("scrolls,comments", "-comments"), {
+test("an old list naming the flag Scrolls had changes nothing", () => {
+  assert.deepEqual(resolveFlags("scrolls"), off);
+  assert.deepEqual(resolveFlags("scrolls,comments", "-scrolls"), {
     ...off,
-    scrolls: true,
+    comments: true,
   });
 });
 

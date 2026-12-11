@@ -10,16 +10,31 @@ import { treeChildren } from "../treeOrder";
 import { folderName } from "../core/names";
 import type { Workspace, WritingDoc } from "../types";
 import type { ExportScope } from "../export/manuscript";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenuItem,
+  DropdownMenuSwitchItem,
+} from "@/components/ui/dropdown-menu";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Tool, TreeName, WriterMenu } from "./Tool";
 import { ProofreadMark } from "./ProofreadButtons";
-import { FolderIcon, useFolderWords } from "./folderWords";
+import { FolderIcon, FolderWordsProvider } from "./folderWords";
+import { scrollMarkAbove, scrollMarkOf } from "../core/scrollMarks";
+import { folderWords } from "../core/folderWords";
+
+/** Why a folder's Scroll switch can't be turned off in its own menu. */
+const scrollNote = (above: string) => `Turned on in “${folderName(above)}”`;
+/** An id for that note, from the folder's path. */
+const noteId = (folder: string) => `scroll-note-${encodeURIComponent(folder)}`;
 
 /** The dialogs a tree row's menu opens. */
 type TreeDialog = {
@@ -79,6 +94,8 @@ export function FileTree({
   setExportScope,
   scroll,
   openScroll,
+  scrollMarks,
+  setScrollMark,
 }: {
   workspace: Workspace;
   folders: string[];
@@ -96,17 +113,32 @@ export function FileTree({
   setExportScope: (scope: ExportScope) => void;
   /** The folder open as a Scroll, if one is. */
   scroll?: string | null;
-  /** With Scrolls on: a folder's name opens its Scroll, and only the
-   *  chevron (or ← and → on the name) opens and closes it here. */
-  openScroll?: (folder: string) => void;
+  /** Opens a folder as a Scroll. In a Scroll folder its name does that,
+   *  and only the chevron (or ← and → on the name) opens and closes it
+   *  here. */
+  openScroll: (folder: string) => void;
+  /** The folders switched on as Scrolls. */
+  scrollMarks: readonly string[];
+  /** Switches a folder on or off as a Scroll, from its menu. */
+  setScrollMark: (folder: string, on: boolean) => void;
 }) {
-  const words = useFolderWords();
   // A plain function, not a component, so folders nest exactly as before.
   const tree = (parent = "", depth = 0): ReactNode => (
     <>
       {treeChildren(workspace, parent, folders).map((child) => {
         if (child.kind === "folder") {
           const folder = child.path;
+          // The folder whose switch makes this one a Scroll, if any.
+          const scrollFrom = scrollMarkOf(folder, scrollMarks);
+          // One above whose switch decides; the folder's own switch is
+          // kept for when that one is turned off.
+          const scrollAbove = scrollMarkAbove(folder, scrollMarks);
+          const words = folderWords(!!scrollFrom);
+          const icon = (
+            <FolderWordsProvider value={words}>
+              <FolderIcon size={15} />
+            </FolderWordsProvider>
+          );
           const expanded = !collapsed.includes(folder);
           const folderRow = reorder.row(child, parent, depth, expanded);
           const setExpanded = (open: boolean) =>
@@ -132,7 +164,7 @@ export function FileTree({
                   scroll === folder && "selected",
                 )}
               >
-                {openScroll ? (
+                {scrollFrom ? (
                   <TreeName
                     variant="ghost"
                     className="tree-name folder-name justify-start"
@@ -160,7 +192,7 @@ export function FileTree({
                       onToggle={() => setExpanded(!expanded)}
                       icon={chevron}
                     />
-                    <FolderIcon size={15} />
+                    {icon}
                     <span>{folder.split("/").at(-1)}</span>
                   </TreeName>
                 ) : (
@@ -172,7 +204,7 @@ export function FileTree({
                       onKeyDown={reorder.keyDown(child, parent)}
                     >
                       {chevron}
-                      <FolderIcon size={15} />
+                      {icon}
                       <span>{folder.split("/").at(-1)}</span>
                     </TreeName>
                   </CollapsibleTrigger>
@@ -251,6 +283,38 @@ export function FileTree({
                     parent={parent}
                     close={() => setMenu(null)}
                   />
+                  {scrollAbove ? (
+                    // Switched on by a folder above, and turned off there:
+                    // the switch says where when hovered (the wrapper takes
+                    // the hover a disabled item doesn't), and always to
+                    // assistive technology.
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <div>
+                          <DropdownMenuSwitchItem
+                            checked
+                            disabled
+                            aria-describedby={noteId(folder)}
+                          >
+                            Scroll
+                          </DropdownMenuSwitchItem>
+                          <span id={noteId(folder)} hidden>
+                            {scrollNote(scrollAbove)}
+                          </span>
+                        </div>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">
+                        {scrollNote(scrollAbove)}
+                      </TooltipContent>
+                    </Tooltip>
+                  ) : (
+                    <DropdownMenuSwitchItem
+                      checked={!!scrollFrom}
+                      onCheckedChange={(on) => setScrollMark(folder, on)}
+                    >
+                      Scroll
+                    </DropdownMenuSwitchItem>
+                  )}
                   <DropdownMenuItem
                     variant="destructive"
                     onSelect={() => {

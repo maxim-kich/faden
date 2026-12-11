@@ -20,6 +20,7 @@ import {
   type MakeDoc,
 } from "./names";
 import { FOLDER_WORDS, type FolderWords } from "./folderWords";
+import { withScrollFolders } from "./scrollMarks";
 
 export type Failed = { ok: false; error: string };
 
@@ -171,14 +172,23 @@ export function planMoveFolder(
   return {
     ok: true,
     unchanged: false,
-    workspace: limitHistory({
-      ...workspace,
-      docs,
-      folders: [
-        ...new Set([...workspace.folders.map(remap), ...folderPathsOf(value)]),
-      ],
-      order: moveFolderOrder(workspace.order, before, value),
-    }),
+    workspace: limitHistory(
+      withScrollFolders(
+        {
+          ...workspace,
+          docs,
+          folders: [
+            ...new Set([
+              ...workspace.folders.map(remap),
+              ...folderPathsOf(value),
+            ]),
+          ],
+          order: moveFolderOrder(workspace.order, before, value),
+        },
+        // A Scroll's switch moves with it.
+        (workspace.scrollFolders ?? []).map(remap),
+      ),
+    ),
     remap,
   };
 }
@@ -265,14 +275,17 @@ export function deleteFolder(
       ok: false,
       error: `Move or delete the files inside this ${words.folder} first.`,
     };
+  const kept = (f: string) => f !== folder && !f.startsWith(`${folder}/`);
   return {
     ok: true,
-    workspace: {
-      ...workspace,
-      folders: workspace.folders.filter(
-        (f) => f !== folder && !f.startsWith(`${folder}/`),
-      ),
-    },
+    workspace: withScrollFolders(
+      {
+        ...workspace,
+        folders: workspace.folders.filter(kept),
+      },
+      // Its Scroll switches go with it.
+      (workspace.scrollFolders ?? []).filter(kept),
+    ),
   };
 }
 

@@ -1,6 +1,5 @@
-// The words a writer reads for a folder: "folder", or "Scroll" when the
-// writer opens folders as Scrolls (Settings → Appearance → Layout, while the
-// `scrolls` flag is on). Only the words change: storage, code names and CSS
+// The words a writer reads for a folder: "folder", or "Scroll" for a folder
+// switched on as a Scroll in its menu, and those inside it. Only the words change: storage, code names and CSS
 // classes keep "folder". No React, no screen, no platform: core messages
 // take these words as an argument, and the screen gets them from
 // src/ui/folderWords.tsx.

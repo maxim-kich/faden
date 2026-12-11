@@ -39,6 +39,8 @@ import {
   type VersionRecord,
 } from "./records";
 
+// `scrollFolders` is left out on purpose: it is saved in the workspace
+// record's `extra`, which versions from before it keep as they save.
 const WORKSPACE_FIELDS = new Set([
   "id",
   "folderIds",

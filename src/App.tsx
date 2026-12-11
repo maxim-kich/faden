@@ -25,7 +25,6 @@ import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
 import { flagged } from "./flagged";
-import { flagOn } from "./flags";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
 import { useLeaving } from "./useLeaving";
 // Creates the storage as it loads; it stays ahead of ./versions, which
@@ -113,7 +112,8 @@ import {
   planMoveFolder,
   planRename,
 } from "./core/files";
-import { folderWords } from "./core/folderWords";
+import { FOLDER_WORDS, folderWords } from "./core/folderWords";
+import { isScrollFolder, setScrollFolder } from "./core/scrollMarks";
 import { FolderIcon, FolderWordsProvider } from "./ui/folderWords";
 import {
   importable,
@@ -152,7 +152,6 @@ import { ErrorBanner, RestoreBanner } from "./ui/Banners";
 import { FormatBar } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
-import { scrollsOn } from "./ui/scrollsOn";
 import type { ScrollSave } from "./ui/ScrollEditor";
 import type { ScrollSourceSave } from "./ui/ScrollSource";
 import { visualPlace, type ScrollPlace } from "./ui/scrollPlace";
@@ -239,6 +238,8 @@ const NEWER_SAVED =
   "Newer writing was saved in another tab or window. Reload this page to see it before you change anything here.";
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
+/** No folder is a Scroll. */
+const NONE: readonly string[] = [];
 /** How long finishing saves waits: "slow" after SAVE_WAIT. */
 const waitForSaves = () =>
   new Promise<"slow">((resolve) =>
@@ -249,8 +250,9 @@ export default function App() {
     saveWorkspace,
     waitForSaves,
   );
-  // "folder" or "Scroll" in what the writer reads.
-  const words = folderWords(flagOn("scrolls") && !!workspace?.settings.scrolls);
+  // "folder" in what the writer reads; a Scroll folder's own rows and
+  // dialogs say "Scroll" (scrollMarks below).
+  const words = FOLDER_WORDS;
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState(
     safeMode
@@ -354,6 +356,8 @@ export default function App() {
   // writing tools any text has (formatting, links) take `writing`.
   const [scroll, setScroll] = useState<string | null>(null);
   const [scrollEditor, setScrollEditor] = useState<Editor | null>(null);
+  // The folders switched on as Scrolls (core/scrollMarks.ts).
+  const scrollMarks = workspace?.scrollFolders ?? NONE;
   const writing = scroll ? scrollEditor : editor;
   editorRef.current = writing;
   // A Scroll's Markdown view, when it shows: where its caret is. And where
@@ -942,14 +946,38 @@ export default function App() {
     if (!scrollRestored.current) {
       scrollRestored.current = true;
       const folder = openScroll(key);
-      if (folder && scrollsOn(workspace.settings) && known.includes(folder))
+      if (
+        folder &&
+        isScrollFolder(folder, scrollMarks) &&
+        known.includes(folder)
+      )
         setScroll(folder);
       return;
     }
-    // Gone, or Scrolls turned off in Settings: the file opens again.
-    if (scroll && (!known.includes(scroll) || !scrollsOn(workspace.settings)))
+    // Gone, or no longer a Scroll: the file opens again.
+    if (
+      scroll &&
+      (!known.includes(scroll) || !isScrollFolder(scroll, scrollMarks))
+    )
       setScroll(null);
-  }, [workspace?.docs, workspace?.folders, workspace?.settings, scroll]);
+  }, [workspace?.docs, workspace?.folders, scrollMarks, scroll]);
+  /** Switches a folder on or off as a Scroll, from its menu. Off on the
+   *  open Scroll, the file the caret was in opens alone, saved as when
+   *  leaving a Scroll. */
+  function setScrollMark(folder: string, on: boolean) {
+    if (!workspace) return;
+    const next = setScrollFolder(workspace, folder, on);
+    setWorkspace((w) => (w ? setScrollFolder(w, folder, on) : w));
+    if (!scroll || isScrollFolder(scroll, next.scrollFolders ?? [])) return;
+    flushTyping();
+    const place = scrollSource
+      ? scrollSourcePlace.current()
+      : scrollEditor && !scrollEditor.isDestroyed
+        ? visualPlace(scrollEditor)
+        : null;
+    if (place) selectDoc(place.id);
+    else setScroll(null);
+  }
   useEffect(() => {
     if (workspace && scrollRestored.current)
       setOpenScroll(workspace.id ?? "", scroll);
@@ -1785,7 +1813,12 @@ export default function App() {
       return;
     }
     if (dialog.type === "newFolder") {
-      const added = addFolder(workspace, dialog.folder || "", value, words);
+      const added = addFolder(
+        workspace,
+        dialog.folder || "",
+        value,
+        dialogWords,
+      );
       if (!added.ok) return setError(added.error);
       setWorkspace(added.workspace);
     }
@@ -1795,7 +1828,7 @@ export default function App() {
       const folder = dialog.folder!;
       // Only its name: a slash would move it.
       if (!value || value.includes("/") || !validFolder(value))
-        return setError(`Enter a ${words.folder} name without slashes.`);
+        return setError(`Enter a ${dialogWords.folder} name without slashes.`);
       const renamed = inFolder(parentOf(folder), value);
       if (!moveFolder(folder, renamed)) return;
       dialogReturnRow.current = renamed;
@@ -1808,7 +1841,7 @@ export default function App() {
       }
     }
     if (dialog.type === "deleteFolder") {
-      const deleted = deleteFolder(workspace, dialog.folder!, words);
+      const deleted = deleteFolder(workspace, dialog.folder!, dialogWords);
       if (!deleted.ok) return setError(deleted.error);
       setWorkspace(deleted.workspace);
     }
@@ -1992,6 +2025,10 @@ export default function App() {
   );
   const dialogFile = workspace.docs.find((d) => d.id === dialog?.id);
   const dialogFolder = dialog?.folder ?? "";
+  // A Scroll folder's dialogs say "Scroll"; so does a new folder in one.
+  const dialogWords = folderWords(
+    !!dialogFolder && isScrollFolder(dialogFolder, scrollMarks),
+  );
   const linking = dialog?.type === "link";
   const moving = dialog?.type === "moveFile" || dialog?.type === "moveFolder";
   const namesFolder =
@@ -2096,7 +2133,9 @@ export default function App() {
           setExportScope(scope);
         }}
         scroll={scroll}
-        openScroll={scrollsOn(workspace.settings) ? showScroll : undefined}
+        openScroll={showScroll}
+        scrollMarks={scrollMarks}
+        setScrollMark={setScrollMark}
       />
     </Sidebar>
   );
@@ -2697,13 +2736,13 @@ export default function App() {
             title={
               {
                 newFile: "New file",
-                newFolder: `New ${words.folder}`,
+                newFolder: `New ${dialogWords.folder}`,
                 renameFile: "Rename file",
                 moveFile: "Move file",
-                renameFolder: `Rename ${words.folder}`,
-                moveFolder: `Move ${words.folder}`,
+                renameFolder: `Rename ${dialogWords.folder}`,
+                moveFolder: `Move ${dialogWords.folder}`,
                 deleteFile: "Delete file",
-                deleteFolder: `Delete ${words.folder}`,
+                deleteFolder: `Delete ${dialogWords.folder}`,
                 link: linkTarget.current?.href ? "Edit link" : "Insert link",
                 quickopen: "Open a file",
               }[dialog.type]
@@ -2822,17 +2861,21 @@ export default function App() {
                 {naming && (
                   <label className="panel-search">
                     {namesFolder ? (
-                      <FolderIcon size={16} aria-hidden />
+                      <FolderWordsProvider value={dialogWords}>
+                        <FolderIcon size={16} aria-hidden />
+                      </FolderWordsProvider>
                     ) : (
                       <FileText size={16} aria-hidden />
                     )}
                     <Input
                       className={PANEL_FIELD}
                       aria-label={
-                        namesFolder ? `${words.Folder} name` : "File name"
+                        namesFolder ? `${dialogWords.Folder} name` : "File name"
                       }
                       placeholder={
-                        namesFolder ? `${words.Folder} name…` : "File name…"
+                        namesFolder
+                          ? `${dialogWords.Folder} name…`
+                          : "File name…"
                       }
                       value={dialog.value}
                       onChange={(e) =>
@@ -2855,7 +2898,7 @@ export default function App() {
                     !error && (
                       <p className="panel-hint">
                         {creating
-                          ? `${namesFolder ? `New ${words.folder}` : "New file"} ${
+                          ? `${namesFolder ? `New ${dialogWords.folder}` : "New file"} ${
                               dialogFolder
                                 ? `in “${folderName(dialogFolder)}”`
                                 : "at the top level"
@@ -3018,5 +3061,5 @@ export default function App() {
       )}
     </div>
   );
-  return <FolderWordsProvider value={words}>{page}</FolderWordsProvider>;
+  return page;
 }

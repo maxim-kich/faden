@@ -173,8 +173,9 @@ export type Settings = {
   writingFocus?: FocusSettings;
   /** Shortcuts the writer changed; missing ones use the defaults. */
   keybindings?: KeybindingOverrides;
-  /** Folders open as Scrolls, and the screen says "Scroll" for "folder";
-   *  only while the `scrolls` flag is on. Missing means off. */
+  /** No longer read: Scrolls are switched on per folder
+   *  (platform/scrollFolders.ts). Kept so the value an older version saved
+   *  goes back to it unchanged. */
   scrolls?: boolean;
   /** Days automatic versions are kept (history.ts); missing means 30. */
   keepVersionsDays?: number;
@@ -189,6 +190,10 @@ export type Workspace = {
   folders: string[];
   /** The writer's order of the file tree; see treeOrder.ts. */
   order?: Record<string, string[]>;
+  /** Folders switched on as Scrolls, by path (core/scrollMarks.ts); missing
+   *  means none. Saved in the workspace record's `extra`, which versions
+   *  that don't know it keep (store/convert.ts). */
+  scrollFolders?: string[];
   sources: Source[];
   settings: Settings;
   activeId: string;

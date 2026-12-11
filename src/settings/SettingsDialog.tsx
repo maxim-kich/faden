@@ -27,7 +27,6 @@ import {
   settingsDiff,
 } from "../settingsPatch";
 import type { Settings, WritingDoc } from "../types";
-import { flagOn } from "../flags";
 import { type RestoreCopyInfo } from "../historyStorage";
 import { version as desktopVersion } from "../../package.json";
 import { Button } from "@/components/ui/button";
@@ -753,20 +752,6 @@ function LayoutSettings({
           />
         }
       />
-      {flagOn("scrolls") && (
-        <SettingsRow
-          title="Open folders as Scrolls"
-          htmlFor="open-scrolls"
-          description="A folder becomes a Scroll: all its files on one page, in the order of the file list."
-          control={
-            <Switch
-              id="open-scrolls"
-              checked={!!settings.scrolls}
-              onCheckedChange={(scrolls) => update((s) => ({ ...s, scrolls }))}
-            />
-          }
-        />
-      )}
     </SettingsSection>
   );
 }

@@ -136,7 +136,6 @@ export const COMMANDS: CommandInfo[] = [
     group: "Writing",
     description: "In a Scroll: the start of the file before the one you're in.",
     defaults: same("mod+alt+arrowup"),
-    flag: "scrolls",
   },
   {
     id: "nextFile",
@@ -144,7 +143,6 @@ export const COMMANDS: CommandInfo[] = [
     group: "Writing",
     description: "In a Scroll: the start of the file after the one you're in.",
     defaults: same("mod+alt+arrowdown"),
-    flag: "scrolls",
   },
 ];
 

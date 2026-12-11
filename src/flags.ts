@@ -30,8 +30,6 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
-  /** Folders opened as Scrolls: the Settings switch and its words. */
-  scrolls: false,
 };
 
 export type Flag = keyof typeof defaults;

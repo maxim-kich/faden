@@ -403,8 +403,8 @@ export default [
   // Typing told to the app after a pause: every edit in either editor.
   [/^src\/core\/pause\.ts$|^src\/ui\/typingPause\.ts$/, ALL, desktop],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
-  // A Scroll: its rules, its editor and its look load only when one opens,
-  // behind the flag "scrolls". Its rail and the moving between its files
+  // A Scroll: its rules, its editor and its look load only when one opens.
+  // Its rail and the moving between its files
   // show only in a Scroll.
   [
     /^src\/core\/scroll(Files)?\.ts$|^src\/ui\/(ScrollEditor\.tsx|ScrollRail\.tsx|scrollCaret\.ts|scrollNodes\.ts|scroll\.css)$/,
@@ -419,11 +419,12 @@ export default [
   // Which Scrolls open in their Markdown view, read whenever one opens and
   // when a folder moves.
   [/^src\/platform\/scrollSourceViews\.ts$/, ["scrolls", "ui-components"]],
-  // Whether Scrolls are on, read by every file panel's folder rows; which
-  // Scroll is open, read as the app starts; a file's content for the
-  // visual editor, read whenever one opens.
+  // Which folders are Scrolls, read by every file panel's folder rows, and
+  // when a folder moves or is deleted; which Scroll is open, read as the
+  // app starts; a file's content for the visual editor, read whenever one
+  // opens.
   [
-    /^src\/ui\/(scrollsOn|editorContent)\.ts$|^src\/platform\/openScroll\.ts$/,
+    /^src\/core\/scrollMarks\.ts$|^src\/ui\/editorContent\.ts$|^src\/platform\/openScroll\.ts$/,
     ALL,
   ],
 
