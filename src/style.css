@@ -1836,6 +1836,42 @@
 .panel-close {
   display: none;
 }
+/* Buttons that act instead of the dialog's own, such as Import files… in
+   New file, sit at the left end of the footer. */
+.panel-footer-start {
+  margin-right: auto;
+}
+/* With a keyboard and the room, the key hints sit under the dialog, outside
+   its box, and the box leaves room for them below. */
+@media not ((pointer: coarse) or (max-width: 639px) or (max-height: 500px)) {
+  .dialog-panel {
+    --panel-height: calc(
+      var(--visible-height, 100dvh) - var(--panel-gap) - 3rem
+    );
+    overflow: visible;
+  }
+  /* Clipped by the box no more: nothing may paint over its round corners. */
+  :where(.dialog-panel) [data-slot="command"] {
+    background: transparent;
+  }
+  .panel-keys {
+    position: absolute;
+    top: calc(100% + 12px);
+    left: 50%;
+    translate: -50% 0;
+    flex-wrap: nowrap;
+    margin: 0;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--popover);
+    white-space: nowrap;
+  }
+  .panel-footer.keys-only {
+    padding: 0;
+    border: 0;
+  }
+}
 /* Without those keys (touch), or the room for them, there is a close button
    in the first row instead. Placed by the panel, so it is there even while
    a list loads. */

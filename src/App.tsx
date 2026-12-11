@@ -2605,6 +2605,7 @@ export default function App() {
                       variant="ghost"
                       size="sm"
                       type="button"
+                      className="panel-footer-start"
                       onClick={() => {
                         importInto.current = dialogFolder;
                         setDialog(null);
