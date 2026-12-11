@@ -75,8 +75,8 @@ export function Panel({
 }
 
 /**
- * The last row: key hints, then the buttons. The hints are hidden (in
- * style.css) on touch and small screens, and from screen readers, which say
+ * The last row: the buttons, with the key hints under the box. The hints
+ * are hidden (in style.css) on touch and small screens, and from screen readers, which say
  * how to use a list or a field themselves. `enter` says what Enter does.
  */
 export function PanelFooter({
@@ -89,25 +89,31 @@ export function PanelFooter({
   enter?: string;
   children?: ReactNode;
 }) {
-  return (
-    <div className={children ? "panel-footer" : "panel-footer keys-only"}>
-      <span className="panel-keys" aria-hidden>
-        {list && (
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> Navigate
-          </span>
-        )}
-        {enter && (
-          <span className={list ? "panel-key-select" : undefined}>
-            <kbd>Enter</kbd> {enter}
-          </span>
-        )}
+  const keys = (
+    <span className="panel-keys" aria-hidden>
+      {list && (
         <span>
-          <kbd>Esc</kbd> Close
+          <kbd>↑</kbd>
+          <kbd>↓</kbd> Navigate
         </span>
+      )}
+      {enter && (
+        <span className={list ? "panel-key-select" : undefined}>
+          <kbd>Enter</kbd> {enter}
+        </span>
+      )}
+      <span>
+        <kbd>Esc</kbd> Close
       </span>
+    </span>
+  );
+  // Without buttons, no row: the hints sit under the box all the same.
+  return children ? (
+    <div className="panel-footer">
+      {keys}
       {children}
     </div>
+  ) : (
+    keys
   );
 }

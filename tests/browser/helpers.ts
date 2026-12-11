@@ -182,8 +182,10 @@ export async function openImport(page: Page, folder = false, open = "Import") {
     name: folder ? "New folder" : "New file",
     exact: true,
   });
-  if (!(await button.isVisible()))
-    await page.getByRole("button", { name: "Show files" }).click();
+  const show = page.getByRole("button", { name: "Show files", exact: true });
+  // Wait for the page to draw one of them before choosing.
+  await expect(button.or(show).first()).toBeVisible();
+  if (!(await button.isVisible())) await show.click();
   await button.click();
   return page.getByRole("button", {
     name: `${open} ${folder ? "folder" : "files"}…`,

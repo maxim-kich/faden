@@ -2605,7 +2605,8 @@ export default function App() {
                       variant="ghost"
                       size="sm"
                       type="button"
-                      className="panel-footer-start"
+                      // At the footer's left end, apart from the dialog's own buttons.
+                      style={{ marginRight: "auto" }}
                       onClick={() => {
                         importInto.current = dialogFolder;
                         setDialog(null);
