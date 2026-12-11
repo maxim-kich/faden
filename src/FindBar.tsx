@@ -1,7 +1,9 @@
 /**
  * Find and replace in the open document, in the visual editor or the
  * Markdown source view. Matching lives in replace.ts; each Replace and each
- * Replace all is one undo step in the editor that is showing.
+ * Replace all is one undo step in the editor that is showing. In a Scroll
+ * it searches the Scroll's editor: only the files' text, never their names,
+ * and the Scroll saves each file a replacement changed on its own.
  */
 import {
   forwardRef,
@@ -258,6 +260,7 @@ export default function FindBar({
   source,
   usingSource,
   text,
+  inScroll,
   request,
   onClose,
   onReplaceInFiles,
@@ -268,6 +271,9 @@ export default function FindBar({
   usingSource: boolean;
   /** The document's Markdown; counts refresh when it changes. */
   text: string;
+  /** A Scroll is open: `editor` is its editor, and Find goes through every
+   *  file in it. */
+  inScroll?: boolean;
   /** Each new request focuses the bar; `replace` also shows Replace. */
   request: { replace: boolean; n: number };
   onClose(): void;
@@ -493,7 +499,7 @@ export default function FindBar({
           className="h-7 rounded-none border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
           aria-label="Find in document"
           aria-invalid={!!invalid || undefined}
-          placeholder="Find in this file…"
+          placeholder={inScroll ? "Find in this Scroll…" : "Find in this file…"}
           value={options.query}
           spellCheck={false}
           onChange={(e) => update({ query: e.target.value })}

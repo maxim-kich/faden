@@ -169,9 +169,9 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   await expect(page.locator(".document-title")).toHaveText("Novel");
   expect(await stored(page)).toEqual(before);
 
-  // A file's own tools wait for later.
+  // Find works across the Scroll; a file's versions wait for later.
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Find" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "Find" })).toHaveCount(1);
   await expect(
     page.getByRole("menuitem", { name: "Version history" }),
   ).toHaveCount(0);
@@ -206,6 +206,151 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   await expect(
     page.getByRole("textbox", { name: "Document title" }),
   ).toHaveValue("Middle");
+});
+
+test("Find steps through every file of the Scroll and Replace all saves each file it changed", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page, { "Beginning.md": "The rain began at night.\n" });
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  const before = await stored(page);
+
+  // From the top: "Ending" first, then "Beginning" and "Middle".
+  await scroll(page).getByText("Dawn came.").click();
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = page.getByRole("form", { name: "Find and replace" });
+  const field = find.getByRole("textbox", { name: "Find in document" });
+  await expect(field).toHaveAttribute("placeholder", "Find in this Scroll…");
+  // A file's name is no text to find.
+  await field.fill("Middle");
+  await expect(find.getByRole("status")).toHaveText("0 of 0");
+  await field.fill("rain");
+  await expect(find.getByRole("status")).toHaveText("1 of 2");
+  const current = scroll(page).locator(".find-match.current");
+  await expect(current).toHaveText("rain");
+  await expect(
+    scroll(page).locator(".scroll-file", {
+      has: page.locator(".find-match.current"),
+    }),
+  ).toContainText("The rain began");
+  await find.getByRole("button", { name: "Next match" }).click();
+  await expect(find.getByRole("status")).toHaveText("2 of 2");
+  await expect(current).toHaveText("Rain");
+  await expect(
+    scroll(page).locator(".scroll-file", {
+      has: page.locator(".find-match.current"),
+    }),
+  ).toContainText("Rain fell.");
+
+  // A file moved in the panel keeps its marks, and the count stays.
+  await page
+    .getByRole("button", { name: "Middle", exact: true })
+    .press("Alt+ArrowUp");
+  await expect(titles(page)).toHaveText([
+    "Later",
+    "Ending",
+    "Middle",
+    "Beginning",
+  ]);
+  await expect(scroll(page).locator(".find-match")).toHaveText([
+    "Rain",
+    "rain",
+  ]);
+  await expect(find.getByRole("status")).toHaveText(/ of 2$/);
+  await page
+    .getByRole("button", { name: "Middle", exact: true })
+    .press("Alt+ArrowDown");
+  await expect(titles(page)).toHaveText([
+    "Later",
+    "Ending",
+    "Beginning",
+    "Middle",
+  ]);
+  await expect(scroll(page).locator(".find-match")).toHaveText([
+    "rain",
+    "Rain",
+  ]);
+
+  await find.locator(".find-show-replace").click();
+  await find.getByRole("textbox", { name: "Replace with" }).fill("snow");
+  await find.getByRole("button", { name: "Replace all", exact: true }).click();
+  await expect(find.getByRole("status")).toHaveText("Replaced 2 matches");
+  await expect(titles(page)).toHaveText([
+    "Later",
+    "Ending",
+    "Beginning",
+    "Middle",
+  ]);
+  await expect
+    .poll(
+      async () => {
+        const files = await stored(page);
+        return [
+          files.Beginning.markdown.trimEnd(),
+          files.Middle.markdown.trimEnd(),
+        ];
+      },
+      { timeout: 10000 },
+    )
+    .toEqual(["The snow began at night.", "# Storm\n\nsnow fell."]);
+  expect((await stored(page)).Ending).toEqual(before.Ending);
+  // Each file keeps what it had as a version of its own.
+  const w = await savedWorkspace(page);
+  for (const title of ["Beginning", "Middle"]) {
+    const file = w.docs.find((d: any) => d.title === title);
+    expect(
+      file.revisions.some((r: any) => r.markdown === before[title].markdown),
+    ).toBe(true);
+  }
+});
+
+test("the word count counts the Scroll's files, and a selection in it", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  const count = page.locator(".word-count");
+  // 5 + 3 + 2: the files' text, without the names above them.
+  await expect(count).toHaveText("10 words");
+
+  await scroll(page).getByText("Dawn came.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Birds sang.");
+  await expect(count).toHaveText("12 words", { timeout: 10000 });
+  // All of it selected: still none of the names or the folder's.
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(count).toHaveText("12 of 12 words");
+  // An arrow ends the selection, in WebKit too.
+  await page.keyboard.press("ArrowRight");
+  await expect(count).toHaveText("12 words");
+  // Select all, then a click into one file: typing changes that file only.
+  const before = await stored(page);
+  await page.keyboard.press("ControlOrMeta+a");
+  await expect(count).toHaveText("12 of 12 words");
+  await scroll(page).getByText("It was a dark night.").click();
+  await expect(count).toHaveText("12 words");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Still.");
+  await expect
+    .poll(async () => (await stored(page)).Beginning.markdown.trimEnd(), {
+      timeout: 10000,
+    })
+    .toBe("It was a dark night. Still.");
+  const after = await stored(page);
+  expect(after.Middle).toEqual(before.Middle);
+  expect(after.Ending).toEqual(before.Ending);
+  await expect(count).toHaveText("13 words", { timeout: 10000 });
+
+  await count.click();
+  const panel = page.getByRole("dialog", { name: "This Scroll" });
+  await expect(panel).toContainText("13 words");
+  await expect(panel.getByRole("button", { name: "Set target" })).toHaveCount(
+    0,
+  );
 });
 
 test("a selection across two files is deleted from both, keeps both, and comes back with undo", async ({

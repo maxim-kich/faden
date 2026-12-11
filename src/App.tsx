@@ -1703,12 +1703,8 @@ export default function App() {
         ["link", "replace", "replaceAll", "find"].includes(command)
       )
         return;
-      // A Scroll has no Find, replacing or versions yet.
-      if (
-        actions.current.scrollOpen &&
-        ["history", "replace", "replaceAll", "find"].includes(command)
-      )
-        return;
+      // A Scroll has no versions yet.
+      if (actions.current.scrollOpen && command === "history") return;
       if (command === "goBack") actions.current.goBack();
       else if (command === "history") actions.current.toggleHistory();
       else if (command === "save") actions.current.saveShortcut();
@@ -1891,6 +1887,18 @@ export default function App() {
     );
   const folders = allFolders(workspace);
   const selectedWords = selection ? countWords(selection) : 0;
+  // Changes when a file of the open Scroll is saved or moves, for Find to
+  // count and mark again: their order and times, not their text, which may
+  // be long. Only while Find is open.
+  const scrollText =
+    scroll && (findVisible || findLeaving)
+      ? treeDocs(workspace)
+          .filter(
+            (d) => d.folder === scroll || d.folder.startsWith(`${scroll}/`),
+          )
+          .map((d) => `${d.id} ${d.updated}`)
+          .join("\n")
+      : "";
   const textLevel = usingSource
     ? blocks.find((b) => b.id === sourceBlockId)?.level || 0
     : format?.heading || 0;
@@ -2159,14 +2167,13 @@ export default function App() {
             </div>
             <div className="topbar-actions">
               <span className="document-status">
-                {!scroll && (
-                  <WritingGoals
-                    workspace={workspace}
-                    doc={doc}
-                    selectedWords={selectedWords}
-                    onGoals={updateGoals}
-                  />
-                )}
+                <WritingGoals
+                  workspace={workspace}
+                  doc={doc}
+                  scroll={scroll}
+                  selectedWords={selectedWords}
+                  onGoals={updateGoals}
+                />
                 {/* Saving is quiet; only a problem shows up here. */}
                 <span
                   className={cn(
@@ -2280,11 +2287,9 @@ export default function App() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
-                {!scroll && (
-                  <DropdownMenuItem onSelect={() => openFind()}>
-                    Find
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuItem onSelect={() => openFind()}>
+                  Find
+                </DropdownMenuItem>
                 <DropdownMenuSwitchItem
                   checked={toolbar}
                   onCheckedChange={setToolbar}
@@ -2385,14 +2390,15 @@ export default function App() {
             }
           />
         )}
-        {(findVisible || findLeaving) && !scroll && (
+        {(findVisible || findLeaving) && (
           <FindBar
-            key={doc.id}
+            key={scroll ? `scroll-${scroll}` : doc.id}
             leaving={!findVisible}
-            editor={editor}
+            editor={writing}
             source={source}
             usingSource={usingSource}
-            text={doc.markdown}
+            text={scroll ? scrollText : doc.markdown}
+            inScroll={!!scroll}
             request={findRequest}
             onClose={closeFind}
             onReplaceInFiles={(options) => {
@@ -2435,6 +2441,7 @@ export default function App() {
                 onOpenLink={openLink}
                 onReady={setScrollEditor}
                 onSave={saveFromScroll}
+                onSelection={setSelection}
                 onOpenFile={(id) => selectDoc(id)}
                 onNewFile={() =>
                   openWriterDialog({

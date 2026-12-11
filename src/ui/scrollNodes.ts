@@ -11,6 +11,7 @@ import UniqueID from "@tiptap/extension-unique-id";
 import { baseExtensions } from "../richExtensions";
 import { CommentMark } from "../commentMark";
 import {
+  AllSelection,
   Plugin,
   PluginKey,
   TextSelection,
@@ -233,6 +234,13 @@ export function flattenSlice(slice: Slice, schema: Schema): Slice {
 }
 
 const guardKey = new PluginKey("scrollGuard");
+/** The arrow keys, by the way they go. */
+const arrows: Record<string, number> = {
+  ArrowLeft: -1,
+  ArrowUp: -1,
+  ArrowRight: 1,
+  ArrowDown: 1,
+};
 
 /** Keeps every file's boundaries and title where they are. */
 export const ScrollGuard = Extension.create({
@@ -261,6 +269,30 @@ export const ScrollGuard = Extension.create({
           sameLines(tr.before, tr.doc),
         props: {
           handleKeyDown(view, event) {
+            // An arrow after Select all goes to the end or the start of
+            // the text, as in a file. WebKit leaves the selection as it is
+            // when the Scroll starts or ends with a name it can't edit.
+            const arrow = arrows[event.key];
+            if (
+              arrow &&
+              view.state.selection instanceof AllSelection &&
+              !event.shiftKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.ctrlKey
+            ) {
+              const { doc } = view.state;
+              view.dispatch(
+                view.state.tr
+                  .setSelection(
+                    arrow > 0
+                      ? TextSelection.atEnd(doc)
+                      : TextSelection.atStart(doc),
+                  )
+                  .scrollIntoView(),
+              );
+              return true;
+            }
             if (!["Backspace", "Delete", "Enter"].includes(event.key))
               return false;
             if (!spansFiles(view.state)) return false;

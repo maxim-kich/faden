@@ -78,6 +78,7 @@ export default function ScrollEditor({
   onSave,
   onOpenFile,
   onNewFile,
+  onSelection,
   hold,
 }: {
   folder: string;
@@ -91,6 +92,9 @@ export default function ScrollEditor({
   onSave: (save: ScrollSave) => void;
   onOpenFile: (id: string) => void;
   onNewFile: () => void;
+  /** The selected text, for counting its words: the files' text only, never
+   *  their names or a folder's. */
+  onSelection?: (quote: string) => void;
   /** Holds the writer's edits until they are saved (the session's `hold`):
    *  they count as unsaved, and the page saves them before it goes. */
   hold?: HoldTyping;
@@ -99,6 +103,8 @@ export default function ScrollEditor({
   linkCallback.current = onOpenLink;
   const save = useRef(onSave);
   save.current = onSave;
+  const selected = useRef(onSelection);
+  selected.current = onSelection;
   const parser = markdownParser();
   const outline = useMemo(
     () => scrollOutline(workspace, folder),
@@ -161,6 +167,12 @@ export default function ScrollEditor({
       typing.changed();
     },
     onBlur: () => typing.flush(),
+    onSelectionUpdate: ({ editor }) => {
+      if (!editor.view.dom.isConnected) return;
+      const { from, to } = editor.state.selection;
+      // Names and folder lines hold no text, so only the files' text counts.
+      selected.current?.(editor.state.doc.textBetween(from, to, " "));
+    },
   });
   /** Converts and saves every file changed since the last time. */
   const flush = useRef(() => {});

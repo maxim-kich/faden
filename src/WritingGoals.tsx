@@ -4,6 +4,7 @@ import {
   dayKey,
   docTarget,
   docWords,
+  folderWords,
   readingMinutes,
   recentDays,
   removeTarget,
@@ -130,23 +131,26 @@ function Meter({ value, met }: { value: number; met?: boolean }) {
 /**
  * The word count in the top bar. It opens a small panel about the open
  * document: its words, reading time and target. The line under the count
- * tracks that target, when there is one.
+ * tracks that target, when there is one. With a Scroll open (`scroll`, its
+ * folder) it counts the Scroll's files, and a Scroll has no target.
  */
 export default function WritingGoals({
   workspace,
   doc,
+  scroll,
   selectedWords,
   onGoals,
 }: {
   workspace: Workspace;
   doc: WritingDoc;
+  scroll?: string | null;
   selectedWords: number;
   onGoals: OnGoals;
 }) {
   useToday();
   const now = new Date();
-  const count = docWords(doc);
-  const target = docTarget(workspace.goals, doc);
+  const count = scroll ? folderWords(workspace.docs, scroll) : docWords(doc);
+  const target = scroll ? undefined : docTarget(workspace.goals, doc);
   const progress = target && targetProgress(workspace.docs, target, now);
   const label =
     (selectedWords > 0 ? `${n(selectedWords)} of ` : "") + words(count);
@@ -156,7 +160,7 @@ export default function WritingGoals({
         <button
           type="button"
           className="goals-trigger"
-          aria-label={`${label}${target ? `. Target ${words(target.words)}` : ""}. Document words and target`}
+          aria-label={`${label}${target ? `. Target ${words(target.words)}` : ""}. ${scroll ? "Scroll words" : "Document words and target"}`}
         >
           <span className="word-count">{label}</span>
           <Target className="goals-phone-icon" size={16} aria-hidden />
@@ -173,11 +177,11 @@ export default function WritingGoals({
         collisionPadding={16}
         onOpenAutoFocus={focusPanel}
         className="goals-panel w-72"
-        aria-label="This document"
+        aria-label={scroll ? "This Scroll" : "This document"}
       >
         <DocumentPanel
           workspace={workspace}
-          doc={doc}
+          doc={scroll ? null : doc}
           count={count}
           now={now}
           onGoals={onGoals}
@@ -195,12 +199,13 @@ function DocumentPanel({
   onGoals,
 }: {
   workspace: Workspace;
-  doc: WritingDoc;
+  /** Null for a Scroll, which has no target. */
+  doc: WritingDoc | null;
   count: number;
   now: Date;
   onGoals: OnGoals;
 }) {
-  const target = docTarget(workspace.goals, doc);
+  const target = doc ? docTarget(workspace.goals, doc) : undefined;
   const [editing, setEditing] = useState(false);
   const [panel, refocus] = usePanelFocus();
   const close = () => {
@@ -218,33 +223,35 @@ function DocumentPanel({
             : "Nothing to read yet"}
         </p>
       </section>
-      <section aria-labelledby="goals-target">
-        <Heading
-          id="goals-target"
-          title="Target"
-          action={editing ? undefined : target ? "Edit" : "Set target"}
-          onAction={() => setEditing(true)}
-        />
-        {editing ? (
-          <TargetForm
-            doc={doc}
-            target={target}
-            onSave={(next) => {
-              onGoals((g) => setTarget(g, next));
-              close();
-            }}
-            onRemove={() => {
-              if (target) onGoals((g) => removeTarget(g, target));
-              close();
-            }}
-            onCancel={close}
+      {doc && (
+        <section aria-labelledby="goals-target">
+          <Heading
+            id="goals-target"
+            title="Target"
+            action={editing ? undefined : target ? "Edit" : "Set target"}
+            onAction={() => setEditing(true)}
           />
-        ) : (
-          target && (
-            <TargetRow workspace={workspace} target={target} now={now} />
-          )
-        )}
-      </section>
+          {editing ? (
+            <TargetForm
+              doc={doc}
+              target={target}
+              onSave={(next) => {
+                onGoals((g) => setTarget(g, next));
+                close();
+              }}
+              onRemove={() => {
+                if (target) onGoals((g) => removeTarget(g, target));
+                close();
+              }}
+              onCancel={close}
+            />
+          ) : (
+            target && (
+              <TargetRow workspace={workspace} target={target} now={now} />
+            )
+          )}
+        </section>
+      )}
     </div>
   );
 }
