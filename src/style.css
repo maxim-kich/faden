@@ -1857,14 +1857,9 @@
   .panel-keys {
     position: absolute;
     top: calc(100% + 12px);
-    left: 50%;
-    translate: -50% 0;
+    left: 0;
     flex-wrap: nowrap;
     margin: 0;
-    padding: 6px 12px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--popover);
     white-space: nowrap;
   }
   .panel-footer.keys-only {
