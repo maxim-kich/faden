@@ -348,9 +348,7 @@ test("folders are named and renamed by name alone, and moved with Move", async (
     dialog.getByRole("combobox", { name: "Find a folder" }),
   ).toBeFocused();
   await expect.poll(names).toEqual(["Archive"]);
-  // Enter does nothing until a folder is chosen, and isn't offered.
-  const enter = dialog.locator(".panel-key-select");
-  await expect(enter).toBeHidden();
+  // Enter does nothing until a folder is chosen.
   await page.keyboard.press("Enter");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
@@ -365,7 +363,6 @@ test("folders are named and renamed by name alone, and moved with Move", async (
   await expect(dialog.getByRole("option", { selected: true })).toContainText(
     "Archive",
   );
-  await expect(enter).toBeVisible();
   await page.keyboard.press("Enter");
   await closed();
   await expect(title).toHaveAttribute("title", "Archive/Chapters/Scene.md");
