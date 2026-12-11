@@ -54,9 +54,13 @@ function TooltipTrigger({
 function TooltipContent({
   className,
   sideOffset = 0,
+  arrow = true,
   children,
   ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Content>) {
+}: React.ComponentProps<typeof TooltipPrimitive.Content> & {
+  /** Off: a plain box with no pointer, as beside the section rail's marks. */
+  arrow?: boolean;
+}) {
   return (
     <TooltipPrimitive.Portal>
       {/* Tooltips are labels and never take pointer events. One that opens
@@ -73,7 +77,9 @@ function TooltipContent({
         {...props}
       >
         {children}
-        <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
+        {arrow && (
+          <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
+        )}
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
   );

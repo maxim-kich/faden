@@ -1,0 +1,33 @@
+// Moving between the files of a Scroll (src/core/scroll.ts): which file a
+// position is in, and which comes before or after it. Small and apart from
+// the rest of the Scroll's rules, since the app's rail and file panel read
+// it before any Scroll has loaded.
+
+/** The node names the editor gives a Scroll's own lines. */
+export const SCROLL_FILE = "scrollFile";
+export const SCROLL_TITLE = "scrollTitle";
+export const SCROLL_FOLDER = "scrollFolder";
+
+/** Where a file of the Scroll starts in the editor: its id, and the
+ *  position of its line. */
+export type FileStart = { id: string; at: number };
+
+/** The file a position is in, by index in `starts` (in order): the last
+ *  that starts at or before it. -1 before the first file. */
+export function fileIndexAt(starts: FileStart[], pos: number): number {
+  let found = -1;
+  starts.forEach((start, i) => {
+    if (start.at <= pos) found = i;
+  });
+  return found;
+}
+
+/** The file before (-1) or after (1) the one a position is in; null at
+ *  either end. */
+export function stepFile(
+  starts: FileStart[],
+  pos: number,
+  step: -1 | 1,
+): FileStart | null {
+  return starts[fileIndexAt(starts, pos) + step] ?? null;
+}

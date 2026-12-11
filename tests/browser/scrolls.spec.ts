@@ -200,8 +200,15 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   ]);
   await expect(scroll(page)).toContainText("It was a dark night. Cold.");
 
-  // A file's name in the panel opens that file alone.
-  await page.getByRole("button", { name: "Middle", exact: true }).click();
+  // Go to file opens a file of the Scroll alone.
+  await page.keyboard.press("ControlOrMeta+o");
+  await page
+    .getByRole("combobox", { name: "Find file", exact: true })
+    .fill("Middle");
+  await expect(
+    page.getByRole("option").filter({ hasText: "Middle" }),
+  ).toBeVisible();
+  await page.keyboard.press("Enter");
   await expect(scroll(page)).toHaveCount(0);
   await expect(
     page.getByRole("textbox", { name: "Document title" }),
@@ -351,6 +358,182 @@ test("the word count counts the Scroll's files, and a selection in it", async ({
   await expect(panel.getByRole("button", { name: "Set target" })).toHaveCount(
     0,
   );
+});
+
+test("the rail's arrows and their keys go from file to file, named after it, and stay put above a document's own marks", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  // "Middle" has two headings: their marks show while the caret is in it.
+  await importNovel(page, {
+    "Middle.md": "# Storm\n\nRain fell.\n\n## Thunder\n\nLoud.\n",
+  });
+  const panel = page.getByRole("navigation", { name: "Documents" });
+  const files = page.getByRole("navigation", { name: "Files" });
+  const sections = page.getByRole("navigation", { name: "Sections" });
+  const up = files.locator(".section-arrow").first();
+  const down = files.locator(".section-arrow").last();
+  const marks = sections.locator(".section-mark");
+  const lines = () =>
+    marks.evaluateAll((all) =>
+      all.map((m) => {
+        const r = m.querySelector("span")!.getBoundingClientRect();
+        return [r.x, r.y, r.width, r.height].map(Math.round);
+      }),
+    );
+
+  // "Middle" alone: a document's rail, and no arrows.
+  await panel.getByRole("button", { name: "Middle", exact: true }).click();
+  await expect(marks).toHaveCount(2);
+  await expect(files).toHaveCount(0);
+  const plain = await lines();
+
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  // The caret starts in the first file. Each arrow is named after the file
+  // it goes to; the up arrow has none.
+  await expect(up).toBeDisabled();
+  await expect(up).toHaveAttribute("aria-label", "No previous file");
+  await expect(down).toHaveAttribute("aria-label", "Beginning");
+  await down.hover();
+  const tip = page.locator('[data-slot="tooltip-content"]');
+  const toBeginning = tip.filter({ hasText: "Beginning" });
+  // Only the file's name, in a plain box, as far from the button as other
+  // icon buttons' tooltips.
+  await expect(toBeginning).toHaveText("Beginning");
+  await expect(toBeginning.locator("svg")).toHaveCount(0);
+  const away = async () =>
+    (await toBeginning.boundingBox())!.x -
+    (await down.boundingBox().then((b) => b!.x + b!.width));
+  await expect.poll(away).toBeGreaterThanOrEqual(9);
+  await expect.poll(away).toBeLessThanOrEqual(11);
+  await expect(marks).toHaveCount(0);
+  const placed = async () =>
+    [await up.boundingBox(), await down.boundingBox()].map((b) => b!.y);
+  const without = await placed();
+  await down.click();
+  await expect(up).toHaveAttribute("aria-label", "Ending");
+  await expect(down).toHaveAttribute("aria-label", "Middle");
+  // The caret is at the start of that file's text.
+  await page.keyboard.type("X");
+  await expect(scroll(page)).toContainText("XIt was a dark night.");
+  await page.keyboard.press("Backspace");
+  await down.click();
+  await expect(down).toBeDisabled();
+  await expect(up).toHaveAttribute("aria-label", "Beginning");
+  // The marks are the caret's file's, as its own rail draws them, and the
+  // arrows stay where they were.
+  await expect(marks).toHaveCount(2);
+  await expect(marks.first()).toHaveAttribute("aria-label", "Storm");
+  await page.mouse.move(600, 400);
+  await expect.poll(lines).toEqual(plain);
+  expect(await placed()).toEqual(without);
+  // The arrows are 24px squares where the gutter is wide, touch, and
+  // centre on the marks' line as they rest.
+  const upBox = (await up.boundingBox())!;
+  const downBox = (await down.boundingBox())!;
+  expect([upBox.width, upBox.height]).toEqual([24, 24]);
+  expect(downBox.y).toBe(upBox.y + upBox.height);
+  const centre = async (box: { x: number; width: number } | null) =>
+    box!.x + box!.width / 2;
+  const line = plain[0][0] + plain[0][2] / 2;
+  for (const arrow of [up, down])
+    expect(
+      Math.abs((await centre(await arrow.boundingBox())) - line),
+    ).toBeLessThanOrEqual(1);
+  // A mark's name in a plain box, without a pointer, a few pixels away.
+  await marks.nth(1).hover();
+  const label = tip.filter({ hasText: "Thunder" });
+  await expect(label).toBeVisible();
+  await expect(label.locator("svg")).toHaveCount(0);
+  const gap = async () =>
+    (await label.boundingBox())!.x -
+    (await marks
+      .nth(1)
+      .locator("span")
+      .evaluate((e) => e.getBoundingClientRect().right));
+  await expect.poll(gap).toBeGreaterThanOrEqual(0);
+  await expect.poll(gap).toBeLessThanOrEqual(6);
+  await page.mouse.move(600, 400);
+
+  // The same with the keys.
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await expect(down).toHaveAttribute("aria-label", "Middle");
+  await expect(marks).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await expect(up).toBeDisabled();
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
+  await expect(down).toHaveAttribute("aria-label", "Beginning");
+  await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+  await expect(up).toHaveAttribute("aria-label", "Ending");
+
+  // At the narrowest width with the rail, beside the open panel, the
+  // arrows stay left of the writing.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 760, height: size.height });
+  await expect(panel).toBeVisible();
+  await expect(files).toBeVisible();
+  const text = (await scroll(page).boundingBox())!;
+  for (const arrow of [up, down]) {
+    const box = (await arrow.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(text.x);
+    // Smaller squares in the 38px gutter, on the same line: 30px in, 8px
+    // before the writing.
+    expect([box.width, box.height]).toEqual([16, 16]);
+    expect(Math.abs(box.x + box.width / 2 - (text.x - 8))).toBeLessThanOrEqual(
+      1,
+    );
+  }
+  await page.setViewportSize(size);
+
+  // The panel doesn't follow the caret: only the Scroll is marked as open.
+  await expect(panel.locator("[aria-current]")).toHaveCount(1);
+  await expect(folderName(page, "Novel")).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(panel.locator(".selected")).toHaveCount(1);
+
+  // Many headings keep their marks' height and scroll below the arrows.
+  await scroll(page).getByText("It was a dark night.").click();
+  await page.keyboard.press("End");
+  for (let i = 0; i < 60; i++) await page.keyboard.type(`\n# H${i}`);
+  await expect(marks).toHaveCount(60);
+  expect((await marks.last().boundingBox())!.height).toBe(11);
+  await expect
+    .poll(() => sections.evaluate((e) => e.scrollHeight > e.clientHeight))
+    .toBe(true);
+  expect(await placed()).toEqual(without);
+  const bottom = (await down.boundingBox())!;
+  expect((await sections.boundingBox())!.y).toBeGreaterThanOrEqual(
+    bottom.y + bottom.height,
+  );
+
+  // A file's name in the panel opens that file on its own.
+  await panel.getByRole("button", { name: "Ending", exact: true }).click();
+  await expect(scroll(page)).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Ending");
+  await expect(files).toHaveCount(0);
+
+  // A Scroll of one file has a document's rail, and no arrows.
+  await page.getByRole("textbox", { name: "Document text" }).click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await page.keyboard.type("\n# One\n# Two");
+  await expect(marks).toHaveCount(2);
+  const alone = await lines();
+  await expect
+    .poll(async () => (await stored(page)).Ending.markdown, {
+      timeout: 10000,
+    })
+    .toContain("# Two");
+  await folderName(page, "Later").click();
+  await expect(titles(page)).toHaveText(["Ending"]);
+  await expect(marks).toHaveCount(2);
+  await expect(files).toHaveCount(0);
+  await page.mouse.move(600, 400);
+  await expect.poll(lines).toEqual(alone);
 });
 
 test("a selection across two files is deleted from both, keeps both, and comes back with undo", async ({

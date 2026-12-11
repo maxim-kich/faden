@@ -23,6 +23,7 @@ import {
 } from "./platform/scrollSourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
+import ScrollRail, { stepScroll } from "./ui/ScrollRail";
 import { flagged } from "./flagged";
 import { flagOn } from "./flags";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
@@ -1634,6 +1635,7 @@ export default function App() {
     escapeHistory,
     previewing: false,
     scrollOpen: false,
+    stepFile: (() => false) as (step: -1 | 1) => boolean,
     openSettings,
     disableCustomCss,
     settingsOpen: !!settingsOpen,
@@ -1652,6 +1654,8 @@ export default function App() {
     escapeHistory,
     previewing: !!preview,
     scrollOpen: !!scroll,
+    stepFile: (step: -1 | 1) =>
+      stepScroll(scrollEditor, documentScroll.current, step),
     openSettings,
     disableCustomCss,
     settingsOpen: !!settingsOpen,
@@ -1727,9 +1731,17 @@ export default function App() {
           "replaceAll",
           "find",
           "focusMode",
+          "previousFile",
+          "nextFile",
         ] as const
       ).find((id) => isCommand(event, id));
       if (!command) return;
+      // Moving between files is a Scroll's alone.
+      if (
+        (command === "previousFile" || command === "nextFile") &&
+        !actions.current.scrollOpen
+      )
+        return;
       event.preventDefault();
       // What the command reads or changes includes the text as typed.
       session.flush();
@@ -1751,6 +1763,8 @@ export default function App() {
       else if (command === "replaceAll") actions.current.openProjectReplace();
       else if (command === "find") actions.current.openFind();
       else if (command === "focusMode") setFocus((v) => !v);
+      else if (command === "previousFile") actions.current.stepFile(-1);
+      else if (command === "nextFile") actions.current.stepFile(1);
     };
     window.addEventListener("keydown", before, true);
     document.addEventListener("keydown", handler);
@@ -2655,6 +2669,9 @@ export default function App() {
         )}
         {editor && !usingSource && !focus && !preview && (
           <SectionNav editor={editor} scroller={documentScroll} />
+        )}
+        {scroll && scrollEditor && !focus && (
+          <ScrollRail editor={scrollEditor} scroller={documentScroll} />
         )}
         {writing && (
           <LinkActions

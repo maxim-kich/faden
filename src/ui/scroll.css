@@ -91,3 +91,54 @@
     margin: 0 0 1.5em;
   }
 }
+
+/* A Scroll's arrows to the previous and next file (ui/ScrollRail.tsx).
+   Its rail of marks is a document's own (style.css). The arrows sit at the
+   top of the writing area, where they stay from file to file, centred on
+   the line of the marks as they rest: those start 22px in and are 16px
+   long, so the line is 30px in. The arrows are 24px squares where the
+   gutter beside the writing is 50px, and 16px squares where it is 38px,
+   so they end where the writing begins. */
+.section-arrows {
+  position: absolute;
+  top: 76px;
+  left: 18px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 24px;
+}
+.section-arrow {
+  width: 24px;
+  height: 24px;
+  color: var(--muted-foreground);
+}
+.section-arrow:disabled {
+  color: var(--input);
+}
+/* The marks keep clear of the arrows (76px + 2 × 24px, and a gap); many
+   of them scroll at their own height. */
+.section-arrows + .section-nav {
+  max-height: calc(100% - 264px);
+}
+.section-arrows + .section-nav .section-mark {
+  flex-shrink: 0;
+}
+@media (max-width: 1050px) {
+  .section-arrow {
+    width: 16px;
+    height: 16px;
+  }
+}
+@media (max-width: 759px) {
+  .section-arrows {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .section-arrow:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

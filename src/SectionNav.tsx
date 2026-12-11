@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { TextSelection } from "@tiptap/pm/state";
 import {
@@ -14,7 +14,7 @@ const MARGIN = 32;
 let running = 0;
 
 /** A short eased scroll; native smooth scrolling is too slow for jumping. */
-function scrollToSection(scroller: HTMLElement, heading: HTMLElement) {
+export function scrollToSection(scroller: HTMLElement, heading: HTMLElement) {
   const start = scroller.scrollTop;
   const target = Math.max(
     0,
@@ -43,15 +43,19 @@ function scrollToSection(scroller: HTMLElement, heading: HTMLElement) {
 /**
  * A quiet rail of marks, one per heading. A mark grows on hover and names its
  * section; clicking moves the caret there. The current section stays darker.
+ * In a Scroll, `range` is the file the caret is in: only its headings have
+ * marks.
  */
 export default function SectionNav({
   editor,
   scroller,
+  range,
 }: {
   editor: Editor;
   scroller: RefObject<HTMLElement | null>;
+  range?: { from: number; to: number };
 }) {
-  const sections =
+  const all =
     useEditorState({
       editor,
       selector: ({ editor: e }) => {
@@ -72,6 +76,15 @@ export default function SectionNav({
         return found.filter((s) => s.text);
       },
     }) ?? [];
+  const from = range?.from,
+    to = range?.to;
+  const sections = useMemo(
+    () =>
+      from === undefined || to === undefined
+        ? all
+        : all.filter((s) => s.pos >= from && s.pos < to),
+    [all, from, to],
+  );
   const [active, setActive] = useState(0);
 
   useEffect(() => {
@@ -132,7 +145,9 @@ export default function SectionNav({
               <span />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right" sideOffset={6}>
+          {/* A plain box a few pixels from the mark, which is narrower
+              than its button. */}
+          <TooltipContent side="right" sideOffset={-4} arrow={false}>
             {section.text}
           </TooltipContent>
         </Tooltip>

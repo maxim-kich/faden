@@ -237,7 +237,7 @@ export default [
     /^src\/(SearchList|SearchResults)\.tsx$|^src\/search\.ts$/,
     [...SEARCH, ...CORE],
   ],
-  [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE]],
+  [/^src\/SectionNav\.tsx$/, [...HEADINGS, ...CORE, "scrolls"]],
   // The AI provider and Settings → AI's storage on this device.
   [
     /^src\/core\/(ai|aiAddress|openAiCompatible|openRouter)\.ts$|^src\/platform\/ai(Secrets)?\.ts$/,
@@ -404,9 +404,10 @@ export default [
   [/^src\/core\/pause\.ts$|^src\/ui\/typingPause\.ts$/, ALL, desktop],
   [/^src\/writingFocus\.(css|ts)$/, ALL],
   // A Scroll: its rules, its editor and its look load only when one opens,
-  // behind the flag "scrolls".
+  // behind the flag "scrolls". Its rail and the moving between its files
+  // show only in a Scroll.
   [
-    /^src\/core\/scroll\.ts$|^src\/ui\/(ScrollEditor\.tsx|scrollNodes\.ts|scroll\.css)$/,
+    /^src\/core\/scroll(Files)?\.ts$|^src\/ui\/(ScrollEditor\.tsx|ScrollRail\.tsx|scrollCaret\.ts|scrollNodes\.ts|scroll\.css)$/,
     ["scrolls"],
   ],
   // A Scroll's Markdown view: its rules and its editor, loaded only when a

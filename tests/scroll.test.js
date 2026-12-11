@@ -170,3 +170,25 @@ test("following the panel moves as few lines as it can", () => {
     );
   }
 });
+
+test("the arrows go to the file before or after the caret's, and stop at the ends", async () => {
+  const { fileIndexAt, stepFile } = await loadTs("core/scrollFiles.ts");
+  // A folder line first (0 to 2), then three files.
+  const starts = [
+    { id: "a", at: 2 },
+    { id: "b", at: 20 },
+    { id: "c", at: 41 },
+  ];
+  assert.equal(fileIndexAt(starts, 1), -1);
+  assert.equal(fileIndexAt(starts, 5), 0);
+  assert.equal(fileIndexAt(starts, 20), 1);
+  assert.equal(fileIndexAt(starts, 60), 2);
+  assert.equal(stepFile(starts, 5, -1), null);
+  assert.equal(stepFile(starts, 5, 1)?.id, "b");
+  assert.equal(stepFile(starts, 30, -1)?.id, "a");
+  assert.equal(stepFile(starts, 30, 1)?.id, "c");
+  assert.equal(stepFile(starts, 50, 1), null);
+  // Before the first file, down goes to it.
+  assert.equal(stepFile(starts, 1, 1)?.id, "a");
+  assert.equal(stepFile([], 0, 1), null);
+});

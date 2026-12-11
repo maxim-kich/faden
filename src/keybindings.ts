@@ -23,7 +23,9 @@ export type CommandId =
   | "focusMode"
   | "typewriter"
   | "fullscreen"
-  | "history";
+  | "history"
+  | "previousFile"
+  | "nextFile";
 
 export type KeybindingOverrides = Partial<Record<CommandId, string | null>>;
 export type ResolvedKeybindings = Record<CommandId, string | null>;
@@ -127,6 +129,22 @@ export const COMMANDS: CommandInfo[] = [
     label: "Version history",
     group: "Writing",
     defaults: same("mod+alt+shift+h"),
+  },
+  {
+    id: "previousFile",
+    label: "Previous file",
+    group: "Writing",
+    description: "In a Scroll: the start of the file before the one you're in.",
+    defaults: same("mod+alt+arrowup"),
+    flag: "scrolls",
+  },
+  {
+    id: "nextFile",
+    label: "Next file",
+    group: "Writing",
+    description: "In a Scroll: the start of the file after the one you're in.",
+    defaults: same("mod+alt+arrowdown"),
+    flag: "scrolls",
   },
 ];
 

@@ -583,3 +583,37 @@ test("a file whose saved content the editor can't read keeps the Scroll from ope
     "Markdown only the source keeps",
   );
 });
+
+test("going to a file puts the caret in its text, not on a rule it starts with", async () => {
+  const { fileCaret } = await load("ui/scrollCaret.ts");
+  const { GapCursor } = await import("@tiptap/pm/gapcursor");
+  const w = workspace(3);
+  w.docs[0].markdown = "***\n\nAfter the rule.\n";
+  w.docs[1].markdown = "***\n";
+  const { editor } = open(w);
+  const view = editor.view;
+  const lineAt = (id) => {
+    let at = -1;
+    view.state.doc.forEach((line, offset) => {
+      if (line.attrs.docId === id) at = offset;
+    });
+    return at;
+  };
+  // A file that opens with a rule: the caret goes into the text after it.
+  const caret = fileCaret(view.state.doc, lineAt("f0"));
+  assert.ok(caret instanceof TextSelection && caret.empty);
+  assert.equal(caret.$head.parent.textContent, "After the rule.");
+  view.dispatch(view.state.tr.setSelection(caret));
+  view.dispatch(view.state.tr.insertText("X"));
+  assert.match(files(editor).f0.text, /^\n*XAfter the rule\.$/);
+  assert.equal(
+    view.state.doc.nodeAt(lineAt("f0")).child(1).type.name,
+    "horizontalRule",
+  );
+  // A file with only a rule: a caret beside it, the rule not selected.
+  const gap = fileCaret(view.state.doc, lineAt("f1"));
+  assert.ok(gap instanceof GapCursor);
+  assert.ok(gap.empty);
+  // No file line there.
+  assert.equal(fileCaret(view.state.doc, 0)?.constructor, undefined);
+});
