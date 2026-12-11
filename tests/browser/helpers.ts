@@ -174,11 +174,23 @@ export async function backUp(page: Page) {
   return Buffer.concat(chunks).toString();
 }
 
-/** Opens the File menu and its submenu for importing (Open in the desktop
- *  app). */
-export async function openImportMenu(page: Page, name = "Import") {
-  await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name, exact: true }).press("ArrowRight");
+/** Opens the New file dialog (New folder with `folder`) from the files
+ *  panel, showing the files first when they are hidden, and returns its
+ *  import button: Import files…, or Open files… in the desktop app. */
+export async function openImport(page: Page, folder = false, open = "Import") {
+  const button = page.getByRole("button", {
+    name: folder ? "New folder" : "New file",
+    exact: true,
+  });
+  const show = page.getByRole("button", { name: "Show files", exact: true });
+  // Wait for the page to draw one of them before choosing.
+  await expect(button.or(show).first()).toBeVisible();
+  if (!(await button.isVisible())) await show.click();
+  await button.click();
+  return page.getByRole("button", {
+    name: `${open} ${folder ? "folder" : "files"}…`,
+    exact: true,
+  });
 }
 
 /** Catches every file picker the page opens from now on; each call of the

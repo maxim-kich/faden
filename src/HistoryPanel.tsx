@@ -135,7 +135,6 @@ function NameForm({
 export default function HistoryPanel({
   doc,
   previewId,
-  saveRequest,
   notice,
   showChanges,
   onShowChanges,
@@ -149,8 +148,6 @@ export default function HistoryPanel({
 }: {
   doc: WritingDoc;
   previewId: string | null;
-  /** Increments when "Save version…" is chosen outside the panel. */
-  saveRequest: number;
   /** Confirms what just happened (restore, duplicate) to everyone. */
   notice: string;
   /** Mark additions and deletions in a previewed version. */
@@ -166,9 +163,7 @@ export default function HistoryPanel({
   /** Closed, and sliding out: nothing in it can be used any more. */
   leaving?: boolean;
 }) {
-  const [editing, setEditing] = useState<string | null>(
-    saveRequest ? "new" : null,
-  );
+  const [editing, setEditing] = useState<string | null>(null);
   // A version whose name removal would delete it, awaiting confirmation,
   // and why: its age, or a full history.
   const [confirming, setConfirming] = useState<{
@@ -182,11 +177,8 @@ export default function HistoryPanel({
   const revisions = doc.revisions || [];
   const items = useMemo(() => groupVersions(revisions), [doc.revisions]);
   useEffect(() => {
-    if (!saveRequest) heading.current?.focus();
+    heading.current?.focus();
   }, []);
-  useEffect(() => {
-    if (saveRequest) setEditing("new");
-  }, [saveRequest]);
   // Another file opened under the panel: drop a half-typed name.
   const shownDoc = useRef(doc.id);
   useEffect(() => {

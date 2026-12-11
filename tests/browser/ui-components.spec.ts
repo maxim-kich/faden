@@ -6,7 +6,8 @@ import {
   followDialogs,
   holdTimers,
   keys,
-  openImportMenu,
+  openImport,
+  savedWorkspace,
   pressTab,
   settle,
   switchSource,
@@ -144,7 +145,7 @@ test("folder menus also close outside and dialog keyboard focus stays within the
   ).toBeFocused();
   // Tab stays in the dialog. (WebKit on macOS reaches only the text field,
   // as Safari does by default, and the dialog ignores ⌥Tab.)
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     await page.keyboard.press("Tab");
     expect(
       await dialog.evaluate((node: Element) =>
@@ -573,7 +574,7 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
   await expect(tooltip).toHaveCount(0);
 });
 
-test("the File menu holds formatting and import, without shortcuts", async ({
+test("the File menu holds formatting, without shortcuts, and New file imports", async ({
   page,
 }) => {
   await openWriter(page);
@@ -590,14 +591,12 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     menu.locator('[role="menuitem"], [role="menuitemcheckbox"]'),
   ).toHaveText([
     "Export…",
-    "Import",
     "Rename file",
     "Move file",
     "Find",
     "Formatting",
     "Markdown",
     "Version history",
-    "Save version…",
     "Delete file…",
   ]);
   // Its switch, on the right, shows whether formatting is on, and it turns
@@ -637,23 +636,23 @@ test("the File menu holds formatting and import, without shortcuts", async ({
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
 
-  // Importing works from its submenu, which fits on a small phone.
+  // The New file dialog imports files, also on a small phone.
   const nextChooser = catchFileChoosers(page);
   for (const width of [1280, 320]) {
     await page.setViewportSize({ width, height: 640 });
-    await openImportMenu(page);
-    const files = page.getByRole("menuitem", { name: "Import files" });
-    const folder = page.getByRole("menuitem", { name: "Import folder" });
+    // A phone's width hides the files: wait for that before looking.
+    if (width < 760)
+      await expect(
+        page.getByRole("button", { name: "Show files", exact: true }),
+      ).toBeVisible();
+    const files = await openImport(page);
     await expect(files).toBeVisible();
-    await expect(folder).toBeVisible();
     await animationsDone(page);
-    const box = (await page
-      .locator('[data-slot="dropdown-menu-sub-content"]')
-      .boundingBox())!;
+    const box = (await files.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     const chooser = nextChooser();
-    await files.press("Enter");
+    await files.click();
     await (
       await chooser
     ).setFiles({
@@ -664,8 +663,39 @@ test("the File menu holds formatting and import, without shortcuts", async ({
     await expect(
       page.getByRole("textbox", { name: "Document title" }),
     ).toHaveValue(`Imported ${width}`);
-    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
+
+  // New file in a folder imports into that folder; New folder imports a
+  // folder.
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await expect(await openImport(page, true)).toBeVisible();
+  await page.getByRole("textbox", { name: "Folder name" }).fill("Drafts");
+  await page.keyboard.press("Enter");
+  await page
+    .getByRole("button", { name: "Folder actions: Drafts", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "New file", exact: true }).click();
+  const chooser = nextChooser();
+  await page.getByRole("button", { name: "Import files…" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "Inside.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("Inside text."),
+  });
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Inside");
+  await expect
+    .poll(
+      async () =>
+        (await savedWorkspace(page))?.docs.find(
+          (d: { title: string }) => d.title === "Inside",
+        )?.folder,
+    )
+    .toBe("Drafts");
 });
 
 /** Shows (or with the window's height, hides) an on-screen keyboard: the
@@ -845,10 +875,8 @@ test("search panels show keys with a mouse and a close button on small screens, 
     const { actual, expected } = await background();
     expect(actual).toBe(expected);
     seen.add(actual);
-    await expect(panel.locator(".panel-keys")).toHaveText(
-      "↑↓ NavigateEnter SelectEsc Close",
-    );
-    await expect(panel.locator(".panel-keys")).toBeVisible();
+    // No key hints: Esc and a click outside close it, as anywhere.
+    await expect(panel.locator("kbd")).toHaveCount(0);
     await expect(close).toBeHidden();
     await page.keyboard.press("Escape");
     await expect(panel).toHaveCount(0);
@@ -875,7 +903,6 @@ test("search panels show keys with a mouse and a close button on small screens, 
   // A small screen: the button closes it, and so does a tap outside.
   await page.setViewportSize({ width: 375, height: 740 });
   await open();
-  await expect(panel.locator(".panel-keys")).toBeHidden();
   await close.click();
   await expect(panel).toHaveCount(0);
   await open();
@@ -1079,7 +1106,6 @@ test.describe("on a touch screen", () => {
       await expect(fields.first()).toBeFocused();
       for (const field of await fields.all())
         await expect(field).toHaveCSS("font-size", "16px");
-      await expect(panel.locator(".panel-keys")).toBeHidden();
       await panel
         .getByRole("button", { name: /^(Close dialog|Cancel)$/ })
         .click();
@@ -1316,7 +1342,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     await expect(page.getByRole("dialog", { name, exact: true })).toBeVisible();
     await animationsDone(page);
     frames.add(JSON.stringify(await frame()));
-    await expect(dialog.locator(".panel-keys")).toBeVisible();
+    await expect(dialog.locator("kbd")).toHaveCount(0);
     // Deleting starts on Cancel; a name, in its field.
     if (name.startsWith("Delete"))
       await expect(

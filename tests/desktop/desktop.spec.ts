@@ -13,7 +13,7 @@ import os from "node:os";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
-import { openImportMenu, savedWorkspace } from "../browser/helpers";
+import { openImport, savedWorkspace } from "../browser/helpers";
 /** The apps tests have started and that still run. */
 const running = new Set<Awaited<ReturnType<typeof electron.launch>>>();
 const launch = async (directory: string, env: Record<string, string> = {}) => {
@@ -114,10 +114,9 @@ async function selectFile(
     });
   }, filename);
   const page = await app.firstWindow();
-  await openImportMenu(page, "Open");
-  await page.getByRole("menuitem", { name: "Open files", exact: true }).click();
-  // What follows may open the same menu again.
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  await (await openImport(page, false, "Open")).click();
+  // What follows may open the same dialog again.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   return page;
 }
 async function save(page: any) {
@@ -1927,11 +1926,8 @@ test("a folder's manual order is kept beside the files, which keep their names",
       });
     }, book);
     const page = await app.firstWindow();
-    await openImportMenu(page, "Open");
-    await page
-      .getByRole("menuitem", { name: "Open folder", exact: true })
-      .click();
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    await (await openImport(page, true, "Open")).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     return page;
   };
   let app: Awaited<ReturnType<typeof launch>> | undefined;

@@ -4,7 +4,7 @@ import {
   backUp,
   holdFrames,
   keys,
-  openImportMenu,
+  openImport,
   replaceKeys,
   settle,
   switchSource,
@@ -1517,11 +1517,12 @@ test.describe("with comments turned off", () => {
       .click();
     await expect(versions).toHaveCount(0);
 
-    await openImportMenu(page);
-    await expect(page.getByRole("menu")).toHaveCount(2);
+    await expect(await openImport(page)).toBeVisible();
     await nothingShows(page);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("menu")).toHaveCount(0);
+    await expect(
+      page.getByRole("dialog", { name: "New file", exact: true }),
+    ).toHaveCount(0);
   }
   const backedUp = async (page: Page) => JSON.parse(await backUp(page));
 
