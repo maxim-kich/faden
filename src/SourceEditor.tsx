@@ -5,6 +5,7 @@ import {
   EditorState,
   StateEffect,
   type ChangeSpec,
+  type Extension,
   StateField,
 } from "@codemirror/state";
 import {
@@ -136,6 +137,9 @@ type Props = {
   onSelection(id: string, quote: string): void;
   /** Fades every paragraph but the one with the caret (typewriter mode). */
   fade?: boolean;
+  /** More of the editor's own setup, fixed for its life: a Scroll's file
+   *  boundaries (ui/ScrollSource.tsx). */
+  extensions?: Extension[];
 };
 
 export default function SourceEditor(props: Props) {
@@ -227,6 +231,7 @@ export default function SourceEditor(props: Props) {
           // Explicit LF splitting retains every CR in CodeMirror's document.
           EditorState.lineSeparator.of("\n"),
           EditorState.allowMultipleSelections.of(false),
+          callbacks.current.extensions ?? [],
           history(),
           findMarks,
           keymap.of([

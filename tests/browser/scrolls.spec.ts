@@ -571,3 +571,248 @@ test("a reload just after typing in a Scroll warns first, and the text is kept",
   await page.reload();
   await expect(scroll(page)).toContainText("Rain fell. Thunder.");
 });
+
+// A Scroll's Markdown view: every file's Markdown in one source editor,
+// each after a boundary naming it that the writer can't change.
+const source = (page: Page) =>
+  page.getByRole("textbox", { name: "Markdown source editor" });
+const boundaries = (page: Page) =>
+  page.locator(".scroll-source .scroll-boundary .scroll-title");
+async function markdownSwitch(page: Page) {
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Markdown" }).click();
+}
+/** Selects from the first `from` to the first `to` in the view's text, as
+ *  the editor counts. */
+async function selectInSource(page: Page, from: string, to: string) {
+  await page.evaluate(
+    ([from, to]) => {
+      const view = (document.querySelector(".scroll-source .cm-content") as any)
+        .cmTile.root.view;
+      const text: string = view.state.sliceDoc();
+      view.focus();
+      view.dispatch({
+        selection: { anchor: text.indexOf(from), head: text.indexOf(to) },
+      });
+    },
+    [from, to],
+  );
+}
+
+test("a Scroll's Markdown view edits one file, leaves the others, and stays a setting of the Scroll", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  const before = await stored(page);
+
+  await markdownSwitch(page);
+  await expect(source(page)).toBeVisible();
+  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect(page.locator(".scroll-source .scroll-folder")).toHaveText([
+    "Later",
+  ]);
+  await expect(source(page)).toContainText("# Storm");
+
+  await source(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" **Thunder.**");
+  await expect
+    .poll(async () => (await stored(page)).Middle.markdown, {
+      timeout: 10000,
+    })
+    .toBe("# Storm\n\nRain fell. **Thunder.**\n");
+  const after = await stored(page);
+  expect(after.Beginning).toEqual(before.Beginning);
+  expect(after.Ending).toEqual(before.Ending);
+
+  // Kept on this device, and never in the saved workspace.
+  await page.reload();
+  await expect(source(page)).toBeVisible();
+  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  expect(JSON.stringify(await savedWorkspace(page))).not.toContain(
+    "scrollSourceViews",
+  );
+
+  // Off: the Scroll as usual, with the edit.
+  await source(page).getByText("Rain fell.").click();
+  await markdownSwitch(page);
+  await expect(titles(page)).toHaveText([
+    "Later",
+    "Ending",
+    "Beginning",
+    "Middle",
+  ]);
+  await expect(scroll(page).locator("strong")).toHaveText("Thunder.");
+  // At the same place: the caret is in Middle.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (
+            document.querySelector(".scroll-editor .tiptap") as any
+          ).editor.state.selection.$head.node(1).firstChild.attrs.title,
+      ),
+    )
+    .toBe("Middle");
+});
+
+test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps each file's own text", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  await markdownSwitch(page);
+  await expect(boundaries(page)).toHaveCount(3);
+  const before = await stored(page);
+
+  // A paste over the boundary between Beginning and Middle: each file
+  // loses its part of the selection, and the paste goes into the first.
+  await selectInSource(page, "dark", "orm");
+  await page.evaluate(() => {
+    const view = (document.querySelector(".scroll-source .cm-content") as any)
+      .cmTile.root.view;
+    view.dispatch({
+      ...view.state.replaceSelection("pasted"),
+      userEvent: "input.paste",
+    });
+  });
+  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect
+    .poll(
+      async () => {
+        const files = await stored(page);
+        return [files.Beginning.markdown, files.Middle.markdown];
+      },
+      { timeout: 10000 },
+    )
+    .toEqual(["It was a pasted", "orm\n\nRain fell.\n"]);
+  expect((await stored(page)).Ending).toEqual(before.Ending);
+
+  // A selection from Ending into Beginning, deleted with Backspace.
+  await selectInSource(page, "came", "was");
+  await page.keyboard.press("Backspace");
+  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect
+    .poll(
+      async () => {
+        const files = await stored(page);
+        return [files.Ending.markdown, files.Beginning.markdown];
+      },
+      { timeout: 10000 },
+    )
+    .toEqual(["Dawn ", "was a pasted"]);
+  expect((await stored(page)).Middle.markdown).toBe("orm\n\nRain fell.\n");
+
+  // Backspace at the start of a file stops at its boundary.
+  await selectInSource(page, "was", "was");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("It ");
+  await expect
+    .poll(async () => (await stored(page)).Beginning.markdown, {
+      timeout: 10000,
+    })
+    .toBe("It was a pasted");
+  expect((await stored(page)).Ending.markdown).toBe("Dawn ");
+});
+
+test("in a Scroll's Markdown view, text dragged from one file drops into another, and a change reaching across files is refused with a note", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(4);
+  await markdownSwitch(page);
+  await expect(boundaries(page)).toHaveCount(3);
+  /** Dispatches changes at the first place of each text, as the editor's
+   *  own drag and drop or formatting would. */
+  const change = (
+    edits: { at: string; skip?: number; remove?: number; insert?: string }[],
+    userEvent: string,
+  ) =>
+    page.evaluate(
+      ([edits, userEvent]) => {
+        const view = (
+          document.querySelector(".scroll-source .cm-content") as any
+        ).cmTile.root.view;
+        const text: string = view.state.sliceDoc();
+        view.dispatch({
+          changes: edits.map((e) => {
+            const from = text.indexOf(e.at) + (e.skip ?? 0);
+            return { from, to: from + (e.remove ?? 0), insert: e.insert };
+          }),
+          userEvent,
+        });
+      },
+      [edits, userEvent] as const,
+    );
+
+  // "dark " moves from Beginning to Middle.
+  await change(
+    [
+      { at: "dark ", remove: 5 },
+      { at: "Rain", insert: "dark " },
+    ],
+    "move.drop",
+  );
+  // Text dropped on Beginning's name lands at the start of Beginning.
+  await page
+    .locator(".scroll-source .scroll-title", { hasText: /^Beginning$/ })
+    .evaluate((title) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "came ");
+      const box = title.getBoundingClientRect();
+      const at = {
+        bubbles: true,
+        cancelable: true,
+        clientX: box.left + box.width / 2,
+        clientY: box.top + box.height / 2,
+        dataTransfer: data,
+      };
+      title.dispatchEvent(new DragEvent("dragover", at));
+      title.dispatchEvent(new DragEvent("drop", at));
+    });
+  await expect
+    .poll(
+      async () => {
+        const files = await stored(page);
+        return [
+          files.Ending.markdown,
+          files.Beginning.markdown,
+          files.Middle.markdown,
+        ];
+      },
+      { timeout: 10000 },
+    )
+    .toEqual([
+      "Dawn came.\n",
+      "came It was a night.\n",
+      "# Storm\n\ndark Rain fell.\n",
+    ]);
+  const before = await stored(page);
+
+  // A selection across files, dragged or formatted: nothing changes, and
+  // a note says why.
+  const note = page.locator(".scroll-refusal");
+  await change(
+    [
+      { at: "night", remove: 15 },
+      { at: "fell", insert: "night" },
+    ],
+    "move.drop",
+  );
+  await expect(note).toHaveText(/reaches across files/);
+  await change(
+    [{ at: "night", remove: 15, insert: "**night.**" }],
+    "input.format",
+  );
+  await expect(source(page)).toContainText("It was a night.");
+  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  expect(await stored(page)).toEqual(before);
+});

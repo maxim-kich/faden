@@ -16,6 +16,11 @@ import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
 import { setShowsSource, showsSource } from "./platform/sourceViews";
 import { openScroll, setOpenScroll } from "./platform/openScroll";
+import {
+  remapScrollSources,
+  setShowsScrollSource,
+  showsScrollSource,
+} from "./platform/scrollSourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import { flagged } from "./flagged";
@@ -148,6 +153,8 @@ import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
 import { scrollsOn } from "./ui/scrollsOn";
 import type { ScrollSave } from "./ui/ScrollEditor";
+import type { ScrollSourceSave } from "./ui/ScrollSource";
+import { visualPlace, type ScrollPlace } from "./ui/scrollPlace";
 import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
@@ -158,6 +165,9 @@ import {
 } from "./ui/proofreadHub";
 const SourceEditor = lazyPart(() => import("./SourceEditor"));
 const ScrollEditor = lazyPart(() => import("./ui/ScrollEditor"), {
+  fallback: <p>Opening…</p>,
+});
+const ScrollSource = lazyPart(() => import("./ui/ScrollSource"), {
   fallback: <p>Opening…</p>,
 });
 const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
@@ -345,6 +355,10 @@ export default function App() {
   const [scrollEditor, setScrollEditor] = useState<Editor | null>(null);
   const writing = scroll ? scrollEditor : editor;
   editorRef.current = writing;
+  // A Scroll's Markdown view, when it shows: where its caret is. And where
+  // the caret goes in the view that opens next.
+  const scrollSourcePlace = useRef<() => ScrollPlace | null>(() => null);
+  const [scrollAt, setScrollAt] = useState<ScrollPlace | null>(null);
 
   const [source, setSource] = useState<SourceHandle | null>(null);
   /** Counts changes to which files show their source (sourceViews.ts). */
@@ -734,12 +748,17 @@ export default function App() {
   // Each file keeps its own choice of view, on this device.
   const usingSource =
     !scroll && ((!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason);
-  const ready = usingSource ? !!source : !!writing;
+  // And each Scroll its own (scrollSourceViews.ts).
+  const scrollSource =
+    !!scroll && showsScrollSource(workspace?.id ?? "", scroll);
+  // Markdown shows, of a file or a Scroll: the writing tools go to `source`.
+  const showingSource = usingSource || scrollSource;
+  const ready = showingSource ? !!source : !!writing;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
   caret.current = () => {
-    if (usingSource) return source?.caret();
+    if (showingSource) return source?.caret();
     return writing && !writing.isDestroyed
       ? writing.view.coordsAtPos(writing.state.selection.head)
       : null;
@@ -870,6 +889,7 @@ export default function App() {
   function showScroll(folder: string) {
     if (scroll === folder) return;
     setScroll(folder);
+    setScrollAt(null);
     setFindVisible(false);
     if (historyOpen) closeHistory(false);
     setPreviewId(null);
@@ -881,16 +901,13 @@ export default function App() {
     setDialog(null);
     if (window.innerWidth < 760) setSidebar(false);
   }
-  /** Saves one file of the open Scroll (ui/ScrollEditor.tsx). */
-  function saveFromScroll({
-    id,
-    markdown,
-    content,
-    changed,
-    before,
-  }: ScrollSave) {
+  /** Saves one file of the open Scroll (ui/ScrollEditor.tsx), or of its
+   *  Markdown view (ui/ScrollSource.tsx), which keeps Markdown as typed. */
+  function saveFromScroll(save: ScrollSave | ScrollSourceSave) {
+    const { id, markdown, before } = save;
+    const visual = "content" in save;
     patch(id, (old) => {
-      if (!changed) return { ...old, content };
+      if (visual && !save.changed) return { ...old, content: save.content };
       // Written elsewhere since the Scroll read it: kept as a version.
       const kept =
         old.markdown !== before
@@ -905,9 +922,9 @@ export default function App() {
       return {
         ...kept,
         markdown,
-        content,
-        sourceAnchors: undefined,
-        sourceOnlyReason: undefined,
+        content: visual ? save.content : undefined,
+        sourceAnchors: visual ? undefined : save.anchors,
+        sourceOnlyReason: visual ? undefined : sourceOnlyReason(markdown),
         originalMarkdown: old.originalMarkdown ?? old.markdown,
         updated: new Date().toISOString(),
         revisions: autosaveRevisions(kept, markdown),
@@ -1033,6 +1050,7 @@ export default function App() {
     setWorkspace(plan.workspace);
     setCollapsed((old) => old.map(remap));
     setScroll((open) => open && remap(open));
+    remapScrollSources(workspace.id ?? "", remap);
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
@@ -1173,7 +1191,7 @@ export default function App() {
     linkTarget.current = null;
     let label = selection,
       href = "";
-    if (!usingSource && writing) {
+    if (!showingSource && writing) {
       href = linkAt(writing.state) || "";
       // Editing an existing link covers the whole link, not just the caret.
       if (href) writing.chain().extendMarkRange("link").run();
@@ -1207,7 +1225,7 @@ export default function App() {
       setError("Use a document link, an https address, or an email link.");
       return;
     }
-    if (usingSource) source?.insertLink(label || value, value);
+    if (showingSource) source?.insertLink(label || value, value);
     else if (writing) {
       const target = linkTarget.current;
       const text = label.trim() ? label : target?.label || value;
@@ -1280,7 +1298,7 @@ export default function App() {
   }
   const focusText = useRef(() => {});
   focusText.current = () => {
-    if (usingSource) source?.focus();
+    if (showingSource) source?.focus();
     else if (writing && !writing.isDestroyed) writing.view.focus();
   };
   /**
@@ -1369,6 +1387,24 @@ export default function App() {
         : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
     [usingSource, source, editor, doc?.id],
   );
+  /** Between a Scroll and its Markdown view, at the same place. */
+  function toggleScrollSource() {
+    if (!scroll) return;
+    // The other view opens on the text as typed so far.
+    flushTyping();
+    setScrollAt(
+      scrollSource
+        ? scrollSourcePlace.current()
+        : scrollEditor && !scrollEditor.isDestroyed
+          ? visualPlace(scrollEditor)
+          : null,
+    );
+    setShowsScrollSource(workspace?.id ?? "", scroll, !scrollSource);
+    setSourceViews((n) => n + 1);
+    setScrollEditor(null);
+    setSource(null);
+    setSelection("");
+  }
   /** Between the visual editor and the Markdown source. */
   function toggleSource() {
     if (!doc) return;
@@ -1887,6 +1923,14 @@ export default function App() {
     );
   const folders = allFolders(workspace);
   const selectedWords = selection ? countWords(selection) : 0;
+  // Files of the open Scroll that only Markdown can show.
+  const scrollSourceOnly = scroll
+    ? workspace.docs.filter(
+        (d) =>
+          d.sourceOnlyReason &&
+          (d.folder === scroll || d.folder.startsWith(`${scroll}/`)),
+      )
+    : [];
   // Changes when a file of the open Scroll is saved or moves, for Find to
   // count and mark again: their order and times, not their text, which may
   // be long. Only while Find is open.
@@ -1899,11 +1943,11 @@ export default function App() {
           .map((d) => `${d.id} ${d.updated}`)
           .join("\n")
       : "";
-  const textLevel = usingSource
+  const textLevel = showingSource
     ? blocks.find((b) => b.id === sourceBlockId)?.level || 0
     : format?.heading || 0;
   const setTextLevel = (level: number) => {
-    if (usingSource) source?.format(level ? "heading" : "paragraph", level);
+    if (showingSource) source?.format(level ? "heading" : "paragraph", level);
     else if (level)
       writing
         ?.chain()
@@ -1921,7 +1965,7 @@ export default function App() {
         ? "Not saved to file"
         : null;
   const showLinkActions =
-    !usingSource &&
+    !showingSource &&
     !dialog &&
     !linkActionsDismissed &&
     !!format?.link &&
@@ -2296,7 +2340,18 @@ export default function App() {
                 >
                   Formatting
                 </DropdownMenuSwitchItem>
-                {/* Kept for each file: each file opens as it was left. */}
+                {/* Kept for each file and each Scroll: each opens as it was
+                    left. A Scroll with a file only Markdown can show stays
+                    in Markdown. */}
+                {scroll && (
+                  <DropdownMenuSwitchItem
+                    checked={scrollSource}
+                    disabled={scrollSource && scrollSourceOnly.length > 0}
+                    onCheckedChange={toggleScrollSource}
+                  >
+                    Markdown
+                  </DropdownMenuSwitchItem>
+                )}
                 {!scroll && (
                   <DropdownMenuSwitchItem
                     checked={usingSource}
@@ -2374,7 +2429,7 @@ export default function App() {
         {!focus && toolbar && !preview && (
           <FormatBar
             phone={phone}
-            usingSource={usingSource}
+            usingSource={showingSource}
             textLevel={textLevel}
             setTextLevel={setTextLevel}
             ready={ready}
@@ -2396,7 +2451,7 @@ export default function App() {
             leaving={!findVisible}
             editor={writing}
             source={source}
-            usingSource={usingSource}
+            usingSource={showingSource}
             text={scroll ? scrollText : doc.markdown}
             inScroll={!!scroll}
             request={findRequest}
@@ -2431,7 +2486,43 @@ export default function App() {
                 syntax is removed.
               </p>
             )}
-            {scroll ? (
+            {scroll && scrollSource ? (
+              <>
+                {scrollSourceOnly.length > 0 && (
+                  <p className="source-notice" role="note">
+                    {scrollSourceOnly.length === 1
+                      ? `“${scrollSourceOnly[0].title}” needs`
+                      : `${scrollSourceOnly.length} files need`}{" "}
+                    Markdown to keep their text as it is. The Scroll's usual
+                    view can open again once that syntax is removed.
+                  </p>
+                )}
+                <ScrollSource
+                  key={scroll}
+                  folder={scroll}
+                  workspace={workspace}
+                  docs={() => latest.current?.docs ?? []}
+                  fade={writingFocus.settings.typewriter}
+                  at={scrollAt}
+                  onOpenLink={openLink}
+                  onReady={(ready) => {
+                    setSource(ready?.handle ?? null);
+                    scrollSourcePlace.current = ready?.place ?? (() => null);
+                    if (ready) editorReady(ready.handle);
+                  }}
+                  onSave={saveFromScroll}
+                  onSelection={setSelection}
+                  onNewFile={() =>
+                    openWriterDialog({
+                      type: "newFile",
+                      value: "",
+                      folder: scroll,
+                    })
+                  }
+                  hold={holdTyping}
+                />
+              </>
+            ) : scroll ? (
               <ScrollEditor
                 key={scroll}
                 folder={scroll}
@@ -2442,6 +2533,7 @@ export default function App() {
                 onReady={setScrollEditor}
                 onSave={saveFromScroll}
                 onSelection={setSelection}
+                at={scrollAt}
                 onOpenFile={(id) => selectDoc(id)}
                 onNewFile={() =>
                   openWriterDialog({

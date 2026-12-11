@@ -33,6 +33,7 @@ import {
   syncLines,
 } from "./scrollNodes";
 import { readForScroll } from "./editorContent";
+import { goToVisualPlace, type ScrollPlace } from "./scrollPlace";
 import { useTypingPause, type HoldTyping } from "./typingPause";
 import type { Workspace, WritingDoc } from "../types";
 
@@ -79,6 +80,7 @@ export default function ScrollEditor({
   onOpenFile,
   onNewFile,
   onSelection,
+  at,
   hold,
 }: {
   folder: string;
@@ -95,6 +97,8 @@ export default function ScrollEditor({
   /** The selected text, for counting its words: the files' text only, never
    *  their names or a folder's. */
   onSelection?: (quote: string) => void;
+  /** Where the caret goes as the Scroll opens. */
+  at?: ScrollPlace | null;
   /** Holds the writer's edits until they are saved (the session's `hold`):
    *  they count as unsaved, and the page saves them before it goes. */
   hold?: HoldTyping;
@@ -229,6 +233,7 @@ export default function ScrollEditor({
       (line) => line.type === SCROLL_FILE,
     ).length;
     if (files !== given) setProblem("files that couldn't be read");
+    else if (at) goToVisualPlace(editor, at);
     onReady(editor);
     return () => {
       // Leaving the Scroll saves what is still waiting.

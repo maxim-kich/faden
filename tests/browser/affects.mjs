@@ -409,6 +409,15 @@ export default [
     /^src\/core\/scroll\.ts$|^src\/ui\/(ScrollEditor\.tsx|scrollNodes\.ts|scroll\.css)$/,
     ["scrolls"],
   ],
+  // A Scroll's Markdown view: its rules and its editor, loaded only when a
+  // Scroll opens in it.
+  [
+    /^src\/core\/scrollSource\.ts$|^src\/ui\/(ScrollSource\.tsx|scrollPlace\.ts)$/,
+    ["scrolls"],
+  ],
+  // Which Scrolls open in their Markdown view, read whenever one opens and
+  // when a folder moves.
+  [/^src\/platform\/scrollSourceViews\.ts$/, ["scrolls", "ui-components"]],
   // Whether Scrolls are on, read by every file panel's folder rows; which
   // Scroll is open, read as the app starts; a file's content for the
   // visual editor, read whenever one opens.

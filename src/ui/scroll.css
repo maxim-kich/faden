@@ -36,6 +36,41 @@
     padding-bottom: 0.4em;
     border-bottom: 1px solid var(--rule);
   }
+  /* The Markdown view: each file's name on a line of its own that the
+     caret steps over, set in the interface's type, not the Markdown's. */
+  .scroll-source .scroll-boundary {
+    font-family: var(--font-interface);
+    user-select: none;
+    cursor: default;
+    padding: 0 0 0.6em;
+  }
+  /* Padding, not margins: the editor measures its lines by their boxes. */
+  .scroll-source .scroll-boundary:not(:first-child) {
+    padding-top: 2em;
+  }
+  .scroll-source .scroll-title {
+    font-size: 1.25em;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+  .scroll-source .scroll-folder {
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.4px;
+    line-height: 1.5;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+    margin: 0 0 0.6em;
+    padding-bottom: 0.4em;
+    border-bottom: 1px solid var(--rule);
+  }
+  .scroll-refusal {
+    font-family: var(--font-interface);
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+    margin: 0;
+  }
   .scroll-notice {
     font-size: 14px;
     line-height: 1.6;
