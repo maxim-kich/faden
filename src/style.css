@@ -702,9 +702,6 @@
     padding: 0 8px;
     color: var(--muted-foreground);
   }
-  .link-actions kbd {
-    margin-left: 2px;
-  }
   @media (max-width: 1050px) {
     .sidebar {
       width: 222px;

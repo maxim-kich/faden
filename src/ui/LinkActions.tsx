@@ -5,7 +5,6 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/components/ui/popover";
-import { shortcut } from "../platform";
 
 /** The small toolbar under a link at the caret: its address, Open and Edit.
     Whether there is an editor to show it for is decided by the caller. */
@@ -61,7 +60,6 @@ export function LinkActions({
           onClick={() => link && openLink(link)}
         >
           Open
-          <kbd className="max-[759px]:hidden">{shortcut("Enter")}</kbd>
         </Button>
         <Button variant="ghost" size="sm" onClick={openLinkDialog}>
           Edit
