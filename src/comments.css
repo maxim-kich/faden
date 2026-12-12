@@ -369,7 +369,7 @@
           2
       );
     }
-    .main:has(> .comments-panel:not(.leaving)) .formatbar {
+    .main:has(> .comments-panel:not(.leaving)) :is(.formatbar, .focus-notice) {
       transform: translateX(
         calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
       );

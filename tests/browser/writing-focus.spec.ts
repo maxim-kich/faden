@@ -217,6 +217,23 @@ test.describe("writing focus", () => {
       "Typewriter mode on",
     );
     await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+    // Said once to screen readers, from outside the writing area.
+    await expect(
+      page.locator("[aria-live]", { hasText: "Typewriter mode on" }),
+    ).toHaveCount(1);
+    await expect(
+      page.locator(".main [aria-live]", { hasText: "Typewriter mode" }),
+    ).toHaveCount(0);
+    // The note centres on the writing area, like the formatting bar.
+    const centre = async (selector: string) => {
+      const box = (await page.locator(selector).boundingBox())!;
+      return box.x + box.width / 2;
+    };
+    expect(
+      Math.abs(
+        (await centre(".focus-notice-text")) - (await centre(".formatbar")),
+      ),
+    ).toBeLessThan(2);
 
     // At the very end of the document.
     await page.locator(".tiptap p").last().click();
