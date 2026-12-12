@@ -629,3 +629,25 @@ test("imported T3 Code colors that break a contrast check are dropped", () => {
   );
   assert.equal(own.theme.dark.colors.input, "#151515");
 });
+
+// Last in this file: adoptStoneLook changes the built-in list for the tests
+// after it.
+test("the new look's Stone theme is readable, and the default once adopted", () => {
+  const { STONE_THEME, adoptStoneLook } = appearance;
+  for (const scheme of ["light", "dark"]) {
+    const failing = contrastReport(variantPalette(STONE_THEME[scheme])).filter(
+      (c) => !c.pass,
+    );
+    assert.deepEqual(failing, [], `stone ${scheme}`);
+  }
+  assert.equal(defaultAppearance().theme, "margin");
+  assert.ok(!BUILT_IN_THEMES.includes(STONE_THEME));
+  const count = BUILT_IN_THEMES.length;
+  adoptStoneLook();
+  adoptStoneLook();
+  assert.equal(BUILT_IN_THEMES.length, count + 1);
+  assert.equal(BUILT_IN_THEMES[0], STONE_THEME);
+  assert.ok(BUILT_IN_THEMES.some((t) => t.id === "margin"));
+  assert.equal(defaultAppearance().theme, "stone");
+  assert.equal(sanitizeAppearance({ theme: "stone" }).theme, "stone");
+});

@@ -73,6 +73,11 @@
     flex-direction: column;
     padding: 0 11px;
   }
+  /* The new look: the file list is set into the desk. */
+  :root.stone .sidebar {
+    border-right-color: transparent;
+    box-shadow: var(--shadow-tray);
+  }
   .sidebar-heading {
     height: 68px;
     display: flex;
@@ -92,7 +97,7 @@
     justify-content: center;
     width: 31px;
     height: 31px;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     flex-shrink: 0;
     color: var(--muted-foreground);
     font-size: 12px;
@@ -119,7 +124,7 @@
     gap: 8px;
     background: var(--sidebar-row-hover);
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     padding: 7px 9px;
     color: var(--muted-foreground);
     transition: border-color var(--motion-fast) var(--motion-ease);
@@ -157,7 +162,7 @@
     align-items: center;
     gap: 0;
     min-height: 35px;
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
     margin: 1px 0;
     padding-right: 2px;
     font-size: 13px;
@@ -314,7 +319,7 @@
   .document-title {
     width: 100%;
     min-width: 0;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     background: none;
     color: var(--foreground);
     text-overflow: ellipsis;
@@ -375,7 +380,7 @@
     margin: 0;
     padding: 6px 9px;
     border: 1px solid var(--line);
-    border-radius: 12px;
+    border-radius: var(--corner, 12px);
     background: var(--surface);
     box-shadow:
       0 4px 14px color-mix(in srgb, var(--foreground) 5%, transparent),
@@ -432,6 +437,12 @@
     width: 100%;
     padding: 60px var(--document-gutter) 140px;
     margin: 0 auto;
+  }
+  /* The new look: the writing lies on a sheet of paper on the desk. */
+  :root.stone .document {
+    background: var(--paper);
+    box-shadow: var(--shadow-sheet);
+    border-radius: var(--corner);
   }
   .writing-editor {
     font-family: var(--font-writing);
@@ -492,13 +503,13 @@
     background: var(--code-background);
     padding: 2px 5px;
     font-size: 0.8em;
-    border-radius: 3px;
+    border-radius: var(--corner, 3px);
   }
   .tiptap pre {
     background: var(--code-background);
     padding: 18px;
     overflow: auto;
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
   }
   .tiptap pre code {
     background: none;
@@ -567,7 +578,7 @@
     gap: 8px;
     padding: 6px 9px;
     font-size: 11px;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     color: var(--muted-foreground);
     z-index: 5;
   }
@@ -594,7 +605,7 @@
   .restore-banner > button:not(.icon-button) {
     white-space: nowrap;
     border: 1px solid var(--border);
-    border-radius: 4px;
+    border-radius: var(--corner, 4px);
     padding: 5px 8px;
   }
   .search-results {
@@ -607,7 +618,7 @@
     text-align: left;
     width: 100%;
     padding: 12px 10px;
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
     margin-bottom: 3px;
   }
   .search-result-title {
@@ -653,13 +664,13 @@
   .recovery button {
     padding: 9px 13px;
     border: 1px solid var(--rule);
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
     margin: 10px 8px 0 0;
   }
   .image-placeholder {
     border: 1px dashed var(--rule);
     padding: 18px;
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
     font:
       13px/1.6 ui-sans-serif,
       sans-serif;
@@ -674,7 +685,7 @@
     padding: 5px 8px;
     border: 1px solid var(--rule);
     margin-right: 8px;
-    border-radius: 4px;
+    border-radius: var(--corner, 4px);
   }
   .document-image img {
     max-width: 100%;
@@ -791,7 +802,7 @@
     flex-direction: column;
     margin: 0 12px 8px;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--corner, 12px);
     font-size: 11px;
     color: var(--muted-foreground);
     background: var(--popover);
@@ -953,7 +964,7 @@
   .error-banner > button:not(.icon-button) {
     white-space: nowrap;
     border: 1px solid color-mix(in srgb, var(--destructive) 45%, transparent);
-    border-radius: 4px;
+    border-radius: var(--corner, 4px);
     padding: 5px 8px;
   }
 }
@@ -1132,7 +1143,7 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--corner, 12px);
     background: var(--popover);
     color: var(--popover-foreground);
     box-shadow:
@@ -1167,7 +1178,7 @@
     gap: 10px;
     margin: 10px 8px 4px;
     padding: 10px;
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     background: var(--muted);
   }
   .history-form input,
@@ -1204,7 +1215,7 @@
     position: relative;
     display: flex;
     align-items: flex-start;
-    border-radius: 7px;
+    border-radius: var(--corner, 7px);
     transition: background-color var(--motion-fast) var(--motion-ease);
   }
   .history-row:hover {
@@ -1248,7 +1259,7 @@
     gap: 1px;
     padding: 8px 4px 8px 32px;
     text-align: left;
-    border-radius: 7px;
+    border-radius: var(--corner, 7px);
   }
   .history-row.nested .history-row-main {
     padding-left: 44px;
@@ -1282,7 +1293,7 @@
   .history-notice {
     margin: 0 12px 8px;
     padding: 7px 10px;
-    border-radius: 7px;
+    border-radius: var(--corner, 7px);
     background: color-mix(in srgb, var(--primary) 10%, transparent);
     color: var(--foreground);
     font-size: 12px;
@@ -1297,7 +1308,7 @@
     gap: 8px;
     margin: 4px 2px;
     padding: 10px;
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     background: color-mix(in srgb, var(--destructive) 8%, transparent);
     font-size: 12px;
     line-height: 1.45;
@@ -1323,7 +1334,7 @@
     gap: 4px;
     width: 100%;
     padding: 7px 4px 7px 28px;
-    border-radius: 7px;
+    border-radius: var(--corner, 7px);
     font-size: 12px;
     color: var(--muted-foreground);
     transition:
@@ -1361,7 +1372,7 @@
     margin: 8px auto 0;
     padding: 6px 6px 6px 14px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--corner, 10px);
     background: var(--secondary);
     color: var(--secondary-foreground);
     font-size: 13px;
@@ -1773,7 +1784,7 @@
 :where(.dialog-panel) [cmdk-item] {
   gap: 12px;
   padding: 6px 8px;
-  border-radius: 8px;
+  border-radius: var(--corner, 8px);
   font-size: 15px;
   line-height: 1.45;
 }

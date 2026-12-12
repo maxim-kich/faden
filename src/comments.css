@@ -29,7 +29,7 @@
   .comment-card {
     position: relative;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--corner, 10px);
     padding: 10px 12px;
     background: var(--popover);
     font-family: var(--font-interface);
@@ -170,7 +170,7 @@
     display: inline-flex;
     padding: 1px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     background: var(--popover);
     box-shadow: 0 1px 4px #28322214;
   }
@@ -203,7 +203,7 @@
     justify-content: center;
     width: 22px;
     height: 22px;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     color: var(--muted-foreground);
     transition:
       background-color var(--motion-fast) var(--motion-ease),
@@ -278,7 +278,7 @@
     max-height: calc(100% - 84px);
     overscroll-behavior: contain;
     border: 1px solid var(--border);
-    border-radius: 12px;
+    border-radius: var(--corner, 12px);
     background: var(--popover);
     color: var(--popover-foreground);
     box-shadow:
@@ -422,7 +422,7 @@
     min-width: 84px;
     height: 44px;
     padding: 0 10px 0 2px;
-    border-radius: 10px;
+    border-radius: var(--corner, 10px);
     color: var(--primary);
     font-size: 16px;
   }
@@ -457,7 +457,7 @@
     justify-content: center;
     width: 44px;
     height: 44px;
-    border-radius: 10px;
+    border-radius: var(--corner, 10px);
   }
   .comment-sheet-end {
     width: 84px;
@@ -494,7 +494,7 @@
   .comment-context {
     margin: 0 0 18px;
     padding: 12px 14px 4px;
-    border-radius: 12px;
+    border-radius: var(--corner, 12px);
     background: var(--muted);
     font: italic 16px/1.6 var(--font-writing);
   }
@@ -528,7 +528,7 @@
     min-height: 40px;
     margin-left: -8px;
     padding: 0 8px;
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     color: var(--primary);
     font: 500 13px/1.3 var(--font-interface);
   }
@@ -598,7 +598,7 @@
   .comment-sheet .comment-act {
     width: 40px;
     height: 40px;
-    border-radius: 10px;
+    border-radius: var(--corner, 10px);
   }
   .comment-sheet .comment-meta {
     min-height: 40px;

@@ -7,7 +7,7 @@
     gap: 6px;
     padding: 3px 4px 5px;
     margin: -3px -4px -5px;
-    border-radius: 6px;
+    border-radius: var(--corner, 6px);
     font: inherit;
     color: inherit;
     background: transparent;

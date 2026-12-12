@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
 const { FLAGS_KEY, flagOn, resolveFlags } = await loadTs("flags.ts");
-const off = { comments: false };
+const off = { comments: false, stone: false };
 
 test("comments are off unless a list turns them on", () => {
   assert.equal(flagOn("comments"), false);

@@ -9,7 +9,7 @@
     gap: 6px;
     padding: 0 6px 0 10px;
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: var(--corner, 7px);
     color: var(--muted-foreground);
   }
   .project-replace-field:focus-within {
@@ -98,7 +98,7 @@
     min-width: 0;
     flex: 1;
     padding: 3px 6px;
-    border-radius: 5px;
+    border-radius: var(--corner, 5px);
     text-align: left;
     font-family: var(--font-writing);
     font-size: 14px;
@@ -121,7 +121,7 @@
     text-decoration: none;
     color: var(--search-match-foreground);
     background: var(--search-match);
-    border-radius: 3px;
+    border-radius: var(--corner, 3px);
     padding: 0 2px;
   }
   .project-replace-file li.excluded .project-replace-context {
@@ -148,7 +148,7 @@
   .project-replace-confirm {
     margin: 0 var(--panel-inset) 12px;
     padding: 12px;
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     background: var(--muted);
   }
   .project-replace-confirm p,

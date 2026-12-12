@@ -8,11 +8,18 @@ import "./style.css";
 import "./phoneBars.css";
 import App from "./App";
 import { loadFlagged } from "./flagged";
+import { flagOn } from "./flags";
+import { adoptStoneLook } from "./appearance";
 import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { guardConfirmButtons } from "./confirmGuard";
 import { startOfflineSupport } from "./offline/offline";
 import { UpdateStatus } from "./offline/OfflineUi";
+// The new look, while it is built: its theme and its surfaces.
+if (flagOn("stone")) {
+  adoptStoneLook();
+  document.documentElement.classList.add("stone");
+}
 // Paint the last used theme before the workspace loads.
 applyBootAppearance();
 startOfflineSupport();

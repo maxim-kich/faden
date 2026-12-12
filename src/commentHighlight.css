@@ -86,7 +86,7 @@
     margin: 0;
     padding: 6px 10px;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--corner, 8px);
     background: var(--popover);
     color: var(--muted-foreground);
     font: 13px/1.45 var(--font-interface);

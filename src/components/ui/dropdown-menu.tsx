@@ -133,9 +133,9 @@ function DropdownMenuSwitchItem({
       {children}
       <span
         aria-hidden="true"
-        className="inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-full border border-transparent bg-input shadow-xs transition-colors group-data-[state=checked]:bg-accent-visible forced-colors:forced-color-adjust-none forced-colors:border-[CanvasText] forced-colors:bg-[Canvas] forced-colors:group-data-[state=checked]:bg-[Highlight]"
+        className="inline-flex h-[1.15rem] w-8 shrink-0 items-center rounded-pill border border-transparent bg-input shadow-xs transition-colors group-data-[state=checked]:bg-accent-visible forced-colors:forced-color-adjust-none forced-colors:border-[CanvasText] forced-colors:bg-[Canvas] forced-colors:group-data-[state=checked]:bg-[Highlight]"
       >
-        <span className="block size-4 rounded-full bg-background transition-transform group-data-[state=checked]:translate-x-[calc(100%-2px)] group-data-[state=checked]:bg-accent-visible-foreground forced-colors:bg-[CanvasText] forced-colors:group-data-[state=checked]:bg-[HighlightText]" />
+        <span className="block size-4 rounded-pill bg-background transition-transform group-data-[state=checked]:translate-x-[calc(100%-2px)] group-data-[state=checked]:bg-accent-visible-foreground forced-colors:bg-[CanvasText] forced-colors:group-data-[state=checked]:bg-[HighlightText]" />
       </span>
     </DropdownMenuPrimitive.CheckboxItem>
   );
