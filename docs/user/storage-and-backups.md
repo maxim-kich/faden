@@ -60,7 +60,9 @@ same way.
 
 Each file keeps earlier versions of itself, recorded as you write. Open
 **Version history** (Ctrl+Alt+Shift+H) to see them, compare one with the
-current text, restore it, or give it a name.
+current text, restore it, or give it a name. **Show changes** marks additions
+and removals since the selected version. **Duplicate** makes a new file from a
+version, with the versions before it, and leaves the original file as it is.
 
 Automatic versions thin out as they age. Faden keeps:
 

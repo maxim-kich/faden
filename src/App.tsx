@@ -1725,8 +1725,8 @@ export default function App() {
     newFile(doc.folder, title, version.markdown, history);
     setHistoryNotice(
       history.length
-        ? `Forked ${versionTitle(version)} into a new file, with its ${history.length === 1 ? "earlier version" : `${history.length} earlier versions`}.`
-        : `Forked ${versionTitle(version)} into a new file.`,
+        ? `Duplicated ${versionTitle(version)} as a new file, with its ${history.length === 1 ? "earlier version" : `${history.length} earlier versions`}.`
+        : `Duplicated ${versionTitle(version)} as a new file.`,
     );
     // In a Scroll the new file shows there, and the caret stays.
     if (!scroll) focusWhenReady.current = true;

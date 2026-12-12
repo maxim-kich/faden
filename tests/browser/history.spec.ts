@@ -99,7 +99,7 @@ test("save a named version, preview it with changes, restore it and undo the res
 
   // "Show changes" is a switch in the panel; it stays on between versions.
   const changesSwitch = panel(page).getByRole("switch", {
-    name: "Show changes (diff)",
+    name: "Show changes",
   });
   await changesSwitch.click();
   await expect(changesSwitch).toBeChecked();
@@ -235,16 +235,16 @@ test("rename and unname a version, collapse autosaves and duplicate a version as
   await expect(page.getByRole("document", { name: "Version text" })).toHaveText(
     "Version one",
   );
-  // A version can become a file of its own: a fork of the document.
+  // A duplicate of a version becomes a file of its own.
   await page
     .getByRole("region", { name: "Version preview" })
-    .getByRole("button", { name: "Fork", exact: true })
+    .getByRole("button", { name: "Duplicate", exact: true })
     .click();
   await expect(
     page.getByRole("textbox", { name: "Document title" }),
   ).toHaveValue("Essay (Plan)");
   await expect(writing(page)).toHaveText("Version one");
-  // The fork brings its history along: here the named version it came from.
+  // The new file brings its history along: here the named version it came from.
   await expect(panel(page).getByRole("status")).toContainText(
     "with its earlier version",
   );
@@ -413,11 +413,11 @@ test("Esc closes only a menu, removing an old version's name asks first, and foc
     "Viewing Second",
   );
   await expect(banner.locator(".version-banner-title")).toBeFocused();
-  // Same text as now: Restore is off, so Tab goes from "Fork"
+  // Same text as now: Restore is off, so Tab goes from "Duplicate"
   // straight to close.
   await pressTab(page);
   await expect(
-    banner.getByRole("button", { name: "Fork", exact: true }),
+    banner.getByRole("button", { name: "Duplicate", exact: true }),
   ).toBeFocused();
   await pressTab(page);
   await expect(
@@ -467,9 +467,7 @@ test("leaving a preview returns to the same place in a long document", async ({
     .click();
   await expect(scroller).toHaveJSProperty("scrollTop", 0);
   // Show changes brings the first change into view.
-  await panel(page)
-    .getByRole("switch", { name: "Show changes (diff)" })
-    .click();
+  await panel(page).getByRole("switch", { name: "Show changes" }).click();
   await expect(page.locator(".version-diff ins").first()).toBeInViewport();
   await page.getByRole("button", { name: /^Back to current/ }).click();
   await expect

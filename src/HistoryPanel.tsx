@@ -357,7 +357,7 @@ export default function HistoryPanel({
               {same ? "Same as current text" : "Restore this version"}
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onDuplicate(v)}>
-              Fork
+              Duplicate
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => downloadVersion(doc, v)}>
               Download
@@ -404,7 +404,7 @@ export default function HistoryPanel({
         {notice}
       </p>
       <div className="history-toggle">
-        <Label htmlFor="history-show-changes">Show changes (diff)</Label>
+        <Label htmlFor="history-show-changes">Show changes</Label>
         <Switch
           id="history-show-changes"
           checked={showChanges}
@@ -596,7 +596,7 @@ export function VersionPreview({
             title="Open this version as a new file"
             onClick={() => onDuplicate(version)}
           >
-            Fork
+            Duplicate
           </Button>
           <Button
             size="sm"
