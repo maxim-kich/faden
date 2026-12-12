@@ -150,6 +150,57 @@ export const BUILT_IN_THEMES: ThemeDefinition[] = [
 export const DEFAULT_THEME_ID = "margin";
 export const CUSTOM_THEME_ID = "custom";
 
+/**
+ * The new look's colors: warm stone greys, a black accent (near-white in
+ * dark), lines and the file list from the redesign. Offered only while the
+ * "stone" flag is on; see adoptStoneLook.
+ */
+export const STONE_THEME: ThemeDefinition = {
+  id: "stone",
+  label: "Stone",
+  light: {
+    canvas: "#ebe9e4",
+    accent: "#1f1e1b",
+    colors: {
+      text: "#1f1e1b",
+      textMuted: "#57534b",
+      surface: "#f6f4f0",
+      border: "#d3cfc6",
+      sidebar: "#e3e0da",
+      sidebarForeground: "#1f1e1b",
+      sidebarRowSelected: "#fffefb",
+    },
+  },
+  dark: {
+    canvas: "#191816",
+    accent: "#eceae5",
+    colors: {
+      text: "#eceae5",
+      textMuted: "#bcb8ae",
+      surface: "#2b2a26",
+      accentSurface: "#38362f",
+      border: "#36342f",
+      sidebar: "#1e1d1a",
+      sidebarForeground: "#eceae5",
+      sidebarRowSelected: "#272622",
+    },
+  },
+};
+
+let defaultThemeId = DEFAULT_THEME_ID;
+
+/**
+ * Turns on the new look's theme, once at start while the "stone" flag is on:
+ * Stone comes first among the built-in themes and is what a new writer, or a
+ * reset, starts with. The other themes stay. Without the flag, a saved
+ * "stone" falls back to the Faden theme.
+ */
+export function adoptStoneLook() {
+  if (BUILT_IN_THEMES[0] === STONE_THEME) return;
+  BUILT_IN_THEMES.unshift(STONE_THEME);
+  defaultThemeId = STONE_THEME.id;
+}
+
 // Canvases between these lightness limits can't carry text at 7:1, so a
 // custom canvas is nudged out of the middle band.
 const LIGHT_CANVAS_MIN_L = 0.86;
@@ -624,7 +675,7 @@ const UNSAVED_MODE: AppearanceMode = "system";
 export function defaultAppearance(): AppearanceSettings {
   return {
     mode: "light",
-    theme: DEFAULT_THEME_ID,
+    theme: defaultThemeId,
     custom: customThemeFrom(BUILT_IN_THEMES[0]),
     css: "",
     cssEnabled: true,
