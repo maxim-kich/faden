@@ -8,6 +8,7 @@ import {
 } from "@tiptap/pm/model";
 import { anchorAt, CONTEXT, findAnchor, newComment } from "./commentAnchors";
 import type { Comment } from "./types";
+import { SCROLL_FILE } from "./core/scrollFiles";
 import { isCommand } from "./keybindings";
 
 /**
@@ -47,36 +48,44 @@ const key = new PluginKey("comments");
 /** Transactions that only add or remove comment marks. */
 export const COMMENT_META = "fadenComment";
 
+/** Part of a document: one file's text in a Scroll, from `from` to `to`. */
+export type TextRange = { from: number; to: number };
+
 /** The document as plain text, blocks joined by line breaks, with comment
- *  ranges and a way back to editor positions. */
-export function scanDoc(doc: PMNode) {
+ *  ranges and a way back to editor positions. With `range`, that part
+ *  alone, as if it were the whole document: one file of a Scroll. */
+export function scanDoc(doc: PMNode, range?: TextRange) {
   let text = "";
   let first = true;
   const segments: { start: number; pos: number; length: number }[] = [];
   const ranges = new Map<string, { from: number; to: number }>();
-  doc.descendants((node, pos) => {
-    if (node.isTextblock) {
-      if (!first) text += "\n";
-      first = false;
-      return true;
-    }
-    if (!node.isInline) return true;
-    const start = text.length;
-    const length = node.isText ? node.text!.length : 1;
-    segments.push({ start, pos, length });
-    text += node.isText
-      ? node.text
-      : node.type.name === "hardBreak"
-        ? "\n"
-        : " ";
-    for (const mark of node.marks) {
-      if (mark.type.name !== "comment" || !mark.attrs.id) continue;
-      const range = ranges.get(mark.attrs.id);
-      if (range) range.to = start + length;
-      else ranges.set(mark.attrs.id, { from: start, to: start + length });
-    }
-    return false;
-  });
+  doc.nodesBetween(
+    range?.from ?? 0,
+    range?.to ?? doc.content.size,
+    (node, pos) => {
+      if (node.isTextblock) {
+        if (!first) text += "\n";
+        first = false;
+        return true;
+      }
+      if (!node.isInline) return true;
+      const start = text.length;
+      const length = node.isText ? node.text!.length : 1;
+      segments.push({ start, pos, length });
+      text += node.isText
+        ? node.text
+        : node.type.name === "hardBreak"
+          ? "\n"
+          : " ";
+      for (const mark of node.marks) {
+        if (mark.type.name !== "comment" || !mark.attrs.id) continue;
+        const range = ranges.get(mark.attrs.id);
+        if (range) range.to = start + length;
+        else ranges.set(mark.attrs.id, { from: start, to: start + length });
+      }
+      return false;
+    },
+  );
   /** The editor position of a plain-text offset. */
   const position = (offset: number, side: "from" | "to") => {
     let low = 0,
@@ -99,6 +108,33 @@ export function scanDoc(doc: PMNode) {
   return { text, ranges, position };
 }
 
+/** In a Scroll, each file's own text: what follows its name line. Each
+ *  file's comments are placed and followed there, as in its own editor. */
+export function scrollBodies(doc: PMNode): (TextRange & { id: string })[] {
+  const bodies: (TextRange & { id: string })[] = [];
+  doc.forEach((line, offset) => {
+    if (line.type.name !== SCROLL_FILE || !line.firstChild) return;
+    bodies.push({
+      id: String(line.attrs.docId),
+      from: offset + 1 + line.firstChild.nodeSize,
+      to: offset + line.nodeSize - 1,
+    });
+  });
+  return bodies;
+}
+
+/** In a Scroll, the text of the file a selection is in, or "across" when
+ *  it reaches beyond that file's text (into its name, or another file). */
+export function selectedBody(
+  doc: PMNode,
+  from: number,
+  to: number,
+): (TextRange & { id: string }) | "across" {
+  const body = scrollBodies(doc).find((b) => from >= b.from && from <= b.to);
+  if (!body || to > body.to) return "across";
+  return body;
+}
+
 function setMeta(tr: Transaction) {
   return tr.setMeta("addToHistory", false).setMeta(COMMENT_META, true);
 }
@@ -116,9 +152,14 @@ export function removeCommentMark(editor: Editor, id: string) {
 
 /**
  * Marks the selected passage for a new comment. Null when nothing that can
- * hold a highlight is selected (code blocks can't).
+ * hold a highlight is selected (code blocks can't). In a Scroll, `range`
+ * is the text of the file the selection is in: the comment's place is
+ * kept within that file's own text.
  */
-export function markSelection(editor: Editor): Comment | null {
+export function markSelection(
+  editor: Editor,
+  range?: TextRange,
+): Comment | null {
   const { from, to, empty } = editor.state.selection;
   if (empty) return null;
   const comment = newComment("", {
@@ -132,11 +173,11 @@ export function markSelection(editor: Editor): Comment | null {
     to,
     editor.schema.marks.comment.create({ id: comment.id }),
   );
-  const scan = scanDoc(tr.doc);
-  const range = scan.ranges.get(comment.id);
-  if (!range || !scan.text.slice(range.from, range.to).trim()) return null;
+  const scan = scanDoc(tr.doc, range);
+  const at = scan.ranges.get(comment.id);
+  if (!at || !scan.text.slice(at.from, at.to).trim()) return null;
   editor.view.dispatch(setMeta(tr));
-  const anchor = anchorAt(scan.text, range.from, range.to);
+  const anchor = anchorAt(scan.text, at.from, at.to);
   return { ...comment, quote: anchor.text, anchor };
 }
 
@@ -147,15 +188,22 @@ export function markSelection(editor: Editor): Comment | null {
  * orphaned flags brought up to date.
  */
 export function attachComments(editor: Editor, comments: Comment[]) {
-  const type = editor.schema.marks.comment;
+  const tr = placePassages(editor.state.tr, comments);
+  if (tr.docChanged) editor.view.dispatch(setMeta(tr));
+  return applyScan(comments, scanDoc(editor.state.doc));
+}
+
+/** `tr` with the highlights of `comments` put back where they lack one,
+ *  and those of comments that no longer exist taken off. */
+export function placePassages(tr: Transaction, comments: Comment[]) {
+  const type = tr.doc.type.schema.marks.comment;
   const ids = new Set(comments.map((c) => c.id));
-  const tr = editor.state.tr;
-  editor.state.doc.descendants((node, pos) => {
+  tr.doc.descendants((node, pos) => {
     for (const mark of node.marks)
       if (mark.type === type && !ids.has(mark.attrs.id))
         tr.removeMark(pos, pos + node.nodeSize, mark);
   });
-  let scan = scanDoc(tr.doc);
+  const scan = scanDoc(tr.doc);
   for (const c of comments) {
     if (scan.ranges.has(c.id)) continue;
     let found = findAnchor(scan.text, c.anchor, !!c.orphaned);
@@ -190,11 +238,7 @@ export function attachComments(editor: Editor, comments: Comment[]) {
       type.create({ id: c.id }),
     );
   }
-  if (tr.docChanged) {
-    editor.view.dispatch(setMeta(tr));
-    scan = scanDoc(editor.state.doc);
-  }
-  return applyScan(comments, scan);
+  return tr;
 }
 
 /** Comments updated from where their passages are now. Returns the same

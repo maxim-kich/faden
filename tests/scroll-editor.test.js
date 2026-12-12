@@ -77,6 +77,7 @@ dom.window.document.elementFromPoint = () => null;
 
 const { baseExtensions } = await load("richExtensions.tsx");
 const scroll = await load("ui/scrollNodes.ts");
+const commentMark = await load("commentMark.ts");
 const { editorContent, readForScroll } = await load("ui/editorContent.ts");
 const core = await load("core/scroll.ts");
 const { Editor } = await import("@tiptap/core");
@@ -567,6 +568,126 @@ test("saved comment passages open in a Scroll and stay marked through an edit", 
     marks: [{ type: "comment", attrs: { id: "c1" } }],
   });
   assert.equal(parser.markdown.serialize(saved), "aaa aaa");
+});
+
+test("a comment in a Scroll is placed in its file's own text, as in that file alone", () => {
+  const w = workspace(3);
+  const { editor, parser } = open(w);
+  const view = editor.view;
+  const body = commentMark
+    .scrollBodies(view.state.doc)
+    .find((b) => b.id === "f1");
+  // "bbb" at the start of f1's text, in the Scroll.
+  view.dispatch(
+    view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, body.from + 1, body.from + 4),
+    ),
+  );
+  assert.deepEqual(
+    commentMark.selectedBody(view.state.doc, body.from + 1, body.from + 4),
+    body,
+  );
+  const comment = commentMark.markSelection(editor, body);
+  assert.equal(comment.quote, "bbb");
+  // The same place the file alone gives it.
+  const alone = new Editor({
+    extensions: scroll.fileExtensions(),
+    content: editorContent(w.docs[1], parser),
+  });
+  editors.push(alone);
+  alone.commands.setTextSelection({ from: 1, to: 4 });
+  const there = commentMark.markSelection(alone);
+  // (The file alone ends with an empty line after its quote: its own
+  // editor adds one.)
+  assert.deepEqual(
+    { ...comment.anchor, suffix: comment.anchor.suffix.trimEnd() },
+    { ...there.anchor, suffix: there.anchor.suffix.trimEnd() },
+  );
+  // And followed there: the file's own scan finds it, another's doesn't.
+  const scan = commentMark.scanDoc(view.state.doc, body);
+  assert.deepEqual(scan.ranges.get(comment.id), {
+    from: comment.anchor.offset,
+    to: comment.anchor.offset + 3,
+  });
+  const other = commentMark.scrollBodies(view.state.doc)[0];
+  assert.equal(
+    commentMark.scanDoc(view.state.doc, other).ranges.has(comment.id),
+    false,
+  );
+});
+
+test("a selection reaching into a file's name or the next file is across files", () => {
+  const { editor } = open(workspace(3));
+  const doc = editor.state.doc;
+  const [a, b] = commentMark.scrollBodies(doc);
+  assert.equal(commentMark.selectedBody(doc, a.to - 1, b.from + 1), "across");
+  // From the name line into the text.
+  assert.equal(commentMark.selectedBody(doc, b.from - 1, b.from + 1), "across");
+  assert.equal(commentMark.selectedBody(doc, a.from, a.to).id, a.id);
+});
+
+test("a file read for a Scroll gets its comments' passages back from their words", () => {
+  const w = workspace(3);
+  const { parser } = open(w);
+  // Read from Markdown, as after a version is restored: no marks.
+  const doc = {
+    ...w.docs[0],
+    content: undefined,
+    comments: [
+      {
+        id: "c1",
+        text: "Note",
+        quote: "aaa",
+        created: "",
+        updated: "",
+        replies: [],
+        anchor: { text: "aaa", prefix: "aa\naa ", suffix: "\na", offset: 6 },
+      },
+    ],
+  };
+  const read = readForScroll(doc, parser);
+  const marked = [];
+  const walk = (node) => {
+    if (node.marks?.some((m) => m.type === "comment" && m.attrs.id === "c1"))
+      marked.push(node.text);
+    node.content?.forEach(walk);
+  };
+  walk(read.content);
+  assert.deepEqual(marked, ["aaa"]);
+  // The Markdown stays as it is: comments never reach it.
+  assert.equal(
+    read.serialized,
+    parser.markdown.serialize(editorContent(w.docs[0], parser)),
+  );
+});
+
+test("a saved mark of a comment since deleted is taken off as the file is read", () => {
+  const w = workspace(3);
+  const { parser } = open(w);
+  const doc = {
+    ...w.docs[0],
+    markdown: "aaa aa",
+    content: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [
+            {
+              type: "text",
+              text: "aaa",
+              marks: [{ type: "comment", attrs: { id: "gone" } }],
+            },
+            { type: "text", text: " aa" },
+          ],
+        },
+      ],
+    },
+    comments: [],
+  };
+  const read = readForScroll(doc, parser);
+  assert.equal(JSON.stringify(read.content).includes("comment"), false);
+  assert.equal(read.serialized, "aaa aa");
 });
 
 test("a file whose saved content the editor can't read keeps the Scroll from opening", () => {

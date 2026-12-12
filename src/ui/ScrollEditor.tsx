@@ -34,6 +34,7 @@ import {
   syncLines,
 } from "./scrollNodes";
 import { readForScroll } from "./editorContent";
+import type { CommentHub } from "../commentMark";
 import {
   goToVisualPlace,
   visualPlace,
@@ -66,6 +67,14 @@ let parserEditor: CoreEditor | null = null;
 const markdownParser = () =>
   (parserEditor ??= new CoreEditor({ extensions: fileExtensions() }));
 
+/** Whether two outlines show the same lines: files, names and folders. */
+const sameOutline = (a: ScrollLine[], b: ScrollLine[]) =>
+  a.length === b.length &&
+  a.every(
+    (l, i) =>
+      l.key === b[i].key && l.title === b[i].title && l.folder === b[i].folder,
+  );
+
 /** Whether a node has any text or picture in it. */
 function hasText(node: JSONContent): boolean {
   return (
@@ -80,6 +89,7 @@ export default function ScrollEditor({
   workspace,
   docs,
   fade,
+  commentHub,
   onOpenLink,
   onReady,
   onSave,
@@ -97,6 +107,8 @@ export default function ScrollEditor({
   /** The newest files, which may be ahead of `workspace`. */
   docs: () => WritingDoc[];
   fade: boolean;
+  /** Comment highlights report here; fixed for the editor's life. */
+  commentHub?: CommentHub;
   onOpenLink: (href: string) => void;
   onReady: (editor: Editor | null) => void;
   onSave: (save: ScrollSave) => void;
@@ -167,7 +179,10 @@ export default function ScrollEditor({
   // file's own editor does (core/pause.ts).
   const typing = useTypingPause(() => flush.current(), hold);
   const extensions = useMemo(
-    () => [...scrollEditorExtensions(), WritingFocus.configure({ fade })],
+    () => [
+      ...scrollEditorExtensions(commentHub),
+      WritingFocus.configure({ fade }),
+    ],
     [],
   );
   const editorProps = useMemo(() => writingEditorProps(linkCallback), []);
@@ -280,6 +295,17 @@ export default function ScrollEditor({
           byId.get(id)!.markdown !== k.stored,
       )
       .map(([id]) => id);
+    const jumpNow = () => {
+      if (!jump || jump.round === jumped.current) return;
+      jumped.current = jump.round;
+      goToVisualPlace(editor, jump.place);
+    };
+    // Nothing to follow (only a comment's place noted, say): typing still
+    // waits for its pause.
+    if (!stale.length && sameOutline(outline, shown.current)) {
+      jumpNow();
+      return;
+    }
     typing.flush();
     flush.current();
     const unsafe: WritingDoc[] = [];
@@ -333,10 +359,7 @@ export default function ScrollEditor({
       // Typing that follows is a step of its own.
       editor.view.dispatch(closeHistory(editor.state.tr));
     }
-    if (jump && jump.round !== jumped.current) {
-      jumped.current = jump.round;
-      goToVisualPlace(editor, jump.place);
-    }
+    jumpNow();
   }, [editor, outline, workspace.docs, jump]);
   if (refused.length)
     return (

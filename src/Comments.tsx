@@ -21,6 +21,7 @@ import {
   commentElement,
   markSelection,
   removeCommentMark,
+  selectedBody,
   type CommentHub,
   type CommentTracker,
 } from "./commentMark";
@@ -55,6 +56,7 @@ const LazyPhone = lazy(() =>
 /** Width of a margin card and the space kept between it and the text. */
 const CARD = 248;
 const GAP = 28;
+const NONE: Comment[] = [];
 const reducedMotion = () =>
   window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
@@ -88,6 +90,7 @@ const FLASH_MS = 1400;
 
 export function useComments({
   doc,
+  scroll,
   editor,
   usingSource,
   previewing,
@@ -100,6 +103,9 @@ export function useComments({
   tracker,
 }: {
   doc: WritingDoc | undefined;
+  /** A Scroll open in place of `doc`: its files in page order, each with
+   *  its own comments, and the Scroll's folder. */
+  scroll?: { folder: string; files: WritingDoc[] } | null;
   editor: Editor | null;
   usingSource: boolean;
   /** A version is previewed: no comments at all. */
@@ -131,11 +137,29 @@ export function useComments({
   const narrow = useMedia(NARROW);
   const coarse = useMedia(COARSE);
   const phone = narrow || (coarse && !room);
-  const comments = doc?.comments ?? [];
-  const docId = doc?.id;
+  const files = scroll?.files;
+  // A Scroll's: every file's comments, in page order.
+  const scrollComments = useMemo(
+    () => files?.flatMap((d) => d.comments ?? []),
+    [files],
+  );
+  const comments = scrollComments ?? doc?.comments ?? NONE;
+  const ordered = useMemo(
+    () =>
+      files
+        ? files.flatMap((d) => inTextOrder(d.comments ?? []))
+        : inTextOrder(comments),
+    [files, comments],
+  );
+  // The file comments are added to, unless a Scroll is open: there, the
+  // file the selection is in.
+  const docId = scroll ? undefined : doc?.id;
+  // What shows: a file, or a Scroll.
+  const showing = scroll ? `scroll:${scroll.folder}` : docId;
 
   const latest = useRef({
     comments,
+    files,
     docId,
     editor,
     usingSource,
@@ -149,6 +173,7 @@ export function useComments({
   });
   latest.current = {
     comments,
+    files,
     docId,
     editor,
     usingSource,
@@ -168,10 +193,17 @@ export function useComments({
   const closeHistoryRef = useRef(closeHistory);
   closeHistoryRef.current = closeHistory;
 
-  const update = useCallback((fn: (comments: Comment[]) => Comment[]) => {
-    const id = latest.current.docId;
-    if (id) patchRef.current(id, fn);
-  }, []);
+  /** Changes the comments of the file a comment is on. */
+  const update = useCallback(
+    (comment: string, fn: (comments: Comment[]) => Comment[]) => {
+      const { docId, files } = latest.current;
+      const id =
+        docId ??
+        files?.find((d) => d.comments?.some((c) => c.id === comment))?.id;
+      if (id) patchRef.current(id, fn);
+    },
+    [],
+  );
 
   // A file with comments: fetch the cards while the text opens.
   const hasComments = comments.length > 0;
@@ -249,24 +281,31 @@ export function useComments({
     flashTimer.current = setTimeout(() => setFlash(null), FLASH_MS);
   }, []);
 
-  // Another file: nothing selected, nothing open for editing.
+  // Another file or Scroll: nothing selected, nothing open for editing.
   useEffect(() => {
     setActive(null);
     setEditing(null);
     setPinned(null);
     setThread(null);
     dropViews(depth.current);
-  }, [docId]);
+  }, [showing]);
 
   const add = useCallback((target?: Editor) => {
-    const { editor: current, usingSource, docId, room } = latest.current;
+    const { editor: current, usingSource, docId, files, room } = latest.current;
     // No margin showing (focus mode, find): the panel shows the new note.
     const ed = target ?? current;
-    if (!ed || usingSource || !docId) return;
-    const comment = markSelection(ed);
+    if (!ed || usingSource) return;
+    // In a Scroll, on the file the selection is in, and never across files
+    // (the comment button says so in its place).
+    const { from, to } = ed.state.selection;
+    const body = files ? selectedBody(ed.state.doc, from, to) : null;
+    if (body === "across") return;
+    const fileId = body?.id ?? docId;
+    if (!fileId) return;
+    const comment = markSelection(ed, body ?? undefined);
     if (!comment) return;
     loadUI();
-    patchRef.current(docId, (cs) => [...cs, comment]);
+    patchRef.current(fileId, (cs) => [...cs, comment]);
     setActive(comment.id);
     setEditing(comment.id);
     if (latest.current.phone) {
@@ -344,7 +383,7 @@ export function useComments({
   const remove = useCallback((id: string) => {
     const ed = latest.current.editor;
     if (ed && !ed.isDestroyed) removeCommentMark(ed, id);
-    update((cs) => cs.filter((c) => c.id !== id));
+    update(id, (cs) => cs.filter((c) => c.id !== id));
     // A note dropped before it was written takes its panel with it.
     if (panelForNew.current === id) setPanelOpen(false);
     panelForNew.current = null;
@@ -359,7 +398,7 @@ export function useComments({
       return;
     }
     panelForNew.current = null;
-    update((cs) =>
+    update(id, (cs) =>
       cs.map((c) =>
         c.id === id && c.text !== trimmed
           ? { ...c, text: trimmed, updated: new Date().toISOString() }
@@ -370,7 +409,7 @@ export function useComments({
   }, []);
 
   const setResolved = useCallback((id: string, resolved: boolean) => {
-    update((cs) =>
+    update(id, (cs) =>
       cs.map((c) =>
         c.id === id ? { ...c, resolved, updated: new Date().toISOString() } : c,
       ),
@@ -383,7 +422,7 @@ export function useComments({
     const trimmed = text.trim().slice(0, COMMENT_MAX);
     if (!trimmed) return;
     const now = new Date().toISOString();
-    update((cs) =>
+    update(id, (cs) =>
       cs.map((c) =>
         c.id === id
           ? {
@@ -402,7 +441,7 @@ export function useComments({
   /** Changes or (with empty text) removes one reply. */
   const editReply = useCallback((id: string, index: number, text: string) => {
     const trimmed = text.trim().slice(0, COMMENT_MAX);
-    update((cs) =>
+    update(id, (cs) =>
       cs.map((c) =>
         c.id === id
           ? {
@@ -547,11 +586,8 @@ export function useComments({
   }, []);
 
   const visible = useMemo(
-    () =>
-      inTextOrder(comments).filter(
-        (c) => !c.orphaned && (showResolved || !c.resolved),
-      ),
-    [comments, showResolved],
+    () => ordered.filter((c) => !c.orphaned && (showResolved || !c.resolved)),
+    [ordered, showResolved],
   );
   const hidden = previewing;
   const marginHidden = previewing || findOpen;
@@ -596,7 +632,7 @@ export function useComments({
       delete el.dataset.commentRoom;
       el.style.removeProperty("--comment-room");
     };
-  }, [wanted, usingSource, scroller, docId]);
+  }, [wanted, usingSource, scroller, showing]);
 
   // Closing the panel or leaving a comment unwritten removes the empty one.
   const previousEditing = useRef<string | null>(null);
@@ -631,7 +667,10 @@ export function useComments({
 
   return {
     comments,
+    /** Every comment in text order: a Scroll's, file by file. */
+    ordered,
     visible,
+    inScroll: !!scroll,
     open: openComments(comments).length,
     active,
     setActive,
@@ -767,11 +806,15 @@ export function CommentMargin({ c }: { c: CommentsState }) {
 function AddCommentButton({ c }: { c: CommentsState }) {
   const ed = c.editor;
   const [top, setTop] = useState<number | null>(null);
+  // In a Scroll, a selection reaching across files: a note takes the
+  // button's place.
+  const [across, setAcross] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const keys = useShortcutLabel("comment");
   const setActive = c.setActive;
   const phone = c.phone;
   const prime = c.prime;
+  const inScroll = c.inScroll;
   useEffect(() => {
     if (!ed || ed.isDestroyed) return;
     let frame = 0;
@@ -780,7 +823,12 @@ function AddCommentButton({ c }: { c: CommentsState }) {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         if (ed.isDestroyed) return;
-        const { from, empty } = ed.state.selection;
+        const { from, to, empty } = ed.state.selection;
+        setAcross(
+          inScroll &&
+            !empty &&
+            selectedBody(ed.state.doc, from, to) === "across",
+        );
         const article = ed.view.dom.closest("article.document");
         const focused =
           ed.view.hasFocus() || document.activeElement === button.current;
@@ -827,8 +875,18 @@ function AddCommentButton({ c }: { c: CommentsState }) {
       scroller?.removeEventListener("scroll", place);
       window.visualViewport?.removeEventListener("resize", place);
     };
-  }, [ed, setActive, phone]);
+  }, [ed, setActive, phone, inScroll]);
   if (top === null || c.editing || c.usingSource || c.hidden) return null;
+  if (across)
+    return (
+      <p
+        className={cn("comment-refusal", phone && "phone")}
+        role="status"
+        style={{ top }}
+      >
+        That reaches across files. Select within one file to comment.
+      </p>
+    );
   return (
     <button
       ref={button}

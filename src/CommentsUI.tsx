@@ -25,7 +25,6 @@ import { commentElement } from "./commentMark";
 import {
   COMMENT_MAX,
   fullMessageTime,
-  inTextOrder,
   messageTime,
   quoteInSentence,
   shortMessageTime,
@@ -700,7 +699,7 @@ export function CommentMargin({
   );
 }
 
-/** The list of every comment in the file, in text order. */
+/** The list of every comment in the file, or the Scroll, in text order. */
 export function CommentsPanel({
   c,
   leaving,
@@ -712,8 +711,8 @@ export function CommentsPanel({
   const heading = useRef<HTMLHeadingElement>(null);
   const commentKeys = useShortcutLabel("comment");
   const list = useMemo(
-    () => inTextOrder(c.comments).filter((x) => c.showResolved || !x.resolved),
-    [c.comments, c.showResolved],
+    () => c.ordered.filter((x) => c.showResolved || !x.resolved),
+    [c.ordered, c.showResolved],
   );
   const resolved = c.comments.filter((x) => x.resolved).length;
   const panel = !leaving;
@@ -1130,7 +1129,8 @@ function PhoneThreadView({
   );
 }
 
-/** Every comment in the file, full screen, in text order. */
+/** Every comment in the file, or the Scroll, full screen, in text
+ *  order. */
 function PhoneList({
   c,
   leaving,
@@ -1144,8 +1144,8 @@ function PhoneList({
   const box = useRef<HTMLElement>(null);
   useVisibleArea(box);
   const list = useMemo(
-    () => inTextOrder(c.comments).filter((x) => c.showResolved || !x.resolved),
-    [c.comments, c.showResolved],
+    () => c.ordered.filter((x) => c.showResolved || !x.resolved),
+    [c.ordered, c.showResolved],
   );
   const resolved = c.comments.filter((x) => x.resolved).length;
   // Focus goes in as it opens, and back to the row of the thread you came

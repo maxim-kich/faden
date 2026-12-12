@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { Editor } from "@tiptap/react";
-import { applyScan, attachComments, type CommentTracker } from "./commentMark";
+import {
+  applyScan,
+  attachComments,
+  scanDoc,
+  scrollBodies,
+  type CommentTracker,
+} from "./commentMark";
 import type { Comment, WritingDoc } from "./types";
 
 /** Changes the comments of one file. */
@@ -61,4 +67,37 @@ export function useCommentTracking({
       },
     };
   }, [docId]);
+}
+
+/**
+ * A Scroll's, while comments are on: each file's comments follow their
+ * passages in that file's own text, so their places stay those of the
+ * file opened alone. Passages are put back where they belong as each file
+ * is read (readForScroll in ui/editorContent.ts), so a Scroll opened with
+ * comments off leaves them to that, and its typing is as it always was.
+ * `docs`: every file, as it is now.
+ */
+export function useScrollCommentTracking(
+  docs: () => readonly WritingDoc[],
+  patchComments: PatchComments,
+): CommentTracker {
+  const latest = useRef({ docs, patchComments });
+  latest.current = { docs, patchComments };
+  return useMemo(
+    () => ({
+      scanned: (editor) => {
+        const { docs, patchComments } = latest.current;
+        const byId = new Map(docs().map((d) => [d.id, d]));
+        const doc = editor.state.doc;
+        for (const body of scrollBodies(doc)) {
+          const file = byId.get(body.id);
+          if (!file?.comments?.length) continue;
+          const scan = scanDoc(doc, body);
+          if (applyScan(file.comments, scan) !== file.comments)
+            patchComments(body.id, (cs) => applyScan(cs, scan));
+        }
+      },
+    }),
+    [],
+  );
 }

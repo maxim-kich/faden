@@ -11,7 +11,7 @@ import { Extension, Node, type JSONContent } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import UniqueID from "@tiptap/extension-unique-id";
 import { baseExtensions } from "../richExtensions";
-import { CommentMark } from "../commentMark";
+import { CommentMark, type CommentHub } from "../commentMark";
 import {
   AllSelection,
   Plugin,
@@ -442,13 +442,13 @@ export const scrollExtensions = () => [
 ];
 
 /** Everything a Scroll's editor reads and keeps, as a file's own editor
- *  does: saved comment passages and block ids included. Comments are
- *  hidden in a Scroll for now; their passages stay marked. */
-export const scrollEditorExtensions = () => [
+ *  does: saved comment passages and block ids included. `hub`: where its
+ *  comments report, as for a file's own editor. */
+export const scrollEditorExtensions = (hub: CommentHub | null = null) => [
   ...baseExtensions({ document: false }),
   ...scrollExtensions(),
   UniqueID.configure({ types: ["paragraph", "heading", "codeBlock"] }),
-  CommentMark.configure({ hub: null }),
+  CommentMark.configure({ hub }),
 ];
 
 /** What reads and writes each file's Markdown for a Scroll, as a file's

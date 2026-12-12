@@ -26,7 +26,11 @@ import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
 import { folderInScroll, scrollLabel } from "./core/scrollFiles";
 import { flagged } from "./flagged";
-import { useCommentTracking, type PatchComments } from "./commentTracking";
+import {
+  useCommentTracking,
+  useScrollCommentTracking,
+  type PatchComments,
+} from "./commentTracking";
 import { useLeaving } from "./useLeaving";
 // Creates the storage as it loads; it stays ahead of ./versions, which
 // loads ./workspace, so the storage is created when it always was.
@@ -378,6 +382,10 @@ export default function App() {
   /** Counts changes to which files show their source (sourceViews.ts). */
   const [, setSourceViews] = useState(0);
   const [editorEpoch, setEditorEpoch] = useState(0);
+  // Backups restored: an open Scroll reads its files again, as a file's
+  // own editor does with `editorEpoch`. (That one changes for renames and
+  // replacing too, which a Scroll follows in place, keeping its undo.)
+  const [restores, setRestores] = useState(0);
   /** The blocks of the file switched to its Markdown source. */
   const switched = useRef<{ id: string; anchors: Block[] } | null>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
@@ -599,6 +607,7 @@ export default function App() {
     // notice stays).
     setError((message) => (message.startsWith("Safe mode") ? message : ""));
     setEditorEpoch((v) => v + 1);
+    setRestores((v) => v + 1);
     setEditor(null);
     setSource(null);
     setBlocks([]);
@@ -1412,10 +1421,27 @@ export default function App() {
     patchComments,
     dropUnwritten: !!Comments,
   });
+  // A Scroll's comments follow each file's own text (commentTracking.ts).
+  const scrollTracker = useScrollCommentTracking(
+    () => latest.current?.docs ?? [],
+    patchComments,
+  );
+  // The open Scroll's files, in page order, for their comments.
+  const scrollFiles = useMemo(
+    () =>
+      scroll && workspace
+        ? treeDocs(workspace).filter(
+            (d) => folderInScroll(scroll, d.folder) !== null,
+          )
+        : null,
+    [scroll, workspace?.docs, workspace?.folders, workspace?.order],
+  );
   const comments = Comments?.useComments({
     doc,
-    editor,
-    usingSource,
+    scroll:
+      scroll && scrollFiles ? { folder: scroll, files: scrollFiles } : null,
+    editor: scroll ? scrollEditor : editor,
+    usingSource: scroll ? scrollSource : usingSource,
     previewing: !!preview,
     focusMode: focus,
     findOpen: findVisible,
@@ -1424,7 +1450,7 @@ export default function App() {
     closeHistory: () => historyOpen && closeHistory(false),
     scroller: documentScroll,
     patchComments,
-    tracker: commentTracker,
+    tracker: scroll ? scrollTracker : commentTracker,
   });
   // AI proofreading (src/ui/proofreadScreen.tsx, loaded on first use)
   // reaches the documents and the open editor through this.
@@ -2323,9 +2349,7 @@ export default function App() {
                 </span>
                 <OfflineBadge />
               </span>
-              {Comments && comments && !scroll && (
-                <Comments.CommentCount c={comments} />
-              )}
+              {Comments && comments && <Comments.CommentCount c={comments} />}
               <Tool
                 title={titled("Typewriter mode", "typewriter")}
                 active={writingFocus.settings.typewriter}
@@ -2586,7 +2610,7 @@ export default function App() {
                   </p>
                 )}
                 <ScrollSource
-                  key={scroll}
+                  key={`${scroll}-${restores}`}
                   folder={scroll}
                   workspace={workspace}
                   docs={() => latest.current?.docs ?? []}
@@ -2614,7 +2638,8 @@ export default function App() {
               </>
             ) : scroll ? (
               <ScrollEditor
-                key={scroll}
+                key={`${scroll}-${restores}`}
+                commentHub={comments?.hub}
                 folder={scroll}
                 workspace={workspace}
                 docs={() => latest.current?.docs ?? []}
@@ -2701,9 +2726,7 @@ export default function App() {
                 onSelection={(_, quote) => setSelection(quote)}
               />
             )}
-            {Comments && comments && !scroll && (
-              <Comments.CommentMargin c={comments} />
-            )}
+            {Comments && comments && <Comments.CommentMargin c={comments} />}
             <ProofreadSelectionButton
               view={proofreadView}
               docId={doc.id}
@@ -2750,9 +2773,7 @@ export default function App() {
             onDuplicate={duplicateVersion}
           />
         )}
-        {Comments && comments && !scroll && (
-          <Comments.CommentsLayer c={comments} />
-        )}
+        {Comments && comments && <Comments.CommentsLayer c={comments} />}
         {editor && !usingSource && !focus && !preview && (
           <SectionNav editor={editor} scroller={documentScroll} />
         )}

@@ -76,6 +76,27 @@
     height: 40px;
     --motion-shift: 4px;
   }
+  /* In a Scroll, in the comment button's place when the selection reaches
+     across files: why there is no button. */
+  .comment-refusal {
+    position: absolute;
+    left: min(calc(100% - var(--document-gutter) + 10px), calc(100% - 220px));
+    z-index: 4;
+    width: 210px;
+    margin: 0;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--popover);
+    color: var(--muted-foreground);
+    font: 13px/1.45 var(--font-interface);
+    box-shadow: 0 2px 8px #28322214;
+    animation: margin-surface-in var(--motion-fast) var(--motion-ease);
+  }
+  .comment-refusal.phone {
+    left: auto;
+    right: 2px;
+  }
   /* Phones: the icon a tap on a passage shows, in the right margin level
      with the passage's first line; its badge counts the messages. */
   .comment-open {

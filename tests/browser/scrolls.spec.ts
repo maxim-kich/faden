@@ -1,6 +1,6 @@
 // Scrolls: a folder made one in its menu, and the folders inside it.
 import { test, expect, type Page } from "./test";
-import { savedWorkspace } from "./helpers";
+import { backUp, savedWorkspace } from "./helpers";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -1384,3 +1384,235 @@ for (const view of ["usual", "Markdown"] as const)
     await expect(text).toContainText("Rain fell.");
     await expect(text).not.toContainText("fell.Rain");
   });
+
+test.describe("comments in a Scroll", () => {
+  test.use({ flags: "comments" });
+  const mod = process.platform === "darwin" ? "Meta" : "Control";
+  /** Selects from the first `from` to the end of the first `to` in the
+   *  Scroll's text, as the editor counts. */
+  async function selectInScroll(page: Page, from: string, to = from) {
+    await page.evaluate(
+      ([from, to]) => {
+        const ed = (document.querySelector(".scroll-editor .tiptap") as any)
+          .editor;
+        const find = (words: string) => {
+          let at = -1;
+          ed.state.doc.descendants((node: any, pos: number) => {
+            if (at >= 0 || !node.isText) return;
+            const i = node.text.indexOf(words);
+            if (i >= 0) at = pos + i;
+          });
+          if (at < 0) throw new Error(`“${words}” is not in the Scroll`);
+          return at;
+        };
+        ed.commands.focus();
+        ed.commands.setTextSelection({
+          from: find(from),
+          to: find(to) + to.length,
+        });
+      },
+      [from, to],
+    );
+  }
+  async function comment(page: Page, words: string, note: string) {
+    await selectInScroll(page, words);
+    await page.keyboard.press(`${mod}+Alt+KeyM`);
+    const field = page.getByRole("textbox", { name: "Comment", exact: true });
+    await expect(field).toBeFocused();
+    await field.fill(note);
+    await field.press(`${mod}+Enter`);
+    await expect(field).toHaveCount(0);
+  }
+  /** Each file's comments as stored: their notes and passages. */
+  async function storedComments(page: Page) {
+    const w = await savedWorkspace(page);
+    return Object.fromEntries(
+      w.docs
+        .filter((d: any) => d.folder.startsWith("Novel"))
+        .map((d: any) => [
+          d.title,
+          (d.comments ?? []).map((c: any) => [c.text, c.anchor.text]),
+        ]),
+    );
+  }
+
+  test("a comment goes on the file the selection is in, shows in place, and a selection across files gets a note instead", async ({
+    page,
+  }) => {
+    await openWithScrolls(page);
+    await importScroll(page);
+    await folderName(page, "Novel").click();
+    await expect(titles(page)).toHaveCount(3);
+
+    await comment(page, "Rain", "Wet");
+    await comment(page, "Dawn", "Early");
+    await expect(page.locator(".scroll-editor .comment-anchor")).toHaveText([
+      "Dawn",
+      "Rain",
+    ]);
+    await expect
+      .poll(() => storedComments(page))
+      .toEqual({
+        Beginning: [],
+        Middle: [["Wet", "Rain"]],
+        Ending: [["Early", "Dawn"]],
+      });
+    // Placed in Middle's own text, as Middle alone counts it.
+    const w = await savedWorkspace(page);
+    const middle = w.docs.find((d: any) => d.title === "Middle");
+    expect(middle.comments[0].anchor.offset).toBe("Storm\n".length);
+
+    // The list shows the Scroll's comments in page order.
+    await page.getByRole("button", { name: "Comments, 2 open" }).click();
+    const panel = page.getByRole("dialog", { name: "Comments" });
+    await expect(panel.locator(".comments-list > li")).toHaveCount(2);
+    await expect(panel.locator(".comments-list > li").first()).toContainText(
+      "Early",
+    );
+    await expect(panel.locator(".comments-list > li").last()).toContainText(
+      "Wet",
+    );
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+
+    // Across two files: a note in the button's place, and no comment.
+    await selectInScroll(page, "night", "Storm");
+    await expect(
+      page.getByRole("status").filter({ hasText: "reaches across files" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /^Add comment/ }),
+    ).toHaveCount(0);
+    await page.keyboard.press(`${mod}+Alt+KeyM`);
+    await expect(
+      page.getByRole("textbox", { name: "Comment", exact: true }),
+    ).toHaveCount(0);
+    await selectInScroll(page, "dark");
+    await expect(
+      page.getByRole("status").filter({ hasText: "reaches across files" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /^Add comment/ }),
+    ).toBeVisible();
+    expect((await storedComments(page)).Beginning).toEqual([]);
+
+    // Typing ahead of a passage moves it with the text, in its file.
+    await selectInScroll(page, "Rain");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("Cold ");
+    await expect
+      .poll(async () => {
+        const w = await savedWorkspace(page);
+        return w.docs.find((d: any) => d.title === "Middle").comments[0].anchor
+          .offset;
+      })
+      .toBe("Storm\nCold ".length);
+
+    // Middle alone shows its comment on the same words.
+    await page.getByRole("button", { name: "Middle", exact: true }).click();
+    await expect(page.locator(".tiptap .comment-anchor")).toHaveText("Rain");
+  });
+
+  test("a backup restored while a Scroll is open shows its own comments there", async ({
+    page,
+  }) => {
+    await openWithScrolls(page);
+    await importScroll(page);
+    await folderName(page, "Novel").click();
+    await expect(titles(page)).toHaveCount(3);
+    await comment(page, "Rain", "Wet");
+    const highlights = page.locator(".scroll-editor .comment-anchor");
+    await expect(highlights).toHaveText(["Rain"]);
+    const backup = await backUp(page);
+
+    // A deleted, B added, with no change to the text.
+    await page.getByRole("button", { name: "Comments, 1 open" }).click();
+    const panel = page.getByRole("dialog", { name: "Comments" });
+    const card = panel.getByRole("article", { name: "Comment: Wet" });
+    await card
+      .getByRole("button", { name: "More actions", exact: true })
+      .click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await card.getByRole("button", { name: "Delete" }).click();
+    await page.getByRole("button", { name: "Close comments" }).click();
+    await expect(panel).toHaveCount(0);
+    await comment(page, "Dawn", "Early");
+    await expect(highlights).toHaveText(["Dawn"]);
+
+    await page
+      .locator("input[type=file]")
+      .nth(2)
+      .setInputFiles({
+        name: "backup.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(backup),
+      });
+    await expect(highlights).toHaveText(["Rain"]);
+    await expect(
+      page.getByRole("button", { name: "Comments, 1 open" }),
+    ).toBeVisible();
+    // An edit after it keeps the comment on its passage.
+    await selectInScroll(page, "fell");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type(" hard");
+    await expect
+      .poll(async () => {
+        const w = await savedWorkspace(page);
+        return w.docs
+          .find((d: any) => d.title === "Middle")
+          .comments.map((c: any) => [c.text, c.anchor.text, !!c.orphaned]);
+      })
+      .toEqual([["Wet", "Rain", false]]);
+  });
+
+  test("a restored version of a file in a Scroll keeps its comments on their words", async ({
+    page,
+  }) => {
+    await openWithScrolls(page);
+    await importScroll(page);
+    await folderName(page, "Novel").click();
+    await expect(titles(page)).toHaveCount(3);
+    await comment(page, "fell", "Hard");
+    // A version saved before a change, then restored: read from Markdown,
+    // without the passage's mark.
+    await page.getByRole("button", { name: "File menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Version history" }).click();
+    const history = page.getByRole("dialog", { name: /^Version history/ });
+    await history.getByRole("button", { name: "Save version…" }).click();
+    await page.getByRole("textbox", { name: "Version title" }).fill("Before");
+    await page
+      .getByRole("button", { name: "Save version", exact: true })
+      .click();
+    await selectInScroll(page, "Rain");
+    await page.keyboard.type("Snow");
+    await expect(page.locator(".scroll-editor .comment-anchor")).toHaveText(
+      "fell",
+    );
+    await history.getByRole("button", { name: /^Before/ }).click();
+    await page
+      .getByRole("region", { name: "Version preview" })
+      .getByRole("button", { name: "Restore", exact: true })
+      .click();
+    await expect(scroll(page)).toContainText("Rain fell.");
+    await expect(page.locator(".scroll-editor .comment-anchor")).toHaveText(
+      "fell",
+    );
+    // Still on its passage once the Scroll has followed it.
+    await page.keyboard.press("Escape");
+    await selectInScroll(page, "Rain");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.type("Grey ");
+    await expect
+      .poll(async () => {
+        const w = await savedWorkspace(page);
+        return w.docs
+          .find((d: any) => d.title === "Middle")
+          .comments.map((c: any) => [
+            c.anchor.text,
+            c.anchor.offset,
+            !!c.orphaned,
+          ]);
+      })
+      .toEqual([["fell", "Storm\nGrey Rain ".length, false]]);
+  });
+});
