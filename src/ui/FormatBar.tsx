@@ -204,9 +204,11 @@ export function FormatBar({
       >
         <Redo2 size={16} />
       </Tool>
+      {/* Only before the proofread button: none at the end when it isn't
+          shown (a Scroll, or AI proofreading off). */}
       <Separator
         orientation="vertical"
-        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+        className="history-control mx-1 w-px shrink-0 last:hidden data-[orientation=vertical]:h-4"
       />
       {proofread}
     </div>

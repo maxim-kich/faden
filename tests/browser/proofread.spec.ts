@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { test, expect, type Locator, type Page, type Route } from "./test";
 import { savedWorkspace, switchSource } from "./helpers";
 
@@ -3498,3 +3501,188 @@ for (const [what, content, finish, said] of [
         .getByRole("heading", { name: "AI functionality" }),
     ).toBeVisible();
   });
+
+test.describe("proofreading in a Scroll", () => {
+  const scroll = (page: Page) => page.locator(".scroll-editor .tiptap");
+
+  /** Imports a folder "Novel" of three files, all with a slip or two, and
+   *  opens it as a Scroll. */
+  async function openNovel(page: Page) {
+    const root = await mkdtemp(path.join(os.tmpdir(), "faden-proofread-"));
+    const folder = path.join(root, "Novel");
+    await mkdir(folder, { recursive: true });
+    const files: Record<string, string> = {
+      "Beginning.md": "I recieve teh letter.\n",
+      "Middle.md": "# Storm\n\nA wierd day for teh rain.\n",
+      "Ending.md": "Dawn came to teh adress.\n",
+    };
+    for (const [name, text] of Object.entries(files))
+      await writeFile(path.join(folder, name), text);
+    await page.locator("input[webkitdirectory]").setInputFiles(folder);
+    // Read before the folder goes.
+    await expect(
+      page.getByRole("button", { name: "Ending", exact: true }),
+    ).toBeVisible();
+    await rm(root, { recursive: true, force: true });
+    await page.getByRole("button", { name: "Folder actions: Novel" }).click();
+    await page.getByRole("menuitemcheckbox", { name: /^Scroll/ }).click();
+    await page.keyboard.press("Escape");
+    await page
+      .locator(".folder-name", {
+        has: page.locator("span", { hasText: /^Novel$/ }),
+      })
+      .click();
+    await expect(page.locator(".scroll-editor .scroll-title")).toHaveCount(3);
+  }
+  /** Each Novel file's Markdown as stored. */
+  async function storedNovel(page: Page) {
+    const w = await savedWorkspace(page);
+    return Object.fromEntries(
+      w.docs
+        .filter((d: any) => d.folder === "Novel")
+        .map((d: any) => [d.title, d.markdown]),
+    );
+  }
+  /** Puts the caret in the Scroll's text, at the start of `words`, or
+   *  selects from there (less `back` positions) to the end of `to`. */
+  async function caretAt(page: Page, words: string, to?: string, back = 0) {
+    await page.evaluate(
+      ([words, to, back]) => {
+        const ed = (document.querySelector(".scroll-editor .tiptap") as any)
+          .editor;
+        const find = (text: string) => {
+          let at = -1;
+          ed.state.doc.descendants((node: any, pos: number) => {
+            if (at >= 0 || !node.isText) return;
+            const i = node.text.indexOf(text);
+            if (i >= 0) at = pos + i;
+          });
+          if (at < 0) throw new Error(`“${text}” is not in the Scroll`);
+          return at;
+        };
+        ed.commands.focus();
+        ed.commands.setTextSelection(
+          to
+            ? { from: find(words) - back, to: find(to) + to.length }
+            : find(words),
+        );
+      },
+      [words, to ?? null, back] as const,
+    );
+  }
+
+  test("a selection in one file is proofread there, and its edits stay in that file; the whole page isn't offered", async ({
+    page,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page, { edits: "auto" });
+    await openNovel(page);
+    // No proofread of the whole Scroll.
+    await caretAt(page, "A wierd");
+    await expect(page.getByRole("button", { name: /^Proofread/ })).toHaveCount(
+      0,
+    );
+
+    await caretAt(page, "A wierd day", "rain.");
+    const button = selectionButton(page);
+    await expect(button).toBeVisible();
+    await expect(button).not.toHaveAttribute("aria-disabled");
+    await button.click();
+    // Only the selection was sent.
+    await expect
+      .poll(() => model.asked)
+      .toEqual([["A wierd day for teh rain."]]);
+    await expect(item(page)).toContainText("2 edits made");
+    await expect(scroll(page)).toContainText("A weird day for the rain.");
+    // The same slip in the other files stays, on the page and stored
+    // (the Scroll writes the file it saves without a last line break).
+    await expect(scroll(page)).toContainText("I recieve teh letter.");
+    await expect(scroll(page)).toContainText("Dawn came to teh adress.");
+    await expect
+      .poll(() => storedNovel(page))
+      .toEqual({
+        Beginning: "I recieve teh letter.\n",
+        Middle: "# Storm\n\nA weird day for the rain.",
+        Ending: "Dawn came to teh adress.\n",
+      });
+    // Undo takes it back, in that file only.
+    await item(page).getByRole("button", { name: "Undo" }).click();
+    await expect(scroll(page)).toContainText("A wierd day for teh rain.");
+    await expect
+      .poll(async () => (await storedNovel(page)).Middle)
+      .toBe("# Storm\n\nA wierd day for teh rain.");
+  });
+
+  test("a selection's suggestions show in place in its file, and Accept all makes them there", async ({
+    page,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page);
+    await openNovel(page);
+    await caretAt(page, "Dawn came", "adress.");
+    await selectionButton(page).click();
+    await expect(item(page)).toContainText("1 of 2 suggestions");
+    expect(model.asked).toEqual([["Dawn came to teh adress."]]);
+    // The one under review is drawn in Ending's text, and nothing
+    // elsewhere.
+    const ending = scroll(page).locator("p", { hasText: "Dawn came" });
+    await expect(ending.locator(".proofread-del")).toHaveAttribute(
+      "data-original",
+      "teh",
+    );
+    await expect(scroll(page).locator(".proofread-del")).toHaveCount(1);
+    await item(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(item(page)).toContainText("2 accepted.");
+    await expect(scroll(page)).toContainText("Dawn came to the address.");
+    await expect(scroll(page)).toContainText("I recieve teh letter.");
+    await expect(scroll(page)).toContainText("A wierd day for teh rain.");
+    await expect
+      .poll(async () => (await storedNovel(page)).Ending)
+      .toBe("Dawn came to the address.");
+  });
+
+  test("a selection across files, or into a file's name, is refused with a note, as comments refuse it", async ({
+    page,
+  }) => {
+    const model = await fakeModel(page);
+    await start(page, { edits: "auto" });
+    await openNovel(page);
+    const button = selectionButton(page);
+    const refused = async () => {
+      await expect(button).toBeVisible();
+      await expect(button).toHaveAttribute("aria-disabled", "true");
+      await expect(button).toHaveAttribute("title", "Across files");
+      await expect(button).toHaveAttribute(
+        "aria-description",
+        "That reaches across files. Select within one file to proofread.",
+      );
+      // A press does nothing.
+      await button.click({ force: true });
+    };
+    // From one file into the next.
+    await caretAt(page, "teh letter", "Dawn");
+    await refused();
+    // From a file's name into its text.
+    await caretAt(page, "Storm", "Storm", 2);
+    await refused();
+    expect(model.asked).toEqual([]);
+    await expect(item(page)).toHaveCount(0);
+  });
+
+  test("the Scroll's Markdown view has no proofreading", async ({ page }) => {
+    await fakeModel(page);
+    await start(page);
+    await openNovel(page);
+    await page.getByRole("button", { name: "File menu", exact: true }).click();
+    await page.getByRole("menuitemcheckbox", { name: "Markdown" }).click();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("textbox", { name: "Markdown source editor" }),
+    ).toBeVisible();
+    await select(page, "A wierd day");
+    await expect(page.locator(".cm-content")).toBeFocused();
+    await expect(page.getByRole("button", { name: /^Proofread/ })).toHaveCount(
+      0,
+    );
+  });
+});

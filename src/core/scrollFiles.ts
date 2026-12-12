@@ -44,3 +44,13 @@ export function folderInScroll(scroll: string, folder: string): string | null {
     ? folder.slice(scroll.length + 1)
     : null;
 }
+
+/** In a Scroll, which file of its editor proofreading reads: the one the
+ *  caret (and so the selection) is in. */
+const proofreadFiles = new WeakMap<object, string>();
+/** Proofreading in this Scroll's editor reads `docId`'s text alone. */
+export const proofreadInScroll = (editor: object, docId: string) =>
+  void proofreadFiles.set(editor, docId);
+/** The Scroll file proofreading reads in `editor`; none in a file's own
+ *  editor, which it reads whole. */
+export const scrollFileOf = (editor: object) => proofreadFiles.get(editor);

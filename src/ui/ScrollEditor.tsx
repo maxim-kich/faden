@@ -6,7 +6,7 @@
 import "./scroll.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { Editor as CoreEditor, type JSONContent } from "@tiptap/core";
+import type { JSONContent } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { Button } from "@/components/ui/button";
 import { ImagePermission } from "../richExtensions";
@@ -28,7 +28,7 @@ import {
   changedFiles,
   editorLines,
   fileBodies,
-  fileExtensions,
+  fileParser,
   readAgain,
   scrollEditorExtensions,
   syncLines,
@@ -60,12 +60,6 @@ export type ScrollSave = {
 /** What the Scroll knows of a file: its stored Markdown, and that Markdown
  *  as the editor writes it (equal Markdown means no change). */
 type Known = { stored: string; serialized: string };
-
-/** One editor without a page, kept for as long as the app runs: it reads
- *  and writes each file's Markdown for every Scroll. */
-let parserEditor: CoreEditor | null = null;
-const markdownParser = () =>
-  (parserEditor ??= new CoreEditor({ extensions: fileExtensions() }));
 
 /** Whether two outlines show the same lines: files, names and folders. */
 const sameOutline = (a: ScrollLine[], b: ScrollLine[]) =>
@@ -100,6 +94,7 @@ export default function ScrollEditor({
   at,
   jump,
   hold,
+  urgent,
 }: {
   folder: string;
   /** For drawing: the Scroll follows its files, folders and order. */
@@ -126,6 +121,9 @@ export default function ScrollEditor({
   /** Holds the writer's edits until they are saved (the session's `hold`):
    *  they count as unsaved, and the page saves them before it goes. */
   hold?: HoldTyping;
+  /** Whether something follows each edit now (a proofread of the file
+   *  the caret is in): then the edit is told at once. */
+  urgent?: () => boolean;
 }) {
   const linkCallback = useRef(onOpenLink);
   linkCallback.current = onOpenLink;
@@ -137,7 +135,7 @@ export default function ScrollEditor({
   caretFile.current = onFile;
   // A jump given as the Scroll opens is done by `at`.
   const jumped = useRef(jump?.round);
-  const parser = markdownParser();
+  const parser = fileParser();
   const outline = useMemo(
     () => scrollOutline(workspace, folder),
     [workspace.docs, workspace.folders, workspace.order, folder],
@@ -177,7 +175,7 @@ export default function ScrollEditor({
   const edited = useRef(new Set<string>());
   // Changed files are converted and saved once the writer pauses, as a
   // file's own editor does (core/pause.ts).
-  const typing = useTypingPause(() => flush.current(), hold);
+  const typing = useTypingPause(() => flush.current(), hold, urgent);
   const extensions = useMemo(
     () => [
       ...scrollEditorExtensions(commentHub),

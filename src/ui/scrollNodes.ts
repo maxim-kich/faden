@@ -7,7 +7,12 @@
 // selection across files is deleted file by file, so both sides keep their
 // files. Only the Scroll itself changes its lines, when the file panel
 // does, with a transaction marked STRUCTURE.
-import { Extension, Node, type JSONContent } from "@tiptap/core";
+import {
+  Editor as CoreEditor,
+  Extension,
+  Node,
+  type JSONContent,
+} from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import UniqueID from "@tiptap/extension-unique-id";
 import { baseExtensions } from "../richExtensions";
@@ -458,3 +463,9 @@ export const fileExtensions = () => [
   ...baseExtensions(),
   CommentMark.configure({ hub: null }),
 ];
+
+/** One editor without a page, kept for as long as the app runs: it reads
+ *  and writes each file's Markdown for every Scroll. */
+let parserEditor: CoreEditor | null = null;
+export const fileParser = () =>
+  (parserEditor ??= new CoreEditor({ extensions: fileExtensions() }));

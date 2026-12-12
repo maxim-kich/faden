@@ -24,7 +24,11 @@ import {
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
-import { folderInScroll, scrollLabel } from "./core/scrollFiles";
+import {
+  folderInScroll,
+  proofreadInScroll,
+  scrollLabel,
+} from "./core/scrollFiles";
 import { flagged } from "./flagged";
 import {
   useCommentTracking,
@@ -1454,13 +1458,27 @@ export default function App() {
   });
   // AI proofreading (src/ui/proofreadScreen.tsx, loaded on first use)
   // reaches the documents and the open editor through this.
-  const proofreadView = useMemo<ProofreadView | null>(
-    () =>
-      usingSource
-        ? (source && doc && { kind: "source", source, docId: doc.id }) || null
-        : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null,
-    [usingSource, source, editor, doc?.id],
-  );
+  // In a Scroll it reaches the file the caret is in, and only in the
+  // Scroll's usual view: its Markdown view has no proofreading.
+  const proofreadDoc = scroll ? (scrollSource ? undefined : scrollFile) : doc;
+  const proofreadView = useMemo<ProofreadView | null>(() => {
+    if (scroll) {
+      if (!scrollEditor || !proofreadDoc) return null;
+      proofreadInScroll(scrollEditor, proofreadDoc.id);
+      return { kind: "visual", editor: scrollEditor, docId: proofreadDoc.id };
+    }
+    return usingSource
+      ? (source && doc && { kind: "source", source, docId: doc.id }) || null
+      : (editor && doc && { kind: "visual", editor, docId: doc.id }) || null;
+  }, [
+    scroll,
+    scrollEditor,
+    proofreadDoc?.id,
+    usingSource,
+    source,
+    editor,
+    doc?.id,
+  ]);
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
     if (!scroll) return;
@@ -1502,27 +1520,44 @@ export default function App() {
     setBlocks([]);
     setEditorEpoch((v) => v + 1);
   }
+  /** Proofreading's way to the Markdown source, for fixes the visual
+   *  editor can't make: from a Scroll, the file opens on its own there. */
+  function openProofreadSource() {
+    if (scroll) {
+      if (!scrollFile) return;
+      flushTyping();
+      setShowsSource(scrollFile.id, true);
+      setSourceViews((n) => n + 1);
+      selectDoc(scrollFile.id);
+    } else if (!usingSource) toggleSource();
+  }
   const proofreadApp = useRef({
     view: proofreadView,
+    open: proofreadDoc?.id,
+    scroll: !!scroll,
     patch,
     openSettings,
     openHistory,
-    toggleSource,
-    usingSource,
+    openSource: openProofreadSource,
   });
   proofreadApp.current = {
     view: proofreadView,
+    open: proofreadDoc?.id,
+    scroll: !!scroll,
     patch,
     openSettings,
     openHistory,
-    toggleSource,
-    usingSource,
+    openSource: openProofreadSource,
   };
   useEffect(() => {
     setProofreadHost({
       docs: () => latest.current?.docs ?? [],
       subscribeDocs: (changed) => session.subscribe(changed),
-      openId: () => latest.current?.activeId ?? null,
+      // In a Scroll, the file the caret is in.
+      openId: () =>
+        proofreadApp.current.scroll
+          ? (proofreadApp.current.open ?? null)
+          : (latest.current?.activeId ?? null),
       view: () => proofreadApp.current.view,
       applyClosed: (id, before, after) => {
         if (latest.current?.docs.find((d) => d.id === id)?.markdown !== before)
@@ -1559,10 +1594,7 @@ export default function App() {
           }),
         })),
       openHistory: () => proofreadApp.current.openHistory(),
-      openSource: () => {
-        if (!proofreadApp.current.usingSource)
-          proofreadApp.current.toggleSource();
-      },
+      openSource: () => proofreadApp.current.openSource(),
     });
   }, []);
   const Proofreading = useProofreadingLoaded();
@@ -2660,6 +2692,7 @@ export default function App() {
                   })
                 }
                 hold={holdTyping}
+                urgent={() => !!scrollFileId && proofreadFollows(scrollFileId)}
               />
             ) : usingSource ? (
               <Suspense fallback={<p>Opening source…</p>}>
@@ -2727,20 +2760,22 @@ export default function App() {
               />
             )}
             {Comments && comments && <Comments.CommentMargin c={comments} />}
-            <ProofreadSelectionButton
-              view={proofreadView}
-              docId={doc.id}
-              markdown={doc.markdown}
-              selection={selection}
-              besideComment={
-                !!comments && !comments.editing && !comments.hidden
-              }
-              hidden={!!preview || !!scroll}
-            />
-            {Proofreading && !scroll && (
+            {proofreadDoc && (
+              <ProofreadSelectionButton
+                view={proofreadView}
+                docId={proofreadDoc.id}
+                markdown={proofreadDoc.markdown}
+                selection={selection}
+                besideComment={
+                  !!comments && !comments.editing && !comments.hidden
+                }
+                hidden={!!preview}
+              />
+            )}
+            {Proofreading && proofreadDoc && (
               <Proofreading.ProofreadLayer
-                docId={doc.id}
-                markdown={doc.markdown}
+                docId={proofreadDoc.id}
+                markdown={proofreadDoc.markdown}
                 view={proofreadView}
               />
             )}

@@ -11,14 +11,64 @@ import { readingPlaces } from "../core/readingPlaces";
 import { LINE_START_SYNTAX } from "../core/proofread";
 import type { TextChange, TextRange } from "../core/textChanges";
 import { OBJECT } from "../readingText";
+import { SCROLL_FILE, scrollFileOf } from "../core/scrollFiles";
+import { fileParser } from "./scrollNodes";
+
+/** What writes and reads the Markdown of what a proofread reads: the
+ *  editor's own, or in a Scroll a file's (its editor can't: its top node
+ *  is the Scroll). */
+export const markdownOf = (editor: Editor) =>
+  scrollFileOf(editor) === undefined
+    ? editor.markdown!
+    : fileParser().markdown!;
+
+/** What of the editor a proofread reads: its top-level blocks, from `from`
+ *  to `to`. That is the whole document, or in a Scroll the text of the
+ *  file proofread, after its name line, so nothing read or placed there
+ *  reaches another file. */
+export type Scope = {
+  from: number;
+  to: number;
+  blocks: PMNode[];
+  /** The Scroll file it is; none for a file's own editor. */
+  file?: string;
+};
+
+/** The editor's part a proofread reads now; null when the Scroll's file
+ *  isn't in it (yet). */
+export function scopeOf(editor: Editor): Scope | null {
+  const doc = editor.state.doc;
+  const file = scrollFileOf(editor);
+  if (file === undefined) {
+    const blocks: PMNode[] = [];
+    doc.forEach((block) => void blocks.push(block));
+    return { from: 0, to: doc.content.size, blocks };
+  }
+  let found: Scope | null = null;
+  doc.forEach((line, offset) => {
+    if (found || line.type.name !== SCROLL_FILE) return;
+    if (line.attrs.docId !== file || !line.firstChild) return;
+    const blocks: PMNode[] = [];
+    line.forEach((block, _, i) => void (i > 0 && blocks.push(block)));
+    const from = offset + 1 + line.firstChild.nodeSize;
+    found = { from, to: offset + line.nodeSize - 1, blocks, file };
+  });
+  return found;
+}
+
+/** The index in `scope.blocks` of the top-level block holding `pos`. */
+const topIndex = (doc: PMNode, scope: Scope, pos: number) =>
+  scope.file === undefined
+    ? doc.resolve(pos).index(0)
+    : doc.resolve(pos).index(1) - 1;
 
 /** A text block of the editor: its text as read, and the editor position
  *  of each of its characters (and of its end). */
 type EditorBlock = { pos: number; node: PMNode; text: string; at: number[] };
 
-function editorBlocks(doc: PMNode): EditorBlock[] {
+function editorBlocks(doc: PMNode, scope: Scope): EditorBlock[] {
   const blocks: EditorBlock[] = [];
-  doc.descendants((node, pos) => {
+  doc.nodesBetween(scope.from, scope.to, (node, pos) => {
     if (!node.isTextblock) return true;
     let text = "";
     const at: number[] = [];
@@ -85,6 +135,7 @@ const placesOf = (markdown: string) => {
 // proofread is drawn and made.
 let lastMap: {
   doc: PMNode;
+  file: string | undefined;
   markdown: string;
   map: ReturnType<typeof makeMap>;
 } | null = null;
@@ -100,22 +151,26 @@ let lastMap: {
  */
 export function editorMap(editor: Editor, markdown: string) {
   const doc = editor.state.doc;
-  if (lastMap?.doc !== doc || lastMap.markdown !== markdown)
-    lastMap = { doc, markdown, map: makeMap(editor, markdown) };
+  const file = scrollFileOf(editor);
+  if (
+    lastMap?.doc !== doc ||
+    lastMap.file !== file ||
+    lastMap.markdown !== markdown
+  )
+    lastMap = { doc, file, markdown, map: makeMap(editor, markdown) };
   return lastMap.map;
 }
 
 /** Where each top-level block's own Markdown is in `markdown`, in order,
  *  with only white space (or the `&nbsp;` of an empty paragraph) between;
  *  null when they can't all be found so. */
-function blockRanges(editor: Editor, markdown: string) {
-  const doc = editor.state.doc;
+function blockRanges(editor: Editor, markdown: string, scope: Scope) {
   const ranges: { from: number; to: number }[] = [];
   let at = 0;
-  for (let t = 0; t < doc.childCount; t++) {
-    const own = editor.markdown!.serialize({
+  for (const block of scope.blocks) {
+    const own = markdownOf(editor).serialize({
       type: "doc",
-      content: [doc.child(t).toJSON()],
+      content: [block.toJSON()],
     });
     const piece = own.replace(/^\n+|\n+$/g, "");
     if (!piece) {
@@ -184,18 +239,21 @@ const occurrences = (text: string, part: string) => {
 function makeMap(editor: Editor, markdown: string) {
   const places = placesOf(markdown);
   const doc = editor.state.doc;
-  const blocks = editorBlocks(doc);
-  const ranges = blockRanges(editor, markdown);
+  // A Scroll's file not there (yet) has nothing to place.
+  const scope = scopeOf(editor) ?? { from: 0, to: 0, blocks: [] };
+  const tops = scope.blocks.length;
+  const blocks = editorBlocks(doc, scope);
+  const ranges = blockRanges(editor, markdown, scope);
   // The top-level block each editor paragraph is in, and each reading
   // block's, by where its Markdown starts.
-  const topOf = blocks.map((b) => doc.resolve(b.pos).index(0));
+  const topOf = blocks.map((b) => topIndex(doc, scope, b.pos));
   const readTop = places.texts.map((_, r) => {
     const at = places.toMarkdown({ block: r, offset: 0 });
     return ranges && at !== null ? rangeAt(ranges, at) : -1;
   });
   // Each top-level block's reading blocks and editor paragraphs.
-  const readIn = Array.from({ length: doc.childCount }, () => [] as number[]);
-  const shownIn = Array.from({ length: doc.childCount }, () => [] as number[]);
+  const readIn = Array.from({ length: tops }, () => [] as number[]);
+  const shownIn = Array.from({ length: tops }, () => [] as number[]);
   readTop.forEach((t, r) => t >= 0 && readIn[t].push(r));
   topOf.forEach((t, e) => shownIn[t].push(e));
   // Within one top-level block, its paragraphs one to one, in order, when
@@ -203,7 +261,7 @@ function makeMap(editor: Editor, markdown: string) {
   const align = blocks.map(() => -1);
   const byReading = new Map<number, number>();
   if (ranges)
-    for (let t = 0; t < doc.childCount; t++) {
+    for (let t = 0; t < tops; t++) {
       const rs = readIn[t];
       const es = shownIn[t].filter((e) => blocks[e].text.trim());
       if (rs.length !== es.length) continue;
@@ -314,6 +372,8 @@ function makeMap(editor: Editor, markdown: string) {
   }
   return {
     places,
+    /** What of the editor the map is of. */
+    scope,
     blocks,
     align,
     byReading,
@@ -632,9 +692,9 @@ function plan(
     if (block >= 0) reread.set(block, [...(reread.get(block) ?? []), i]);
   });
   const ops: Op[] = [];
-  const doc = editor.state.doc;
+  const { scope } = map;
   const parse = (text: string) =>
-    (editor.markdown!.parse(text).content ?? []).map((n) =>
+    (markdownOf(editor).parse(text).content ?? []).map((n) =>
       editor.schema.nodeFromJSON(n),
     );
   // Compared without ids and comment marks, with text pieces merged.
@@ -655,14 +715,14 @@ function plan(
     const read = () => {
       // Its own top-level block, from the table, read anew: only where its
       // Markdown, read alone, gives back exactly what the editor shows.
-      const shown = doc.child(index);
+      const shown = scope.blocks[index];
       const old = parse(markdown.slice(range.from, range.to));
       // Read anew, the block would lose its comments' marks, and the
       // comments their place: such a change is left out.
       if (old.length !== 1 || hasComment(shown) || !same(shown, old[0]))
         return null;
-      let from = 0;
-      for (let i = 0; i < index; i++) from += doc.child(i).nodeSize;
+      let from = scope.from;
+      for (let i = 0; i < index; i++) from += scope.blocks[i].nodeSize;
       const to = from + shown.nodeSize;
       // Every change in the block, plain ones too, goes in its new text.
       const inside = changes

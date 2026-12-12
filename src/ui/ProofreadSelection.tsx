@@ -1,7 +1,9 @@
 // The proofread button beside selected text. Loaded with the writer's first
 // selection (App.tsx), the proofreading screen on first use (proofreadHub.ts).
 import { useEffect, useRef, useState } from "react";
+import type { Editor } from "@tiptap/react";
 import { roomForBar } from "../phoneBars";
+import { selectedBody } from "../commentMark";
 import { cn } from "@/lib/utils";
 import {
   OFFLINE,
@@ -12,10 +14,24 @@ import {
   useProofreading,
   type ProofreadView,
 } from "./proofreadHub";
+import { scrollFileOf } from "../core/scrollFiles";
 import { ProofreadIcon } from "./ProofreadButtons";
 import "./proofread.css";
 
 const PHONE = "(max-width: 759px), (pointer: coarse)";
+
+/** Why a selection in a Scroll that reaches past one file's text isn't
+ *  proofread. */
+const ACROSS_FILES =
+  "That reaches across files. Select within one file to proofread.";
+
+/** In a Scroll, whether the selection reaches past the text of one file:
+ *  into a name line or another file. */
+function acrossFiles(editor: Editor) {
+  if (scrollFileOf(editor) === undefined) return false;
+  const { from, to } = editor.state.selection;
+  return selectedBody(editor.state.doc, from, to) === "across";
+}
 
 /**
  * The proofread button beside selected text, placed as the comment button
@@ -124,11 +140,13 @@ export default function ProofreadSelection({
   // model on this computer.
   const reason = !shown
     ? null
-    : screen
-      ? screen.selectionRefusal(docId, markdown, view, online)
-      : online
-        ? null
-        : OFFLINE;
+    : view?.kind === "visual" && acrossFiles(view.editor)
+      ? ACROSS_FILES
+      : screen
+        ? screen.selectionRefusal(docId, markdown, view, online)
+        : online
+          ? null
+          : OFFLINE;
   const beside = besideComment && view?.kind === "visual";
   return (
     <>
@@ -146,7 +164,7 @@ export default function ProofreadSelection({
           aria-label="Proofread the selection"
           aria-description={reason ?? undefined}
           aria-disabled={reason ? true : undefined}
-          title={buttonTitle(reason)}
+          title={reason === ACROSS_FILES ? "Across files" : buttonTitle(reason)}
           onPointerEnter={prefetch}
           onMouseDown={(event) => event.preventDefault()}
           onBlur={() => setAt(null)}

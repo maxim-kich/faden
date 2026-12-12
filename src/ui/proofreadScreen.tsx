@@ -48,6 +48,8 @@ import {
   placeableInEditor,
   editorMap,
   editorSelection,
+  markdownOf,
+  scopeOf,
 } from "./proofreadPlaces";
 import type { ProofreadHost, ProofreadView } from "./proofreadHub";
 import {
@@ -155,9 +157,10 @@ function current(docId: string): { form: Form; text: string } | null {
   if (host.openId() !== docId) return { form: "stored", text: doc.markdown };
   const view = host.view();
   if (!view || view.docId !== docId) return null;
-  return view.kind === "visual"
-    ? { form: "editor", text: textOf(view.editor) }
-    : { form: "stored", text: view.source.getMarkdown() };
+  if (view.kind === "source")
+    return { form: "stored", text: view.source.getMarkdown() };
+  const text = textOf(view.editor);
+  return text === null ? null : { form: "editor", text };
 }
 
 /**
@@ -598,7 +601,10 @@ function viewOf(docId: string): ProofreadView | null | "wait" {
   if (!view || view.docId !== docId) return "wait";
   if (
     view.kind === "visual" &&
-    (view.editor.isDestroyed || view.editor.view.composing)
+    (view.editor.isDestroyed ||
+      view.editor.view.composing ||
+      // A Scroll's file not yet in its editor.
+      !scopeOf(view.editor))
   )
     return "wait";
   return view;
@@ -642,7 +648,8 @@ export async function apply(
     const editor = view.editor;
     // The Markdown the editor writes of its content: what proofreads in
     // the visual editor work on, so each block's place in it is exact.
-    const markdown = textOf(editor);
+    // Ready (readyView): its text is there.
+    const markdown = textOf(editor)!;
     follow(docId, markdown, "editor");
     if (ended.has(jobId)) return none;
     // An edit whose place in the editor can't be confirmed is left out,
@@ -670,7 +677,7 @@ export async function apply(
       changes: done.changes,
       undo: {
         view: "visual",
-        text: textOf(editor),
+        text: textOf(editor) ?? "",
         editor: made,
         owner: editor,
       },
@@ -722,15 +729,28 @@ export async function apply(
   return { ok: true, changes: done.changes, undo: null, closed: true, left: 0 };
 }
 
-// The visual editor's own Markdown, once per version of its text.
-const serialized = new WeakMap<object, string>();
-function textOf(editor: Extract<ProofreadView, { kind: "visual" }>["editor"]) {
+// The visual editor's own Markdown, once per version of its text (and in
+// a Scroll, of the file read).
+const serialized = new WeakMap<object, { file?: string; text: string }>();
+/** The Markdown the visual editor writes of what a proofread reads: the
+ *  whole document, or in a Scroll the file proofread alone. Null while
+ *  that file isn't in the Scroll's editor. */
+function textOf(
+  editor: Extract<ProofreadView, { kind: "visual" }>["editor"],
+): string | null {
+  const scope = scopeOf(editor);
+  if (!scope) return null;
   const doc = editor.state.doc;
-  let text = serialized.get(doc);
-  if (text === undefined) {
-    text = editor.markdown!.serialize(editor.getJSON());
-    serialized.set(doc, text);
-  }
+  const kept = serialized.get(doc);
+  if (kept && kept.file === scope.file) return kept.text;
+  const text =
+    scope.file === undefined
+      ? editor.markdown!.serialize(editor.getJSON())
+      : markdownOf(editor).serialize({
+          type: "doc",
+          content: scope.blocks.map((block) => block.toJSON()),
+        });
+  serialized.set(doc, { file: scope.file, text });
   return text;
 }
 
@@ -852,7 +872,8 @@ export function selectionRefusal(
     lastSelection.from !== from ||
     lastSelection.to !== to
   ) {
-    const text = view.kind === "visual" ? textOf(view.editor) : markdown;
+    const text =
+      view.kind === "visual" ? (textOf(view.editor) ?? "") : markdown;
     lastSelection = { doc, from, to, text, range: selectionOf(view, text) };
   }
   return lastSelection.range
