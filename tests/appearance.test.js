@@ -630,9 +630,9 @@ test("imported T3 Code colors that break a contrast check are dropped", () => {
   assert.equal(own.theme.dark.colors.input, "#151515");
 });
 
-// Last in this file: adoptStoneLook changes the built-in list for the tests
-// after it.
-test("the new look's Stone theme is readable, and the default once adopted", () => {
+// Near the end of this file: adoptStoneLook changes the built-in list for
+// the tests after it.
+test("the new look's Stone theme is readable, and takes the Faden theme's place", () => {
   const { STONE_THEME, adoptStoneLook } = appearance;
   for (const scheme of ["light", "dark"]) {
     const failing = contrastReport(variantPalette(STONE_THEME[scheme])).filter(
@@ -640,14 +640,40 @@ test("the new look's Stone theme is readable, and the default once adopted", () 
     );
     assert.deepEqual(failing, [], `stone ${scheme}`);
   }
-  assert.equal(defaultAppearance().theme, "margin");
-  assert.ok(!BUILT_IN_THEMES.includes(STONE_THEME));
   const count = BUILT_IN_THEMES.length;
+  assert.equal(BUILT_IN_THEMES[0].label, "Faden");
   adoptStoneLook();
   adoptStoneLook();
-  assert.equal(BUILT_IN_THEMES.length, count + 1);
+  assert.equal(BUILT_IN_THEMES.length, count);
   assert.equal(BUILT_IN_THEMES[0], STONE_THEME);
-  assert.ok(BUILT_IN_THEMES.some((t) => t.id === "margin"));
-  assert.equal(defaultAppearance().theme, "stone");
-  assert.equal(sanitizeAppearance({ theme: "stone" }).theme, "stone");
+  assert.equal(BUILT_IN_THEMES[0].label, "Stone");
+  assert.ok(!BUILT_IN_THEMES.some((t) => t.label === "Faden"));
+  // The saved id stays, so a writer on the default theme gets Stone.
+  assert.equal(defaultAppearance().theme, "margin");
+  assert.equal(sanitizeAppearance({ theme: "margin" }).theme, "margin");
+  assert.equal(
+    activePalette({ ...defaultAppearance(), theme: "margin" }, "light").canvas,
+    "#ebe9e4",
+  );
+});
+
+test("the new look's sheet keeps text and links readable", () => {
+  const { sheetColor, STONE_THEME } = appearance;
+  const samples = [
+    ["#000000", "#0000ff"],
+    ["#191816", "#eceae5"],
+    ["#ebe9e4", "#1f1e1b"],
+    ["#1b1d1a", "#8fbf98"],
+  ];
+  for (const [canvas, accent] of samples) {
+    const palette = variantPalette({ canvas, accent });
+    const sheet = color.parseColor(sheetColor(palette));
+    for (const role of ["text", "textMuted", "link"])
+      assert.ok(
+        color.contrast(color.parseColor(palette[role]), sheet) >= 4.5,
+        `${canvas} ${accent} ${role}`,
+      );
+  }
+  assert.equal(sheetColor(variantPalette(STONE_THEME.dark)), "#272624");
+  assert.notEqual(sheetColor(variantPalette(STONE_THEME.light)), "#ebe9e4");
 });

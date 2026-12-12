@@ -152,11 +152,12 @@ export const CUSTOM_THEME_ID = "custom";
 
 /**
  * The new look's colors: warm stone greys, a black accent (near-white in
- * dark), lines and the file list from the redesign. Offered only while the
- * "stone" flag is on; see adoptStoneLook.
+ * dark), lines and the file list from the redesign. While the "stone" flag
+ * is on it takes the Faden theme's place, under the Faden theme's id, so a
+ * writer on the default theme gets it; see adoptStoneLook.
  */
 export const STONE_THEME: ThemeDefinition = {
-  id: "stone",
+  id: DEFAULT_THEME_ID,
   label: "Stone",
   light: {
     canvas: "#ebe9e4",
@@ -187,18 +188,13 @@ export const STONE_THEME: ThemeDefinition = {
   },
 };
 
-let defaultThemeId = DEFAULT_THEME_ID;
-
 /**
  * Turns on the new look's theme, once at start while the "stone" flag is on:
- * Stone comes first among the built-in themes and is what a new writer, or a
- * reset, starts with. The other themes stay. Without the flag, a saved
- * "stone" falls back to the Faden theme.
+ * Stone replaces the Faden theme, first in the list and the default. The
+ * other themes stay. Without the flag, the same saved id is Faden again.
  */
 export function adoptStoneLook() {
-  if (BUILT_IN_THEMES[0] === STONE_THEME) return;
-  BUILT_IN_THEMES.unshift(STONE_THEME);
-  defaultThemeId = STONE_THEME.id;
+  BUILT_IN_THEMES[0] = STONE_THEME;
 }
 
 // Canvases between these lightness limits can't carry text at 7:1, so a
@@ -441,6 +437,26 @@ export function accentVisible(p: Palette): string {
   return visible ? p.accent : p.focus;
 }
 
+/**
+ * The sheet the writing lies on in the new look: a touch whiter than the
+ * page, or lighter in dark mode. It stays as close to the page as text,
+ * secondary text and links need to keep the contrast Settings checks on it.
+ */
+export function sheetColor(p: Palette): string {
+  const canvas = parseColor(p.canvas);
+  if (!canvas) return p.canvas;
+  const dark = isDark(canvas);
+  const toward = dark ? { r: 255, g: 255, b: 255 } : { r: 255, g: 254, b: 251 };
+  const readers = [p.text, p.textMuted, p.link]
+    .map(parseColor)
+    .filter((c): c is Rgb => !!c);
+  for (let amount = dark ? 0.06 : 0.95; amount > 0; amount -= 0.01) {
+    const sheet = rounded(mix(canvas, toward, amount));
+    if (readers.every((c) => contrast(c, sheet) >= 4.5)) return toHex(sheet);
+  }
+  return p.canvas;
+}
+
 /** The CSS custom properties a palette sets, shared by shadcn and the app. */
 export function paletteVariables(p: Palette): Record<string, string> {
   const on = accentVisible(p);
@@ -675,7 +691,7 @@ const UNSAVED_MODE: AppearanceMode = "system";
 export function defaultAppearance(): AppearanceSettings {
   return {
     mode: "light",
-    theme: defaultThemeId,
+    theme: DEFAULT_THEME_ID,
     custom: customThemeFrom(BUILT_IN_THEMES[0]),
     css: "",
     cssEnabled: true,

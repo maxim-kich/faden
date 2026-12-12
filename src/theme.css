@@ -73,8 +73,8 @@
   --radius: 0.625rem;
   --dialog-radius: var(--corner, calc(var(--radius) + 6px));
   /* Surface levels, from the desk up: the desk is --background, the file
-     list recessed in it is --sidebar, the writing lies on --paper (white
-     only in the new look), menus and cards are --popover. */
+     list recessed in it is --sidebar, the writing lies on --paper (its own
+     color only in the new look, set by applyAppearance.ts), menus and cards are --popover. */
   --paper: var(--background);
   --background: #fcfbf8;
   --foreground: #292c28;
@@ -181,7 +181,6 @@
    which. The colors are the Stone theme's, in appearance.ts. */
 :root.stone {
   --corner: 2px;
-  --paper: color-mix(in srgb, var(--background) 5%, #fffefb);
   --shadow-sheet:
     0 1px 1px rgb(40 32 18 / 5%), 0 3px 8px rgb(40 32 18 / 5%),
     0 22px 44px -14px rgb(40 32 18 / 14%);
@@ -189,7 +188,6 @@
     inset -1px 0 0 rgb(0 0 0 / 6%), inset -10px 0 18px -12px rgb(0 0 0 / 14%);
 }
 :root.stone.dark {
-  --paper: color-mix(in srgb, var(--background) 94%, #fff);
   --shadow-sheet:
     0 1px 1px rgb(0 0 0 / 30%), 0 3px 8px rgb(0 0 0 / 30%),
     0 22px 44px -14px rgb(0 0 0 / 60%);
