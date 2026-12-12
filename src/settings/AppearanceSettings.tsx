@@ -985,7 +985,7 @@ export function AppearanceSettingsPanel({
       <SettingsSection title="Reset">
         <SettingsRow
           title="Reset colors and custom CSS"
-          description="Returns to the Faden theme in light mode, and removes your custom theme and CSS. Fonts and text have their own reset buttons above."
+          description={`Returns to the ${BUILT_IN_THEMES[0].label} theme in light mode, and removes your custom theme and CSS. Fonts and text have their own reset buttons above.`}
           control={
             confirmReset ? (
               <div className="flex gap-2">
