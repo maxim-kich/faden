@@ -408,6 +408,31 @@ test("a file typed in and then moved down in the panel keeps its undo", () => {
   assert.deepEqual(files(editor), opening);
 });
 
+test("a file read again (a restored version) and then moved in the panel can still be undone", () => {
+  const w = workspace(6);
+  const { editor, make, parser } = open(w);
+  const view = editor.view;
+  const opening = files(editor);
+  // f0's text changed elsewhere, and is read again, as ScrollEditor does;
+  // the file then counts as one with undo history of its own.
+  const restored = { ...w.docs[0], markdown: "aaaa\n" };
+  view.dispatch(
+    scroll.readAgain(view.state, [
+      { id: "f0", content: editorContent(restored, parser) },
+    ]),
+  );
+  const afterRestore = files(editor);
+  assert.notDeepEqual(afterRestore, opening);
+  // The panel moves it below the two after it.
+  w.order = { Book: ["f1", "f2", "f0", "/Part"] };
+  const outline = core.scrollOutline(w, "Book");
+  view.dispatch(scroll.syncLines(view.state, outline, make, new Set(["f0"])));
+  check(editor, outline, "the move");
+  assert.ok(editor.can().undo());
+  editor.commands.undo();
+  assert.deepEqual(files(editor), opening);
+});
+
 test("only the files a change touches are found changed", () => {
   const { editor } = open(workspace(5));
   const view = editor.view;

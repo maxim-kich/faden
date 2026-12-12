@@ -40,3 +40,7 @@ export function goToVisualPlace(editor: Editor, place: ScrollPlace) {
       .scrollIntoView(),
   );
 }
+
+/** Where the caret goes once the Scroll has read its files again, as after
+ *  a version is restored. A new `round` is a new request. */
+export type ScrollJump = { place: ScrollPlace; round: number };

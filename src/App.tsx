@@ -24,6 +24,7 @@ import {
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
+import { folderInScroll, scrollLabel } from "./core/scrollFiles";
 import { flagged } from "./flagged";
 import { useCommentTracking, type PatchComments } from "./commentTracking";
 import { useLeaving } from "./useLeaving";
@@ -154,7 +155,11 @@ import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
 import type { ScrollSave } from "./ui/ScrollEditor";
 import type { ScrollSourceSave } from "./ui/ScrollSource";
-import { visualPlace, type ScrollPlace } from "./ui/scrollPlace";
+import {
+  visualPlace,
+  type ScrollJump,
+  type ScrollPlace,
+} from "./ui/scrollPlace";
 import { Sidebar } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
@@ -364,6 +369,10 @@ export default function App() {
   // the caret goes in the view that opens next.
   const scrollSourcePlace = useRef<() => ScrollPlace | null>(() => null);
   const [scrollAt, setScrollAt] = useState<ScrollPlace | null>(null);
+  // Where its caret goes once its files are read again (a restore).
+  const [scrollJump, setScrollJump] = useState<ScrollJump | null>(null);
+  // The id of the Scroll's file the caret is in, as its views tell it.
+  const [scrollFileId, setScrollFileId] = useState<string | null>(null);
 
   const [source, setSource] = useState<SourceHandle | null>(null);
   /** Counts changes to which files show their source (sourceViews.ts). */
@@ -729,6 +738,16 @@ export default function App() {
     return watchClose(session, backups.current);
   }, []);
   const doc = workspace?.docs.find((d) => d.id === workspace.activeId);
+  // In a Scroll, the file the caret is in: the one a file's own tools act
+  // on there (version history).
+  const scrollFile = scroll
+    ? workspace?.docs.find(
+        (d) =>
+          d.id === scrollFileId && folderInScroll(scroll, d.folder) !== null,
+      )
+    : undefined;
+  // The file whose versions show: the open file, or the Scroll's.
+  const historyDoc = scroll ? scrollFile : doc;
   useEffect(() => {
     if (!doc?.fileHandle || !doc.fileHash) {
       setFileDirty(false);
@@ -1378,7 +1397,7 @@ export default function App() {
       focusBeforeReplace.current = document.activeElement as HTMLElement | null;
     setProjectReplace({ query: "", replacement: "", ...options });
   }
-  const preview = doc && findVersion(doc, previewId);
+  const preview = historyDoc && findVersion(historyDoc, previewId);
   // Find and version history slide out before they go (useLeaving.ts).
   const findLeaving = useLeaving(findVisible ? true : null);
   const historyLeaving = useLeaving(historyOpen ? historyRound : null);
@@ -1526,7 +1545,7 @@ export default function App() {
   const [historyNotice, setHistoryNotice] = useState("");
   // The new file's text takes focus once its editor is ready (duplicate).
   const focusWhenReady = useRef(false);
-  useEffect(() => setPreviewId(null), [doc?.id]);
+  useEffect(() => setPreviewId(null), [historyDoc?.id]);
   useEffect(() => {
     // The previewed version was removed (its name taken off an old one).
     if (previewId && !preview) {
@@ -1558,6 +1577,8 @@ export default function App() {
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
   function openHistory() {
+    // A Scroll with no file has no versions.
+    if (!historyDoc) return;
     // The panel compares versions with the text as typed so far.
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
@@ -1590,7 +1611,11 @@ export default function App() {
     return true;
   }
   function restore(version: Version) {
+    const doc = historyDoc;
     if (!doc) return;
+    // In a Scroll, its text as typed so far is saved first: the version
+    // then replaces it, and the replaced text is kept as a version.
+    if (scroll) flushTyping();
     skipCounting(version.markdown);
     const result = restoreVersion(
       doc,
@@ -1616,16 +1641,26 @@ export default function App() {
           : ""),
     );
     setPreviewId(null);
-    setEditorEpoch((v) => v + 1);
-    setEditor(null);
-    setSource(null);
-    setBlocks([]);
+    if (scroll)
+      // The Scroll reads that file again, its other files untouched, and
+      // the caret goes to the file's start.
+      setScrollJump((last) => ({
+        place: { id: doc.id, block: 0 },
+        round: (last?.round ?? 0) + 1,
+      }));
+    else {
+      setEditorEpoch((v) => v + 1);
+      setEditor(null);
+      setSource(null);
+      setBlocks([]);
+    }
     requestAnimationFrame(() => {
-      documentScroll.current?.scrollTo(0, 0);
+      if (!scroll) documentScroll.current?.scrollTo(0, 0);
       if (historyOpen) document.getElementById("history-panel-title")?.focus();
     });
   }
   function duplicateVersion(version: Version) {
+    const doc = historyDoc;
     if (!doc) return;
     const title = versionFileTitle(doc.title, version);
     const history = forkHistory(doc.revisions, version);
@@ -1635,7 +1670,8 @@ export default function App() {
         ? `Forked ${versionTitle(version)} into a new file, with its ${history.length === 1 ? "earlier version" : `${history.length} earlier versions`}.`
         : `Forked ${versionTitle(version)} into a new file.`,
     );
-    focusWhenReady.current = true;
+    // In a Scroll the new file shows there, and the caret stays.
+    if (!scroll) focusWhenReady.current = true;
   }
   function editorReady(focusable: { focus(): void }) {
     if (!focusWhenReady.current) return;
@@ -1779,8 +1815,6 @@ export default function App() {
         ["link", "replace", "replaceAll", "find"].includes(command)
       )
         return;
-      // A Scroll has no versions yet.
-      if (actions.current.scrollOpen && command === "history") return;
       if (command === "goBack") actions.current.goBack();
       else if (command === "history") actions.current.toggleHistory();
       else if (command === "save") actions.current.saveShortcut();
@@ -2414,12 +2448,13 @@ export default function App() {
                     Markdown
                   </DropdownMenuSwitchItem>
                 )}
-                {!scroll && <DropdownMenuSeparator />}
-                {!scroll && (
-                  <DropdownMenuItem onSelect={() => openHistory()}>
-                    Version history
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  disabled={!historyDoc}
+                  onSelect={() => openHistory()}
+                >
+                  Version history
+                </DropdownMenuItem>
                 {!scroll && <DropdownMenuSeparator />}
                 {!scroll && (
                   <DropdownMenuItem
@@ -2523,7 +2558,7 @@ export default function App() {
           {preview && (
             <VersionPreview
               key={preview.id}
-              doc={doc}
+              doc={historyDoc!}
               version={preview}
               showChanges={showChanges}
               onRestore={restore}
@@ -2565,6 +2600,8 @@ export default function App() {
                   }}
                   onSave={saveFromScroll}
                   onSelection={setSelection}
+                  onFile={setScrollFileId}
+                  jump={scrollJump}
                   onNewFile={() =>
                     openWriterDialog({
                       type: "newFile",
@@ -2586,7 +2623,9 @@ export default function App() {
                 onReady={setScrollEditor}
                 onSave={saveFromScroll}
                 onSelection={setSelection}
+                onFile={setScrollFileId}
                 at={scrollAt}
+                jump={scrollJump}
                 onOpenFile={(id) => selectDoc(id)}
                 onNewFile={() =>
                   openWriterDialog({
@@ -2684,11 +2723,19 @@ export default function App() {
             )}
           </article>
         </div>
-        {(historyOpen || historyLeaving !== null) && !scroll && (
+        {(historyOpen || historyLeaving !== null) && historyDoc && (
           <HistoryPanel
             key={historyOpen ? historyRound : historyLeaving!}
             leaving={!historyOpen}
-            doc={doc}
+            doc={historyDoc}
+            file={
+              scroll
+                ? scrollLabel(
+                    historyDoc.title,
+                    folderInScroll(scroll, historyDoc.folder) ?? "",
+                  )
+                : undefined
+            }
             previewId={preview ? preview.id : null}
             notice={historyNotice}
             showChanges={showChanges}
@@ -2696,9 +2743,9 @@ export default function App() {
             onPreview={(id) => (id ? showPreview(id) : exitPreview())}
             onClose={() => closeHistory()}
             onRevisions={(revisions) =>
-              patch(doc.id, (d) => ({ ...d, revisions }))
+              patch(historyDoc.id, (d) => ({ ...d, revisions }))
             }
-            settle={(revisions) => settleRevisions(doc.id, revisions)}
+            settle={(revisions) => settleRevisions(historyDoc.id, revisions)}
             onRestore={restore}
             onDuplicate={duplicateVersion}
           />
@@ -2709,7 +2756,7 @@ export default function App() {
         {editor && !usingSource && !focus && !preview && (
           <SectionNav editor={editor} scroller={documentScroll} />
         )}
-        {scroll && scrollEditor && !focus && (
+        {scroll && scrollEditor && !focus && !preview && (
           <ScrollRail editor={scrollEditor} scroller={documentScroll} />
         )}
         {writing && (

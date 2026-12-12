@@ -134,6 +134,7 @@ function NameForm({
 
 export default function HistoryPanel({
   doc,
+  file,
   previewId,
   notice,
   showChanges,
@@ -147,6 +148,8 @@ export default function HistoryPanel({
   leaving,
 }: {
   doc: WritingDoc;
+  /** In a Scroll, the file it shows: its path inside the Scroll. */
+  file?: string;
   previewId: string | null;
   /** Confirms what just happened (restore, duplicate) to everyone. */
   notice: string;
@@ -381,6 +384,12 @@ export default function HistoryPanel({
       <header className="history-header">
         <h2 id="history-panel-title" ref={heading} tabIndex={-1}>
           Version history
+          {file && (
+            <>
+              {" "}
+              <span className="history-file">{file}</span>
+            </>
+          )}
         </h2>
         <Button
           variant="ghost"

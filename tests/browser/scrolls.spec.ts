@@ -127,12 +127,12 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   await expect(page.locator(".document-title")).toHaveText("Novel");
   expect(await stored(page)).toEqual(before);
 
-  // Find works across the Scroll; a file's versions wait for later.
+  // Find works across the Scroll, and so does a file's version history.
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await expect(page.getByRole("menuitem", { name: "Find" })).toHaveCount(1);
   await expect(
     page.getByRole("menuitem", { name: "Version history" }),
-  ).toHaveCount(0);
+  ).toHaveCount(1);
   await page.keyboard.press("Escape");
 
   // Typing saves that file only, after a pause.
@@ -531,6 +531,99 @@ test("a selection across two files is deleted from both, keeps both, and comes b
       timeout: 10000,
     })
     .toBe("# Storm\n\nRain fell.");
+});
+
+const history = (page: Page) =>
+  page.getByRole("dialog", { name: /^Version history/ });
+const historyFile = (page: Page) => history(page).locator(".history-file");
+
+test("version history shows the caret's file, and a restore changes that file alone, with the caret at its start", async ({
+  page,
+}) => {
+  test.slow();
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await scroll(page).getByText("It was a dark night.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Cold.");
+
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Version history" }).click();
+  await expect(historyFile(page)).toHaveText("Beginning");
+  // Saved for the caret's file only, with what was typed.
+  await history(page).getByRole("button", { name: "Save version…" }).click();
+  await page.getByRole("textbox", { name: "Version title" }).fill("Cold");
+  await page.getByRole("button", { name: "Save version", exact: true }).click();
+  await expect(history(page).getByText("Cold", { exact: true })).toBeVisible();
+  const w = await savedWorkspace(page);
+  const named = (title: string) =>
+    w.docs
+      .find((d: any) => d.title === title)
+      .revisions?.filter((r: any) => r.name) ?? [];
+  expect(named("Beginning").map((r: any) => r.markdown.trimEnd())).toEqual([
+    "It was a dark night. Cold.",
+  ]);
+  expect(named("Middle")).toEqual([]);
+
+  // The panel follows the caret, named by the file's path in the Scroll.
+  await scroll(page).getByText("Rain fell.").click();
+  await expect(historyFile(page)).toHaveText("Middle");
+  await expect(history(page).getByText("Cold", { exact: true })).toHaveCount(0);
+  await scroll(page).getByText("Dawn came.").click();
+  await expect(historyFile(page)).toHaveText("Later/Ending");
+
+  // More typed in Beginning and Middle, then Beginning's version restored.
+  await scroll(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Wind.");
+  await scroll(page).getByText("It was a dark night. Cold.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Snow.");
+  await expect(historyFile(page)).toHaveText("Beginning");
+  await history(page).getByRole("button", { name: /^Cold/ }).click();
+  const banner = page.getByRole("region", { name: "Version preview" });
+  await expect(page.getByRole("document", { name: "Version text" })).toHaveText(
+    "It was a dark night. Cold.",
+  );
+  await expect(scroll(page)).toBeHidden();
+  // The rail's arrows go with the text they move in.
+  await expect(page.getByRole("navigation", { name: "Files" })).toHaveCount(0);
+  await banner.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(banner).toBeHidden();
+  await expect(scroll(page)).toContainText("It was a dark night. Cold.Middle");
+  await expect(scroll(page)).toContainText("Rain fell. Wind.");
+  await expect(
+    history(page).getByRole("button", { name: /^Before restore/ }),
+  ).toBeVisible();
+  await expect
+    .poll(async () => {
+      const files = await stored(page);
+      return [
+        files.Beginning.markdown.trimEnd(),
+        files.Middle.markdown.trimEnd(),
+      ];
+    })
+    .toEqual(["It was a dark night. Cold.", "# Storm\n\nRain fell. Wind."]);
+  // What the restore replaced is a version of Beginning's own.
+  const after = await savedWorkspace(page);
+  const beginning = after.docs.find((d: any) => d.title === "Beginning");
+  expect(
+    beginning.revisions.some(
+      (r: any) => r.markdown.trimEnd() === "It was a dark night. Cold. Snow.",
+    ),
+  ).toBe(true);
+
+  // Esc closes the panel and goes back to the writing: the caret is at
+  // the start of the restored file.
+  await page.keyboard.press("Escape");
+  await expect(history(page)).toBeHidden();
+  await page.keyboard.type("Then ");
+  await expect
+    .poll(async () => (await stored(page)).Beginning.markdown.trimEnd(), {
+      timeout: 10000,
+    })
+    .toBe("Then It was a dark night. Cold.");
 });
 
 test("the Scroll follows the panel and keeps what was typed", async ({
@@ -1159,3 +1252,135 @@ test("in a Scroll's Markdown view, text dragged from one file drops into another
   ]);
   expect(await stored(page)).toEqual(before);
 });
+
+test("in a Scroll's Markdown view, version history shows the caret's file, and a restore goes to its start", async ({
+  page,
+}) => {
+  test.slow();
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await markdownSwitch(page);
+  await expect(source(page)).toBeVisible();
+  // The switch leaves its menu open: closed before the next opens.
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-slot="dropdown-menu-content"]')).toHaveCount(
+    0,
+  );
+
+  await source(page).getByText("Rain fell.").click();
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Version history" }).click();
+  await expect(historyFile(page)).toHaveText("Middle");
+  await history(page).getByRole("button", { name: "Save version…" }).click();
+  await page.getByRole("textbox", { name: "Version title" }).fill("Rain");
+  await page.getByRole("button", { name: "Save version", exact: true }).click();
+  await expect(history(page).getByText("Rain", { exact: true })).toBeVisible();
+
+  await source(page).getByText("Dawn came.").click();
+  await expect(historyFile(page)).toHaveText("Later/Ending");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Birds.");
+  await source(page).getByText("Rain fell.").click();
+  await expect(historyFile(page)).toHaveText("Middle");
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Wind.");
+
+  await history(page).getByRole("button", { name: /^Rain/ }).click();
+  await page
+    .getByRole("region", { name: "Version preview" })
+    .getByRole("button", { name: "Restore", exact: true })
+    .click();
+  await expect(source(page)).toBeVisible();
+  await expect
+    .poll(async () => {
+      const files = await stored(page);
+      return [files.Middle.markdown, files.Ending.markdown.trimEnd()];
+    })
+    .toEqual(["# Storm\n\nRain fell.\n", "Dawn came. Birds."]);
+  await expect(source(page)).not.toContainText("Wind.");
+
+  await page.keyboard.press("Escape");
+  await expect(history(page)).toBeHidden();
+  await page.keyboard.type("Then ");
+  await expect
+    .poll(async () => (await stored(page)).Middle.markdown, {
+      timeout: 10000,
+    })
+    .toBe("Then # Storm\n\nRain fell.\n");
+
+  // The other files kept their undo history: "Birds." goes with Undo,
+  // after "Then ", the restore and " Wind.".
+  await source(page).getByText("Dawn came. Birds.").click();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ControlOrMeta+z");
+  await expect(source(page)).not.toContainText("Birds.");
+  await expect
+    .poll(
+      async () => {
+        const files = await stored(page);
+        return [files.Ending.markdown, files.Middle.markdown];
+      },
+      { timeout: 10000 },
+    )
+    .toEqual(["Dawn came.\n", "# Storm\n\nRain fell.\n"]);
+});
+
+for (const view of ["usual", "Markdown"] as const)
+  test(`in a Scroll's ${view} view, Undo after a restore takes back the restore, and then what came before it`, async ({
+    page,
+  }) => {
+    test.slow();
+    await openWithScrolls(page);
+    await importScroll(page);
+    await folderName(page, "Novel").click();
+    await expect(titles(page)).toHaveCount(3);
+    const text =
+      view === "usual"
+        ? scroll(page)
+        : (await markdownSwitch(page), source(page));
+    if (view === "Markdown") {
+      await expect(text).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(
+        page.locator('[data-slot="dropdown-menu-content"]'),
+      ).toHaveCount(0);
+    }
+    // As the usual view writes it, without the last line break.
+    const middle = async () => (await stored(page)).Middle.markdown.trimEnd();
+
+    await text.getByText("Rain fell.").click();
+    await page.getByRole("button", { name: "File menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Version history" }).click();
+    await expect(historyFile(page)).toHaveText("Middle");
+    await history(page).getByRole("button", { name: "Save version…" }).click();
+    await page.getByRole("textbox", { name: "Version title" }).fill("Rain");
+    await page
+      .getByRole("button", { name: "Save version", exact: true })
+      .click();
+    await expect(
+      history(page).getByText("Rain", { exact: true }),
+    ).toBeVisible();
+
+    // " fell." deleted, then the version from before restored.
+    await text.getByText("Rain fell.").click();
+    await page.keyboard.press("End");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Backspace");
+    await expect.poll(middle, { timeout: 10000 }).toBe("# Storm\n\nRain");
+    await history(page).getByRole("button", { name: /^Rain/ }).click();
+    await page
+      .getByRole("region", { name: "Version preview" })
+      .getByRole("button", { name: "Restore", exact: true })
+      .click();
+    await expect.poll(middle).toBe("# Storm\n\nRain fell.");
+
+    // Undo: first the restore, then the deletion. Never old text twice.
+    await page.keyboard.press("Escape");
+    await expect(history(page)).toBeHidden();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(middle, { timeout: 10000 }).toBe("# Storm\n\nRain");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect.poll(middle, { timeout: 10000 }).toBe("# Storm\n\nRain fell.");
+    await expect(text).toContainText("Rain fell.");
+    await expect(text).not.toContainText("fell.Rain");
+  });

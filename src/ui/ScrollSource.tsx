@@ -24,6 +24,7 @@ import {
   WidgetType,
   type DecorationSet,
 } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import { Button } from "@/components/ui/button";
 import SourceEditor, { type SourceHandle } from "../SourceEditor";
 import { scrollOutline, type ScrollLine } from "../core/scroll";
@@ -37,7 +38,7 @@ import {
 } from "../core/scrollSource";
 import { parseSourceBlocks } from "../sourceModel";
 import type { HoldTyping } from "./typingPause";
-import type { ScrollPlace } from "./scrollPlace";
+import type { ScrollJump, ScrollPlace } from "./scrollPlace";
 import type { Block, Workspace, WritingDoc } from "../types";
 
 /** One file's Markdown from the Scroll's Markdown view, for the app to save. */
@@ -248,7 +249,9 @@ export default function ScrollSource({
   onReady,
   onSave,
   onSelection,
+  onFile,
   onNewFile,
+  jump,
   hold,
 }: {
   folder: string;
@@ -266,7 +269,11 @@ export default function ScrollSource({
   ) => void;
   onSave: (save: ScrollSourceSave) => void;
   onSelection: (quote: string) => void;
+  /** The file the caret is in, whenever it may have changed. */
+  onFile?: (id: string | null) => void;
   onNewFile: () => void;
+  /** Where the caret goes once the files are read again. */
+  jump?: ScrollJump | null;
   hold?: HoldTyping;
 }) {
   const outline = useMemo(
@@ -304,6 +311,8 @@ export default function ScrollSource({
   const current = useRef(drawing.round);
   current.current = drawing.round;
   const placeAt = useRef(at);
+  // A jump given as the view opens is done by `at`.
+  const jumped = useRef(jump?.round);
   // A change across files that can't be taken apart says so for a while.
   const [refusal, setRefusal] = useState(0);
   useEffect(() => {
@@ -342,15 +351,25 @@ export default function ScrollSource({
   saveRef.current = save;
 
   // Files changed elsewhere, or the panel changed: saved first, then the
-  // view is drawn again from what is stored.
+  // view is drawn again from what is stored, or, when only files' text
+  // changed, those files are read again where they are.
   useEffect(() => {
     const stored = new Map(docs().map((d) => [d.id, d.markdown]));
     const stale = [...known.current].some(
       ([id, markdown]) => stored.has(id) && stored.get(id) !== markdown,
     );
-    if (shape === drawing.shape && !stale) return;
+    const go = jump && jump.round !== jumped.current ? jump.place : null;
+    if (jump) jumped.current = jump.round;
+    if (shape === drawing.shape && !stale) {
+      if (go) goTo(go);
+      return;
+    }
     saveRef.current();
-    placeAt.current = place();
+    if (shape === drawing.shape && !problem && readAgain()) {
+      if (go) goTo(go);
+      return;
+    }
+    placeAt.current = go ?? place();
     const next = {
       round: drawing.round + 1,
       shape,
@@ -358,8 +377,39 @@ export default function ScrollSource({
     };
     remember(next);
     setDrawing(next);
-  }, [shape, workspace.docs]);
+  }, [shape, workspace.docs, jump]);
 
+  /**
+   * Replaces the text of each file changed elsewhere (a restored version,
+   * Replace in all files) with what is stored, in the view as it is: one
+   * step of undo of its own, so every other file keeps its undo history,
+   * and undo takes this back before what came before it. False without a
+   * view.
+   */
+  function readAgain(): boolean {
+    const v = view.current;
+    if (!v) return false;
+    const byId = new Map(docs().map((d) => [d.id, d]));
+    const boundaries = v.state.field(boundaryField);
+    const changes: ChangeSpec[] = [];
+    boundaries.forEach((b, i) => {
+      const doc = byId.get(b.id);
+      if (!doc || doc.markdown === known.current.get(b.id)) return;
+      const end =
+        i + 1 < boundaries.length ? boundaries[i + 1].from : v.state.doc.length;
+      changes.push({ from: b.to, to: end, insert: doc.markdown });
+      known.current.set(b.id, doc.markdown);
+      anchors.current.set(b.id, doc.sourceAnchors);
+    });
+    // Exactly a file's text, never a boundary: past the rules for edits.
+    if (changes.length)
+      v.dispatch({
+        changes,
+        filter: false,
+        annotations: isolateHistory.of("full"),
+      });
+    return true;
+  }
   function place(): ScrollPlace | null {
     const v = view.current;
     if (!v) return null;
@@ -376,6 +426,16 @@ export default function ScrollSource({
       if (b.pos <= found.offset) block = i;
     });
     return { id: found.id, block };
+  }
+  /** Tells the app the file the caret is in. */
+  function reportFile() {
+    const v = view.current;
+    if (!v || !onFile) return;
+    const at = fileAt(
+      v.state.selection.main.head,
+      v.state.field(boundaryField),
+    );
+    onFile(at?.id ?? null);
   }
   /** Puts the caret at the start of a block of a file, or of the file. */
   function goTo(where: ScrollPlace) {
@@ -445,15 +505,20 @@ export default function ScrollSource({
               },
               place,
             });
+            // Kept until the view is drawn again: a view made twice for the
+            // same drawing (React's checks while developing) goes there too.
             if (placeAt.current) goTo(placeAt.current);
-            placeAt.current = null;
+            reportFile();
           }}
           onChange={(_text, _blocks, byWriter) => {
             // A view drawn over tells what it still held as it goes: saved
             // already, and never over what changed elsewhere since.
             if (byWriter && round === current.current) saveRef.current();
           }}
-          onSelection={(_id, quote) => onSelection(quote)}
+          onSelection={(_id, quote) => {
+            onSelection(quote);
+            reportFile();
+          }}
         />
       )}
     </div>

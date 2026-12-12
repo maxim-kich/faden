@@ -211,3 +211,13 @@ test("the arrows go to the file before or after the caret's, and stop at the end
   assert.equal(stepFile(starts, 1, 1)?.id, "a");
   assert.equal(stepFile([], 0, 1), null);
 });
+
+test("a file's folders inside a Scroll, or none when it is outside", async () => {
+  const { folderInScroll } = await loadTs("core/scrollFiles.ts");
+  assert.equal(folderInScroll("Novel", "Novel"), "");
+  assert.equal(folderInScroll("Novel", "Novel/Part/Drafts"), "Part/Drafts");
+  assert.equal(folderInScroll("Novel/Part", "Novel"), null);
+  // A folder whose name only starts the same is another folder.
+  assert.equal(folderInScroll("Novel", "Novels"), null);
+  assert.equal(folderInScroll("Novel", ""), null);
+});

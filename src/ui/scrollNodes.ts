@@ -7,7 +7,8 @@
 // selection across files is deleted file by file, so both sides keep their
 // files. Only the Scroll itself changes its lines, when the file panel
 // does, with a transaction marked STRUCTURE.
-import { Extension, Node } from "@tiptap/core";
+import { Extension, Node, type JSONContent } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import UniqueID from "@tiptap/extension-unique-id";
 import { baseExtensions } from "../richExtensions";
 import { CommentMark } from "../commentMark";
@@ -403,6 +404,33 @@ export function syncLines(
       );
   }
   return tr.setMeta(STRUCTURE, true).setMeta("addToHistory", false);
+}
+
+/**
+ * Files read again after their text changed elsewhere (a restored version),
+ * each file's text replaced by its new content: one step of undo of its
+ * own, so undo takes it back first, and what came before it then lands on
+ * the text it was made in. Marked STRUCTURE: the Scroll's own, no edit to
+ * save. The file's line, with its name, stays.
+ */
+export function readAgain(
+  state: EditorState,
+  fresh: { id: string; content: JSONContent }[],
+): Transaction {
+  const tr = closeHistory(state.tr).setMeta(STRUCTURE, true);
+  for (const { id, content } of fresh) {
+    const body = fileBodies(tr.doc).find((b) => b.id === id);
+    if (body)
+      tr.replaceWith(
+        body.from,
+        body.to,
+        Fragment.fromJSON(
+          state.schema,
+          content.content?.length ? content.content : [{ type: "paragraph" }],
+        ),
+      );
+  }
+  return tr;
 }
 
 /** Everything a Scroll adds to the editor. */

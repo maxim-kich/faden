@@ -7,7 +7,7 @@ import "./scroll.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import { Editor as CoreEditor, type JSONContent } from "@tiptap/core";
-import { Fragment } from "@tiptap/pm/model";
+import { closeHistory } from "@tiptap/pm/history";
 import { Button } from "@/components/ui/button";
 import { ImagePermission } from "../richExtensions";
 import { writingEditorProps } from "../Editor";
@@ -29,11 +29,17 @@ import {
   editorLines,
   fileBodies,
   fileExtensions,
+  readAgain,
   scrollEditorExtensions,
   syncLines,
 } from "./scrollNodes";
 import { readForScroll } from "./editorContent";
-import { goToVisualPlace, type ScrollPlace } from "./scrollPlace";
+import {
+  goToVisualPlace,
+  visualPlace,
+  type ScrollJump,
+  type ScrollPlace,
+} from "./scrollPlace";
 import { useTypingPause, type HoldTyping } from "./typingPause";
 import type { Workspace, WritingDoc } from "../types";
 
@@ -80,7 +86,9 @@ export default function ScrollEditor({
   onOpenFile,
   onNewFile,
   onSelection,
+  onFile,
   at,
+  jump,
   hold,
 }: {
   folder: string;
@@ -97,8 +105,12 @@ export default function ScrollEditor({
   /** The selected text, for counting its words: the files' text only, never
    *  their names or a folder's. */
   onSelection?: (quote: string) => void;
+  /** The file the caret is in, whenever it may have changed. */
+  onFile?: (id: string | null) => void;
   /** Where the caret goes as the Scroll opens. */
   at?: ScrollPlace | null;
+  /** Where it goes once the files are read again. */
+  jump?: ScrollJump | null;
   /** Holds the writer's edits until they are saved (the session's `hold`):
    *  they count as unsaved, and the page saves them before it goes. */
   hold?: HoldTyping;
@@ -109,6 +121,10 @@ export default function ScrollEditor({
   save.current = onSave;
   const selected = useRef(onSelection);
   selected.current = onSelection;
+  const caretFile = useRef(onFile);
+  caretFile.current = onFile;
+  // A jump given as the Scroll opens is done by `at`.
+  const jumped = useRef(jump?.round);
   const parser = markdownParser();
   const outline = useMemo(
     () => scrollOutline(workspace, folder),
@@ -161,8 +177,13 @@ export default function ScrollEditor({
     content: initial.json,
     onUpdate: ({ editor, transaction }) => {
       if (!editor.view.dom.isConnected) return;
-      // The editor's own setup and the Scroll's own lines are no edit.
-      if (transaction.getMeta("addToHistory") === false) return;
+      // The editor's own setup, the Scroll's own lines and files read
+      // again are no edit.
+      if (
+        transaction.getMeta("addToHistory") === false ||
+        transaction.getMeta(STRUCTURE)
+      )
+        return;
       for (const id of changedFiles(transaction.before, editor.state.doc)) {
         dirty.current.add(id);
         edited.current.add(fileKey(id));
@@ -175,6 +196,7 @@ export default function ScrollEditor({
       const { from, to } = editor.state.selection;
       // Names and folder lines hold no text, so only the files' text counts.
       selected.current?.(editor.state.doc.textBetween(from, to, " "));
+      caretFile.current?.(visualPlace(editor)?.id ?? null);
     },
   });
   /** Converts and saves every file changed since the last time. */
@@ -233,6 +255,7 @@ export default function ScrollEditor({
     ).length;
     if (files !== given) setProblem("files that couldn't be read");
     else if (at) goToVisualPlace(editor, at);
+    caretFile.current?.(visualPlace(editor)?.id ?? null);
     onReady(editor);
     return () => {
       // Leaving the Scroll saves what is still waiting.
@@ -289,18 +312,10 @@ export default function ScrollEditor({
         edited.current,
       ) ??
       editor.state.tr.setMeta(STRUCTURE, true).setMeta("addToHistory", false);
+    const fresh: { id: string; content: JSONContent }[] = [];
     for (const id of stale) {
-      const body = fileBodies(tr.doc).find((b) => b.id === id);
-      const content = body && read(id);
-      if (body && content)
-        tr.replaceWith(
-          body.from,
-          body.to,
-          Fragment.fromJSON(
-            editor.schema,
-            content.content?.length ? content.content : [{ type: "paragraph" }],
-          ),
-        );
+      const content = fileBodies(tr.doc).some((b) => b.id === id) && read(id);
+      if (content) fresh.push({ id, content });
     }
     if (unsafe.length) {
       setRefused(unsafe);
@@ -308,7 +323,21 @@ export default function ScrollEditor({
     }
     shown.current = outline;
     if (tr.docChanged) editor.view.dispatch(tr);
-  }, [editor, outline, workspace.docs]);
+    // Files changed elsewhere (a restored version): read again as one
+    // step of undo of its own (scrollNodes.ts).
+    if (fresh.length) {
+      editor.view.dispatch(readAgain(editor.state, fresh));
+      // Each now has undo history of its own, so it keeps its place when
+      // the panel moves lines around it, as a file typed in does.
+      for (const { id } of fresh) edited.current.add(fileKey(id));
+      // Typing that follows is a step of its own.
+      editor.view.dispatch(closeHistory(editor.state.tr));
+    }
+    if (jump && jump.round !== jumped.current) {
+      jumped.current = jump.round;
+      goToVisualPlace(editor, jump.place);
+    }
+  }, [editor, outline, workspace.docs, jump]);
   if (refused.length)
     return (
       <div className="scroll-notice" role="note">

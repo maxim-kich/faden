@@ -1155,6 +1155,13 @@
     font-weight: 600;
     outline: none;
   }
+  /* In a Scroll: the file whose versions these are, below the heading. */
+  .history-file {
+    display: block;
+    font-weight: 400;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
   .history-save {
     padding: 10px 12px 2px;
   }

@@ -35,3 +35,12 @@ export function stepFile(
 ): FileStart | null {
   return starts[fileIndexAt(starts, pos) + step] ?? null;
 }
+
+/** The folders a file sits in below the Scroll's own ("" for none), as its
+ *  name line shows them; null when the file isn't in the Scroll. */
+export function folderInScroll(scroll: string, folder: string): string | null {
+  if (folder === scroll) return "";
+  return folder.startsWith(`${scroll}/`)
+    ? folder.slice(scroll.length + 1)
+    : null;
+}
