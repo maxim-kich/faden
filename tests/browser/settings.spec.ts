@@ -2054,7 +2054,7 @@ test("added text in a version comparison is underlined in a color that shows", a
     .getByRole("button", { name: /^Draft/ })
     .first()
     .click();
-  await panel.getByRole("switch", { name: "Show changes (diff)" }).click();
+  await panel.getByRole("switch", { name: "Show changes" }).click();
   const added = page.locator(".version-diff ins").first();
   await expect(added).toBeVisible();
   const style = await added.evaluate((e) => {
