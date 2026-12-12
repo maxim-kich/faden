@@ -5,7 +5,7 @@
 // the editor's own part is src/ui/scrollNodes.ts.
 import { allFolders, treeChildren } from "../treeOrder";
 import type { Workspace } from "../types";
-import { SCROLL_FILE, SCROLL_FOLDER, SCROLL_TITLE } from "./scrollFiles";
+import { SCROLL_FILE, SCROLL_TITLE, scrollLabel } from "./scrollFiles";
 
 /** The editor's document as plain data (Tiptap's JSONContent). */
 export type ScrollJson = {
@@ -16,54 +16,49 @@ export type ScrollJson = {
 };
 
 /** The node names the editor gives a Scroll's own lines. */
-export { SCROLL_FILE, SCROLL_FOLDER, SCROLL_TITLE };
+export { SCROLL_FILE, SCROLL_TITLE, scrollLabel };
 
-/** One line of a Scroll's outline: a nested folder's name, or a file. */
-export type ScrollLine =
-  | { kind: "folder"; key: string; path: string; name: string; depth: number }
-  | { kind: "file"; key: string; id: string; title: string; depth: number };
+/**
+ * One line of a Scroll's outline: a file, with the folders it sits in
+ * below the Scroll's own ("" for none, else "Part" or "Part/Drafts").
+ * Folders have no lines of their own: their path is on their files' names.
+ */
+export type ScrollLine = {
+  key: string;
+  id: string;
+  title: string;
+  folder: string;
+};
 
 type OutlineSource = Pick<Workspace, "docs" | "folders" | "order">;
 
-/** A line's key: a folder by "/" and its path, a file by its id. */
+/** A line's key: its file's id. */
 export const fileKey = (id: string) => id;
-export const folderLineKey = (path: string) => `/${path}`;
 
 /**
- * Every folder and file below `folder`, depth first, in the order the file
- * panel shows them: the order `treeDocs` gives an export of the folder.
+ * Every file below `folder`, depth first, in the order the file panel shows
+ * them: the order `treeDocs` gives an export of the folder.
  */
 export function scrollOutline(w: OutlineSource, folder: string): ScrollLine[] {
   const folders = allFolders(w);
   const lines: ScrollLine[] = [];
-  const walk = (parent: string, depth: number) => {
+  const walk = (parent: string, path: string) => {
     for (const child of treeChildren(w, parent, folders))
       if (child.kind === "doc")
         lines.push({
-          kind: "file",
           key: fileKey(child.doc.id),
           id: child.doc.id,
           title: child.doc.title,
-          depth,
+          folder: path,
         });
-      else {
-        lines.push({
-          kind: "folder",
-          key: folderLineKey(child.path),
-          path: child.path,
-          name: child.name,
-          depth,
-        });
-        walk(child.path, depth + 1);
-      }
+      else walk(child.path, path ? `${path}/${child.name}` : child.name);
   };
-  walk(folder, 0);
+  walk(folder, "");
   return lines;
 }
 
 /** Whether the outline holds any file at all. */
-export const hasFiles = (outline: ScrollLine[]) =>
-  outline.some((l) => l.kind === "file");
+export const hasFiles = (outline: ScrollLine[]) => outline.length > 0;
 
 /** A file's text as the editor holds it: a doc whose blocks are never none. */
 function blocksOf(doc: ScrollJson | undefined): ScrollJson[] {
@@ -73,16 +68,11 @@ function blocksOf(doc: ScrollJson | undefined): ScrollJson[] {
 
 /** A Scroll line as the editor holds it. */
 export function lineJson(line: ScrollLine, doc?: ScrollJson): ScrollJson {
-  if (line.kind === "folder")
-    return {
-      type: SCROLL_FOLDER,
-      attrs: { path: line.path, name: line.name, depth: line.depth },
-    };
   return {
     type: SCROLL_FILE,
-    attrs: { docId: line.id, depth: line.depth },
+    attrs: { docId: line.id },
     content: [
-      { type: SCROLL_TITLE, attrs: { title: line.title } },
+      { type: SCROLL_TITLE, attrs: { title: line.title, folder: line.folder } },
       ...blocksOf(doc),
     ],
   };
@@ -98,9 +88,7 @@ export function buildScroll(
 ): ScrollJson {
   return {
     type: "doc",
-    content: outline.map((line) =>
-      lineJson(line, line.kind === "file" ? contentOf(line.id) : undefined),
-    ),
+    content: outline.map((line) => lineJson(line, contentOf(line.id))),
   };
 }
 
@@ -108,7 +96,6 @@ export function buildScroll(
 export type EditorLine = {
   type: string;
   docId?: unknown;
-  path?: unknown;
   /** The type of the first node inside it. */
   first?: string;
 };
@@ -124,12 +111,9 @@ export function checkLines(
   lines: EditorLine[],
   outline: ScrollLine[],
 ): string | null {
-  const expected = new Set(
-    outline.filter((l) => l.kind === "file").map((l) => l.id),
-  );
+  const expected = new Set(outline.map((l) => l.id));
   const seen = new Set<string>();
   for (const line of lines) {
-    if (line.type === SCROLL_FOLDER) continue;
     if (line.type !== SCROLL_FILE) return "text outside any file";
     const id = line.docId;
     if (typeof id !== "string" || !expected.has(id))

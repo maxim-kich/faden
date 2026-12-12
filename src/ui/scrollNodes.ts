@@ -1,6 +1,7 @@
 // The editor's part of a Scroll (src/core/scroll.ts has the rules): each
 // file is a `scrollFile` that starts with its name, a `scrollTitle` the
-// caret never enters; a nested folder's name is a `scrollFolder` line.
+// caret never enters, showing the file's path inside the Scroll. Folders
+// have no lines of their own.
 // Nothing the writer does may add, remove or move those lines, or change
 // which file they belong to: a guard refuses every change that would, and a
 // selection across files is deleted file by file, so both sides keep their
@@ -26,11 +27,10 @@ import {
 } from "@tiptap/pm/model";
 import {
   SCROLL_FILE,
-  SCROLL_FOLDER,
   SCROLL_TITLE,
   fileKey,
-  folderLineKey,
   planLines,
+  scrollLabel,
   type EditorLine,
   type ScrollLine,
 } from "../core/scroll";
@@ -42,7 +42,7 @@ export const ScrollDocument = Node.create({
   name: "doc",
   topNode: true,
   // Empty while the folder has nothing in it.
-  content: `(${SCROLL_FOLDER} | ${SCROLL_FILE})*`,
+  content: `${SCROLL_FILE}*`,
 });
 
 export const ScrollFile = Node.create({
@@ -56,7 +56,6 @@ export const ScrollFile = Node.create({
   addAttributes() {
     return {
       docId: { default: null, rendered: false },
-      depth: { default: 0, rendered: false },
     };
   },
   // Never made from pasted HTML: only the Scroll makes files.
@@ -76,46 +75,30 @@ export const ScrollTitle = Node.create({
   selectable: false,
   draggable: false,
   addAttributes() {
-    return { title: { default: "", rendered: false } };
+    return {
+      title: { default: "", rendered: false },
+      // The folders it sits in below the Scroll's own: "" for none.
+      folder: { default: "", rendered: false },
+    };
   },
   parseHTML: () => [],
   renderHTML({ node }) {
+    const folder = String(node.attrs.folder);
     return [
       "div",
       { class: "scroll-title", contenteditable: "false" },
+      ...(folder ? [["span", { class: "scroll-path" }, `${folder}/`]] : []),
       String(node.attrs.title),
     ];
   },
 });
 
-export const ScrollFolder = Node.create({
-  name: SCROLL_FOLDER,
-  atom: true,
-  selectable: false,
-  draggable: false,
-  addAttributes() {
-    return {
-      path: { default: "", rendered: false },
-      name: { default: "", rendered: false },
-      depth: { default: 0, rendered: false },
-    };
-  },
-  parseHTML: () => [],
-  renderHTML({ node }) {
-    return [
-      "div",
-      {
-        class: "scroll-folder",
-        contenteditable: "false",
-        "data-depth": String(node.attrs.depth),
-      },
-      String(node.attrs.name),
-    ];
-  },
-});
+/** A name line's text: the file's path inside the Scroll. */
+export const titleText = (title: PMNode) =>
+  scrollLabel(String(title.attrs.title), String(title.attrs.folder ?? ""));
 
 /** Whether two documents have the same lines: same files, in the same
- *  order, each with its name first, and the same folder lines. */
+ *  order, each with its name first. */
 export function sameLines(a: PMNode, b: PMNode): boolean {
   if (a.childCount !== b.childCount) return false;
   for (let i = 0; i < a.childCount; i++) {
@@ -123,11 +106,6 @@ export function sameLines(a: PMNode, b: PMNode): boolean {
       y = b.child(i);
     if (x === y) continue;
     if (x.type !== y.type) return false;
-    if (x.type.name === SCROLL_FOLDER) {
-      if (x.attrs.path !== y.attrs.path || x.attrs.name !== y.attrs.name)
-        return false;
-      continue;
-    }
     if (x.attrs.docId !== y.attrs.docId) return false;
     const t = x.firstChild,
       u = y.firstChild;
@@ -199,8 +177,8 @@ export function deleteAcross(state: EditorState): Transaction {
   return tr.scrollIntoView();
 }
 
-/** Pasted content without the Scroll's own lines: a title or folder name
- *  becomes a paragraph, a file only its blocks. */
+/** Pasted content without the Scroll's own lines: a name line becomes a
+ *  paragraph, a file only its blocks. */
 export function flattenSlice(slice: Slice, schema: Schema): Slice {
   let changed = false;
   const nodes: PMNode[] = [];
@@ -211,17 +189,12 @@ export function flattenSlice(slice: Slice, schema: Schema): Slice {
       changed = true;
       node.forEach((child) =>
         nodes.push(
-          child.type.name === SCROLL_TITLE
-            ? asText(String(child.attrs.title))
-            : child,
+          child.type.name === SCROLL_TITLE ? asText(titleText(child)) : child,
         ),
       );
-    } else if (node.type.name === SCROLL_FOLDER) {
-      changed = true;
-      nodes.push(asText(String(node.attrs.name)));
     } else if (node.type.name === SCROLL_TITLE) {
       changed = true;
-      nodes.push(asText(String(node.attrs.title)));
+      nodes.push(asText(titleText(node)));
     } else nodes.push(node);
   });
   if (!changed) return slice;
@@ -324,10 +297,7 @@ export const ScrollGuard = Extension.create({
 });
 
 /** A line's key, as in the outline (core/scroll.ts). */
-export const lineKey = (line: PMNode) =>
-  line.type.name === SCROLL_FOLDER
-    ? folderLineKey(String(line.attrs.path))
-    : fileKey(String(line.attrs.docId));
+export const lineKey = (line: PMNode) => fileKey(String(line.attrs.docId));
 
 /** The editor's lines, for checking them against the outline. */
 export function editorLines(doc: PMNode): EditorLine[] {
@@ -336,7 +306,6 @@ export function editorLines(doc: PMNode): EditorLine[] {
     lines.push({
       type: line.type.name,
       docId: line.attrs.docId,
-      path: line.attrs.path,
       first: line.firstChild?.type.name,
     }),
   );
@@ -360,7 +329,7 @@ export function changedFiles(before: PMNode, after: PMNode): string[] {
 
 /**
  * Brings the editor's lines to the outline the file panel shows now: files
- * and folders added, removed, renamed or moved. A line that moves is the
+ * added, removed, renamed or moved. A line that moves is the
  * same node, with its unsaved text; lines that stay keep their place and
  * their undo history. The caret stays in its file. Null when nothing
  * changes. `make` makes the node of a line that is new to the Scroll.
@@ -414,19 +383,12 @@ export function syncLines(
   const found = where();
   for (const line of outline) {
     const { pos, node } = found.get(line.key)!;
-    if (line.kind === "folder") {
-      if (node.attrs.name !== line.name || node.attrs.depth !== line.depth)
-        tr.setNodeMarkup(pos, undefined, {
-          ...node.attrs,
-          name: line.name,
-          depth: line.depth,
-        });
-      continue;
-    }
-    if (node.attrs.depth !== line.depth)
-      tr.setNodeMarkup(pos, undefined, { ...node.attrs, depth: line.depth });
-    if (node.firstChild?.attrs.title !== line.title)
-      tr.setNodeMarkup(pos + 1, undefined, { title: line.title });
+    const title = node.firstChild?.attrs;
+    if (title?.title !== line.title || title?.folder !== line.folder)
+      tr.setNodeMarkup(pos + 1, undefined, {
+        title: line.title,
+        folder: line.folder,
+      });
   }
   if (!tr.docChanged) return null;
   if (caret && plan.remove.includes(caret.key)) {
@@ -448,7 +410,6 @@ export const scrollExtensions = () => [
   ScrollDocument,
   ScrollFile,
   ScrollTitle,
-  ScrollFolder,
   ScrollGuard,
 ];
 

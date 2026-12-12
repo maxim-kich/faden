@@ -121,7 +121,6 @@ export default function ScrollEditor({
     const content = new Map<string, JSONContent>();
     const unsafe: WritingDoc[] = [];
     for (const line of outline) {
-      if (line.kind !== "file") continue;
       const doc = byId.get(line.id)!;
       const read = readForScroll(doc, parser);
       if (!read) unsafe.push(doc);
@@ -285,10 +284,7 @@ export default function ScrollEditor({
         outline,
         (line) =>
           editor.schema.nodeFromJSON(
-            lineJson(
-              line,
-              line.kind === "file" ? (read(line.id) ?? undefined) : undefined,
-            ),
+            lineJson(line, read(line.id) ?? undefined),
           ),
         edited.current,
       ) ??

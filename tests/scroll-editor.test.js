@@ -85,7 +85,7 @@ const { Slice, Fragment } = await import("@tiptap/pm/model");
 const { closeHistory } = await import("@tiptap/pm/history");
 
 const LETTERS = "abcdefgh";
-/** A small book: folder lines and files whose text is their own letter. */
+/** A small book: files, some in a folder, whose text is their own letter. */
 function workspace(n = 6) {
   const docs = [];
   for (let i = 0; i < n; i++) {
@@ -132,12 +132,10 @@ function open(w) {
     editor.schema.nodeFromJSON(
       core.lineJson(
         line,
-        line.kind === "file"
-          ? editorContent(
-              w.docs.find((d) => d.id === line.id),
-              parser,
-            )
-          : undefined,
+        editorContent(
+          w.docs.find((d) => d.id === line.id),
+          parser,
+        ),
       ),
     );
   return { editor, outline, make, parser };
@@ -199,8 +197,8 @@ function type(view) {
   );
   if (!handled) view.dispatch(view.state.tr.insertText(letter, from, to));
 }
-/** Pastes text of the target file's letter, wrapped in another file and a
- *  folder line as a copy from a Scroll would be. */
+/** Pastes text of the target file's letter, wrapped in other files as a
+ *  copy from a Scroll would be. */
 function paste(view) {
   const letter = letterAt(view.state);
   if (!letter) return;
@@ -212,7 +210,6 @@ function paste(view) {
         s.nodes.scrollTitle.create({ title: letter }),
         para(),
       ]),
-      s.nodes.scrollFolder.create({ path: "x", name: letter }),
       s.nodes.scrollFile.create({ docId: "f0" }, [
         s.nodes.scrollTitle.create({ title: letter }),
         para(),
@@ -614,6 +611,9 @@ test("going to a file puts the caret in its text, not on a rule it starts with",
   const gap = fileCaret(view.state.doc, lineAt("f1"));
   assert.ok(gap instanceof GapCursor);
   assert.ok(gap.empty);
-  // No file line there.
-  assert.equal(fileCaret(view.state.doc, 0)?.constructor, undefined);
+  // No file line there: the end of the Scroll.
+  assert.equal(
+    fileCaret(view.state.doc, view.state.doc.content.size)?.constructor,
+    undefined,
+  );
 });

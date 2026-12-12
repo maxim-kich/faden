@@ -2,9 +2,7 @@
   /* Each file of a Scroll starts with its name. As in an export with
      chapters, the name stands as the chapter's heading, unless the file
      starts with a heading of its own: then it is only a small label. */
-  .scroll-editor .scroll-file + .scroll-file,
-  .scroll-editor .scroll-folder + .scroll-file,
-  .scroll-editor .scroll-file + .scroll-folder {
+  .scroll-editor .scroll-file + .scroll-file {
     margin-top: 3em;
   }
   .scroll-editor .scroll-title {
@@ -16,8 +14,7 @@
     user-select: none;
     cursor: default;
   }
-  .scroll-editor .scroll-title:has(+ :is(h1, h2, h3, h4, h5, h6)),
-  .scroll-editor .scroll-folder {
+  .scroll-editor .scroll-title:has(+ :is(h1, h2, h3, h4, h5, h6)) {
     font-family: var(--font-interface);
     font-size: 12px;
     font-weight: 500;
@@ -30,11 +27,10 @@
   .scroll-editor .scroll-title:has(+ :is(h1, h2, h3, h4, h5, h6)) + * {
     margin-top: 0;
   }
-  .scroll-editor .scroll-folder {
-    user-select: none;
-    cursor: default;
-    padding-bottom: 0.4em;
-    border-bottom: 1px solid var(--rule);
+  /* A file in a folder of the Scroll: the folders before its name,
+     fainter. */
+  :is(.scroll-editor, .scroll-source) .scroll-path {
+    color: var(--muted-foreground);
   }
   /* The Markdown view: each file's name on a line of its own that the
      caret steps over, set in the interface's type, not the Markdown's. */
@@ -52,17 +48,6 @@
     font-size: 1.25em;
     font-weight: 600;
     line-height: 1.4;
-  }
-  .scroll-source .scroll-folder {
-    font-size: 12px;
-    font-weight: 500;
-    letter-spacing: 0.4px;
-    line-height: 1.5;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-    margin: 0 0 0.6em;
-    padding-bottom: 0.4em;
-    border-bottom: 1px solid var(--rule);
   }
   .scroll-refusal {
     font-family: var(--font-interface);

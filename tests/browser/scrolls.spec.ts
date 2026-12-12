@@ -68,8 +68,10 @@ async function importNovel(page: Page, extra: Record<string, string> = {}) {
     "Later/Ending.md": "Dawn came.\n",
     ...extra,
   };
-  for (const [name, text] of Object.entries(files))
+  for (const [name, text] of Object.entries(files)) {
+    await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
     await writeFile(path.join(folder, name), text);
+  }
   await page.locator("input[webkitdirectory]").setInputFiles(folder);
   await expect(
     page.getByRole("button", { name: "Ending", exact: true }),
@@ -81,8 +83,7 @@ const folderName = (page: Page, name: string) =>
     has: page.locator("span", { hasText: new RegExp(`^${name}$`) }),
   });
 const scroll = (page: Page) => page.locator(".scroll-editor .tiptap");
-const titles = (page: Page) =>
-  page.locator(".scroll-editor :is(.scroll-title, .scroll-folder)");
+const titles = (page: Page) => page.locator(".scroll-editor .scroll-title");
 /** The stored files of the folder, by title. */
 async function stored(page: Page) {
   const w = await savedWorkspace(page);
@@ -115,8 +116,7 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   // under its name. Opening it changes nothing that is stored.
   await folderName(page, "Novel").click();
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -151,8 +151,7 @@ test("a folder's name opens its Scroll and the chevron only opens and closes the
   // The Scroll opens again after a reload, on this device.
   await page.reload();
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -179,7 +178,7 @@ test("Find steps through every file of the Scroll and Replace all saves each fil
   await openWithScrolls(page);
   await importScroll(page, { "Beginning.md": "The rain began at night.\n" });
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   const before = await stored(page);
 
   // From the top: "Ending" first, then "Beginning" and "Middle".
@@ -214,8 +213,7 @@ test("Find steps through every file of the Scroll and Replace all saves each fil
     .getByRole("button", { name: "Middle", exact: true })
     .press("Alt+ArrowUp");
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Middle",
     "Beginning",
   ]);
@@ -228,8 +226,7 @@ test("Find steps through every file of the Scroll and Replace all saves each fil
     .getByRole("button", { name: "Middle", exact: true })
     .press("Alt+ArrowDown");
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -243,8 +240,7 @@ test("Find steps through every file of the Scroll and Replace all saves each fil
   await find.getByRole("button", { name: "Replace all", exact: true }).click();
   await expect(find.getByRole("status")).toHaveText("Replaced 2 matches");
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -277,7 +273,7 @@ test("the word count counts the Scroll's files, and a selection in it", async ({
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   const count = page.locator(".word-count");
   // 5 + 3 + 2: the files' text, without the names above them.
   await expect(count).toHaveText("10 words");
@@ -347,7 +343,7 @@ test("the rail's arrows and their keys go from file to file, named after it, and
   const plain = await lines();
 
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   // The caret starts in the first file. Each arrow is named after the file
   // it goes to; the up arrow has none.
   await expect(up).toBeDisabled();
@@ -370,7 +366,7 @@ test("the rail's arrows and their keys go from file to file, named after it, and
     [await up.boundingBox(), await down.boundingBox()].map((b) => b!.y);
   const without = await placed();
   await down.click();
-  await expect(up).toHaveAttribute("aria-label", "Ending");
+  await expect(up).toHaveAttribute("aria-label", "Later/Ending");
   await expect(down).toHaveAttribute("aria-label", "Middle");
   // The caret is at the start of that file's text.
   await page.keyboard.type("X");
@@ -423,7 +419,7 @@ test("the rail's arrows and their keys go from file to file, named after it, and
   await page.keyboard.press("ControlOrMeta+Alt+ArrowUp");
   await expect(down).toHaveAttribute("aria-label", "Beginning");
   await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
-  await expect(up).toHaveAttribute("aria-label", "Ending");
+  await expect(up).toHaveAttribute("aria-label", "Later/Ending");
 
   // At the narrowest width with the rail, beside the open panel, the
   // arrows stay left of the writing.
@@ -500,7 +496,7 @@ test("a selection across two files is deleted from both, keeps both, and comes b
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
 
   // From inside "dark" (Beginning) to inside "Rain" (Middle).
   await scroll(page).getByText("It was a dark night.").click();
@@ -513,8 +509,7 @@ test("a selection across two files is deleted from both, keeps both, and comes b
   await page.keyboard.up("Shift");
   await page.keyboard.press("Backspace");
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -557,12 +552,7 @@ test("the Scroll follows the panel and keeps what was typed", async ({
     .getByRole("textbox", { name: "File name", exact: true })
     .fill("Storm");
   await page.keyboard.press("Enter");
-  await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
-    "Beginning",
-    "Storm",
-  ]);
+  await expect(titles(page)).toHaveText(["Later/Ending", "Beginning", "Storm"]);
   await expect(scroll(page)).toContainText("Dawn came. Birds");
   await expect
     .poll(async () => (await stored(page)).Ending.markdown.trimEnd(), {
@@ -580,8 +570,7 @@ test("the Scroll follows the panel and keeps what was typed", async ({
     .fill("Epilogue");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     // A–Z in the panel, which has no order of the writer's own here.
     "Epilogue",
@@ -607,11 +596,10 @@ test("a file typed in and then moved in the panel can still be undone", async ({
   await page
     .getByRole("button", { name: "Beginning", exact: true })
     .press("Alt+ArrowUp");
-  // Above the folder: two lines move past it.
+  // Above the folder: it moves past the folder's file.
   await expect(titles(page)).toHaveText([
     "Beginning",
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Middle",
   ]);
 
@@ -624,6 +612,68 @@ test("a file typed in and then moved in the panel can still be undone", async ({
       timeout: 10000,
     })
     .toBe("It was a dark night.");
+});
+
+test("a file in a folder of the Scroll is named by its path, folders take no line, and typing in it saves to it alone", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page, { "Later/Draft/Coda.md": "The end.\n" });
+  // An empty folder in the Scroll.
+  await page.getByRole("button", { name: "New folder", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Novel/Empty");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(folderName(page, "Empty")).toBeVisible();
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveText([
+    "Later/Draft/Coda",
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
+  // No folder lines: only files, the empty folder nowhere.
+  await expect(scroll(page).locator(":scope > *")).toHaveCount(4);
+  await expect(scroll(page).locator(".scroll-file")).toHaveCount(4);
+  await expect(scroll(page)).not.toContainText("Empty");
+  // The folders before the name are fainter, in the same line.
+  await expect(titles(page).first().locator(".scroll-path")).toHaveText(
+    "Later/Draft/",
+  );
+
+  const before = await stored(page);
+  await scroll(page).getByText("The end.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" Really.");
+  await expect
+    .poll(async () => (await stored(page)).Coda.markdown.trimEnd(), {
+      timeout: 10000,
+    })
+    .toBe("The end. Really.");
+  const after = await stored(page);
+  for (const name of ["Ending", "Beginning", "Middle"])
+    expect(after[name]).toEqual(before[name]);
+
+  // The rail names the file by the same path.
+  await expect(
+    page.getByRole("button", { name: "Later/Ending", exact: true }),
+  ).toBeVisible();
+
+  // An inner Scroll: paths from it, not from the outer one.
+  await folderName(page, "Later").click();
+  await expect(titles(page)).toHaveText(["Draft/Coda", "Ending"]);
+
+  // The Markdown view names them the same way.
+  await folderName(page, "Novel").click();
+  await markdownSwitch(page);
+  await expect(boundaries(page)).toHaveText([
+    "Later/Draft/Coda",
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
+  await expect(page.locator(".scroll-source .scroll-boundary")).toHaveCount(4);
 });
 
 test("a Scroll with a file the visual editor can't show doesn't open, and an empty one says so", async ({
@@ -801,7 +851,7 @@ test("turning the switch off on an open Scroll opens the file the caret is in, w
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   await scroll(page).getByText("Rain fell.").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" Thunder.");
@@ -823,7 +873,7 @@ test("a reload just after typing in a Scroll warns first, and the text is kept",
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   // Time stops: typing waits for a pause that never comes.
   await page.clock.pauseAt(new Date(Date.now() + 1000));
@@ -882,14 +932,15 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   const before = await stored(page);
 
   await markdownSwitch(page);
   await expect(source(page)).toBeVisible();
-  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
-  await expect(page.locator(".scroll-source .scroll-folder")).toHaveText([
-    "Later",
+  await expect(boundaries(page)).toHaveText([
+    "Later/Ending",
+    "Beginning",
+    "Middle",
   ]);
   await expect(source(page)).toContainText("# Storm");
 
@@ -908,7 +959,11 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
   // Kept on this device, and never in the saved workspace.
   await page.reload();
   await expect(source(page)).toBeVisible();
-  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect(boundaries(page)).toHaveText([
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
   expect(JSON.stringify(await savedWorkspace(page))).not.toContain(
     "scrollSourceViews",
   );
@@ -917,8 +972,7 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
   await source(page).getByText("Rain fell.").click();
   await markdownSwitch(page);
   await expect(titles(page)).toHaveText([
-    "Later",
-    "Ending",
+    "Later/Ending",
     "Beginning",
     "Middle",
   ]);
@@ -942,7 +996,7 @@ test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps e
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   await markdownSwitch(page);
   await expect(boundaries(page)).toHaveCount(3);
   const before = await stored(page);
@@ -958,7 +1012,11 @@ test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps e
       userEvent: "input.paste",
     });
   });
-  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect(boundaries(page)).toHaveText([
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
   await expect
     .poll(
       async () => {
@@ -973,7 +1031,11 @@ test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps e
   // A selection from Ending into Beginning, deleted with Backspace.
   await selectInSource(page, "came", "was");
   await page.keyboard.press("Backspace");
-  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect(boundaries(page)).toHaveText([
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
   await expect
     .poll(
       async () => {
@@ -1004,7 +1066,7 @@ test("in a Scroll's Markdown view, text dragged from one file drops into another
   await openWithScrolls(page);
   await importScroll(page);
   await folderName(page, "Novel").click();
-  await expect(titles(page)).toHaveCount(4);
+  await expect(titles(page)).toHaveCount(3);
   await markdownSwitch(page);
   await expect(boundaries(page)).toHaveCount(3);
   /** Dispatches changes at the first place of each text, as the editor's
@@ -1090,6 +1152,10 @@ test("in a Scroll's Markdown view, text dragged from one file drops into another
     "input.format",
   );
   await expect(source(page)).toContainText("It was a night.");
-  await expect(boundaries(page)).toHaveText(["Ending", "Beginning", "Middle"]);
+  await expect(boundaries(page)).toHaveText([
+    "Later/Ending",
+    "Beginning",
+    "Middle",
+  ]);
   expect(await stored(page)).toEqual(before);
 });

@@ -13,7 +13,7 @@ const {
   hasFiles,
   SCROLL_FILE,
   SCROLL_TITLE,
-  SCROLL_FOLDER,
+  scrollLabel,
 } = await loadTs("core/scroll.ts");
 const { scopeDocs } = await loadTs("export/manuscript.ts");
 
@@ -43,32 +43,51 @@ function book() {
   };
 }
 
-test("a Scroll shows every file below its folder in the panel's order", () => {
+test("a Scroll shows every file below its folder in the panel's order, with no folder lines", () => {
   const w = book();
   const lines = scrollOutline(w, "Book");
+  // The empty folder takes no line at all.
   assert.deepEqual(
-    lines.map((l) => [l.kind, l.key, l.depth]),
+    lines.map((l) => [l.key, l.folder, l.title]),
     [
-      ["folder", "/Book/Chapters", 0],
-      ["file", "c1", 1],
-      ["file", "c2", 1],
-      ["folder", "/Book/Chapters/Drafts", 1],
-      ["file", "n", 2],
-      ["file", "p", 0],
-      ["folder", "/Book/Empty", 0],
+      ["c1", "Chapters", "One"],
+      ["c2", "Chapters", "Two"],
+      ["n", "Chapters/Drafts", "Notes"],
+      ["p", "", "Prologue"],
     ],
   );
-  assert.equal(lines[0].name, "Chapters");
-  assert.equal(lines[1].title, "One");
+});
+
+test("each file's name line is its path inside the Scroll that is open", () => {
+  const w = book();
+  const labels = (folder) =>
+    scrollOutline(w, folder).map((l) => scrollLabel(l.title, l.folder));
+  // Directly in the Scroll, one level down, two levels down.
+  assert.deepEqual(labels("Book"), [
+    "Chapters/One",
+    "Chapters/Two",
+    "Chapters/Drafts/Notes",
+    "Prologue",
+  ]);
+  // An inner Scroll: paths from it, not from the outer one.
+  assert.deepEqual(labels("Book/Chapters"), ["One", "Two", "Drafts/Notes"]);
+  assert.deepEqual(labels("Book/Chapters/Drafts"), ["Notes"]);
+  // At the top of the workspace.
+  assert.deepEqual(labels(""), [
+    "Book/Chapters/One",
+    "Book/Chapters/Two",
+    "Book/Chapters/Drafts/Notes",
+    "Book/Prologue",
+    "Other/Elsewhere",
+    "Top",
+  ]);
 });
 
 test("its files are the ones an export of the folder compiles, in the same order", () => {
   const w = book();
   for (const folder of ["Book", "Book/Chapters", "Book/Chapters/Drafts"])
     assert.deepEqual(
-      scrollOutline(w, folder)
-        .filter((l) => l.kind === "file")
-        .map((l) => l.id),
+      scrollOutline(w, folder).map((l) => l.id),
       scopeDocs(w.docs, w, { kind: "folder", folder }).map((d) => d.id),
       folder,
     );
@@ -85,22 +104,26 @@ test("building puts each file's own content after its name", () => {
   };
   const built = buildScroll(outline, (id) => content[id]);
   assert.equal(built.type, "doc");
-  const [one, two, drafts, notes] = built.content;
+  const [one, two, notes] = built.content;
+  assert.equal(built.content.length, 3);
   assert.deepEqual(one, {
     type: SCROLL_FILE,
-    attrs: { docId: "c1", depth: 0 },
+    attrs: { docId: "c1" },
     content: [
-      { type: SCROLL_TITLE, attrs: { title: "One" } },
+      { type: SCROLL_TITLE, attrs: { title: "One", folder: "" } },
       { type: "paragraph", attrs: { id: "b1" } },
     ],
   });
   // An empty file still has a paragraph to type in.
   assert.deepEqual(two.content.slice(1), [{ type: "paragraph" }]);
-  assert.equal(drafts.type, SCROLL_FOLDER);
   assert.equal(notes.attrs.docId, "n");
+  assert.deepEqual(notes.content[0].attrs, {
+    title: "Notes",
+    folder: "Drafts",
+  });
   // A file comes back out exactly as it went in.
   assert.deepEqual(fileDoc(one), content.c1);
-  assert.equal(fileDoc(drafts), null);
+  assert.equal(fileDoc({ type: SCROLL_TITLE }), null);
   assert.equal(fileDoc({ type: SCROLL_FILE, content: [] }), null);
 });
 
@@ -111,11 +134,7 @@ test("lines are saved only when every one is matched to a file with certainty", 
     docId,
     first,
   });
-  const folder = { type: SCROLL_FOLDER, path: "Book/Chapters/Drafts" };
-  assert.equal(
-    checkLines([file("c1"), file("c2"), folder, file("n")], outline),
-    null,
-  );
+  assert.equal(checkLines([file("c1"), file("c2"), file("n")], outline), null);
   // Some files not shown (yet) is no harm: each line still has its file.
   assert.equal(checkLines([file("c1")], outline), null);
   assert.match(checkLines([file("c1"), file("c1")], outline), /twice/);

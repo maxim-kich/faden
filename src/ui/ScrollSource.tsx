@@ -50,30 +50,34 @@ export type ScrollSourceSave = {
   before: string;
 };
 
-/** What a boundary shows: the folders opening before the file, and its name. */
-type Label = { title: string; folders: { name: string; depth: number }[] };
+/** What a boundary shows: the file's name, after the folders it sits in
+ *  below the Scroll's own ("" for none). */
+type Label = { title: string; folder: string };
 
 class BoundaryWidget extends WidgetType {
   constructor(readonly label: Label) {
     super();
   }
   eq(other: BoundaryWidget) {
-    return JSON.stringify(other.label) === JSON.stringify(this.label);
+    return (
+      other.label.title === this.label.title &&
+      other.label.folder === this.label.folder
+    );
   }
   toDOM() {
     const box = document.createElement("div");
     box.className = "scroll-boundary";
     box.contentEditable = "false";
-    for (const folder of this.label.folders) {
-      const line = document.createElement("div");
-      line.className = "scroll-folder";
-      line.dataset.depth = String(folder.depth);
-      line.textContent = folder.name;
-      box.append(line);
-    }
     const title = document.createElement("div");
     title.className = "scroll-title";
-    title.textContent = this.label.title;
+    const { folder } = this.label;
+    if (folder) {
+      const path = document.createElement("span");
+      path.className = "scroll-path";
+      path.textContent = `${folder}/`;
+      title.append(path);
+    }
+    title.append(this.label.title);
     box.append(title);
     return box;
   }
@@ -192,7 +196,7 @@ function boundaryExtensions(
         const mark = i === 0 ? b.from : b.from + 1;
         return Decoration.replace({
           widget: new BoundaryWidget(
-            labels.get(b.id) ?? { title: "", folders: [] },
+            labels.get(b.id) ?? { title: "", folder: "" },
           ),
           block: true,
         }).range(mark, mark + 1);
@@ -225,16 +229,10 @@ function read(outline: ScrollLine[], docs: WritingDoc[]) {
   const byId = new Map(docs.map((d) => [d.id, d]));
   const labels = new Map<string, Label>();
   const files: { id: string; markdown: string }[] = [];
-  let folders: Label["folders"] = [];
   for (const line of outline) {
-    if (line.kind === "folder") {
-      folders.push({ name: line.name, depth: line.depth });
-      continue;
-    }
     const doc = byId.get(line.id);
     if (!doc) continue;
-    labels.set(doc.id, { title: line.title, folders });
-    folders = [];
+    labels.set(doc.id, { title: line.title, folder: line.folder });
     files.push({ id: doc.id, markdown: doc.markdown });
   }
   return { ...joinSource(files), labels, byId };
@@ -277,11 +275,7 @@ export default function ScrollSource({
   );
   // The lines as drawn: a change in the panel draws the view again.
   const shape = outline
-    .map((l) =>
-      l.kind === "file"
-        ? `${l.key} ${l.title} ${l.depth}`
-        : `${l.key} ${l.name} ${l.depth}`,
-    )
+    .map((l) => JSON.stringify([l.key, l.folder, l.title]))
     .join("\n");
   const view = useRef<EditorView | null>(null);
   const [problem, setProblem] = useState("");

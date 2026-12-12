@@ -6,7 +6,11 @@
 /** The node names the editor gives a Scroll's own lines. */
 export const SCROLL_FILE = "scrollFile";
 export const SCROLL_TITLE = "scrollTitle";
-export const SCROLL_FOLDER = "scrollFolder";
+
+/** A file's name line: its path inside the Scroll, the folders it sits in
+ *  below the Scroll's own ("" for none) before its name. */
+export const scrollLabel = (title: string, folder: string) =>
+  folder ? `${folder}/${title}` : title;
 
 /** Where a file of the Scroll starts in the editor: its id, and the
  *  position of its line. */

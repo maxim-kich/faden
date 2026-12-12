@@ -16,6 +16,7 @@ import { fileCaret } from "./scrollCaret";
 import {
   SCROLL_FILE,
   fileIndexAt,
+  scrollLabel,
   stepFile,
   type FileStart,
 } from "../core/scrollFiles";
@@ -58,9 +59,14 @@ export function stepScroll(
   return !!file;
 }
 
-/** The name of the file whose line starts at `at`. */
-const titleAt = (doc: PMNode, at: number) =>
-  String(doc.nodeAt(at)?.firstChild?.attrs.title ?? "");
+/** The name line of the file whose line starts at `at`: its path inside
+ *  the Scroll. */
+const titleAt = (doc: PMNode, at: number) => {
+  const title = doc.nodeAt(at)?.firstChild;
+  return title
+    ? scrollLabel(String(title.attrs.title), String(title.attrs.folder ?? ""))
+    : "";
+};
 
 /** Where the caret is among the files: where its file's line starts and
  *  ends, the names of the files before and after it ("" at an end), and
