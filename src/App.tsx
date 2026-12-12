@@ -2236,7 +2236,6 @@ export default function App() {
       ref={app}
       className={`app ${focus ? "focus-mode" : ""} ${sidebar ? "sidebar-open" : "sidebar-closed"}`}
     >
-      {writingFocus.notice}
       <input
         ref={importInput}
         type="file"
@@ -2294,6 +2293,7 @@ export default function App() {
         )}
       </Sheet>
       <main className={cn("main", historyOpen && "history-open")}>
+        {writingFocus.notice}
         {!focus && (
           <header className="topbar">
             <div className="document-location">

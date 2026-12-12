@@ -217,6 +217,16 @@ test.describe("writing focus", () => {
       "Typewriter mode on",
     );
     await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+    // The note centres on the writing area, like the formatting bar.
+    const centre = async (selector: string) => {
+      const box = (await page.locator(selector).boundingBox())!;
+      return box.x + box.width / 2;
+    };
+    expect(
+      Math.abs(
+        (await centre(".focus-notice-text")) - (await centre(".formatbar")),
+      ),
+    ).toBeLessThan(2);
 
     // At the very end of the document.
     await page.locator(".tiptap p").last().click();

@@ -50,9 +50,10 @@
     color: var(--search-match-foreground);
   }
 
-  /* What a focus shortcut just changed, shown briefly. */
+  /* What a focus shortcut just changed, shown briefly, centred on the
+     writing area like the formatting bar. */
   .focus-notice {
-    position: fixed;
+    position: absolute;
     left: 50%;
     bottom: calc(100px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%);

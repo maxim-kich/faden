@@ -1473,8 +1473,8 @@
           2
       );
     }
-    .history-open .formatbar,
-    .main:has(> .document-find:not(.leaving)) .formatbar {
+    .history-open :is(.formatbar, .focus-notice),
+    .main:has(> .document-find:not(.leaving)) :is(.formatbar, .focus-notice) {
       /* Never past the left edge on a narrow window. */
       transform: translateX(
         calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
