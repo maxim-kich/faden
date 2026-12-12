@@ -131,8 +131,18 @@ export function useWritingFocus(
     /** For the top bar's button; the shortcut does the same. */
     toggleTypewriter: () => toggle.current(),
     fullscreen,
+    /** Says the change to screen readers. Kept outside the writing area: a
+     *  dialog hides what is behind it from screen readers, except where a
+     *  live region is. */
+    announcement: (
+      <div className="sr-only" aria-live="polite">
+        {notice?.text}
+      </div>
+    ),
+    /** Shows the change, centred on the writing area like the formatting
+     *  bar. The announcement above says it. */
     notice: (
-      <div className="focus-notice" aria-live="polite">
+      <div className="focus-notice" aria-hidden="true">
         {notice && (
           <span key={notice.key} className="focus-notice-text">
             {notice.text}

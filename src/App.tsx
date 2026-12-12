@@ -2236,6 +2236,7 @@ export default function App() {
       ref={app}
       className={`app ${focus ? "focus-mode" : ""} ${sidebar ? "sidebar-open" : "sidebar-closed"}`}
     >
+      {writingFocus.announcement}
       <input
         ref={importInput}
         type="file"
