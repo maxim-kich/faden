@@ -171,6 +171,7 @@ export function FilesStrip({
             side="right"
             sideOffset={STRIP_GAP}
             align="start"
+            className="shadow-(--shadow-float)"
             {...adding.content}
           >
             <DropdownMenuItem onSelect={newFile}>New file</DropdownMenuItem>
@@ -195,7 +196,7 @@ export function FilesStrip({
             side="right"
             sideOffset={STRIP_GAP}
             align="start"
-            className="strip-tree w-64 max-h-[min(480px,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5"
+            className="strip-tree w-64 shadow-(--shadow-float) max-h-[min(480px,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5"
             aria-label="Files"
             {...files.content}
             onOpenAutoFocus={(e) => {

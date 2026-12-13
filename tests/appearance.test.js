@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import ts from "typescript";
 
 const compile = (file) =>
@@ -698,4 +698,60 @@ test("the new look's sheet keeps text and links readable", () => {
   }
   assert.equal(sheetColor(variantPalette(STONE_THEME.dark)), "#272624");
   assert.notEqual(sheetColor(variantPalette(STONE_THEME.light)), "#ebe9e4");
+});
+
+test("the new look's shadows are warm or neutral, never green", () => {
+  const theme = readFileSync(
+    new URL("../src/theme.css", import.meta.url),
+    "utf8",
+  );
+  // Every color written in a shadow: #rrggbb(aa) or rgb(r g b / a).
+  const colors = (text) =>
+    [
+      ...text.matchAll(/#([0-9a-f]{6})(?:[0-9a-f]{2})?\b/gi),
+      ...text.matchAll(/rgba?\((\d+)[ ,]+(\d+)[ ,]+(\d+)/g),
+    ].map((m) =>
+      m.length === 2
+        ? color.parseColor(`#${m[1]}`)
+        : { r: +m[1], g: +m[2], b: +m[3] },
+    );
+  const green = (rgb) => {
+    const { C, h } = color.rgbToOklch(rgb);
+    return C >= 0.004 && h >= 100 && h <= 175;
+  };
+  // The look's own shadow tokens.
+  const stone = [...theme.matchAll(/:root\.stone(?:\.dark)? \{([^}]*)\}/g)]
+    .map((m) => m[1])
+    .join("\n");
+  assert.ok(stone.includes("--shadow-float"));
+  for (const [, name, value] of stone.matchAll(/(--shadow-[\w-]+):([^;]*);/g))
+    for (const rgb of colors(value))
+      assert.ok(!green(rgb), `${name} ${JSON.stringify(rgb)}`);
+  // Elsewhere a shadow either takes a token the look sets (its fallback is
+  // the old look's) or names no green of its own.
+  const set = new Set(
+    [...stone.matchAll(/(--shadow-[\w-]+):/g)].map((m) => m[1]),
+  );
+  const files = (dir) =>
+    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? files(new URL(`${entry.name}/`, dir))
+        : entry.name.endsWith(".css")
+          ? [new URL(entry.name, dir)]
+          : [],
+    );
+  for (const file of files(new URL("../src/", import.meta.url))) {
+    const css = readFileSync(file, "utf8");
+    for (const [, value] of css.matchAll(/box-shadow:([^;]*);/g)) {
+      const own = value.replace(
+        /var\(\s*(--shadow-[\w-]+)\s*,((?:[^()]|\([^()]*\))*)\)/g,
+        (whole, name) => {
+          assert.ok(set.has(name), `${file.pathname}: ${name} isn't set`);
+          return "";
+        },
+      );
+      for (const rgb of colors(own))
+        assert.ok(!green(rgb), `${file.pathname}: ${value.trim()}`);
+    }
+  }
 });
