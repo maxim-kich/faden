@@ -2956,8 +2956,25 @@ test("with the stone flag on, Settings has square controls, underlined fields an
     dialog.getByRole("button", { name: "Reset", exact: true }),
   ).toBeVisible();
   // The theme chosen has the on fill and an ink edge, not a white tile.
-  const chosen = dialog.locator(".settings-tile:has(> input:checked)").first();
-  await expect(chosen).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+  const themes = dialog.getByRole("group", { name: "Theme" });
+  const chosen = themes.locator("label").filter({
+    has: page.getByRole("radio", { name: "Stone", checked: true }),
+  });
+  // The on fill and the ink, resolved the way the page resolves them.
+  const expected = await chosen.evaluate((tile) => {
+    const probe = document.createElement("span");
+    probe.style.background = "var(--toggle-on)";
+    probe.style.borderColor = "var(--foreground)";
+    tile.parentElement!.append(probe);
+    const style = getComputedStyle(probe);
+    const colors = { fill: style.backgroundColor, ink: style.borderTopColor };
+    probe.remove();
+    return colors;
+  });
+  expect(expected.fill).not.toBe("rgba(0, 0, 0, 0)");
+  await expect(chosen).toHaveCSS("background-color", expected.fill);
+  await expect(chosen).toHaveCSS("border-top-color", expected.ink);
+  await expect(chosen).toHaveCSS("border-left-color", expected.ink);
 
   const search = (await openSettings(page, "Keybindings")).getByRole(
     "searchbox",
