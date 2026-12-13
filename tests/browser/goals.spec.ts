@@ -265,6 +265,26 @@ test("with the stone flag on, statistics show large numbers with muted words, a 
     .locator("label", { hasText: "Deadline" })
     .boundingBox();
   expect(label!.y - (above!.y + above!.height)).toBeGreaterThanOrEqual(12);
+  // Its labels are plain and muted like the goal form's, "(optional)"
+  // too; Save that can't be used yet lies flat with muted text.
+  const quiet = docPanel(page).locator(".goals-form label, .goals-optional");
+  await expect(quiet).toHaveCount(3);
+  for (const el of await quiet.all()) {
+    await expect(el).toHaveCSS("font-weight", "400");
+    await expect(el).toHaveCSS("font-size", "11.5px");
+    await expect(el).toHaveCSS("color", muted);
+  }
+  const save = docPanel(page).getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveCSS("opacity", "1");
+  await expect(save).toHaveCSS("color", muted);
+  await expect(save).toHaveCSS("height", "28px");
+  await docPanel(page).getByLabel("Words", { exact: true }).fill("100");
+  await expect(save).toBeEnabled();
+  // Its color eases in.
+  await expect
+    .poll(() => save.evaluate((el) => getComputedStyle(el).color))
+    .not.toBe(muted);
 });
 
 test("statistics split a count into number and word only with the stone flag on, and phones keep today's panel", async ({
