@@ -1,5 +1,5 @@
 import { test, expect, type Locator, type Page } from "./test";
-import { followDialogs } from "./helpers";
+import { animationsDone, followDialogs } from "./helpers";
 
 const filesStrip = (page: Page) =>
   page.getByRole("navigation", { name: "Files" });
@@ -558,4 +558,172 @@ test("in the new look, the right-hand panels widen to leave the same desk either
   await expect
     .poll(layout)
     .toEqual({ even: true, wider: true, stacked: 12, oneShadow: 1 });
+});
+
+test("in the new look, a long file tree scrolls inside its flyout, which keeps clear of the window's edge", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 520 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles(
+      Array.from({ length: 30 }, (_, i) => ({
+        name: `Chapter ${String(i + 1).padStart(2, "0")}.md`,
+        mimeType: "text/markdown",
+        buffer: Buffer.from(`The harbour, part ${i + 1}.`),
+      })),
+    );
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await expect(title).toHaveValue(/^Chapter/);
+  // The last row's file is open, far down the list.
+  const last = page.locator(".sidebar .tree-name").last();
+  const name = (await last.textContent())!.trim();
+  await last.click();
+  await expect(title).toHaveValue(name);
+  await button(page, "Hide files").click();
+  const strip = filesStrip(page);
+  const open = strip.getByRole("button", {
+    name: `Browse files, ${name} open`,
+  });
+  const flyout = page.getByRole("dialog", { name: "Files" });
+  const fit = () =>
+    flyout.evaluate((box) => {
+      const row = box
+        .querySelector("[aria-current=page]")!
+        .getBoundingClientRect();
+      const { top, bottom } = box.getBoundingClientRect();
+      return {
+        scrolls: box.scrollHeight > box.clientHeight,
+        clear: bottom <= innerHeight - 12 && top >= 12,
+        rowShown: row.top >= top - 1 && row.bottom <= bottom + 1,
+      };
+    });
+  // On hover: the open file's row is scrolled into view.
+  await open.hover();
+  await expect(flyout).toBeVisible();
+  await expect
+    .poll(fit)
+    .toEqual({ scrolls: true, clear: true, rowShown: true });
+  await animationsDone(page);
+  expect(await fit()).toEqual({ scrolls: true, clear: true, rowShown: true });
+  // A wheel inside it scrolls the list, never the writing behind.
+  const writing = () =>
+    page.locator(".document-scroll").evaluate((el) => el.scrollTop);
+  const before = await writing();
+  const box = (await flyout.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const listTop = () => flyout.evaluate((el) => el.scrollTop);
+  const end = await listTop();
+  await page.mouse.wheel(0, -200);
+  await expect.poll(listTop).toBeLessThan(end);
+  await page.mouse.wheel(0, -5000);
+  await expect.poll(listTop).toBe(0);
+  await page.mouse.wheel(0, -400);
+  await page.waitForTimeout(200);
+  expect(await writing()).toBe(before);
+  // From the keyboard: the focused row is kept in view.
+  await page.mouse.move(700, 300);
+  await expect(flyout).toBeHidden();
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(flyout).toBeVisible();
+  await expect(flyout.locator("[aria-current=page]")).toBeFocused();
+  for (let i = 0; i < 60; i++) await page.keyboard.press("Shift+Tab");
+  const shown = () =>
+    flyout.evaluate((box) => {
+      const row = document.activeElement!.getBoundingClientRect();
+      const { top, bottom } = box.getBoundingClientRect();
+      return (
+        box.contains(document.activeElement) &&
+        row.top >= top - 1 &&
+        row.bottom <= bottom + 1
+      );
+    });
+  await expect.poll(shown).toBe(true);
+  expect(await listTop()).toBeLessThan(end);
+});
+
+test("in the new look, one tooltip at a time, none over a strip's menu, and none left behind", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  const strip = filesStrip(page);
+  const tips = page.getByRole("tooltip");
+  // Resting on Search shows its tooltip; going straight on to the open
+  // file's button shows that one at once, until its flyout opens.
+  await strip.getByRole("button", { name: "Search files" }).hover();
+  await expect(tips).toHaveText(["Search files"]);
+  const open = strip.getByRole("button", { name: /^Browse files/ });
+  await open.hover();
+  const flyout = page.getByRole("dialog", { name: "Files" });
+  await expect(flyout).toBeVisible();
+  await expect(tips).toHaveCount(0);
+  // Off it and away: the flyout closes and no tooltip comes back.
+  await page.mouse.move(700, 400);
+  await expect(flyout).toBeHidden();
+  await page.waitForTimeout(600);
+  await expect(tips).toHaveCount(0);
+  // While the + menu is open, no strip button shows a tooltip.
+  await strip.getByRole("button", { name: "New file or folder" }).click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toBeVisible();
+  await strip.getByRole("button", { name: "Search files" }).hover();
+  await page.waitForTimeout(700);
+  await expect(tips).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  // The card: one tooltip at a time, gone once the pointer leaves.
+  const card = viewsCard(page);
+  // The pointer glides, as a hand's does, from one button to the next.
+  const glide = async (name: RegExp) => {
+    const box = (await card.getByRole("button", { name }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {
+      steps: 8,
+    });
+  };
+  await glide(/^Find/);
+  await expect(tips).toHaveCount(1);
+  await glide(/^Markdown/);
+  await expect(tips).toHaveCount(1);
+  await expect(tips).toHaveText(/^Markdown/);
+  await page.mouse.move(700, 400, { steps: 8 });
+  await expect(tips).toHaveCount(0);
+});
+
+test("in the new look's dark mode, floating surfaces cast plain dark shadows", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("radio", { name: "Dark", exact: true }).check();
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await page.keyboard.press("Escape");
+  await expect(settings).toBeHidden();
+  await expect(page.locator(".formatbar")).toBeVisible();
+  // Every shadow color is dark: none of rgb() or color(srgb) is light.
+  const light = await page.evaluate(() =>
+    [".formatbar", ".views-card .panel-strip-group"].flatMap((selector) => {
+      const shadow = getComputedStyle(
+        document.querySelector(selector)!,
+      ).boxShadow;
+      const rgb = [
+        ...shadow.matchAll(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)/g),
+      ].map((m) => [+m[1], +m[2], +m[3]]);
+      const srgb = [
+        ...shadow.matchAll(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/g),
+      ].map((m) => [+m[1] * 255, +m[2] * 255, +m[3] * 255]);
+      return [...rgb, ...srgb]
+        .filter(([r, g, b]) => r + g + b > 60)
+        .map(() => `${selector}: ${shadow}`);
+    }),
+  );
+  expect(light).toEqual([]);
 });

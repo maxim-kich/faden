@@ -97,4 +97,9 @@
       }
     }
   }
+  /* The formatting bar floats like the card: its old shadow, made from
+     the text colour, glows light in dark mode. */
+  :root.stone .formatbar {
+    box-shadow: var(--shadow-float);
+  }
 }
