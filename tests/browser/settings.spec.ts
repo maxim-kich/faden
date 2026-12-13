@@ -2573,9 +2573,20 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
   // The × keeps its name but shows no tooltip.
   const close = page.getByRole("button", { name: "Dismiss restore message" });
   await close.hover();
-  await undo.hover();
-  await close.hover();
-  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  // Past the tooltip's delay (400ms), none has shown: once one shows, this
+  // never passes.
+  const tooltip = page.getByRole("tooltip");
+  const since = Date.now();
+  let shown = false;
+  await expect
+    .poll(
+      async () => {
+        if (await tooltip.count()) shown = true;
+        return shown ? "shown" : Date.now() - since > 800 ? "quiet" : "waiting";
+      },
+      { intervals: [100] },
+    )
+    .toBe("quiet");
   await close.click();
   await expect(restoredBanner(page)).toHaveCount(0);
 
@@ -2584,6 +2595,23 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
   const error = page.locator(".error-banner");
   await expect(error).toHaveCSS("box-shadow", "none");
   expect(Math.round((await error.boundingBox())!.width)).toBe(390);
+  // …and today's dialogs, on today's dimmed backdrop.
+  await page.keyboard.press("ControlOrMeta+o");
+  const open = page.getByRole("dialog", { name: "Open a file" });
+  await expect(open).toBeVisible();
+  const backdrop = await page
+    .locator('[data-slot="dialog-overlay"]')
+    .evaluate((overlay) => {
+      const probe = document.createElement("div");
+      probe.className = "bg-black/50";
+      document.body.append(probe);
+      const today = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return { today, shown: getComputedStyle(overlay).backgroundColor };
+    });
+  expect(backdrop.shown).toBe(backdrop.today);
+  await expect(open).not.toHaveCSS("box-shadow", "none");
+  await expect(open).not.toHaveCSS("font-size", "13px");
 });
 
 test("with the stone flag off, the restore message's × keeps its tooltip and its button its box", async ({

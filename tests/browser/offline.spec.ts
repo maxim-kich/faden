@@ -359,6 +359,8 @@ test("in the new look on a wide window, the update shows as the file panel's but
   // Phones keep the note.
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(notice).toContainText("Update available");
+  // …as today's rounded note.
+  await expect(notice).toHaveCSS("border-radius", "999px");
 });
 
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({

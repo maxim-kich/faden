@@ -4,15 +4,15 @@
    the shadcn fills, rings and boxes. Phones keep today's dialogs and
    messages. */
 
-/* What lies under a dialog: the desk, dimmed in the theme's own shade. */
-:root.stone [data-slot="dialog-overlay"] {
-  background: color-mix(in srgb, var(--shade) 30%, transparent);
-}
-:root.stone.dark [data-slot="dialog-overlay"] {
-  background: rgb(0 0 0 / 55%);
-}
-
 @media (min-width: 640px) {
+  /* What lies under a dialog: the desk, dimmed in the theme's own shade. */
+  :root.stone [data-slot="dialog-overlay"] {
+    background: color-mix(in srgb, var(--shade) 30%, transparent);
+  }
+  :root.stone.dark [data-slot="dialog-overlay"] {
+    background: rgb(0 0 0 / 55%);
+  }
+
   /* One shell, Settings': the card color, a hairline edge, square corners
      and the popovers' shadow. Hover fills --toggle-hover. */
   :root.stone [data-slot="dialog-content"]:not(.settings-dialog) {
@@ -169,17 +169,59 @@
     background: var(--toggle-hover);
     color: var(--foreground);
   }
-  /* Deleting: clearly red, but calm, a tint with red words, not a block. */
+  /* Deleting: clearly red, but calm: red words on the error surface, not
+     a block. Every theme's palette keeps those two readable (4.5:1, in
+     appearance.ts), so the fill stays the same under the pointer, which
+     draws a red edge instead. */
   :root.stone
     :is(.panel-footer, [data-slot="dialog-footer"])
     [data-slot="button"][data-variant="destructive"] {
-    background: color-mix(in srgb, var(--destructive) 12%, transparent);
+    background: var(--error-surface);
     color: var(--destructive);
   }
   :root.stone
     :is(.panel-footer, [data-slot="dialog-footer"])
     [data-slot="button"][data-variant="destructive"]:hover {
-    background: color-mix(in srgb, var(--destructive) 20%, transparent);
+    background: var(--error-surface);
+    box-shadow: inset 0 0 0 1px var(--destructive);
+  }
+
+  /* Replace in all files: the Replace field lines up with the search
+     above it, its icon under the search's and its words under the
+     search's, on an underline instead of a box, as replace in find. */
+  :root.stone .project-replace-field {
+    gap: 12px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+  }
+  :root.stone .project-replace-field:focus-within {
+    border-color: var(--stroke-focus);
+  }
+  :root.stone .project-replace-field > svg {
+    width: 16px;
+    height: 16px;
+    flex: none;
+  }
+  :root.stone .project-replace-field [data-slot="input"] {
+    height: 100%;
+    padding: 0;
+    font-size: 16px;
+  }
+  /* Its option toggles in find's colors: muted at rest, the toggle fills
+     under the pointer and when on. */
+  :root.stone .project-replace .icon-button {
+    color: var(--muted-foreground);
+  }
+  :root.stone .project-replace .icon-button:not(:disabled):hover {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .project-replace .icon-button[aria-pressed="true"] {
+    background: var(--toggle-on);
+    color: var(--foreground);
   }
 }
 
@@ -237,28 +279,14 @@
   :root.stone .error-banner > [data-slot="button"] {
     color: var(--destructive);
   }
+  /* On the error surface already: a red edge under the pointer, so the
+     words stay as readable. */
   :root.stone .error-banner > [data-slot="button"]:hover {
-    background: color-mix(in srgb, var(--destructive) 10%, transparent);
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--destructive);
     color: var(--destructive);
   }
   :root.stone :is(.error-banner, .restore-banner) > .icon-button {
     flex-shrink: 0;
   }
-}
-
-/* The note that a new version is ready: a card, not a pill. */
-:root.stone .update-notice {
-  border-radius: var(--corner);
-  box-shadow: var(--shadow-float);
-  font-size: 12.5px;
-}
-:root.stone :is(.update-notice-action, .update-notice-dismiss) {
-  border-radius: var(--corner);
-}
-:root.stone .update-notice-action {
-  color: var(--muted-foreground);
-}
-:root.stone .update-notice-action:hover {
-  background: var(--toggle-hover);
-  color: var(--foreground);
 }
