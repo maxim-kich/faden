@@ -129,6 +129,10 @@
   :root.stone .goals-form label {
     font-size: 11.5px;
   }
+  /* A field's label stands clear of the line above it. */
+  :root.stone .goals-form [data-slot="input"] + label {
+    margin-top: 10px;
+  }
   :root.stone .goals-form [data-slot="input"] {
     font-size: 13px;
   }

@@ -255,6 +255,16 @@ test("with the stone flag on, statistics show large numbers with muted words, a 
   await expect(count).toHaveText("5 words");
   await expect(count).toHaveCSS("font-size", "24px");
   await expect(count.locator("span")).toHaveCSS("color", muted);
+  // In the target form, the deadline's label stands clear of the words'
+  // field above it.
+  await docPanel(page).getByRole("button", { name: "Set target" }).click();
+  const above = await docPanel(page)
+    .getByLabel("Words", { exact: true })
+    .boundingBox();
+  const label = await docPanel(page)
+    .locator("label", { hasText: "Deadline" })
+    .boundingBox();
+  expect(label!.y - (above!.y + above!.height)).toBeGreaterThanOrEqual(12);
 });
 
 test("statistics split a count into number and word only with the stone flag on, and phones keep today's panel", async ({
