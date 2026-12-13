@@ -30,6 +30,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { flagOn } from "./flags";
+
+/** A choice and how many files it holds. The new look sets the count
+ *  apart in the muted color, without a dot between them. */
+const counted = (name: string, count: string) =>
+  flagOn("stone") ? (
+    <>
+      {name}
+      <span className="ml-2 text-muted-foreground">{count}</span>
+    </>
+  ) : (
+    `${name} · ${count}`
+  );
 
 const CHOICES: { format: ExportFormat; label: string; detail: string }[] = [
   { format: "docx", label: "Word", detail: ".docx" },
@@ -268,15 +281,17 @@ export default function ExportDialog({
                   )}
                   {folderList.map((folder) => (
                     <SelectItem key={folder} value={folder}>
-                      {folder} ·{" "}
-                      {files(
-                        scopeDocs(docs, layout, { kind: "folder", folder })
-                          .length,
+                      {counted(
+                        folder,
+                        files(
+                          scopeDocs(docs, layout, { kind: "folder", folder })
+                            .length,
+                        ),
                       )}
                     </SelectItem>
                   ))}
                   <SelectItem value={ALL}>
-                    All files · {files(docs.length)}
+                    {counted("All files", files(docs.length))}
                   </SelectItem>
                 </SelectContent>
               </Select>

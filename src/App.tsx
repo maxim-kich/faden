@@ -3206,7 +3206,10 @@ export default function App() {
                           ).current?.click();
                       }}
                     >
-                      {`${desktop ? "Open" : "Import"} ${namesFolder ? "folder" : "files"}…`}
+                      {`${desktop ? "Open" : "Import"} ${namesFolder ? "folder" : "files"}${
+                        // The new look puts no "…" on buttons.
+                        strips ? "" : "…"
+                      }`}
                     </Button>
                   )}
                   <Button

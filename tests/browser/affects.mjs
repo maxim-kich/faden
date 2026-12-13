@@ -356,6 +356,15 @@ export default [
   // with the stone flag on: the spec that opens them and the new look's
   // spec.
   [/^src\/ui\/stats\.css$/, specs("goals writing-surface")],
+  // The new look in the dialogs and the messages above the writing, only
+  // with the stone flag on: the specs that open them and the new look's
+  // spec.
+  [
+    /^src\/ui\/dialogs\.css$/,
+    specs(
+      "ai-settings export history-cleanup retry-save settings ui-components writer writing-surface",
+    ),
+  ],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker

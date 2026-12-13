@@ -13,7 +13,7 @@ import { flagOn } from "./flags";
 export const flagged: {
   comments?: typeof import("./Comments");
   /** The new look's strips and views card, with their styles and the
-   *  new look's popover styles. */
+   *  new look's popover, dialog and message styles. */
   strips?: typeof import("./ui/PanelStrips");
 } = {};
 
