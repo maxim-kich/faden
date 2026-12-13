@@ -10,6 +10,7 @@ import {
   schemeFor,
   shadowTint,
   sheetColor,
+  commentInk,
   type AppearanceSettings,
   type Scheme,
 } from "./appearance";
@@ -73,7 +74,11 @@ export function applyAppearance(
   const variables: Record<string, string> = {
     ...paletteVariables(palette),
     ...(sheet.length
-      ? { "--paper": sheet[0], "--shadow-tint": shadowTint(palette) }
+      ? {
+          "--paper": sheet[0],
+          "--shadow-tint": shadowTint(palette),
+          "--comment-ink": commentInk(palette),
+        }
       : {}),
     // Writing outside the focus, readable on the page, code and table headers.
     "--text-dimmed": dimmedText(palette.text, [

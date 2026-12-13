@@ -864,3 +864,43 @@ test("the new look's shadows are warm or neutral, never green", () => {
     }
   }
 });
+
+test("in the new look, the open thread's passage keeps its words at 4.5:1 in every theme, and its marker is never green", () => {
+  const { commentInk, sheetColor, STONE_THEME, COMMENT_MARK_ACTIVE } =
+    appearance;
+  // The share of the marker the CSS paints: the open thread's strength
+  // (commentHighlight.css) times the new look's factor (margin.css).
+  const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
+  const active = +read("../src/commentHighlight.css").match(
+    /--comment-mark-active:\s*([\d.]+)%/,
+  )[1];
+  const factor = +read("../src/ui/margin.css").match(
+    /var\(--comment-ink[^)]*\)\s*calc\(var\(--comment-mark\)\s*\*\s*([\d.]+)\)/,
+  )[1];
+  assert.ok(Math.abs(COMMENT_MARK_ACTIVE - (active / 100) * factor) < 1e-9);
+  const variants = [
+    ...BUILT_IN_THEMES.flatMap((t) => [t.light, t.dark]),
+    STONE_THEME.light,
+    STONE_THEME.dark,
+    // Custom pages: pure white, black, cool, pink, green, mid grey.
+    { canvas: "#ffffff", accent: "#ffff00" },
+    { canvas: "#000000", accent: "#0000ff" },
+    { canvas: "#002b36", accent: "#b58900" },
+    { canvas: "#ffe0f0", accent: "#ff00aa" },
+    { canvas: "#e8f5e9", accent: "#2e7d32" },
+    { canvas: "#808080", accent: "#808080" },
+  ];
+  for (const variant of variants) {
+    const p = variantPalette(variant);
+    const name = `${variant.canvas} ${variant.accent}`;
+    const sheet = color.parseColor(sheetColor(p));
+    const ink = color.parseColor(commentInk(p));
+    const painted = color.mix(sheet, ink, COMMENT_MARK_ACTIVE);
+    assert.ok(
+      color.contrast(color.parseColor(p.text), painted) >= 4.5,
+      `${name} text on the open passage`,
+    );
+    const { C, h } = color.rgbToOklch(ink);
+    assert.ok(C < 0.004 || h < 100 || h > 175, `${name} marker ${h}`);
+  }
+});

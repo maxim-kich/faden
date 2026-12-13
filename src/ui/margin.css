@@ -4,23 +4,21 @@
    sheets and notes; the marks in the text change at every width. */
 
 /* A commented passage: a warm marker over the words with a line under
-   them, not the theme's accent, so it never reads as selected text. The
-   marker's colour is mixed with the theme's text colour, so it follows
-   each theme in light and dark; the line carries it without colour too. */
-:root.stone {
-  --comment-ink: color-mix(in oklab, #e3a23b 82%, var(--foreground));
-}
+   them, not the theme's accent, so it never reads as selected text. Its
+   colour, --comment-ink, is worked out for each theme (commentInk in
+   appearance.ts) so the open thread's passage, at 28% times 1.6, keeps
+   its words at 4.5:1; the line carries it without colour too. */
 :root.stone .comment-anchor {
   border-radius: 1px;
   background: color-mix(
     in srgb,
-    var(--comment-ink) calc(var(--comment-mark) * 1.6),
+    var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 1.6),
     transparent
   );
   box-shadow: inset 0 -1.5px
     color-mix(
       in srgb,
-      var(--comment-ink) calc(var(--comment-mark) * 3),
+      var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 3),
       transparent
     );
 }
@@ -51,6 +49,24 @@
   width: 6px;
   height: 6px;
   border-radius: 1px;
+}
+
+/* In the views card, the open comments' count: small and quiet in the
+   button's top right corner, clear of the icon. */
+:root.stone .views-card .icon-button {
+  position: relative;
+}
+:root.stone .views-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  font: 600 9px/1 var(--font-interface);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+:root.stone .panel-strip-on .views-count {
+  color: var(--foreground);
 }
 
 @media (min-width: 760px) {
@@ -244,10 +260,28 @@
   :root.stone .comments-list .comment-card:not(.active):hover {
     background: var(--toggle-hover);
   }
+  /* While a thread is open the others step back: their words in the muted
+     colour (still readable, and a click opens them), and full colour
+     again under the pointer. The open one stands out at full contrast,
+     outlined, with its marker's colour down its edge. */
+  :root.stone
+    .comments-list:has(.comment-card.active)
+    .comment-card:not(.active):not(:hover):not(:focus-within)
+    :is(.comment-text, .comment-author) {
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    .comments-list:has(.comment-card.active)
+    .comment-card:not(.active):not(:hover):not(:focus-within)
+    :is(.comment-avatar, .comment-quote) {
+    opacity: 0.6;
+  }
   :root.stone .comments-list .comment-card.active {
-    border-color: var(--border);
-    background: transparent;
-    box-shadow: none;
+    border-color: var(--stroke);
+    background: var(--popover);
+    box-shadow:
+      inset 2px 0 0 var(--comment-ink, #e3a23b),
+      var(--shadow-row);
   }
   :root.stone .comments-empty {
     padding: 4px 16px 14px;
@@ -272,25 +306,65 @@
       inset 2px 0 0 var(--destructive),
       var(--shadow-float);
   }
-  /* Beside the sheet, never over its edge. */
-  :root.stone .proofread-layer:not(.compact) .proofread-item {
-    left: max(
-      calc(100% + 16px),
-      calc(100% - var(--pad, var(--document-gutter)) + var(--proofread-left))
-    );
+  /* The notes and the review lie in a panel where version history and
+     the comments list do (proofreadScreen.tsx reads --proofread-panel),
+     one under another, the review's list scrolling inside it. */
+  :root.stone .main {
+    --proofread-panel: on;
   }
-  /* The scroll area keeps its whole width while the notes show, as it
-     does for a comment card (style.css), so the sheet's edge doesn't cut
-     them off; the writing slides left when they need the room. */
-  :root.stone .document-scroll:has(.proofread-item):not(:has(.comment-card)) {
-    margin-right: 0;
-    padding-left: 0;
+  :root.stone .proofread-panel {
+    position: absolute;
+    top: 76px;
+    right: 16px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 300px;
+    max-height: calc(100% - 96px);
+    pointer-events: none;
   }
-  :root.stone
-    .main.main
-    .document-scroll:has(.proofread-item):not(:has(.comment-card))
-    > * {
-    transform: translateX(calc(-1 * var(--proofread-room, 0px)));
+  :root.stone .proofread-panel:empty {
+    display: none;
+  }
+  :root.stone .focus-mode .main .proofread-panel {
+    top: 60px;
+    max-height: calc(100% - 80px);
+  }
+  :root.stone .proofread-panel > .proofread-item {
+    position: relative;
+    left: auto;
+    top: auto;
+    flex: none;
+    width: auto;
+    pointer-events: auto;
+    transition: none;
+  }
+  :root.stone .proofread-panel > .proofread-item.review {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+  :root.stone .app:has(> .views-card) .main {
+    & .proofread-panel {
+      top: var(--sheet-top);
+      right: 4px;
+      width: var(--panel);
+      max-height: calc(100% - var(--sheet-top) - 16px);
+    }
+    &:has(> .proofread-panel:not(:empty)) {
+      --history-area: calc(100cqw - var(--panel) - 4px);
+      & :is(.formatbar, .focus-notice) {
+        transform: translateX(
+          calc(-50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px)))
+        );
+      }
+    }
+  }
+  /* Without the views card (focus mode) the writing makes room as it does
+     for the comments list. */
+  :root.stone .main:has(> .proofread-panel:not(:empty)) {
+    --history-area: calc(100cqw - 316px);
   }
   :root.stone .proofread-text > small,
   :root.stone

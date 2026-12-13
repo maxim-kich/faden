@@ -16,6 +16,7 @@ import {
 } from "./proofreadHub";
 import { scrollFileOf } from "../core/scrollFiles";
 import { ProofreadIcon } from "./ProofreadButtons";
+import { flagOn } from "../flags";
 import "./proofread.css";
 
 const PHONE = "(max-width: 759px), (pointer: coarse)";
@@ -170,7 +171,8 @@ export default function ProofreadSelection({
           onBlur={() => setAt(null)}
           onClick={() => {
             if (reason) return;
-            setAt(null);
+            // The new look keeps it, disabled while the proofread runs.
+            if (!flagOn("stone")) setAt(null);
             start(false, docId);
           }}
         >

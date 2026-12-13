@@ -291,15 +291,26 @@ export type View = {
   /** Why it can't be used just now. Unlike `disabled`, it keeps its place
    *  in the Tab order and shows the reason in its tooltip. */
   blocked?: string;
+  /** A small number on the icon: open comments, say. */
+  count?: number;
   toggle: () => void;
 };
 
 /** The new look: a card at the desk's right edge, level with the sheet's
     top, that switches the writing's views (version history, find,
     Markdown, formatting) and, under a divider, its modes (typewriter,
-    focus). Version history and find open beside it. Each button says
-    whether it is on. */
-export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
+    focus) and, under another, the writing's helpers (comments and
+    proofreading), whose panels open there too. Each button says whether
+    it is on. */
+export function ViewsCard({
+  views,
+  modes,
+  helpers = [],
+}: {
+  views: View[];
+  modes: View[];
+  helpers?: View[];
+}) {
   const button = (view: View) => (
     <Tool
       key={view.title}
@@ -313,6 +324,11 @@ export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
       onClick={view.blocked ? undefined : view.toggle}
     >
       {view.icon}
+      {!!view.count && (
+        <span className="views-count" aria-hidden>
+          {view.count}
+        </span>
+      )}
     </Tool>
   );
   return (
@@ -321,6 +337,8 @@ export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
         {views.map(button)}
         <hr />
         {modes.map(button)}
+        {helpers.length > 0 && <hr />}
+        {helpers.map(button)}
       </div>
     </aside>
   );
