@@ -752,3 +752,203 @@ test("in the new look's dark mode, floating surfaces cast plain dark shadows", a
   );
   expect(light).toEqual([]);
 });
+
+/** Records which elements, by their first class, start an animation, and
+ *  the first frame of each. */
+async function recordMoves(page: Page) {
+  await page.addInitScript(() => {
+    const moves: { name: string; from: Keyframe }[] = [];
+    (window as unknown as { moves: typeof moves }).moves = moves;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      moves.push({
+        name: this.className.toString().split(" ")[0],
+        from: (keyframes as Keyframe[])[0],
+      });
+      return animate.call(this, keyframes, options);
+    };
+  });
+  return () =>
+    page.evaluate(() =>
+      (window as unknown as { moves: { name: string; from: Keyframe }[] }).moves
+        .splice(0)
+        .filter((m) =>
+          ["history-panel", "document-find", "document-scroll"].includes(
+            m.name,
+          ),
+        ),
+    );
+}
+
+/** Where version history and find are, once settled, next to the card. */
+const rightPanels = (page: Page) =>
+  page.evaluate(() => {
+    const card = document
+      .querySelector(".views-card .panel-strip-group")!
+      .getBoundingClientRect();
+    const at = (selector: string) => {
+      const el = document.querySelector(`.main > ${selector}`);
+      if (!el) return null;
+      const box = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return {
+        top: Math.round(box.top - card.top),
+        gap: Math.round(card.left - box.right),
+        opacity: style.opacity,
+        translate: style.translate,
+        visible: style.visibility,
+        leaving: el.classList.contains("leaving"),
+      };
+    };
+    const box = (selector: string) =>
+      document.querySelector(`.main > ${selector}`)?.getBoundingClientRect();
+    const [find, history] = [box(".document-find"), box(".history-panel")];
+    return {
+      find: at(".document-find"),
+      history: at(".history-panel"),
+      /** The gap between them, when both are there. */
+      stacked: find && history ? Math.round(history.top - find.bottom) : null,
+      /** How far below the card history lies. */
+      below: find ? find.bottom + 12 - card.top : 0,
+    };
+  });
+
+/** Presses the views card's buttons in turn, two frames apart, so each
+ *  press lands while the last one's move is still under way. */
+const pressQuickly = (page: Page, names: string[]) =>
+  page.evaluate(async (names) => {
+    for (const name of names) {
+      document
+        .querySelector<HTMLElement>(`.views-card [aria-label^="${name}"]`)!
+        .click();
+      await new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      );
+    }
+  }, names);
+
+const rest = { opacity: "1", translate: "none", visible: "visible" };
+
+test("in the new look, version history and find come in from the card's side, glide as they stack, and settle in place after quick presses", async ({
+  page,
+}) => {
+  const moves = await recordMoves(page);
+  await closeFiles(page);
+  await animationsDone(page);
+  await moves();
+  const card = viewsCard(page);
+
+  // Find comes in from the card's side, unseen at first, as the sheet
+  // moves aside; the card's button is pressed at once.
+  await card.getByRole("button", { name: /^Find/ }).click();
+  await expect(card.getByRole("button", { name: /^Find/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  const opened = await moves();
+  expect(opened.map((m) => m.name).sort()).toEqual([
+    "document-find",
+    "document-scroll",
+  ]);
+  expect(opened.find((m) => m.name === "document-find")!.from).toMatchObject({
+    opacity: 0,
+    translate: "14px 0px",
+  });
+  await animationsDone(page);
+
+  // Version history opens below it and comes in the same way.
+  await card.getByRole("button", { name: "Version history" }).click();
+  await expect(page.locator(".main > .history-panel")).toBeVisible();
+  expect((await moves()).map((m) => m.name)).toContain("history-panel");
+  await animationsDone(page);
+  let now = await rightPanels(page);
+  expect(now.find).toMatchObject({ top: 0, gap: 10, ...rest });
+  expect(now.history).toMatchObject({ gap: 10, ...rest });
+  expect(now.stacked).toBe(12);
+
+  // Find closing: history glides up to its place, rather than jumping.
+  await card.getByRole("button", { name: /^Find/ }).click();
+  const up = (await moves()).filter((m) => m.name === "history-panel");
+  expect(up).toHaveLength(1);
+  expect(parseFloat(String(up[0].from.translate).split(" ")[1])).toBeCloseTo(
+    now.below,
+    0,
+  );
+  await expect(page.locator(".main > .document-find")).toHaveCount(0);
+  await animationsDone(page);
+  expect((await rightPanels(page)).history).toMatchObject({
+    top: 0,
+    gap: 10,
+    ...rest,
+  });
+
+  // Pressed in quick turns, each press taking over from the last move,
+  // both end where they belong, fully shown.
+  await pressQuickly(page, [
+    "Find",
+    "Find",
+    "Find",
+    "Version history",
+    "Version history",
+  ]);
+  await animationsDone(page);
+  now = await rightPanels(page);
+  expect(now.find).toMatchObject({ top: 0, gap: 10, leaving: false, ...rest });
+  expect(now.history).toMatchObject({ gap: 10, leaving: false, ...rest });
+  expect(now.stacked).toBe(12);
+
+  // And closed in quick turns, the one left moves up and the other goes.
+  await pressQuickly(page, ["Find", "Find", "Find"]);
+  await expect(page.locator(".main > .document-find")).toHaveCount(0);
+  await animationsDone(page);
+  expect((await rightPanels(page)).history).toMatchObject({
+    top: 0,
+    gap: 10,
+    leaving: false,
+    ...rest,
+  });
+  await pressQuickly(page, [
+    "Version history",
+    "Version history",
+    "Version history",
+  ]);
+  await expect(page.locator(".main > .history-panel")).toHaveCount(0);
+  await expect(
+    card.getByRole("button", { name: "Version history" }),
+  ).toHaveAttribute("aria-pressed", "false");
+});
+
+test("in the new look with reduced motion, version history and find come and go without moving", async ({
+  page,
+}) => {
+  const moves = await recordMoves(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await closeFiles(page);
+  await moves();
+  const card = viewsCard(page);
+  await card.getByRole("button", { name: /^Find/ }).click();
+  await card.getByRole("button", { name: "Version history" }).click();
+  await expect(page.locator(".main > .history-panel")).toBeVisible();
+  const now = await rightPanels(page);
+  expect(now.find).toMatchObject({ top: 0, ...rest });
+  expect(now.history).toMatchObject(rest);
+  expect(now.stacked).toBe(12);
+  await card.getByRole("button", { name: /^Find/ }).click();
+  // Gone at once, with nothing fading.
+  const closed = await rightPanels(page);
+  if (closed.find) expect(closed.find.visible).toBe("hidden");
+  expect(closed.history).toMatchObject({ top: 0, ...rest });
+  expect(await moves()).toEqual([]);
+  expect(
+    await page.evaluate(
+      () =>
+        document
+          .getAnimations()
+          .filter((a) =>
+            (a.effect as KeyframeEffect | null)?.target?.matches(
+              ".main, .main > :is(.document-scroll, .history-panel, .document-find)",
+            ),
+          ).length,
+    ),
+  ).toBe(0);
+});
