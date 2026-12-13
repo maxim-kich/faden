@@ -5,6 +5,7 @@
  * it searches the Scroll's editor: only the files' text, never their names,
  * and the Scroll saves each file a replacement changed on its own.
  */
+import { flagOn } from "./flags";
 import {
   forwardRef,
   useEffect,
@@ -265,6 +266,7 @@ export default function FindBar({
   onClose,
   onReplaceInFiles,
   leaving,
+  paused,
 }: {
   editor: Editor | null;
   source: SourceHandle | null;
@@ -280,6 +282,9 @@ export default function FindBar({
   onReplaceInFiles(options: ReplaceOptions): void;
   /** Closed, and sliding out: its marks go at once, and it can't be used. */
   leaving?: boolean;
+  /** Stays in view but can't be used, such as while a version is shown in
+   *  place of the text it searches. */
+  paused?: boolean;
 }) {
   const target = usingSource
     ? source && sourceTarget(source)
@@ -482,8 +487,9 @@ export default function FindBar({
         "document-find",
         showReplace && "replacing",
         leaving && "leaving",
+        paused && "paused",
       )}
-      inert={leaving || undefined}
+      inert={leaving || paused || undefined}
       aria-label="Find and replace"
       // On phones pressing a button leaves the focus in the field, so the
       // keyboard stays up and the panel doesn't move from under the finger.
@@ -561,7 +567,7 @@ export default function FindBar({
               className="find-in-files"
               onClick={() => onReplaceInFiles(options)}
             >
-              In all files…
+              {flagOn("stone") ? "In all files" : "In all files…"}
             </Button>
             <Button
               type="button"

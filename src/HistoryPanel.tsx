@@ -45,6 +45,10 @@ import {
 import { cn } from "@/lib/utils";
 import { flagOn } from "./flags";
 
+/** The new look: every named version keeps its name, and buttons carry no
+    trailing "…". */
+const stone = flagOn("stone");
+
 export {
   findVersion,
   versionTitle,
@@ -336,10 +340,16 @@ export default function HistoryPanel({
           <DropdownMenuContent align="end" side="bottom">
             {!v.original && (
               <DropdownMenuItem onSelect={() => setEditing(v.id)}>
-                {v.name ? "Rename…" : "Name this version…"}
+                {v.name
+                  ? stone
+                    ? "Edit"
+                    : "Rename…"
+                  : stone
+                    ? "Name this version"
+                    : "Name this version…"}
               </DropdownMenuItem>
             )}
-            {v.name && (
+            {v.name && !stone && (
               <DropdownMenuItem
                 onSelect={() => {
                   const unnamed = renameVersion(revisions, v.id, "");
@@ -442,13 +452,17 @@ export default function HistoryPanel({
             onClick={() => setEditing("new")}
           >
             <Plus size={14} />
-            {previewing ? "Save current text as a version…" : "Save version…"}
+            {stone
+              ? "Save version"
+              : previewing
+                ? "Save current text as a version…"
+                : "Save version…"}
           </Button>
         </div>
       )}
       {/* The new look names the list above it; the list's own label
           already says so to screen readers. */}
-      {flagOn("stone") && (
+      {stone && (
         <p className="history-label" aria-hidden="true">
           Versions
         </p>
