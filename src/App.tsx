@@ -1439,8 +1439,9 @@ export default function App() {
     setProjectReplace({ query: "", replacement: "", ...options });
   }
   const preview = historyDoc && findVersion(historyDoc, previewId);
-  // The new look: while a version is shown, find stays in view but rests.
-  const findPaused = viewsCard && !!preview;
+  // The new look: while a version is shown, find stays in view but rests,
+  // at any width, so it can never change the hidden text.
+  const findPaused = strips && !!preview;
   // Find and version history slide out before they go (useLeaving.ts).
   const findLeaving = useLeaving(findVisible ? true : null);
   const historyLeaving = useLeaving(historyOpen ? historyRound : null);

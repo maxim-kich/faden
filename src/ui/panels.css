@@ -197,10 +197,6 @@
   :root.stone .document-find .find-row [data-slot="input"] {
     border-bottom: 0;
   }
-  /* While a version is shown, find stays in view but rests. */
-  :root.stone .document-find.paused {
-    opacity: 0.5;
-  }
   :root.stone .find-status {
     font-size: 11.5px;
   }
@@ -272,6 +268,11 @@
   :root.stone .version-banner [data-variant="ghost"]:hover {
     color: var(--foreground);
   }
+}
+
+/* While a version is shown, find stays in view but rests, at any width. */
+:root.stone .document-find.paused {
+  opacity: 0.5;
 }
 
 /* Phones keep today's list, without the label over it. */

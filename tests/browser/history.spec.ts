@@ -1416,6 +1416,8 @@ test("in the new look, a named version is edited, never unnamed; the preview ban
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(find).toBeVisible();
+  await find.getByRole("textbox", { name: "Find in document" }).fill("first");
+  await find.getByRole("textbox", { name: "Replace with" }).fill("best");
 
   await page
     .getByRole("button", { name: /^Version history/ })
@@ -1474,9 +1476,19 @@ test("in the new look, a named version is edited, never unnamed; the preview ban
   });
   expect(edges).toEqual({ left: 0, right: 0, closeInside: true });
 
+  // At phone width find still rests: Replace all can't change the hidden
+  // text.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(find).toHaveAttribute("inert", "");
+  await find
+    .locator("button", { hasText: /^Replace all$/ })
+    .click({ force: true });
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // Leaving the preview wakes find again.
   await banner.getByRole("button", { name: "Back to current" }).click();
   await expect(banner).toBeHidden();
   await expect(find).not.toHaveAttribute("inert", "");
+  await expect(writing(page)).toHaveText("The first draft. The second line.");
   await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
 });
