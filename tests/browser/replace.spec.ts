@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Download } from "./test";
+import { test, expect, type Page, type Download, type Locator } from "./test";
 import {
   animationsDone,
   holdFrames,
@@ -1004,3 +1004,64 @@ for (const scheme of ["light", "dark"] as const)
       await button.click();
     }
   });
+
+test("with the stone flag on, Replace in all files underlines its Replace field in line with the search, and its toggles take find's colors", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+
+  // Find's Match case, turned on: the colors to match.
+  await page
+    .getByRole("complementary", { name: "Views" })
+    .getByRole("button", { name: /^Find/ })
+    .click();
+  const findCase = bar(page).getByRole("button", { name: "Match case" });
+  await findCase.click();
+  await expect(findCase).toHaveAttribute("aria-pressed", "true");
+  const colors = (button: Locator) =>
+    button.evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { background: style.backgroundColor, color: style.color };
+    });
+  // Away from the pointer, so it shows its on fill, not the hover one.
+  await page.mouse.move(0, 0);
+  await animationsDone(page);
+  const on = await colors(findCase);
+  await page.keyboard.press("Escape");
+
+  const dialog = await replaceInAllFiles(page, "Anna");
+  const caseToggle = dialog.getByRole("button", { name: "Match case" });
+  await caseToggle.click();
+  await expect(caseToggle).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(0, 0);
+  await animationsDone(page);
+  expect(await colors(caseToggle)).toEqual(on);
+  const off = dialog.getByRole("button", { name: "Whole words" });
+  await expect(off).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  // The Replace field: an underline, no box, its icon and words under the
+  // search's.
+  const field = dialog.locator(".project-replace-field");
+  await expect(field).toHaveCSS("border-top-width", "0px");
+  await expect(field).toHaveCSS("border-bottom-width", "1px");
+  await expect(field).toHaveCSS("border-top-left-radius", "0px");
+  const search = dialog.locator(".panel-search");
+  const [searchIcon, replaceIcon] = await Promise.all([
+    search.locator("svg").first().boundingBox(),
+    field.locator("svg").boundingBox(),
+  ]);
+  expect(Math.round(replaceIcon!.x)).toBe(Math.round(searchIcon!.x));
+  expect(Math.round(replaceIcon!.width)).toBe(Math.round(searchIcon!.width));
+  const [findBox, replaceBox] = await Promise.all([
+    dialog.getByRole("textbox", { name: "Find in all files" }).boundingBox(),
+    dialog
+      .getByRole("textbox", { name: "Replace in all files with" })
+      .boundingBox(),
+  ]);
+  expect(Math.round(replaceBox!.x)).toBe(Math.round(findBox!.x));
+  await expect(
+    dialog.getByRole("textbox", { name: "Replace in all files with" }),
+  ).toHaveCSS("font-size", "16px");
+});

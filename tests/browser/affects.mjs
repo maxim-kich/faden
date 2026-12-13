@@ -362,7 +362,7 @@ export default [
   [
     /^src\/ui\/dialogs\.css$/,
     specs(
-      "ai-settings export history-cleanup retry-save settings ui-components writer writing-surface",
+      "ai-settings export history-cleanup offline replace retry-save settings ui-components writer writing-surface",
     ),
   ],
   // Spec files that mention the formatting bar's class name or label, its

@@ -138,6 +138,54 @@ test("an accent close to the canvas still gives readable links, focus and button
     );
 });
 
+test("with the stone flag on, Delete in a dialog and the error message's buttons read at 4.5:1 at rest and under the pointer in every theme", () => {
+  // The rules for the red buttons, as dialogs.css writes them.
+  const css = readFileSync(
+    new URL("../src/ui/dialogs.css", import.meta.url),
+    "utf8",
+  );
+  const rules = [
+    ...css.matchAll(
+      /([^{}]*(?:data-variant="destructive"|\.error-banner > \[data-slot="button"\])[^{}]*)\{([^}]*)\}/g,
+    ),
+  ];
+  assert.ok(rules.length >= 4);
+  const fill = (body) => body.match(/(?:^|;)\s*background:\s*([^;]+);/)?.[1];
+  const ink = (body) => body.match(/(?:^|;)\s*color:\s*([^;]+);/)?.[1];
+  const fills = new Set();
+  for (const [, , body] of rules) {
+    fills.add(fill(body) ?? "inherited");
+    const text = ink(body);
+    if (text) assert.equal(text.trim(), "var(--destructive)");
+  }
+  // Each fill is the error surface, or none on a message that has it.
+  for (const value of fills)
+    assert.ok(
+      ["var(--error-surface)", "transparent", "inherited"].includes(
+        value.trim(),
+      ),
+      value,
+    );
+  const check = (palette, label) => {
+    const vars = paletteVariables(palette);
+    const ratio = color.contrast(
+      color.parseColor(vars["--destructive"]),
+      color.parseColor(vars["--error-surface"]),
+    );
+    assert.ok(ratio >= 4.5, `${label}: ${ratio.toFixed(2)}`);
+  };
+  for (const theme of BUILT_IN_THEMES)
+    for (const scheme of ["light", "dark"])
+      check(variantPalette(theme[scheme]), `${theme.id} ${scheme}`);
+  for (const [canvas, accent] of [
+    ["#fcfbf8", "#42694a"],
+    ["#000000", "#991b1b"],
+    ["#777777", "#0000ff"],
+    ["#f0e0ff", "#f0e0ff"],
+  ])
+    check(derivePalette(canvas, accent).palette, `${canvas} / ${accent}`);
+});
+
 test("secondary text reads on every surface it sits on", () => {
   for (const theme of BUILT_IN_THEMES)
     for (const scheme of ["light", "dark"]) {
