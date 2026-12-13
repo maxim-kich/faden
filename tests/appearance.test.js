@@ -771,9 +771,23 @@ test("the new look's shadows are warm or neutral, never green", () => {
     .map((m) => m[1])
     .join("\n");
   assert.ok(stone.includes("--shadow-float"));
+  // A shadow may take its color from another of the look's variables, as
+  // --shade: read that variable's own colors in its place.
+  const declared = new Map(
+    [...stone.matchAll(/(--[\w-]+):([^;]*);/g)].map((m) => [m[1], m[2]]),
+  );
+  const resolved = (value, depth = 0) =>
+    value.replace(/var\(\s*(--[\w-]+)\s*\)/g, (whole, name) =>
+      declared.has(name) && depth < 4
+        ? resolved(declared.get(name), depth + 1)
+        : whole,
+    );
+  assert.ok(resolved("var(--shade)").includes("rgb("));
   for (const [, name, value] of stone.matchAll(/(--shadow-[\w-]+):([^;]*);/g))
-    for (const rgb of colors(value))
+    for (const rgb of colors(resolved(value)))
       assert.ok(!green(rgb), `${name} ${JSON.stringify(rgb)}`);
+  // The theme's own shade, set from appearance.ts, is checked by the test
+  // of shadowTint: never green.
   // Elsewhere a shadow either takes a token the look sets (its fallback is
   // the old look's) or names no green of its own.
   const set = new Set(
