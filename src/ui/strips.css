@@ -64,9 +64,37 @@
   .views-card .panel-strip-group {
     padding: 6px 4px;
     background: var(--popover);
-    box-shadow:
-      0 1px 2px #2832220d,
-      0 12px 40px #28322224;
+    box-shadow: var(--shadow-float);
     border-radius: var(--corner);
+  }
+  @media (min-width: 760px) {
+    /* The new look: version history and find, level with the sheet and
+       the views card and as far from the card as it is from the window's
+       edge. They widen (300px to 480px) to keep the sheet its full width
+       with the same desk either side; they lie as low as the card, with a
+       gap between them its shadow doesn't cross. */
+    :root.stone .app:has(> .views-card) .main {
+      --panel: clamp(300px, 100cqw - var(--writing-width) - 232px, 480px);
+      & :is(.history-panel, .document-find) {
+        top: 70px;
+        right: 4px;
+        z-index: 30;
+        width: var(--panel);
+        box-shadow: var(--shadow-float);
+      }
+      &.history-open:has(> .document-find:not(.leaving)) .history-panel {
+        top: calc(82px + var(--find-bar-height, 0px));
+      }
+      &:is(.history-open, :has(> .document-find:not(.leaving))) {
+        --history-area: calc(100cqw - var(--panel) - 4px);
+        & :is(.formatbar, .focus-notice) {
+          transform: translateX(
+            calc(
+              -50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px))
+            )
+          );
+        }
+      }
+    }
   }
 }
