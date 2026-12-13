@@ -9,6 +9,7 @@ import {
 } from "@/components/ui/tooltip";
 import { clearUpdateBlocked, startUpdate, useOffline } from "./offline";
 import { usePhone } from "../phoneBars";
+import { flagOn } from "../flags";
 import "./offline.css";
 
 export type UpdateProps = {
@@ -119,7 +120,8 @@ export function UpdateNotice({
         variant="ghost"
         className="update-notice-dismiss"
         aria-label="Later"
-        title="Later"
+        // With the new look, a × that closes has no tooltip.
+        title={flagOn("stone") ? undefined : "Later"}
         onClick={() => setDismissed(true)}
       >
         <X />

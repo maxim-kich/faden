@@ -1,7 +1,11 @@
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { flagOn } from "../flags";
 import { Tool } from "./Tool";
+
+/** With the new look, a × that closes has no tooltip: its icon says it. */
+const quietClose = flagOn("stone") || undefined;
 
 /** The message above the writing when something went wrong. Which errors
     offer which way out is decided by the caller, which knows the errors. */
@@ -62,7 +66,7 @@ export function ErrorBanner({
           Retry save
         </Button>
       )}
-      <Tool title="Dismiss message" onClick={dismiss}>
+      <Tool title="Dismiss message" quiet={quietClose} onClick={dismiss}>
         <X size={15} />
       </Tool>
     </Alert>
@@ -91,7 +95,11 @@ export function RestoreBanner({
       <Button variant="ghost" onClick={undo}>
         Undo restore
       </Button>
-      <Tool title="Dismiss restore message" onClick={dismiss}>
+      <Tool
+        title="Dismiss restore message"
+        quiet={quietClose}
+        onClick={dismiss}
+      >
         <X size={15} />
       </Tool>
     </Alert>

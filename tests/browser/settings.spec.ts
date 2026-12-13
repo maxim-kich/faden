@@ -2503,6 +2503,101 @@ test("a restore shows an Undo restore banner next to its notices, until closed o
   await expect(restoredBanner(page)).toHaveCount(0);
 });
 
+test("with the stone flag on, dialogs share Settings' shell with quiet buttons and a calm red Delete, and the messages are cards as wide as the sheet with a × without a tooltip", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await page.locator(".tiptap").fill("Before.");
+
+  // A delete: the shell, a 15px title, Cancel quiet text, Delete red words
+  // on a tint, all 28px tall, with no line over them.
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete file…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Delete file" });
+  await expect(dialog).toHaveCSS("border-radius", "2px");
+  await expect(dialog).not.toHaveCSS("box-shadow", "none");
+  await expect(dialog.getByRole("heading")).toHaveCSS("font-size", "15px");
+  const cancel = dialog.getByRole("button", { name: "Cancel" });
+  const remove = dialog.getByRole("button", { name: "Delete" });
+  await expect(cancel).toHaveCSS("height", "28px");
+  await expect(cancel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(remove).toHaveCSS("height", "28px");
+  const colors = await remove.evaluate((button) => {
+    const probe = document.createElement("div");
+    probe.style.color = "var(--destructive)";
+    document.body.append(probe);
+    const red = getComputedStyle(probe).color;
+    probe.remove();
+    const style = getComputedStyle(button);
+    return { red, color: style.color, bg: style.backgroundColor };
+  });
+  expect(colors.color).toBe(colors.red);
+  expect(colors.bg).not.toBe(colors.red);
+  await expect(page.locator(".panel-footer")).toHaveCSS(
+    "border-top-width",
+    "0px",
+  );
+  await cancel.click();
+  await expect(dialog).toHaveCount(0);
+
+  // A restore with custom CSS: both messages, as wide as the sheet.
+  const backup = JSON.parse(await backUp(page));
+  backup.settings.appearance.css = ".brand { letter-spacing: 9px; }";
+  backup.settings.appearance.cssEnabled = true;
+  await page
+    .locator('input[accept=".json"]')
+    .setInputFiles(withText(backup, "Restored writing."));
+  await expect(restoredBanner(page)).toBeVisible();
+  const sheet = await page.locator(".document").boundingBox();
+  for (const banner of [
+    page.locator(".error-banner"),
+    page.locator(".restore-banner"),
+  ]) {
+    const box = (await banner.boundingBox())!;
+    expect(Math.round(box.x)).toBe(Math.round(sheet!.x));
+    expect(Math.round(box.width)).toBe(Math.round(sheet!.width));
+    await expect(banner).toHaveCSS("border-radius", "2px");
+  }
+  const undo = restoredBanner(page).getByRole("button", {
+    name: "Undo restore",
+  });
+  await expect(undo).toHaveCSS("height", "28px");
+  await expect(undo).toHaveCSS("border-top-width", "0px");
+  // The × keeps its name but shows no tooltip.
+  const close = page.getByRole("button", { name: "Dismiss restore message" });
+  await close.hover();
+  await undo.hover();
+  await close.hover();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await close.click();
+  await expect(restoredBanner(page)).toHaveCount(0);
+
+  // Phones keep today's message, across the screen.
+  await page.setViewportSize({ width: 390, height: 740 });
+  const error = page.locator(".error-banner");
+  await expect(error).toHaveCSS("box-shadow", "none");
+  expect(Math.round((await error.boundingBox())!.width)).toBe(390);
+});
+
+test("with the stone flag off, the restore message's × keeps its tooltip and its button its box", async ({
+  page,
+}) => {
+  await start(page);
+  await page.locator(".tiptap").fill("Before.");
+  const backup = JSON.parse(await backUp(page));
+  await page
+    .locator('input[accept=".json"]')
+    .setInputFiles(withText(backup, "Restored writing."));
+  await expect(restoredBanner(page)).toBeVisible();
+  await expect(
+    restoredBanner(page).getByRole("button", { name: "Undo restore" }),
+  ).toHaveCSS("border-top-width", "1px");
+  await page.getByRole("button", { name: "Dismiss restore message" }).hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Dismiss restore message");
+});
+
 test("Undo restore brings back the previous writing and keeps the restored one", async ({
   page,
 }) => {
