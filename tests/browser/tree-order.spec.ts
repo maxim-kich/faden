@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, type Locator, type Page } from "./test";
 import { dialogClosed, followDialogs } from "./helpers";
 async function createFile(page: Page, title: string) {
   await page.getByRole("button", { name: "New file", exact: true }).click();
@@ -260,7 +260,7 @@ test("tree rows start under the search icon and step in 15px a level", async ({
   expect(Math.abs((await icon("Inner")) - search - 15)).toBeLessThanOrEqual(1);
 });
 
-test("in the new look, the search is underlined, open folders have a turned chevron and a guide line, and the open file's row is plain", async ({
+test("in the new look, the search is underlined and Esc leaves it, open folders have a turned chevron and a guide line, the open file's row is plain, and every hover is one fill", async ({
   page,
 }) => {
   await page.goto("/?flags=stone");
@@ -320,6 +320,29 @@ test("in the new look, the search is underlined, open folders have a turned chev
   // Closed, the chevron turns back and the guide line goes with the files.
   await folder.locator(".tree-name").first().click();
   await expect.poll(look).toEqual({ turn: "none", guide: null });
+  // Esc clears the search and gives focus back to where it was.
+  const openRow = selected.locator(".tree-name");
+  await openRow.focus();
+  const field = page.getByRole("textbox", { name: "Search files" });
+  await field.click();
+  await field.fill("Untitled");
+  await expect(page.locator(".tree-heading")).toHaveCount(0);
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(openRow).toBeFocused();
+  // One hover fill: a row, Settings and the statistics button.
+  const fill = async (locator: Locator) => {
+    await locator.hover();
+    return expect
+      .poll(() =>
+        locator.evaluate((el) => getComputedStyle(el).backgroundColor),
+      )
+      .toBe("rgb(216, 212, 205)");
+  };
+  await fill(page.locator(".tree-row", { hasText: "Part" }));
+  await fill(page.getByRole("button", { name: "Settings", exact: true }));
+  await fill(page.locator(".stats-trigger"));
+  await fill(heading.getByRole("button", { name: "New file", exact: true }));
 });
 
 test("folders are named and renamed by name alone, and moved with Move", async ({

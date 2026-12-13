@@ -354,7 +354,8 @@
     bottom: 4px;
     left: calc(var(--depth, 0) * 15px + 10px);
     width: 1px;
-    background: var(--border);
+    /* A step darker than the panel's lines, so it reads in both schemes. */
+    background: color-mix(in srgb, var(--border), var(--muted-foreground) 25%);
     pointer-events: none;
   }
   .main {
@@ -1225,6 +1226,17 @@
 }
 .tree-name:hover {
   background: transparent;
+}
+/* The new look: one hover fill across the file list and its footer. Here,
+   unlayered, it beats the ghost buttons' own hover. A row's own buttons
+   keep none: the row carries it. */
+:root.stone .sidebar-heading .icon-button:hover,
+:root.stone .tree-heading .icon-button:hover,
+:root.stone .file-search .icon-button:hover,
+:root.stone .sidebar-footer .stats-trigger:hover,
+:root.stone .sidebar-footer .stats-trigger[data-state="open"],
+:root.stone .sidebar-footer .sidebar-settings:hover {
+  background: var(--sidebar-row-hover);
 }
 @media (max-width: 759px) {
   .document-status .word-count {

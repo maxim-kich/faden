@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import {
   PanelLeft,
   Plus,
@@ -22,7 +22,7 @@ import { flagOn } from "../flags";
 import { Tool } from "./Tool";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
-/** The new look: the search is a line of its own, and the new file and
+/** The new look: the search is a line of its own that Esc leaves, and the new file and
     folder buttons sit beside a "Files" heading over the tree. */
 const stone = flagOn("stone");
 
@@ -62,15 +62,40 @@ export function Sidebar({
   children: ReactNode;
 }) {
   const words = useFolderWords();
+  const panel = useRef<HTMLElement>(null);
+  // Where focus was before the search took it, for Esc to return it.
+  const before = useRef<HTMLElement | null>(null);
+  // The new look: Esc clears the search and leaves it, back to where focus
+  // was, or to the open file's row, or the tree's first row.
+  const leaveSearch = (event: KeyboardEvent) => {
+    if (!stone || event.key !== "Escape") return;
+    event.preventDefault();
+    event.stopPropagation();
+    setFilter("");
+    const back = before.current;
+    requestAnimationFrame(() => {
+      const row =
+        panel.current?.querySelector<HTMLElement>(
+          '.tree-name[aria-current="page"]',
+        ) ?? panel.current?.querySelector<HTMLElement>(".tree-name");
+      const to = back?.isConnected ? back : row;
+      if (to) to.focus();
+      else (document.activeElement as HTMLElement | null)?.blur();
+    });
+  };
   const search = (
     <Label className="file-search">
       <Search size={14} />
       <Input
         className="h-auto rounded-none border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
-        placeholder={stone ? "Search files" : "Search"}
+        placeholder="Search"
         aria-label="Search files"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
+        onFocus={(e) => {
+          before.current = e.relatedTarget as HTMLElement | null;
+        }}
+        onKeyDown={leaveSearch}
       />
       {filter && (
         <Tool title="Clear search" onClick={() => setFilter("")}>
@@ -97,6 +122,7 @@ export function Sidebar({
   );
   return (
     <aside
+      ref={panel}
       className={cn("sidebar", mobile && "h-full w-full border-0")}
       aria-label="Files"
     >

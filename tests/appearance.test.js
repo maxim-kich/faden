@@ -648,6 +648,16 @@ test("the new look's Stone theme is readable, and takes the Faden theme's place"
       const { C, h } = color.rgbToOklch(color.parseColor(value));
       assert.ok(C < 0.004 || h < 100 || h > 175, `${scheme} ${role} ${value}`);
     }
+  // And nothing the screen is given from them: hover fills and the like.
+  for (const scheme of ["light", "dark"])
+    for (const [name, value] of Object.entries(
+      paletteVariables(variantPalette(STONE_THEME[scheme])),
+    )) {
+      const rgb = color.parseColor(value);
+      if (!rgb) continue;
+      const { C, h } = color.rgbToOklch(rgb);
+      assert.ok(C < 0.004 || h < 100 || h > 175, `${scheme} ${name} ${value}`);
+    }
   // The file list's hover is no more yellow-green than the file list.
   const light = variantPalette(STONE_THEME.light);
   const hue = (value) => color.rgbToOklch(color.parseColor(value)).h;
