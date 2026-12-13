@@ -486,7 +486,11 @@ function CustomThemeEditor({
               aria-label="Copy colors from"
               data-start-from
             >
-              <SelectValue placeholder="Copy colors from…" />
+              <SelectValue
+                placeholder={
+                  flagOn("stone") ? "Copy colors from" : "Copy colors from…"
+                }
+              />
             </SelectTrigger>
             <SelectContent
               onCloseAutoFocus={(event) => {

@@ -184,6 +184,11 @@ test("in the new look, the default theme is still called Faden", async ({
   await expect(dialog.getByRole("button", { name: "Customize" })).toBeVisible();
   await expect(dialog.getByText("Customize Faden")).toBeVisible();
   expect(await cssVar(page, "--background")).toBe("#ebe9e4");
+  // The custom theme's menu that copies colors has no trailing dots.
+  await dialog.getByRole("radio", { name: /^Custom/ }).check();
+  await expect(
+    dialog.getByRole("combobox", { name: "Copy colors from" }),
+  ).toHaveText("Copy colors from");
 });
 
 test("a custom theme derives readable colors, takes overrides and exports", async ({
