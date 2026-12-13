@@ -383,14 +383,24 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   expect(rail.guides.length).toBeGreaterThan(1);
   for (const guide of rail.guides)
     expect(guide).toEqual({ off: 0, color: rail.search });
-  // While the statistics are open, their button is on, like the open row.
+  // While the statistics are open, their button is on, with the new look's
+  // one toggle fill (a tint of the text), not the open row's tile.
   const stats = page.locator(".stats-trigger");
   await stats.click();
   await expect(stats).toHaveAttribute("aria-expanded", "true");
   await page.mouse.move(600, 400);
   await expect
-    .poll(() => stats.evaluate((el) => getComputedStyle(el).backgroundColor))
-    .toBe("rgb(255, 254, 251)");
+    .poll(() =>
+      stats.evaluate((el) => {
+        const probe = document.createElement("i");
+        probe.style.backgroundColor = "var(--toggle-on)";
+        document.body.append(probe);
+        const on = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return getComputedStyle(el).backgroundColor === on;
+      }),
+    )
+    .toBe(true);
 });
 
 test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; elsewhere, or with nothing to clear, Esc closes it", async ({

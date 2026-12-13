@@ -1280,17 +1280,12 @@
 }
 
 /* The new look's formatting bar: a card on the sheet, like the views card,
-   with the file list's hover fill. Phones keep today's bar. Unlayered on
+   with the new look's toggle fills. Phones keep today's bar. Unlayered on
    purpose, to beat the shadcn sizes and fills on its buttons. Its own
    --accent is the hover fill, so the buttons' ghost hover follows. */
 @media (min-width: 760px) {
-  /* The file list's hover fill; in dark it is for the darker file list,
-     so there the card keeps the usual hover fill. */
-  :root.stone:not(.dark) .formatbar {
-    --accent: var(--sidebar-row-hover);
-  }
   :root.stone .formatbar {
-    --bar-on: color-mix(in srgb, var(--accent) 88%, var(--foreground));
+    --accent: var(--toggle-hover);
     gap: 1px;
     min-height: 0;
     padding: 5px 6px;
@@ -1300,7 +1295,7 @@
     box-shadow: var(--shadow-float);
   }
   :root.stone .formatbar [aria-pressed="true"] {
-    background: var(--bar-on);
+    background: var(--toggle-on);
   }
   :root.stone .formatbar :is(.icon-button, [data-slot="select-trigger"]) {
     height: 28px;
@@ -1356,11 +1351,11 @@
 :root.stone .sidebar-footer .sidebar-settings:hover {
   background: var(--sidebar-row-hover);
 }
-/* While its statistics are open, the button is on: raised like the open
-   file's row. (Its data-state is the tooltip's, so aria-expanded says.) */
+/* While its statistics are open, the button is on, like every toggle in
+   the new look (--toggle-on). (Its data-state is the tooltip's, so
+   aria-expanded says.) */
 :root.stone .sidebar-footer .stats-trigger[aria-expanded="true"] {
-  background: var(--sidebar-row-selected);
-  box-shadow: var(--shadow-row);
+  background: var(--toggle-on);
 }
 @media (max-width: 759px) {
   .document-status .word-count {

@@ -78,24 +78,36 @@ test("in the new look, closed panels leave strips of buttons that open them", as
       }),
     )
     .toBe(true);
-  // The open file, and a view that is on (formatting, at first), look on
-  // like the open file's row, even under the pointer.
-  for (const on of [
-    left.getByRole("button", { name: "Browse files, Untitled open" }),
-    right.getByRole("button", { name: "Formatting" }),
-  ]) {
+  // The open file, and a view that is on (formatting, at first), look on,
+  // even under the pointer.
+  for (const [on, color, raised] of [
+    [
+      left.getByRole("button", { name: "Browse files, Untitled open" }),
+      "--sidebar-row-selected",
+      true,
+    ],
+    // A view that is on takes the new look's one toggle fill, not the
+    // open file's raised tile.
+    [right.getByRole("button", { name: "Formatting" }), "--toggle-on", false],
+  ] as const) {
     await on.hover();
     await expect
       .poll(() =>
-        on.evaluate((el) => {
-          const probe = document.createElement("i");
-          probe.style.color = "var(--sidebar-row-selected)";
-          document.body.append(probe);
-          const fill = getComputedStyle(probe).color;
-          probe.remove();
-          const style = getComputedStyle(el);
-          return style.backgroundColor === fill && style.boxShadow !== "none";
-        }),
+        on.evaluate(
+          (el, [color, raised]) => {
+            const probe = document.createElement("i");
+            probe.style.backgroundColor = `var(${color})`;
+            document.body.append(probe);
+            const fill = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            const style = getComputedStyle(el);
+            return (
+              style.backgroundColor === fill &&
+              (style.boxShadow !== "none") === raised
+            );
+          },
+          [color, raised] as const,
+        ),
       )
       .toBe(true);
   }

@@ -13,12 +13,14 @@ import { adoptStoneLook } from "./appearance";
 import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { guardConfirmButtons } from "./confirmGuard";
+import { markKeyboardMoves } from "./ui/keyboardRings";
 import { startOfflineSupport } from "./offline/offline";
 import { UpdateStatus } from "./offline/OfflineUi";
 // The new look, while it is built: its theme and its surfaces.
 if (flagOn("stone")) {
   adoptStoneLook();
   document.documentElement.classList.add("stone");
+  markKeyboardMoves();
 }
 // Paint the last used theme before the workspace loads.
 applyBootAppearance();
