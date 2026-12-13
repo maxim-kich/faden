@@ -26,6 +26,15 @@ import { NewFolderIcon, useFolderWords } from "./folderWords";
     folder buttons sit beside a "Files" heading over the tree. */
 const stone = flagOn("stone");
 
+/** Whether an Esc belongs to the file search: in the new look, Esc in a
+    search with text only clears it, so the phone's file sheet stays open.
+    (Its own Esc is seen before the search's.) */
+export const searchTakesEscape = (event: Event, filter: string) =>
+  stone &&
+  !!filter &&
+  event.target instanceof Element &&
+  !!event.target.closest(".file-search");
+
 /** The files sidebar: search, new file and folder, the tree, Settings,
     statistics and the update button. The caller renders one element of it,
     either in the page or in the phone's file sheet. */

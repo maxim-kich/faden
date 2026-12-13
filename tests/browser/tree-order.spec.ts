@@ -345,6 +345,29 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   await fill(heading.getByRole("button", { name: "New file", exact: true }));
 });
 
+test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; Esc again closes it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await page.getByRole("button", { name: "Show files", exact: true }).click();
+  const sheet = page.locator('[data-slot="sheet-content"]');
+  await expect(sheet).toBeVisible();
+  const field = sheet.getByRole("textbox", { name: "Search files" });
+  await field.fill("Untitled");
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  // Open, not closing: a closing sheet stays visible while it slides away.
+  await expect(sheet).toHaveAttribute("data-state", "open");
+  // The open file's row has focus again, inside the sheet.
+  await expect(sheet.locator('.tree-name[aria-current="page"]')).toBeFocused();
+  // With nothing to clear, Esc closes the sheet as before.
+  await field.focus();
+  await field.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
 test("folders are named and renamed by name alone, and moved with Move", async ({
   page,
 }) => {
