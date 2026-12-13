@@ -571,7 +571,11 @@ function FontSettings({
         description="Menus, the file list and dialogs."
         choice={appearance.interfaceFont}
         fallback="sans"
-        sample="Files · Search · New file · Settings"
+        sample={
+          flagOn("stone")
+            ? "Open Settings to change how Faden looks."
+            : "Files · Search · New file · Settings"
+        }
         onChange={(interfaceFont, continuous) =>
           update((a) => ({ ...a, interfaceFont }), continuous)
         }
@@ -889,8 +893,15 @@ function AboutLinks() {
   const [open, setOpen] = useState(false);
   const text = useLicenses(open);
   const id = useId();
+  const heading = useId();
   return (
-    <div className="about-links grid gap-3 border-t pt-4">
+    <section
+      aria-labelledby={heading}
+      className="about-links grid gap-3 border-t pt-4"
+    >
+      <h3 id={heading} className="text-[14px] font-semibold text-foreground">
+        Links
+      </h3>
       <div className="flex gap-5 text-[13px]">
         {/* A new tab on the web; the desktop app hands the address to the
             system browser (setWindowOpenHandler in desktop/main.js). */}
@@ -913,6 +924,6 @@ function AboutLinks() {
         </button>
       </div>
       {open && <LicensesText id={id} text={text} />}
-    </div>
+    </section>
   );
 }

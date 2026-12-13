@@ -3018,6 +3018,24 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
     .toBeLessThanOrEqual(2);
   await page.setViewportSize({ width: 1280, height: 720 });
 
+  // The font samples are in boxes, in the text's own color, and none
+  // strings words together with dots.
+  const samples = dialog.locator(".font-sample");
+  await expect(samples).toHaveCount(3);
+  for (const sample of await samples.all()) {
+    await expect(sample).toHaveCSS("border-top-width", "1px");
+    await expect(sample).toHaveCSS("border-radius", "2px");
+    await expect(sample).not.toContainText("·");
+  }
+  expect(
+    await samples
+      .first()
+      .evaluate(
+        (el) =>
+          getComputedStyle(el).color === getComputedStyle(document.body).color,
+      ),
+  ).toBe(true);
+
   // How long versions are kept comes right under the space they take.
   dialog = await openSettings(page, "Storage and backup");
   expect(await top("Keep automatic versions")).toBeGreaterThan(
@@ -3053,6 +3071,9 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
   dialog = await openSettings(page, "About");
   await expect(
     dialog.getByRole("heading", { name: "PWA App", exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("heading", { name: "Links", exact: true }),
   ).toBeVisible();
   await expect(
     dialog.getByRole("link", { name: "Source code", exact: true }),
