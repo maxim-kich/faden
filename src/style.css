@@ -668,6 +668,23 @@
       margin-top: 12px;
       padding-inline: var(--pad);
     }
+    /* Below the last line, room for the formatting bar and no more:
+       scrolled to the end, the line sits 24px above the bar (46px up from
+       the window's bottom, 40px high), and the sheet ends 24px above the
+       window's bottom. With the bar hidden, a margin like the sides'.
+       Typewriter mode keeps its own room. */
+    :root.stone:not(.margin-typewriter) .main .document-scroll .document {
+      padding-bottom: var(--pad);
+    }
+    :root.stone:not(.margin-typewriter)
+      .main:has(> .formatbar)
+      .document-scroll
+      .document {
+      padding-bottom: calc(46px + 40px + 24px - 24px);
+    }
+    :root.stone .main .document .tiptap > :last-child {
+      margin-bottom: 0;
+    }
   }
   .writing-editor {
     font-family: var(--font-writing);
