@@ -88,8 +88,18 @@
     padding: 12px 14px;
     border-radius: var(--corner);
   }
+  /* The open thread's card, beside the sheet or in the list, takes the
+     sheet's colour and floats a little, with no outline. In dark, where
+     the sheet is close to the panels' colour, a lifted tint of the text. */
+  :root.stone {
+    --card-on: var(--paper);
+  }
+  :root.stone.dark {
+    --card-on: color-mix(in srgb, var(--foreground) 7%, var(--popover));
+  }
   :root.stone .comment-card.active {
-    border-color: var(--border);
+    border-color: transparent;
+    background: var(--card-on);
     box-shadow: var(--shadow-float);
   }
   /* The initial in a small square tile, in the quiet fill. */
@@ -255,15 +265,13 @@
     gap: 2px;
     padding: 4px 8px 12px;
   }
-  /* Closed threads lie flat on the panel; the open one is outlined, not
-     tinted, so its fields and buttons sit on the panel's own colour. */
+  /* Closed threads lie flat on the panel, with no edge or shadow. */
   :root.stone .comments-list .comment-card:not(.active):hover {
     background: var(--toggle-hover);
   }
   /* While a thread is open the others step back: their words in the muted
      colour (still readable, and a click opens them), and full colour
-     again under the pointer. The open one stands out at full contrast,
-     outlined, with its marker's colour down its edge. */
+     again under the pointer. The open one is the card above. */
   :root.stone
     .comments-list:has(.comment-card.active)
     .comment-card:not(.active):not(:hover):not(:focus-within)
@@ -277,11 +285,8 @@
     opacity: 0.6;
   }
   :root.stone .comments-list .comment-card.active {
-    border-color: var(--stroke);
-    background: var(--popover);
-    box-shadow:
-      inset 2px 0 0 var(--comment-ink, #e3a23b),
-      var(--shadow-row);
+    border-color: transparent;
+    background: var(--card-on);
   }
   :root.stone .comments-empty {
     padding: 4px 16px 14px;
@@ -373,6 +378,29 @@
      for the comments list. */
   :root.stone .main:has(> .proofread-panel > .proofread-item:not(.folded)) {
     --history-area: calc(100cqw - 316px);
+    /* Comment cards step aside until the panel closes (their passages
+       stay marked), and the scroll area ends beside the sheet as it does
+       with no card, so the sheet makes room the usual way. */
+    & .comment-margin {
+      display: none;
+    }
+    & .document-scroll {
+      --rest: calc(
+        100cqw - var(--area) / 2 - var(--sheet) / 2 -
+          min(16px, var(--area) / 2 - var(--sheet) / 2)
+      );
+      margin-right: var(--rest);
+      padding-left: calc(var(--rest) - 100cqw + var(--area));
+    }
+    & .document-scroll > * {
+      transform: none;
+    }
+  }
+  /* While a proofread runs, the panel shows its progress; the text lies on
+     the sheet as it is, with no shaded box over it. */
+  :root.stone .main:has(> .proofread-panel) .proofread-overlay {
+    background: none;
+    animation: none;
   }
   :root.stone .proofread-text > small,
   :root.stone

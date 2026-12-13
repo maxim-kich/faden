@@ -1412,7 +1412,10 @@ export function ProofreadLayer({
           attributeFilter: ["class"],
         });
       margin = now;
-      commentCardOpen(!!now?.querySelector(".comment-card:not(.leaving)"));
+      // In the new look's panel the cards step aside instead.
+      commentCardOpen(
+        !places.panel && !!now?.querySelector(".comment-card:not(.leaving)"),
+      );
     };
     const moved = new MutationObserver(comments);
     moved.observe(article, { childList: true });

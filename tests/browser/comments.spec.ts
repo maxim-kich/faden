@@ -1512,7 +1512,7 @@ test("with the stone flag on, the passage's marker isn't the selection's colour,
     .toBe(0);
 });
 
-test("with the stone flag on, the comments button lies in the views card with its count, and in the list the open thread stands out while the others step back", async ({
+test("with the stone flag on, the comments button lies in the views card with its count, and in the list the open thread takes the sheet's colour while the others step back", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -1559,9 +1559,58 @@ test("with the stone flag on, the comments button lies in the views card with it
       return c.other === c.muted && c.active !== c.muted;
     })
     .toBe(true);
+  // The open one takes the sheet's colour, with no outline and no coloured
+  // line down its edge; the others lie flat.
+  const look = await page.evaluate(() => {
+    const style = (selector: string) =>
+      getComputedStyle(document.querySelector(selector)!);
+    const active = style(".comments-list .comment-card.active");
+    const other = style(".comments-list .comment-card:not(.active)");
+    return {
+      background: active.backgroundColor,
+      sheet: style("article.document").backgroundColor,
+      border: active.borderLeftColor,
+      inset: active.boxShadow.includes("inset"),
+      otherBackground: other.backgroundColor,
+      otherShadow: other.boxShadow,
+    };
+  });
+  expect(look).toEqual({
+    background: look.sheet,
+    sheet: look.sheet,
+    border: "rgba(0, 0, 0, 0)",
+    inset: false,
+    otherBackground: "rgba(0, 0, 0, 0)",
+    otherShadow: "none",
+  });
   // Still a click away.
   await second.locator(".comment-text").first().click();
   await expect(second).toHaveClass(/active/);
+});
+
+test("with the stone flag on, at 1440px a new comment is written in its own card beside the sheet, not in the list", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(
+    page,
+    "The morning light fell across the table.",
+    "/?flags=stone,comments",
+  );
+  await select(page, "morning light");
+  await page.keyboard.press(`${mod}+Alt+KeyM`);
+  const field = margin(page).getByRole("textbox", {
+    name: "Comment",
+    exact: true,
+  });
+  await expect(field).toBeFocused();
+  await expect(panel(page)).toHaveCount(0);
+  await field.fill("Too plain?");
+  await field.press(`${mod}+Enter`);
+  await expect(
+    margin(page).getByRole("article", { name: "Comment: Too plain?" }),
+  ).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
 });
 
 test("without the stone flag, the comment card keeps its rounded corners and its place over the margin", async ({

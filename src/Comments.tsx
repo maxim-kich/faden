@@ -612,7 +612,10 @@ export function useComments({
       const article = el.querySelector<HTMLElement>("article.document");
       if (!article) return;
       const width = parseFloat(getComputedStyle(article).maxWidth) || 0;
-      const free = el.clientWidth - width;
+      // The new look narrows the scroll area to the sheet while no card
+      // shows; the width counted is the one a card would get.
+      const right = parseFloat(getComputedStyle(el).marginRight) || 0;
+      const free = el.clientWidth + right - width;
       const fits = width > 0 && free >= CARD + GAP;
       setRoom(fits && !usingSource);
       if (fits && wanted && !usingSource) {

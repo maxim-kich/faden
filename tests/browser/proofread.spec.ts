@@ -1853,6 +1853,25 @@ test("a double click on Reject decides only the suggestion it was drawn for", as
 const PARTLY = "Please read teh old wierd note.";
 const PART = "eh old wi";
 
+/** Where the sheet, its header and the panels lie. */
+const layout = (page: Page) =>
+  page.evaluate(() => {
+    const box = (selector: string) => {
+      const el = document.querySelector(selector);
+      return el && !el.classList.contains("leaving")
+        ? el.getBoundingClientRect()
+        : null;
+    };
+    const sheet = box("article.document")!;
+    const panel = box(".proofread-panel");
+    return {
+      aligned: Math.round(sheet.left - box(".topbar")!.left),
+      // Level with the sheet's top and clear of its right edge.
+      panelTop: panel && Math.round(panel.top - sheet.top),
+      panelClear: !!panel && panel.left >= sheet.right,
+    };
+  });
+
 test.describe("with the stone flag on", () => {
   test.use({ flags: "stone" });
 
@@ -1860,24 +1879,6 @@ test.describe("with the stone flag on", () => {
     page.getByRole("complementary", { name: "Views" });
   const proofreadPanel = (page: Page) =>
     page.getByRole("region", { name: "Proofreading" });
-  /** Where the sheet, its header and the panels lie. */
-  const layout = (page: Page) =>
-    page.evaluate(() => {
-      const box = (selector: string) => {
-        const el = document.querySelector(selector);
-        return el && !el.classList.contains("leaving")
-          ? el.getBoundingClientRect()
-          : null;
-      };
-      const sheet = box("article.document")!;
-      const panel = box(".proofread-panel");
-      return {
-        aligned: Math.round(sheet.left - box(".topbar")!.left),
-        // Level with the sheet's top and clear of its right edge.
-        panelTop: panel && Math.round(panel.top - sheet.top),
-        panelClear: !!panel && panel.left >= sheet.right,
-      };
-    });
 
   for (const width of [1440, 1800])
     test(`at ${width}px the review lies in a panel where version history does, level with the sheet, with Accept all as a 28px button and Reject all a quiet one beside it`, async ({
@@ -3916,5 +3917,49 @@ test.describe("with the stone flag and comments on", () => {
     await views.getByRole("button", { name: "Proofreading" }).click();
     await expect(proofreading).toBeVisible();
     await expect(panel).toHaveCount(0);
+  });
+
+  test("at 1440px with a comment's card beside the sheet, proofreading takes the panel's place: the card steps aside while its passage stays marked, the sheet makes room, and no shaded box covers the text", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const model = await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter. A quiet morning.");
+    await addComment(page, "quiet morning", "Noted.");
+    await page.locator(".tiptap .comment-anchor").click();
+    const cards = page.getByRole("complementary", { name: "Comments" });
+    await expect(cards).toBeVisible();
+    const release = model.hold();
+    await pageButton(page).click();
+    const proofreading = page.getByRole("region", { name: "Proofreading" });
+    await expect(proofreading).toBeVisible();
+    await expect(cards).toBeHidden();
+    await expect
+      .poll(() => layout(page))
+      .toEqual({ aligned: 0, panelTop: 0, panelClear: true });
+    // While it runs, the text lies on the sheet as it is, with no box.
+    await expect(page.locator(".proofread-overlay")).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
+    await expect(page.locator(".proofread-overlay")).toHaveCSS(
+      "background-image",
+      "none",
+    );
+    release();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await expect
+      .poll(() => layout(page))
+      .toEqual({ aligned: 0, panelTop: 0, panelClear: true });
+    await expect(cards).toBeHidden();
+    await expect(page.locator(".tiptap .comment-anchor")).toHaveCount(1);
+    // Put away, the card comes back.
+    await page
+      .getByRole("complementary", { name: "Views" })
+      .getByRole("button", { name: "Proofreading" })
+      .click();
+    await expect(proofreading).toHaveCount(0);
+    await expect(cards).toBeVisible();
   });
 });
