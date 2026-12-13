@@ -241,12 +241,15 @@
     border-radius: 1px;
   }
 
-  /* The font samples and the text preview: text on the dialog. */
+  /* The font samples: in a quiet box, so they read as examples. */
   :root.stone .font-sample {
-    padding-inline: 0;
-    background: transparent;
-    color: var(--muted-foreground);
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--corner);
+    background: var(--muted);
+    color: var(--foreground);
   }
+  /* The text preview: text on the dialog. */
   :root.stone .writing-preview {
     border-color: var(--border);
     background: transparent;
