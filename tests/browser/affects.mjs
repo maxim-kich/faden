@@ -336,6 +336,12 @@ export default [
   // its names, buttons and those three found every spec but lazy-parts,
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
+  // The closed panels' strips, only with the stone flag on: the spec
+  // that tests them and the ones that test the new look.
+  [
+    /^src\/ui\/PanelStrips\.tsx$/,
+    specs("panel-strips tree-order writing-surface"),
+  ],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker
