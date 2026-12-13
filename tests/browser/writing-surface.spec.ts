@@ -770,12 +770,12 @@ test("in the new look, the header is as wide as the sheet, which ends just above
     .toMatchObject({ left: 0, right: 0, text: 134, findGap: 12 });
 });
 
-test("in the new look, the formatting bar is dark in light and dark alike, with serif Bold and Italic letters and a dark list menu", async ({
+test("in the new look, the formatting bar is dark in light and dark alike, with serif Bold and Italic letters and a dark list menu, and Undo and Redo move to the header", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/?flags=stone");
-  const bar = page.getByLabel("Formatting");
+  const bar = page.locator(".formatbar");
   const bold = bar.getByRole("button", { name: "Bold" });
   await expect(bar).toHaveCSS("background-color", "rgb(27, 26, 24)");
   await expect(bold).toHaveText("B");
@@ -783,7 +783,21 @@ test("in the new look, the formatting bar is dark in light and dark alike, with 
   await expect(bold).toHaveCSS("height", "28px");
 
   await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("A line");
+  await page.keyboard.press("ControlOrMeta+a");
   await bold.click();
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+
+  const header = page.locator(".topbar");
+  await expect(bar.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  const undo = header.getByRole("button", { name: "Undo", exact: true });
+  await expect(undo).toBeEnabled();
+  await undo.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(/^Undo \(.+Z\)$/);
+  await undo.click();
+  await expect(bold).toHaveAttribute("aria-pressed", "false");
+  await header.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(bold).toHaveAttribute("aria-pressed", "true");
 
   await bar.getByRole("button", { name: "List kinds" }).click();
@@ -802,4 +816,5 @@ test("in the new look, the formatting bar is dark in light and dark alike, with 
   // Phones keep today's bar and its icons.
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(bold.locator("svg")).toBeVisible();
+  await expect(header.getByRole("button", { name: "Undo" })).toHaveCount(0);
 });

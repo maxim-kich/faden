@@ -168,7 +168,7 @@ import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
 import { Tool, WriterMenu } from "./ui/Tool";
 import { RecoveryScreen } from "./ui/RecoveryScreen";
 import { ErrorBanner, RestoreBanner } from "./ui/Banners";
-import { FormatBar } from "./ui/FormatBar";
+import { FormatBar, HistoryTools } from "./ui/FormatBar";
 import { LinkActions } from "./ui/LinkActions";
 import { FileTree } from "./ui/FileTree";
 import type { ScrollSave } from "./ui/ScrollEditor";
@@ -819,6 +819,8 @@ export default function App() {
   /** The new look: version history, find, Markdown and formatting are
    *  switched in a card at the desk's right edge. */
   const viewsCard = strips && !mobile;
+  // With the card, Undo and Redo move from the formatting bar to the header.
+  const headerHistory = viewsCard;
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
   caret.current = () => {
     if (showingSource) return source?.caret();
@@ -2458,6 +2460,17 @@ export default function App() {
                 <OfflineBadge />
               </span>
               {Comments && comments && <Comments.CommentCount c={comments} />}
+              {headerHistory && !preview && (
+                <HistoryTools
+                  ready={ready}
+                  usingSource={showingSource}
+                  editor={writing}
+                  source={source}
+                  format={format}
+                  keys
+                  size={17}
+                />
+              )}
               {/* In the new look, these two are in the views card. */}
               {!viewsCard && (
                 <Tool
@@ -2668,6 +2681,7 @@ export default function App() {
             format={format}
             linkTitle={titled("Link", "link")}
             openLinkDialog={openLinkDialog}
+            history={!headerHistory}
             proofread={
               !scroll && (
                 <ProofreadTool docId={doc.id} markdown={doc.markdown} />

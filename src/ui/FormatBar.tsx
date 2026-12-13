@@ -12,6 +12,8 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { flagOn } from "../flags";
+import { formatBinding } from "../keybindings";
+import { mac } from "../platform";
 import { Tool } from "./Tool";
 import { ListButton } from "./ListButton";
 import type { ListKind } from "../core/lists";
@@ -48,6 +50,7 @@ export function FormatBar({
   linkTitle,
   openLinkDialog,
   proofread,
+  history = true,
 }: {
   phone: boolean;
   usingSource: boolean;
@@ -70,6 +73,8 @@ export function FormatBar({
   openLinkDialog: () => void;
   /** The AI proofread button, after Undo and Redo. */
   proofread?: ReactNode;
+  /** Whether Undo and Redo sit here; the new look puts them in the header. */
+  history?: boolean;
 }) {
   const stylePicked = useRef(false);
   const letters = flagOn("stone") && !phone;
@@ -191,34 +196,22 @@ export function FormatBar({
       >
         <Link2 size={16} />
       </Tool>
-      <Separator
-        orientation="vertical"
-        className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
-      />
-      <Tool
-        title="Undo"
-        className="history-control"
-        disabled={
-          !ready || (usingSource ? !source?.canUndo() : !format?.canUndo)
-        }
-        onClick={() =>
-          usingSource ? source?.undo() : editor?.chain().focus().undo().run()
-        }
-      >
-        <Undo2 size={16} />
-      </Tool>
-      <Tool
-        title="Redo"
-        className="history-control"
-        disabled={
-          !ready || (usingSource ? !source?.canRedo() : !format?.canRedo)
-        }
-        onClick={() =>
-          usingSource ? source?.redo() : editor?.chain().focus().redo().run()
-        }
-      >
-        <Redo2 size={16} />
-      </Tool>
+      {history && (
+        <Separator
+          orientation="vertical"
+          className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+        />
+      )}
+      {history && (
+        <HistoryTools
+          ready={ready}
+          usingSource={usingSource}
+          editor={editor}
+          source={source}
+          format={format}
+          className="history-control"
+        />
+      )}
       {/* Only before the proofread button: none at the end when it isn't
           shown (a Scroll, or AI proofreading off). */}
       <Separator
@@ -227,5 +220,60 @@ export function FormatBar({
       />
       {proofread}
     </div>
+  );
+}
+
+/** Undo and Redo, in the formatting bar or, in the new look, the header.
+    With `keys`, their tooltips show their shortcuts. */
+export function HistoryTools({
+  ready,
+  usingSource,
+  editor,
+  source,
+  format,
+  keys,
+  size = 16,
+  className,
+}: {
+  ready: boolean;
+  usingSource: boolean;
+  editor: Editor | null;
+  source: SourceHandle | null;
+  format: { canUndo: boolean; canRedo: boolean } | null;
+  keys?: boolean;
+  size?: number;
+  className?: string;
+}) {
+  const titled = (name: string, binding: string) =>
+    keys ? `${name} (${formatBinding(binding, mac)})` : name;
+  return (
+    <>
+      <Tool
+        title={titled("Undo", "mod+z")}
+        label="Undo"
+        className={className}
+        disabled={
+          !ready || (usingSource ? !source?.canUndo() : !format?.canUndo)
+        }
+        onClick={() =>
+          usingSource ? source?.undo() : editor?.chain().focus().undo().run()
+        }
+      >
+        <Undo2 size={size} />
+      </Tool>
+      <Tool
+        title={titled("Redo", mac ? "mod+shift+z" : "mod+y")}
+        label="Redo"
+        className={className}
+        disabled={
+          !ready || (usingSource ? !source?.canRedo() : !format?.canRedo)
+        }
+        onClick={() =>
+          usingSource ? source?.redo() : editor?.chain().focus().redo().run()
+        }
+      >
+        <Redo2 size={size} />
+      </Tool>
+    </>
   );
 }
