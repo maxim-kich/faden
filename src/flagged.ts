@@ -10,16 +10,27 @@ import { flagOn } from "./flags";
  * What is here never changes once the app has rendered, so a hook from a
  * part may be called only when the part is there.
  */
-export const flagged: { comments?: typeof import("./Comments") } = {};
+export const flagged: {
+  comments?: typeof import("./Comments");
+  /** The new look's strips and views card, with their styles. */
+  strips?: typeof import("./ui/PanelStrips");
+} = {};
 
 /** Loads them. Null when there is nothing to wait for. */
 export function loadFlagged(): Promise<void> | null {
-  if (!flagOn("comments")) return null;
-  return import("./Comments").then(
-    (part) => {
-      flagged.comments = part;
-    },
-    // Writing matters more than a flagged part: start without it.
-    (error) => console.error(error),
-  );
+  const parts = [
+    flagOn("comments") &&
+      import("./Comments").then((part) => {
+        flagged.comments = part;
+      }),
+    flagOn("stone") &&
+      import("./ui/PanelStrips").then((part) => {
+        flagged.strips = part;
+      }),
+  ].filter((part) => !!part);
+  if (!parts.length) return null;
+  // Writing matters more than a flagged part: start without it.
+  return Promise.all(
+    parts.map((part) => part.catch((error) => console.error(error))),
+  ).then(() => {});
 }

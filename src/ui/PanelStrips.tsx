@@ -1,13 +1,9 @@
 import {
-  Clock,
   File,
-  Hash,
   PanelLeft,
   Plus,
   Search,
   Settings as SettingsIcon,
-  TextSearch,
-  Type,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -24,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tool } from "./Tool";
 import { useFolderWords } from "./folderWords";
+import "./strips.css";
 
 /** How long the pointer rests on a button before what it opens shows, and
     how long it may be away before that closes again, in milliseconds. */
@@ -228,44 +225,38 @@ export function FilesStrip({
 }
 
 /** One of the views card's switches. */
-type View = { on: boolean; disabled?: boolean; toggle: () => void };
+export type View = {
+  title: string;
+  icon: ReactNode;
+  on: boolean;
+  disabled?: boolean;
+  toggle: () => void;
+};
 
 /** The new look: a card at the desk's right edge, level with the sheet's
-    top, that switches the writing's views. Version history and find open
-    beside it, between the sheet and the card; Markdown and formatting
-    change how the writing shows. Each button says whether its view is on. */
-export function ViewsCard({
-  history,
-  find,
-  markdown,
-  formatting,
-}: {
-  history: View;
-  find: View;
-  markdown: View;
-  formatting: View;
-}) {
-  const views: [string, View, ReactNode][] = [
-    ["Version history", history, <Clock size={16} />],
-    ["Find", find, <TextSearch size={16} />],
-    ["Markdown", markdown, <Hash size={16} />],
-    ["Formatting", formatting, <Type size={16} />],
-  ];
+    top, that switches the writing's views (version history, find,
+    Markdown, formatting) and, under a divider, its modes (typewriter,
+    focus). Version history and find open beside it. Each button says
+    whether it is on. */
+export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
+  const button = (view: View) => (
+    <Tool
+      key={view.title}
+      title={view.title}
+      className={view.on ? on : look}
+      aria-pressed={view.on}
+      disabled={view.disabled}
+      onClick={view.toggle}
+    >
+      {view.icon}
+    </Tool>
+  );
   return (
     <aside className="panel-strip views-card" aria-label="Views">
       <div className="panel-strip-group">
-        {views.map(([title, view, icon]) => (
-          <Tool
-            key={title}
-            title={title}
-            className={view.on ? on : look}
-            aria-pressed={view.on}
-            disabled={view.disabled}
-            onClick={view.toggle}
-          >
-            {icon}
-          </Tool>
-        ))}
+        {views.map(button)}
+        <hr />
+        {modes.map(button)}
       </div>
     </aside>
   );

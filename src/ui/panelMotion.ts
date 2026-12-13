@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 /** About --motion-base and --motion-slow, with --motion-ease: out, gently. */
 const MOTION = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
-/** Where things were: the writing area's centre and the file tray's
-    width. */
-type Place = { centre: number; tray: number };
+/** Where things were: the writing area's centre, the sheet's, and the
+    file tray's width. */
+type Place = { centre: number; sheet: number; tray: number };
 
 function measure(app: HTMLElement | null): Place | null {
   const main = app?.querySelector<HTMLElement>(":scope > .main");
@@ -14,8 +14,12 @@ function measure(app: HTMLElement | null): Place | null {
   const tray = app.querySelector<HTMLElement>(
     ":scope > .sidebar, :scope > .files-strip",
   );
+  const sheet = main
+    .querySelector(".document-scroll > :not([hidden])")
+    ?.getBoundingClientRect();
   return {
     centre: box.left + box.width / 2,
+    sheet: sheet ? sheet.left + sheet.width / 2 : box.left + box.width / 2,
     tray: tray?.offsetWidth ?? 0,
   };
 }
@@ -26,7 +30,8 @@ const fadeIn = (el: Element) =>
 /**
  * The new look: a side panel opening or closing glides instead of jumping.
  * The file tray slides and narrows (or widens), what is in it fades in,
- * and the header and sheet glide to their new centre. Only transforms and
+ * and the header and sheet glide to their new centre, as they do when
+ * version history or find opens beside the sheet. Only transforms and
  * opacity change from frame to frame, so the writing isn't laid out again
  * as it moves. With reduced motion, everything just takes its place.
  *
@@ -60,6 +65,16 @@ export function usePanelMotion(
         .querySelector(":scope > .main")
         ?.animate(
           [{ translate: `${shift}px 0` }, { translate: "0 0" }],
+          MOTION,
+        );
+    // Version history or find taking room beside the sheet: it moves aside
+    // within the writing area (the header follows by itself).
+    const aside = was.sheet - now.sheet - shift;
+    if (Math.abs(aside) >= 1)
+      page
+        .querySelector(":scope > .main > .document-scroll")
+        ?.animate(
+          [{ translate: `${aside}px 0` }, { translate: "0 0" }],
           MOTION,
         );
     const strip = page.querySelector(":scope > .files-strip");
