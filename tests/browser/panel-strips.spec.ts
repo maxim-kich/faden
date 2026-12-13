@@ -1220,6 +1220,12 @@ test("in the new look, menus have square 28px rows, the toggle fill on the row c
   await button(page, "File menu").click();
   const row = (await items.first().boundingBox())!;
   expect(row.height).toBeGreaterThan(28);
+  // And today's light fill, the file list's, on the row chosen.
+  await items.first().focus();
+  await expect(items.first()).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--sidebar-row-hover)"),
+  );
 });
 
 test("in the new look, the screen shown when the writing can't be opened is a sheet with one ink button and quiet text buttons", async ({
