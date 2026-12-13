@@ -176,3 +176,20 @@
 :root.stone .title-field:has(> input:hover)::before {
   opacity: 1;
 }
+
+/* While a new version waits: its button above Settings at the foot of the
+   closed file list, and its pill above the formatting bar, centred on the
+   writing like the focus notes. The note that the writing isn't saved yet
+   is the pill's to say; the strip has no room for it. */
+:root.stone .panel-strip-foot {
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+:root.stone .files-strip .sidebar-update-note {
+  display: none;
+}
+:root.stone .main > .update-notice {
+  position: absolute;
+  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+}

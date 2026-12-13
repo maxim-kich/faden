@@ -1,3 +1,4 @@
+import { cn } from "@/lib/utils";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { RefreshCw, WifiOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -167,7 +168,15 @@ function useRoomAboveBar(active: boolean) {
  * the writing can't be saved, a line above the row says so and the button
  * tries again.
  */
-export function UpdateButton(props: UpdateProps) {
+export function UpdateButton({
+  side,
+  className,
+  ...props
+}: UpdateProps & {
+  /** Where its tooltip shows: above, unless a neighbour lies there. */
+  side?: "top" | "right";
+  className?: string;
+}) {
   const { update, blocked, stalled, busy, run } = useUpdate(props);
   if (!update) return null;
   const label = busy
@@ -187,14 +196,14 @@ export function UpdateButton(props: UpdateProps) {
           <Button
             variant="ghost"
             size="icon-sm"
-            className="sidebar-update"
+            className={cn("sidebar-update", className)}
             aria-label={label}
             {...busyProps(busy, run)}
           >
             <UpdateIcon busy={busy} size={14} />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <TooltipContent side={side}>{label}</TooltipContent>
       </Tooltip>
     </>
   );

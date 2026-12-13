@@ -161,7 +161,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { NEWER_FORMAT_SAVED, SAVED_ELSEWHERE } from "./historyStorage";
-import { OfflineBadge, UpdateNotice } from "./offline/OfflineUi";
+import { OfflineBadge, UpdateButton, UpdateNotice } from "./offline/OfflineUi";
 import { lazyPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
@@ -2333,6 +2333,9 @@ export default function App() {
             })
           }
           openSettings={() => openSettings()}
+          update={
+            <UpdateButton {...updateProps} side="right" className="size-7" />
+          }
         />
       )}
       <Sheet
@@ -2372,6 +2375,11 @@ export default function App() {
       </Sheet>
       <main className={cn("main", historyOpen && "history-open")}>
         {writingFocus.notice}
+        {/* In the new look the update pill sits above the formatting bar,
+            centred on the writing like the other notes there. */}
+        {strips && !mobile && !(sidebar && !focus) && (
+          <UpdateNotice {...updateProps} />
+        )}
         {!focus && (
           <header className="topbar">
             <div className="document-location">
@@ -3318,7 +3326,7 @@ export default function App() {
         </Suspense>
       )}
       {/* The file panel has its own update button while it's in view. */}
-      {!(sidebar && !focus) && (
+      {!(sidebar && !focus) && !(strips && !mobile) && (
         <UpdateNotice {...updateProps} bar={!focus && toolbar && !preview} />
       )}
     </div>

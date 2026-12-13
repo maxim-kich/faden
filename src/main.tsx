@@ -29,7 +29,12 @@ guardConfirmButtons();
 const render = () =>
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      <TooltipProvider delayDuration={400}>
+      {/* In the new look a tooltip closes as soon as the pointer leaves
+          its button, never kept open by moving onto it. */}
+      <TooltipProvider
+        delayDuration={400}
+        disableHoverableContent={flagOn("stone")}
+      >
         <App />
         <UpdateStatus />
       </TooltipProvider>
