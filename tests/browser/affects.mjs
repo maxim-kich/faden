@@ -365,6 +365,9 @@ export default [
       "ai-settings export history-cleanup offline replace retry-save settings ui-components writer writing-surface",
     ),
   ],
+  // The new look in comments and proofreading, only with the stone flag
+  // on: the specs that show them and the new look's spec.
+  [/^src\/ui\/margin\.css$/, specs("comments proofread writing-surface")],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker
