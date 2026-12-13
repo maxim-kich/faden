@@ -19,9 +19,9 @@ export function SettingsSection({
   return (
     <section
       aria-labelledby={id}
-      className={cn("grid grid-cols-1 gap-2.5", className)}
+      className={cn("settings-section grid grid-cols-1 gap-2.5", className)}
     >
-      <div className="flex min-h-7 flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
+      <div className="settings-heading flex min-h-7 flex-wrap items-end justify-between gap-x-4 gap-y-1 px-1">
         <div className="grid gap-0.5">
           <h3 id={id} className="text-sm font-semibold text-foreground">
             {title}
@@ -32,7 +32,9 @@ export function SettingsSection({
         </div>
         {action}
       </div>
-      <div className="divide-y rounded-xl border bg-card">{children}</div>
+      <div className="settings-card divide-y rounded-xl border bg-card">
+        {children}
+      </div>
     </section>
   );
 }
@@ -56,7 +58,7 @@ export function SettingsRow({
 }) {
   const TitleTag = htmlFor ? "label" : "div";
   return (
-    <div className="grid gap-3 px-4 py-3.5">
+    <div className="settings-row grid gap-3 px-4 py-3.5">
       <div
         className={cn(
           "flex gap-x-6 gap-y-3",

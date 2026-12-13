@@ -752,7 +752,7 @@ function ProviderItem({
           <div className="grid gap-1.5">
             <label
               htmlFor={`${id}-name`}
-              className="text-sm font-medium text-foreground"
+              className="field-label text-sm font-medium text-foreground"
             >
               Name
             </label>
@@ -777,7 +777,7 @@ function ProviderItem({
             <div className="grid gap-1.5">
               <label
                 htmlFor={`${id}-address`}
-                className="text-sm font-medium text-foreground"
+                className="field-label text-sm font-medium text-foreground"
               >
                 Address
               </label>
@@ -801,7 +801,7 @@ function ProviderItem({
           <div className="grid gap-1.5">
             <label
               htmlFor={`${id}-key`}
-              className="text-sm font-medium text-foreground"
+              className="field-label text-sm font-medium text-foreground"
             >
               {entry.kind === "openrouter" ? "Key" : "Key (optional)"}
             </label>
@@ -891,7 +891,7 @@ function ProviderItem({
             <div className="grid gap-1.5">
               <label
                 htmlFor={`${id}-model`}
-                className="text-sm font-medium text-foreground"
+                className="field-label text-sm font-medium text-foreground"
               >
                 Model
               </label>
