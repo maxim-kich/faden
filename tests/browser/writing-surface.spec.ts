@@ -770,17 +770,19 @@ test("in the new look, the header is as wide as the sheet, which ends just above
     .toMatchObject({ left: 0, right: 0, text: 134, findGap: 12 });
 });
 
-test("in the new look, the formatting bar is dark in light and dark alike, with serif Bold and Italic letters and a dark list menu, and Undo and Redo move to the header", async ({
+test("in the new look, the formatting bar is a card with serif Bold and Italic letters and one button per list kind, and Undo and Redo move to the header", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/?flags=stone");
   const bar = page.locator(".formatbar");
   const bold = bar.getByRole("button", { name: "Bold" });
-  await expect(bar).toHaveCSS("background-color", "rgb(27, 26, 24)");
+  await expect(bar).toHaveCSS("border-radius", "2px");
   await expect(bold).toHaveText("B");
   await expect(bar.getByRole("button", { name: "Italic" })).toHaveText("I");
   await expect(bold).toHaveCSS("height", "28px");
+  // The text style is divided from the inline formatting.
+  await expect(bar.locator('[data-slot="separator"]:visible')).toHaveCount(1);
 
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -800,21 +802,23 @@ test("in the new look, the formatting bar is dark in light and dark alike, with 
   await header.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(bold).toHaveAttribute("aria-pressed", "true");
 
-  await bar.getByRole("button", { name: "List kinds" }).click();
-  const kinds = page.getByRole("menu", { name: "List kinds" });
-  await expect(kinds).toHaveCSS("background-color", "rgb(27, 26, 24)");
-  await page.keyboard.press("Escape");
-
-  await page.keyboard.press("ControlOrMeta+,");
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  await settings.getByRole("radio", { name: "Dark" }).check({ force: true });
-  await page.keyboard.press("Escape");
-  await expect(settings).toHaveCount(0);
-  await expect(page.locator(":root")).toHaveClass(/dark/);
-  await expect(bar).toHaveCSS("background-color", "rgb(27, 26, 24)");
+  // One button for each kind of list, with no menu.
+  await expect(bar.getByRole("button", { name: "List kinds" })).toHaveCount(0);
+  await page.locator(".tiptap p").first().click();
+  const numbered = bar.getByRole("button", { name: "Numbered list" });
+  await numbered.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(/^Numbered list \(.+7\)$/);
+  await numbered.click();
+  await expect(numbered).toHaveAttribute("aria-pressed", "true");
+  const bullets = bar.getByRole("button", { name: "Bullet list" });
+  await expect(bullets).toHaveAttribute("aria-pressed", "false");
+  await bullets.click();
+  await expect(bullets).toHaveAttribute("aria-pressed", "true");
+  await expect(numbered).toHaveAttribute("aria-pressed", "false");
 
   // Phones keep today's bar and its icons.
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(bold.locator("svg")).toBeVisible();
   await expect(header.getByRole("button", { name: "Undo" })).toHaveCount(0);
+  await expect(bar.getByRole("button", { name: "List kinds" })).toBeVisible();
 });
