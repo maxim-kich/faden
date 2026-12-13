@@ -331,11 +331,25 @@
     color: var(--foreground);
     box-shadow: var(--shadow-row);
   }
+  /* Above the writing area, which glides under them as a panel opens or
+     closes (panelMotion.ts). */
+  .files-strip,
+  .history-strip,
+  :root.stone .app > .sidebar {
+    position: relative;
+    z-index: 7;
+  }
   .files-strip {
     width: 48px;
     padding-top: 12px;
-    background: var(--sidebar);
     color: var(--sidebar-foreground);
+  }
+  .files-strip-tray {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 100%;
+    z-index: -1;
+    background: var(--sidebar);
     box-shadow: var(--shadow-tray);
   }
   .panel-strip-foot {

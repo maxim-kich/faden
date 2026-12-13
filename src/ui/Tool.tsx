@@ -19,10 +19,15 @@ export const Tool = forwardRef<
     label?: string;
     /** Set only for toggles; exposed to assistive technology as pressed. */
     active?: boolean;
+    /** No tooltip, while what the button opens is showing. */
+    quiet?: boolean;
   } & React.ComponentProps<typeof Button>
->(function Tool({ title, label, active, children, className, ...props }, ref) {
+>(function Tool(
+  { title, label, active, quiet, children, className, ...props },
+  ref,
+) {
   return (
-    <Tooltip>
+    <Tooltip open={quiet ? false : undefined}>
       <TooltipTrigger asChild>
         <Button
           ref={ref}
