@@ -179,3 +179,80 @@ test("at phone width, statistics open from the file sheet and the document panel
   await statsPanel(page).getByRole("button", { name: "Save" }).click();
   await expect(statsPanel(page)).toContainText("0 of 300 words");
 });
+
+test("with the stone flag on, statistics show large numbers with muted words, a square progress line and bars on a hairline", async ({
+  page,
+}) => {
+  await page.goto("/?flags=stone");
+  await expect(writing(page)).toBeVisible();
+  await writing(page).click();
+  await page.keyboard.type("One two three");
+  await expect(wordCount(page)).toContainText("3 words");
+
+  await statsButton(page).click();
+  const panel = statsPanel(page);
+  await expect(panel).toHaveCSS("border-radius", "2px");
+  // The number is large, what it counts muted and small beside it; read
+  // aloud they are one.
+  const session = panel.locator(".goals-figure").first();
+  await expect(session).toHaveText("3 words");
+  await expect(session).toHaveCSS("font-size", "24px");
+  const muted = await panel.evaluate(
+    (el) => getComputedStyle(el.querySelector("h3")!).color,
+  );
+  await expect(session.locator("span")).toHaveCSS("font-size", "13px");
+  await expect(session.locator("span")).toHaveCSS("color", muted);
+  // Titles are small spaced capitals; the action beside one is a quiet
+  // text button.
+  await expect(panel.locator("h3").first()).toHaveCSS("font-size", "11px");
+  const setGoal = panel.getByRole("button", { name: "Set goal" });
+  await expect(setGoal).toHaveCSS("color", muted);
+
+  // The goal's line: square, on a quiet track, faint until it is met.
+  await setGoal.click();
+  // The field is underlined only.
+  const field = panel.getByLabel("Words a day");
+  await expect(field).toHaveCSS("border-top-width", "0px");
+  await expect(field).toHaveCSS("border-bottom-width", "1px");
+  await field.fill("5");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel).toContainText("3 of 5 words");
+  const meter = panel.locator(".goals-meter");
+  await expect(meter).toHaveCSS("height", "4px");
+  await expect(meter).toHaveCSS("border-radius", "1px");
+  expect(
+    await meter.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).not.toBe("rgba(0, 0, 0, 0)");
+  const fill = meter.locator("span");
+  const faint = await fill.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
+  await closePanel(page, panel);
+  await writing(page).press("End");
+  await page.keyboard.type(" four five");
+  await statsButton(page).click();
+  await expect(panel.locator(".goals-meter")).toHaveAttribute(
+    "data-met",
+    "true",
+  );
+  const solid = await panel
+    .locator(".goals-meter > span")
+    .evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(solid).not.toBe(faint);
+
+  // The days stand on a hairline, with no box behind each.
+  const days = panel.locator(".goals-history");
+  await expect(days).toHaveCSS("border-bottom-width", "1px");
+  await expect(days.locator("li[data-today]")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+  await closePanel(page, panel);
+
+  // The word count's panel: the same large number and muted word.
+  await wordCount(page).click();
+  const count = docPanel(page).locator(".goals-figure-large");
+  await expect(count).toHaveText("5 words");
+  await expect(count).toHaveCSS("font-size", "24px");
+  await expect(count.locator("span")).toHaveCSS("color", muted);
+});

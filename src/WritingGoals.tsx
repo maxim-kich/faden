@@ -18,6 +18,7 @@ import {
   type WritingGoals as Goals,
 } from "./goals";
 import type { Workspace, WritingDoc } from "./types";
+import { flagOn } from "./flags";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -56,7 +57,19 @@ function useToday() {
 }
 
 const n = (v: number) => v.toLocaleString();
-const words = (v: number) => `${n(v)} ${Math.abs(v) === 1 ? "word" : "words"}`;
+const unit = (v: number) => (Math.abs(v) === 1 ? "word" : "words");
+const words = (v: number) => `${n(v)} ${unit(v)}`;
+/** The new look sets a count's number large and its word muted beside it;
+ *  the old look shows them as one. */
+const stone = flagOn("stone");
+const figure = (v: number) =>
+  stone ? (
+    <>
+      {n(v)} <span>{unit(v)}</span>
+    </>
+  ) : (
+    words(v)
+  );
 const percent = (part: number, whole: number) =>
   whole > 0 ? Math.max(0, Math.min(100, (part / whole) * 100)) : 0;
 function minutes(m: number) {
@@ -216,7 +229,7 @@ function DocumentPanel({
   return (
     <div className="goals-sections" ref={panel} tabIndex={-1}>
       <section aria-label="Word count">
-        <p className="goals-figure goals-figure-large">{words(count)}</p>
+        <p className="goals-figure goals-figure-large">{figure(count)}</p>
         <p className="goals-note">
           {reading
             ? `About ${minutes(reading)} to read`
@@ -352,7 +365,7 @@ function StatsPanel({
     <div className="goals-sections" ref={panel} tabIndex={-1}>
       <section aria-labelledby="goals-session">
         <h3 id="goals-session">This session</h3>
-        <p className="goals-figure">{words(sessionWords(goals))}</p>
+        <p className="goals-figure">{figure(sessionWords(goals))}</p>
       </section>
       <section aria-labelledby="goals-today">
         <Heading
@@ -378,7 +391,7 @@ function StatsPanel({
                   {n(today)} <span>of {words(daily)}</span>
                 </>
               ) : (
-                words(today)
+                figure(today)
               )}
             </p>
             {daily && (

@@ -24,6 +24,7 @@ import "./strips.css";
 import "./controls.css";
 import "./panels.css";
 import "./settings.css";
+import "./stats.css";
 
 /** How long the pointer rests on a button before what it opens shows, and
     how long it may be away before that closes again, in milliseconds. */

@@ -352,6 +352,10 @@ export default [
     /^src\/ui\/settings\.css$/,
     specs("ai-settings settings ui-components writing-surface"),
   ],
+  // The new look in writing statistics and the word count's panel, only
+  // with the stone flag on: the spec that opens them and the new look's
+  // spec.
+  [/^src\/ui\/stats\.css$/, specs("goals writing-surface")],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker
