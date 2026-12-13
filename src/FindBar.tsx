@@ -55,6 +55,8 @@ let remembered: ReplaceOptions = {
 };
 
 /** Matches beyond this many are found and replaced but not marked. */
+/** The new look (stone flag). */
+const stone = flagOn("stone");
 const MARK_LIMIT = 5000;
 const marksKey = new PluginKey<DecorationSet>("findMarks");
 const marksPlugin = () =>
@@ -194,28 +196,38 @@ const stepClass = "w-[21px] pointer-coarse:w-[25px]";
 
 export const FindTool = forwardRef<
   HTMLButtonElement,
-  { title: string; active?: boolean } & React.ComponentProps<typeof Button>
->(function FindTool({ title, active, children, className, ...props }, ref) {
+  {
+    title: string;
+    active?: boolean;
+    /** No tooltip: the name is for screen readers only. */
+    bare?: boolean;
+  } & React.ComponentProps<typeof Button>
+>(function FindTool(
+  { title, active, bare, children, className, ...props },
+  ref,
+) {
+  const button = (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className={cn(
+        "icon-button",
+        active && "bg-accent text-accent-foreground",
+        className,
+      )}
+      aria-label={title}
+      aria-pressed={active}
+      {...props}
+    >
+      {children}
+    </Button>
+  );
+  if (bare) return button;
   return (
     <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          ref={ref}
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className={cn(
-            "icon-button",
-            active && "bg-accent text-accent-foreground",
-            className,
-          )}
-          aria-label={title}
-          aria-pressed={active}
-          {...props}
-        >
-          {children}
-        </Button>
-      </TooltipTrigger>
+      <TooltipTrigger asChild>{button}</TooltipTrigger>
       <TooltipContent>{title}</TooltipContent>
     </Tooltip>
   );
@@ -536,7 +548,13 @@ export default function FindBar({
             <ChevronDown size={15} />
           </FindTool>
         </div>
-        <FindTool title="Close find" className="find-close" onClick={onClose}>
+        {/* The new look's close buttons need no tooltip. */}
+        <FindTool
+          title="Close find"
+          bare={stone}
+          className="find-close"
+          onClick={onClose}
+        >
           <X size={15} />
         </FindTool>
       </div>
@@ -592,34 +610,56 @@ export default function FindBar({
       )}
       <div className="find-row find-options">
         <FindToggles options={options} onChange={update} />
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="find-show-replace"
-              aria-label={
-                showReplace
-                  ? "Hide replace"
-                  : withShortcut("Replace", replaceKeys)
-              }
-              aria-expanded={showReplace}
-              onClick={() => {
-                setShowReplace((v) => !v);
-                if (!showReplace)
-                  setTimeout(() => replaceInput.current?.focus());
-              }}
-            >
-              {showReplace ? "Hide replace" : "Replace"}
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>
-            {showReplace
-              ? "Hide replace"
-              : withShortcut("Replace", replaceKeys)}
-          </TooltipContent>
-        </Tooltip>
+        {/* The new look gives text buttons no tooltip. */}
+        {stone ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="find-show-replace"
+            aria-label={
+              showReplace
+                ? "Hide replace"
+                : withShortcut("Replace", replaceKeys)
+            }
+            aria-expanded={showReplace}
+            onClick={() => {
+              setShowReplace((v) => !v);
+              if (!showReplace) setTimeout(() => replaceInput.current?.focus());
+            }}
+          >
+            {showReplace ? "Hide replace" : "Replace"}
+          </Button>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="find-show-replace"
+                aria-label={
+                  showReplace
+                    ? "Hide replace"
+                    : withShortcut("Replace", replaceKeys)
+                }
+                aria-expanded={showReplace}
+                onClick={() => {
+                  setShowReplace((v) => !v);
+                  if (!showReplace)
+                    setTimeout(() => replaceInput.current?.focus());
+                }}
+              >
+                {showReplace ? "Hide replace" : "Replace"}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {showReplace
+                ? "Hide replace"
+                : withShortcut("Replace", replaceKeys)}
+            </TooltipContent>
+          </Tooltip>
+        )}
       </div>
     </form>
   );

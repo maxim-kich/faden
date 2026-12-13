@@ -1058,3 +1058,64 @@ test("in the new look, find shown again just after closing, with motion now redu
     translate: "none",
   });
 });
+
+test("in the new look, version history and find show tooltips on icon buttons only, and none on close buttons", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("A note to find");
+  const card = viewsCard(page);
+  const tips = page.getByRole("tooltip");
+  await card.getByRole("button", { name: "Version history" }).click();
+  const history = page.getByRole("dialog", { name: /Version history/ });
+  await history
+    .getByRole("button", { name: "Save version", exact: true })
+    .click();
+  await page.getByRole("textbox", { name: "Version title" }).fill("Draft");
+  await page.getByRole("textbox", { name: "Version title" }).press("Enter");
+  await expect(history.getByText("Draft", { exact: true })).toBeVisible();
+
+  // A row's menu button, an icon, names itself; the close button doesn't.
+  await history
+    .getByRole("button", { name: /^Version actions: / })
+    .first()
+    .hover();
+  await expect(tips).toHaveText("Version actions");
+  await history.getByRole("button", { name: "Close version history" }).hover();
+  await expect(tips).toHaveCount(0);
+
+  // Viewing a version: its text buttons carry no native tooltip either.
+  await history.getByText("Draft", { exact: true }).click();
+  const banner = page.getByRole("region", { name: "Version preview" });
+  for (const name of ["Duplicate", "Restore"])
+    await expect(banner.getByRole("button", { name })).not.toHaveAttribute(
+      "title",
+    );
+  await history.getByText("Draft", { exact: true }).click();
+  await expect(banner).toHaveCount(0);
+
+  // Find: its option and step icons name themselves; the Replace text
+  // button and the close button don't.
+  await card.getByRole("button", { name: /^Find/ }).click();
+  const find = page.getByRole("form", { name: "Find and replace" });
+  await page.keyboard.type("note");
+  await expect(find.getByRole("button", { name: "Next match" })).toBeEnabled();
+  await find.getByRole("button", { name: "Match case" }).hover();
+  await expect(tips).toHaveText("Match case");
+  await find.locator(".find-show-replace").hover();
+  await expect(tips).toHaveCount(0);
+  await find.getByRole("button", { name: "Next match" }).hover();
+  await expect(tips).toHaveText("Next match");
+  await find.getByRole("button", { name: "Close find" }).hover();
+  await expect(tips).toHaveCount(0);
+  await find.locator(".find-show-replace").click();
+  for (const name of ["In all files", "Replace", "Replace all"]) {
+    await find.getByRole("button", { name: "Next match" }).hover();
+    await expect(tips).toHaveText("Next match");
+    await find
+      .getByRole("button", { name, exact: true })
+      .hover({ force: true });
+    await expect(tips).toHaveCount(0);
+  }
+});

@@ -297,6 +297,16 @@ export default function HistoryPanel({
         </li>
       );
     const same = v.markdown === doc.markdown;
+    const actions = (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="history-row-menu"
+        aria-label={`Version actions: ${title}`}
+      >
+        <MoreHorizontal size={15} />
+      </Button>
+    );
     return (
       <li
         key={v.id}
@@ -327,16 +337,16 @@ export default function HistoryPanel({
           )}
         </button>
         <DropdownMenu modal={false}>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="history-row-menu"
-              aria-label={`Version actions: ${title}`}
-            >
-              <MoreHorizontal size={15} />
-            </Button>
-          </DropdownMenuTrigger>
+          {stone ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <DropdownMenuTrigger asChild>{actions}</DropdownMenuTrigger>
+              </TooltipTrigger>
+              <TooltipContent>Version actions</TooltipContent>
+            </Tooltip>
+          ) : (
+            <DropdownMenuTrigger asChild>{actions}</DropdownMenuTrigger>
+          )}
           <DropdownMenuContent align="end" side="bottom">
             {!v.original && (
               <DropdownMenuItem onSelect={() => setEditing(v.id)}>
@@ -379,6 +389,16 @@ export default function HistoryPanel({
     );
   }
 
+  const close = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Close version history"
+      onClick={onClose}
+    >
+      <X size={16} />
+    </Button>
+  );
   return (
     <section
       ref={panel}
@@ -402,14 +422,7 @@ export default function HistoryPanel({
             </>
           )}
         </h2>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Close version history"
-          onClick={onClose}
-        >
-          <X size={16} />
-        </Button>
+        {close}
       </header>
       <p className="history-notice" role="status">
         {notice}
@@ -615,7 +628,7 @@ export function VersionPreview({
           <Button
             variant="ghost"
             size="sm"
-            title="Open this version as a new file"
+            title={stone ? undefined : "Open this version as a new file"}
             onClick={() => onDuplicate(version)}
           >
             Duplicate
@@ -623,7 +636,7 @@ export function VersionPreview({
           <Button
             size="sm"
             disabled={same}
-            title={same ? "Same as the current text" : undefined}
+            title={same && !stone ? "Same as the current text" : undefined}
             onClick={() => onRestore(version)}
           >
             Restore
