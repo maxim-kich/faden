@@ -668,8 +668,10 @@ test("the new look's Stone theme is readable, and takes the Faden theme's place"
   adoptStoneLook();
   assert.equal(BUILT_IN_THEMES.length, count);
   assert.equal(BUILT_IN_THEMES[0], STONE_THEME);
-  assert.equal(BUILT_IN_THEMES[0].label, "Stone");
-  assert.ok(!BUILT_IN_THEMES.some((t) => t.label === "Faden"));
+  // Named Faden, as the theme it replaces: it is Faden's own theme.
+  assert.equal(BUILT_IN_THEMES[0].label, "Faden");
+  assert.equal(BUILT_IN_THEMES.filter((t) => t.label === "Faden").length, 1);
+  assert.ok(!BUILT_IN_THEMES.some((t) => t.label === "Stone"));
   // The saved id stays, so a writer on the default theme gets Stone.
   assert.equal(defaultAppearance().theme, "margin");
   assert.equal(sanitizeAppearance({ theme: "margin" }).theme, "margin");

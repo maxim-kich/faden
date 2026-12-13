@@ -171,6 +171,21 @@ test("dark mode and a built-in theme apply live and survive a reload", async ({
   await expect(page.locator("html")).toHaveClass(/dark/);
 });
 
+test("in the new look, the default theme is still called Faden", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const dialog = await openSettings(page);
+  // The new look's colors, under the name and saved id it always had.
+  await expect(dialog.getByRole("radio", { name: "Faden" })).toBeChecked();
+  await expect(dialog.getByRole("radio", { name: /Stone/ })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Customize" })).toBeVisible();
+  await expect(dialog.getByText("Customize Faden")).toBeVisible();
+  expect(await cssVar(page, "--background")).toBe("#ebe9e4");
+});
+
 test("a custom theme derives readable colors, takes overrides and exports", async ({
   page,
 }) => {
@@ -2958,7 +2973,7 @@ test("with the stone flag on, Settings has square controls, underlined fields an
   // The theme chosen has the on fill and an ink edge, not a white tile.
   const themes = dialog.getByRole("group", { name: "Theme" });
   const chosen = themes.locator("label").filter({
-    has: page.getByRole("radio", { name: "Stone", checked: true }),
+    has: page.getByRole("radio", { name: "Faden", checked: true }),
   });
   // The on fill and the ink, resolved the way the page resolves them.
   const expected = await chosen.evaluate((tile) => {
