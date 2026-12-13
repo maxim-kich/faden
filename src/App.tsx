@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type FormEvent,
 } from "react";
 import { flushSync } from "react-dom";
@@ -170,6 +171,7 @@ import {
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { FilesStrip, HistoryStrip } from "./ui/PanelStrips";
+import { usePanelMotion } from "./ui/panelMotion";
 import { flagOn } from "./flags";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
@@ -799,6 +801,12 @@ export default function App() {
   const ready = showingSource ? !!source : !!writing;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
+  // The new look: panels opening and closing glide.
+  usePanelMotion(
+    app,
+    [sidebar, historyOpen, findVisible],
+    strips && !focus && !mobile,
+  );
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
   caret.current = () => {
     if (showingSource) return source?.caret();
@@ -2210,6 +2218,32 @@ export default function App() {
       document.querySelector<HTMLElement>(`.sidebar ${target}`)?.focus(),
     );
   }
+  /** The file tree; the closed file list's flyout picks a file its own way. */
+  const fileTree = (
+    picks?: Pick<ComponentProps<typeof FileTree>, "selectDoc" | "openScroll">,
+  ) => (
+    <FileTree
+      workspace={workspace}
+      folders={folders}
+      collapsed={collapsed}
+      setCollapsed={setCollapsed}
+      reorder={reorder}
+      doc={doc}
+      selectDoc={selectDoc}
+      menu={menu}
+      setMenu={setMenu}
+      openWriterDialog={openWriterDialog}
+      setExportScope={(scope) => {
+        flushTyping();
+        setExportScope(scope);
+      }}
+      scroll={scroll}
+      openScroll={showScroll}
+      {...picks}
+      scrollMarks={scrollMarks}
+      setScrollMark={setScrollMark}
+    />
+  );
   const sidebarContent = (
     <Sidebar
       mobile={mobile}
@@ -2224,26 +2258,7 @@ export default function App() {
       updateGoals={updateGoals}
       updateProps={updateProps}
     >
-      <FileTree
-        workspace={workspace}
-        folders={folders}
-        collapsed={collapsed}
-        setCollapsed={setCollapsed}
-        reorder={reorder}
-        doc={doc}
-        selectDoc={selectDoc}
-        menu={menu}
-        setMenu={setMenu}
-        openWriterDialog={openWriterDialog}
-        setExportScope={(scope) => {
-          flushTyping();
-          setExportScope(scope);
-        }}
-        scroll={scroll}
-        openScroll={showScroll}
-        scrollMarks={scrollMarks}
-        setScrollMark={setScrollMark}
-      />
+      {fileTree()}
     </Sidebar>
   );
   const page = (
@@ -2282,17 +2297,28 @@ export default function App() {
           showFiles={() => showFiles('[aria-label="Hide files"]')}
           searchFiles={() => showFiles('[aria-label="Search files"]')}
           newFile={() => openWriterDialog({ type: "newFile", value: "" })}
-          showFile={() => {
-            // Its row is shown: no search, and the folders around it open.
+          newFolder={() => openWriterDialog({ type: "newFolder", value: "" })}
+          browse={() => {
+            // The open file's row shows: the folders around it open.
             const place = scroll ?? doc.folder;
-            setFilter("");
             setCollapsed((old) =>
               old.filter(
                 (f) => !place.startsWith(`${f}/`) && (scroll || f !== place),
               ),
             );
-            showFiles('.file-tree [aria-current="page"]');
           }}
+          tree={(close) =>
+            fileTree({
+              selectDoc: (id) => {
+                close();
+                selectDoc(id);
+              },
+              openScroll: (folder) => {
+                close();
+                showScroll(folder);
+              },
+            })
+          }
           openSettings={() => openSettings()}
         />
       )}

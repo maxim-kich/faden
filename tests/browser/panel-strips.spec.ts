@@ -32,8 +32,8 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   expect(await names(left)).toEqual([
     "Show files",
     "Search files",
-    "New file",
-    "Show Untitled in the file list",
+    "New file or folder",
+    "Browse files, Untitled open",
     "Settings",
   ]);
   expect(await names(right)).toEqual([
@@ -71,7 +71,7 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   // The open file and the history card's clock are on, like the open
   // file's row, even under the pointer.
   for (const on of [
-    left.getByRole("button", { name: "Show Untitled in the file list" }),
+    left.getByRole("button", { name: "Browse files, Untitled open" }),
     right.getByRole("button", { name: "Version history" }),
   ]) {
     await on.hover();
@@ -102,25 +102,46 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   ).toBeFocused();
   await expect(left).toHaveCount(0);
 
-  // The open file: the file list opens on its row.
-  await button(page, "Hide files").click();
-  await left
-    .getByRole("button", { name: "Show Untitled in the file list" })
-    .click();
-  await expect(page.locator(".file-tree [aria-current=page]")).toBeFocused();
-
   // Show files opens it on its own hide button.
   await button(page, "Hide files").click();
   await left.getByRole("button", { name: "Show files" }).click();
   await expect(button(page, "Hide files")).toBeFocused();
-
-  // New file asks for its name.
   await button(page, "Hide files").click();
-  await left.getByRole("button", { name: "New file" }).click();
-  await expect(
-    page.getByRole("textbox", { name: "File name", exact: true }),
-  ).toBeFocused();
+
+  // The open file's button shows the file tree beside the strip, from the
+  // keyboard on the open file's row; Esc closes it, back on the button.
+  const browse = left.getByRole("button", {
+    name: "Browse files, Untitled open",
+  });
+  const flyout = page.getByRole("dialog", { name: "Files" });
+  await browse.focus();
+  await page.keyboard.press("Enter");
+  await expect(flyout.locator("[aria-current=page]")).toBeFocused();
+  await expect(flyout.locator("[aria-current=page]")).toHaveText("Untitled");
+  // Beside the strip, not over it.
+  await expect
+    .poll(async () => (await flyout.boundingBox())!.x)
+    .toBeGreaterThanOrEqual(48);
   await page.keyboard.press("Escape");
+  await expect(flyout).toHaveCount(0);
+  await expect(browse).toBeFocused();
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+
+  // + offers a new file or folder, each asking for its name.
+  const add = left.getByRole("button", { name: "New file or folder" });
+  for (const [item, field] of [
+    ["New file", "File name"],
+    ["New folder", "Folder name"],
+  ]) {
+    await add.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: item, exact: true }).click();
+    await expect(
+      page.getByRole("textbox", { name: field, exact: true }),
+    ).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  }
 
   await left.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
@@ -181,7 +202,7 @@ test("without the new look, a closed file list leaves no strips", async ({
   await expect(button(page, "Hide files")).toBeVisible();
 });
 
-test("in the new look, the open file's strip button shows its row, out of a closed folder and past a search", async ({
+test("in the new look, the open file's button shows the file tree on hover, opens a file from it, and shows a row in a closed folder", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -200,31 +221,65 @@ test("in the new look, the open file's strip button shows its row, out of a clos
     .getByRole("textbox", { name: "File name", exact: true })
     .fill("Deep");
   await button(page, "Create").click();
-  await expect(
-    page.getByRole("textbox", { name: "Document title" }),
-  ).toHaveValue("Deep");
-  const open = page.locator(".file-tree [aria-current=page]");
-  const show = filesStrip(page).getByRole("button", {
-    name: "Show Deep in the file list",
-  });
-
-  // Its folder closed: the folder opens and its row takes the focus.
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await expect(title).toHaveValue("Deep");
+  // Part closed, with the open file in it.
   await page.locator(".tree-name", { hasText: /^Part$/ }).click();
-  await expect(open).toHaveCount(0);
   await button(page, "Hide files").click();
-  await show.click();
-  await expect(open).toBeFocused();
-  await expect(open).toHaveText("Deep");
+  await page.locator(".tiptap").click();
 
-  // A search that hides it: the search clears.
-  const search = page.getByRole("textbox", {
-    name: "Search files",
-    exact: true,
+  // Hovering shows the tree, with Part open on the open file, and the
+  // writing keeps the focus.
+  const flyout = page.getByRole("dialog", { name: "Files" });
+  await filesStrip(page)
+    .getByRole("button", { name: "Browse files, Deep open" })
+    .hover();
+  await expect(flyout.locator("[aria-current=page]")).toHaveText("Deep");
+  await expect(page.locator(".tiptap")).toBeFocused();
+  // It stays open as the pointer moves into it, and a file opens there.
+  await flyout.locator(".tree-name", { hasText: /^Untitled$/ }).click();
+  await expect(title).toHaveValue("Untitled");
+  await expect(flyout).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+
+  // Away from it, it closes by itself.
+  await filesStrip(page)
+    .getByRole("button", { name: "Browse files, Untitled open" })
+    .hover();
+  await expect(flyout).toBeVisible();
+  await page.mouse.move(700, 400);
+  await expect(flyout).toHaveCount(0);
+});
+
+test("in the new look, the file list glides closed and open, and stays put with reduced motion", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const moved: string[] = [];
+    (window as unknown as { moved: string[] }).moved = moved;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (keyframes, options) {
+      moved.push(this.className.toString().split(" ")[0]);
+      return animate.call(this, keyframes, options);
+    };
   });
-  await search.fill("nothing like it");
-  await expect(open).toHaveCount(0);
+  const moved = async () => {
+    const list = await page.evaluate(() => {
+      const w = window as unknown as { moved: string[] };
+      return w.moved.splice(0);
+    });
+    return [...new Set(list)]
+      .filter((name) => ["main", "sidebar", "files-strip-tray"].includes(name))
+      .sort();
+  };
+  await closeFiles(page);
+  expect(await moved()).toEqual(["files-strip-tray", "main"]);
+  await filesStrip(page).getByRole("button", { name: "Show files" }).click();
+  await expect(button(page, "Hide files")).toBeVisible();
+  expect(await moved()).toEqual(["main", "sidebar"]);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await button(page, "Hide files").click();
-  await show.click();
-  await expect(open).toBeFocused();
-  await expect(search).toHaveValue("");
+  await expect(filesStrip(page)).toBeVisible();
+  expect(await moved()).toEqual([]);
 });
