@@ -769,3 +769,37 @@ test("in the new look, the header is as wide as the sheet, which ends just above
     .poll(edges)
     .toMatchObject({ left: 0, right: 0, text: 134, findGap: 12 });
 });
+
+test("in the new look, the formatting bar is dark in light and dark alike, with serif Bold and Italic letters and a dark list menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  const bar = page.getByLabel("Formatting");
+  const bold = bar.getByRole("button", { name: "Bold" });
+  await expect(bar).toHaveCSS("background-color", "rgb(27, 26, 24)");
+  await expect(bold).toHaveText("B");
+  await expect(bar.getByRole("button", { name: "Italic" })).toHaveText("I");
+  await expect(bold).toHaveCSS("height", "28px");
+
+  await page.locator(".tiptap").click();
+  await bold.click();
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+
+  await bar.getByRole("button", { name: "List kinds" }).click();
+  const kinds = page.getByRole("menu", { name: "List kinds" });
+  await expect(kinds).toHaveCSS("background-color", "rgb(27, 26, 24)");
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.press("ControlOrMeta+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("radio", { name: "Dark" }).check({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(page.locator(":root")).toHaveClass(/dark/);
+  await expect(bar).toHaveCSS("background-color", "rgb(27, 26, 24)");
+
+  // Phones keep today's bar and its icons.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(bold.locator("svg")).toBeVisible();
+});

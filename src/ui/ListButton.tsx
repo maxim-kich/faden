@@ -148,6 +148,7 @@ export function ListButton({
         >
           <DropdownMenuTrigger asChild>{arrowButton}</DropdownMenuTrigger>
           <DropdownMenuContent
+            className="formatbar-menu"
             side="top"
             align="start"
             aria-label="List kinds"
