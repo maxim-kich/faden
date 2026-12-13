@@ -327,7 +327,7 @@
   }
   /* The open file, and the closed panel the card stands for. */
   .panel-strip .panel-strip-on {
-    background: var(--paper);
+    background: var(--sidebar-row-selected);
     color: var(--foreground);
     box-shadow: var(--shadow-row);
   }

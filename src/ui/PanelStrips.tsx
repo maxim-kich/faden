@@ -12,6 +12,9 @@ import { Tool } from "./Tool";
 
 /** 28px square, with the file list rows' hover. */
 const look = "size-7 hover:bg-sidebar-row-hover hover:text-foreground";
+/** On, like the open file's row and the open statistics button: raised,
+    and it stays so under the pointer. */
+const on = cn(look, "hover:bg-sidebar-row-selected", "panel-strip-on");
 
 /** The new look: the file list, closed, as a narrow strip of buttons on the
     desk's left edge. Each opens the file list, or does what its button
@@ -47,7 +50,7 @@ export function FilesStrip({
         <Tool
           title={file}
           label={`Show ${file} in the file list`}
-          className={cn(look, "panel-strip-on")}
+          className={on}
           onClick={showFile}
         >
           <File size={16} />
@@ -80,7 +83,7 @@ export function HistoryStrip({
       <div className="panel-strip-group">
         <Tool
           title="Version history"
-          className={cn(look, "panel-strip-on")}
+          className={on}
           disabled={disabled}
           onClick={openHistory}
         >
