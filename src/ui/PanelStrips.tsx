@@ -135,6 +135,7 @@ export function FilesStrip({
   browse,
   tree,
   openSettings,
+  update,
 }: {
   /** The open file's name, or the Scroll's. */
   file: string;
@@ -147,6 +148,8 @@ export function FilesStrip({
   /** The file tree, for the open file's button; `close` closes it. */
   tree: (close: () => void) => ReactNode;
   openSettings: () => void;
+  /** The update button, above Settings while a new version waits. */
+  update?: ReactNode;
 }) {
   const words = useFolderWords();
   const files = useHoverOpen(browse);
@@ -257,6 +260,7 @@ export function FilesStrip({
         </Popover>
       </div>
       <div className="panel-strip-foot">
+        {update}
         <Tool
           className={look}
           title="Settings"

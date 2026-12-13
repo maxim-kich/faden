@@ -821,6 +821,8 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   // One button for each kind of list, with no menu.
   await expect(bar.getByRole("button", { name: "List kinds" })).toHaveCount(0);
   await page.locator(".tiptap p").first().click();
+  // Redo's tooltip, closed when the pointer left it, has faded out.
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   const numbered = bar.getByRole("button", { name: "Numbered list" });
   await numbered.hover();
   await expect(page.getByRole("tooltip")).toHaveText(/^Numbered list \(.+7\)$/);
@@ -847,6 +849,19 @@ test("in the new look, the title shows a pencil, every underlined field has the 
   const title = page.getByRole("textbox", { name: "Document title" });
   const search = page.getByRole("textbox", { name: "Search files" });
   await expect(title).toBeVisible();
+  // A tooltip closes as soon as the pointer leaves its button, even onto
+  // the tooltip itself.
+  const fileMenuButton = page.getByRole("button", { name: "File menu" });
+  await fileMenuButton.hover();
+  const tip = page.locator('[data-slot="tooltip-content"]');
+  await expect(tip).toBeVisible();
+  const tipBox = (await tip.boundingBox())!;
+  await page.mouse.move(
+    tipBox.x + tipBox.width / 2,
+    tipBox.y + tipBox.height / 2,
+    { steps: 4 },
+  );
+  await expect(tip).toHaveCount(0);
   // Scrolled to the top, the sheet starts 8px under the 52px header, and
   // the views card lines up with it.
   expect(

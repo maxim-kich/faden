@@ -318,6 +318,54 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
+test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await firstVisit(page, "/?flags=stone");
+  await deploy(page);
+  const notice = page.locator(".update-notice");
+  // With the file list open, its own button, and no pill.
+  await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
+  await expect(notice).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Hide files" }).click();
+  const strip = page.getByRole("navigation", { name: "Files" });
+  const update = strip.getByRole("button", {
+    name: "Update to the new version",
+  });
+  const settings = strip.getByRole("button", { name: "Settings" });
+  await expect(update).toBeVisible();
+  const [above, gear] = [
+    (await update.boundingBox())!,
+    (await settings.boundingBox())!,
+  ];
+  expect(above.y + above.height).toBeLessThanOrEqual(gear.y);
+  expect(Math.round(above.x + above.width / 2)).toBe(
+    Math.round(gear.x + gear.width / 2),
+  );
+  await update.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(
+    "Update to the new version",
+  );
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveAttribute(
+    "data-side",
+    "right",
+  );
+
+  // The pill: above the formatting bar, centred on it.
+  await expect(notice).toContainText("Update available");
+  const pill = (await notice.boundingBox())!;
+  const bar = (await page.locator(".formatbar").boundingBox())!;
+  expect(pill.y + pill.height).toBeLessThan(bar.y);
+  expect(
+    Math.abs(pill.x + pill.width / 2 - (bar.x + bar.width / 2)),
+  ).toBeLessThan(2);
+  await notice.getByRole("button", { name: "Later" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(update).toBeVisible();
+});
+
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({
   page,
 }) => {

@@ -341,7 +341,7 @@ export default [
   // look.
   [
     /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css|controls\.css|keyboardRings\.ts)$/,
-    specs("panel-strips tree-order writing-surface"),
+    specs("offline panel-strips tree-order writing-surface"),
   ],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
