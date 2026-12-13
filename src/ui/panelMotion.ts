@@ -3,9 +3,9 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 /** About --motion-base and --motion-slow, with --motion-ease: out, gently. */
 const MOTION = { duration: 200, easing: "cubic-bezier(0.2, 0, 0, 1)" };
 
-/** Where things were: the writing area's centre, the file tray's width,
-    and whether the version history card showed. */
-type Place = { centre: number; tray: number; card: boolean };
+/** Where things were: the writing area's centre and the file tray's
+    width. */
+type Place = { centre: number; tray: number };
 
 function measure(app: HTMLElement | null): Place | null {
   const main = app?.querySelector<HTMLElement>(":scope > .main");
@@ -17,7 +17,6 @@ function measure(app: HTMLElement | null): Place | null {
   return {
     centre: box.left + box.width / 2,
     tray: tray?.offsetWidth ?? 0,
-    card: !!app.querySelector(":scope > .history-strip"),
   };
 }
 
@@ -86,7 +85,5 @@ export function usePanelMotion(
       );
       Array.from(sidebar.children).forEach(fadeIn);
     }
-    const card = page.querySelector(":scope > .history-strip");
-    if (card && !was.card) fadeIn(card);
   }, [shown, on]);
 }
