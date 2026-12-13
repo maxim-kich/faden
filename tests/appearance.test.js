@@ -640,6 +640,18 @@ test("the new look's Stone theme is readable, and takes the Faden theme's place"
     );
     assert.deepEqual(failing, [], `stone ${scheme}`);
   }
+  // Warm greys: nothing leans toward green (oklch hue 100 to 175).
+  for (const scheme of ["light", "dark"])
+    for (const [role, value] of Object.entries(
+      variantPalette(STONE_THEME[scheme]),
+    )) {
+      const { C, h } = color.rgbToOklch(color.parseColor(value));
+      assert.ok(C < 0.004 || h < 100 || h > 175, `${scheme} ${role} ${value}`);
+    }
+  // The file list's hover is no more yellow-green than the file list.
+  const light = variantPalette(STONE_THEME.light);
+  const hue = (value) => color.rgbToOklch(color.parseColor(value)).h;
+  assert.ok(hue(light.sidebarRowHover) <= hue(light.sidebar) + 2);
   const count = BUILT_IN_THEMES.length;
   assert.equal(BUILT_IN_THEMES[0].label, "Faden");
   adoptStoneLook();
