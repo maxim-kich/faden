@@ -784,6 +784,22 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   // The text style is divided from the inline formatting.
   await expect(bar.locator('[data-slot="separator"]:visible')).toHaveCount(1);
 
+  // Scrolled to the end, the last line sits 24px above the bar.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("A line\n".repeat(40) + "The end");
+  const gap = () =>
+    page.evaluate(() => {
+      const scroller = document.querySelector(".document-scroll")!;
+      scroller.scrollTop = scroller.scrollHeight;
+      const last = document.querySelector(".tiptap")!.lastElementChild!;
+      const bar = document.querySelector(".formatbar")!;
+      return Math.round(
+        bar.getBoundingClientRect().top - last.getBoundingClientRect().bottom,
+      );
+    });
+  await expect.poll(gap).toBe(24);
+
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("A line");
