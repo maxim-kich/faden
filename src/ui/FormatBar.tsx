@@ -11,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { flagOn } from "../flags";
 import { Tool } from "./Tool";
 import { ListButton } from "./ListButton";
 import type { ListKind } from "../core/lists";
@@ -20,6 +21,18 @@ const styleName = (level: number) =>
   level ? `Heading ${level}` : "Normal text";
 /** Its short label, as the closed picker shows it. */
 const styleShort = (level: number) => (level ? `H${level}` : "Aa");
+
+/** The new look draws Bold and Italic as serif letters, outside phones. */
+const letterIcon = (letter: "B" | "I") =>
+  function Letter(_: { size?: number }) {
+    return (
+      <span className={`format-letter format-letter-${letter}`} aria-hidden>
+        {letter}
+      </span>
+    );
+  };
+const BoldLetter = letterIcon("B");
+const ItalicLetter = letterIcon("I");
 
 /** The formatting bar above the writing. Whether it shows at all is decided
     by the caller. */
@@ -59,6 +72,7 @@ export function FormatBar({
   proofread?: ReactNode;
 }) {
   const stylePicked = useRef(false);
+  const letters = flagOn("stone") && !phone;
   const markTool = ({
     name,
     icon: Icon,
@@ -66,7 +80,7 @@ export function FormatBar({
     run,
   }: {
     name: string;
-    icon: typeof Bold;
+    icon: typeof Bold | typeof BoldLetter;
     format: "bold" | "italic" | "blockquote";
     run: () => void;
   }) => (
@@ -118,6 +132,7 @@ export function FormatBar({
             </SelectValue>
           </SelectTrigger>
           <SelectContent
+            className="formatbar-menu"
             side="top"
             onCloseAutoFocus={(event) => {
               if (stylePicked.current) event.preventDefault();
@@ -134,13 +149,13 @@ export function FormatBar({
       {[
         {
           name: "Bold",
-          icon: Bold,
+          icon: letters ? BoldLetter : Bold,
           format: "bold" as const,
           run: () => editor?.chain().focus().toggleBold().run(),
         },
         {
           name: "Italic",
-          icon: Italic,
+          icon: letters ? ItalicLetter : Italic,
           format: "italic" as const,
           run: () => editor?.chain().focus().toggleItalic().run(),
         },
