@@ -123,6 +123,16 @@ test("in the new look, the right strip opens version history, ready to save a ve
   await panel.getByRole("button", { name: "Close version history" }).click();
   await expect(right).toBeVisible();
 
+  // Find takes the card's column too.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(
+    page.getByRole("textbox", { name: "Find in document", exact: true }),
+  ).toBeFocused();
+  await expect(right).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(right).toBeVisible();
+
   // No version is chosen yet: restoring starts in the panel.
   for (const name of ["Version history", "Restore a version"]) {
     await right.getByRole("button", { name }).click();

@@ -2866,7 +2866,8 @@ export default function App() {
           />
         )}
       </main>
-      {strips && !focus && !historyOpen && !mobile && (
+      {/* Find and version history take the card's column when open. */}
+      {strips && !focus && !historyOpen && !findVisible && !mobile && (
         <HistoryStrip
           disabled={!historyDoc}
           openHistory={() => openHistory()}
