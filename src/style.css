@@ -1031,9 +1031,7 @@
     font-size: 11px;
     color: var(--muted-foreground);
     background: var(--popover);
-    box-shadow:
-      0 1px 2px #2832220d,
-      0 12px 40px #28322224;
+    box-shadow: var(--shadow-lift, 0 1px 2px #2832220d, 0 12px 40px #28322224);
     /* Comes in from the side like the other right-hand panels (side-in). */
     animation: side-in var(--motion-slow) var(--motion-ease-even) both;
   }
@@ -1394,9 +1392,7 @@
     border-radius: var(--corner, 12px);
     background: var(--popover);
     color: var(--popover-foreground);
-    box-shadow:
-      0 1px 2px #2832220d,
-      0 12px 40px #28322224;
+    box-shadow: var(--shadow-lift, 0 1px 2px #2832220d, 0 12px 40px #28322224);
     font-size: 13px;
     animation: side-in var(--motion-slow) var(--motion-ease-even) both;
   }
