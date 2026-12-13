@@ -3005,6 +3005,18 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
         middle(await title.boundingBox()),
     ),
   ).toBeLessThanOrEqual(2);
+  // Also where the other rows still stack their controls under the text.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await typewriter.scrollIntoViewIfNeeded();
+  await expect
+    .poll(async () =>
+      Math.abs(
+        middle(await typewriter.boundingBox()) -
+          middle(await title.boundingBox()),
+      ),
+    )
+    .toBeLessThanOrEqual(2);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   // How long versions are kept comes right under the space they take.
   dialog = await openSettings(page, "Storage and backup");
@@ -3019,6 +3031,22 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
   await expect(provider).toHaveCSS("border-top-width", "1px");
   await expect(provider).toHaveCSS("border-left-style", "solid");
   await expect(provider).toHaveCSS("border-radius", "2px");
+  // Tooltips only for icon buttons: the eye has one, Connect and Add
+  // provider don't, and close buttons are the exception, with none.
+  await expect(
+    dialog.getByRole("button", { name: "Show key" }),
+  ).toHaveAttribute("title", "Show key");
+  await expect(
+    dialog.getByRole("button", { name: "Close settings" }).last(),
+  ).not.toHaveAttribute("title");
+  for (const name of ["Connect", "Add provider"])
+    await expect(
+      dialog.getByRole("button", { name, exact: true }),
+    ).not.toHaveAttribute("title");
+  await expect(dialog.locator("[data-handle]").first()).toHaveAttribute(
+    "title",
+    /.+/,
+  );
 
   // About: the browser's app section is "PWA App", and the source code
   // and licenses are two plain links under it.
