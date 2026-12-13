@@ -275,8 +275,6 @@
     --tree-base: 4px;
     --tree-step: 16px;
     --tree-chev: 16px;
-    /* Underlines and guide lines: a touch darker than the panel's dividers. */
-    --stroke: color-mix(in srgb, var(--border), var(--muted-foreground) 12%);
   }
   :root.stone .sidebar-heading {
     height: 58px;
@@ -291,8 +289,7 @@
     border-radius: 0;
   }
   :root.stone .file-search:focus-within {
-    border-color: var(--ring);
-    box-shadow: 0 1px 0 var(--ring);
+    border-color: var(--stroke-focus);
   }
   :root.stone .tree-heading {
     display: flex;
@@ -480,10 +477,10 @@
     box-shadow: none;
   }
   :root.stone .document-title:hover {
-    border-color: var(--border);
+    border-color: var(--stroke);
   }
   :root.stone .document-title:focus {
-    border-color: var(--foreground);
+    border-color: var(--stroke-focus);
   }
   .document-status {
     display: flex;

@@ -336,10 +336,11 @@ export default [
   // its names, buttons and those three found every spec but lazy-parts,
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
-  // The closed panels' strips, only with the stone flag on: the spec
-  // that tests them and the ones that test the new look.
+  // The closed panels' strips and the new look's popovers, only with the
+  // stone flag on: the spec that tests them and the ones that test the new
+  // look.
   [
-    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css)$/,
+    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css|popovers\.css)$/,
     specs("panel-strips tree-order writing-surface"),
   ],
   // Spec files that mention the formatting bar's class name or label, its

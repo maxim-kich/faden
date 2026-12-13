@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, type Locator, type Page } from "./test";
 import {
   appOnMac,
   holdFrames,
@@ -837,4 +837,86 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   await expect(bold.locator("svg")).toBeVisible();
   await expect(header.getByRole("button", { name: "Undo" })).toHaveCount(0);
   await expect(bar.getByRole("button", { name: "List kinds" })).toBeVisible();
+});
+
+test("in the new look, the title shows a pencil on hover, every underlined field has the same stroke, and the word count is on while its panel is open", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  const title = page.getByRole("textbox", { name: "Document title" });
+  const search = page.getByRole("textbox", { name: "Search files" });
+  await expect(title).toBeVisible();
+  const pencil = () =>
+    title.evaluate((input) => {
+      const style = getComputedStyle(input.parentElement!, "::before");
+      return { opacity: style.opacity, pointer: style.pointerEvents };
+    });
+  const underline = (field: typeof title) =>
+    field.evaluate(
+      (el) =>
+        getComputedStyle(el.closest(".file-search") ?? el).borderBottomColor,
+    );
+
+  // The pencil is only a hint: hidden at rest, shown on hover, never hit.
+  expect(await pencil()).toEqual({ opacity: "0", pointer: "none" });
+  await title.hover();
+  await expect.poll(pencil).toEqual({ opacity: "1", pointer: "none" });
+  // The title's underline on hover is the search's at rest.
+  const stroke = await underline(search);
+  await expect.poll(() => underline(title)).toBe(stroke);
+  // Editing hides it, and the underline takes the focus color.
+  await title.click();
+  await expect.poll(pencil).toEqual({ opacity: "0", pointer: "none" });
+  const focused = await underline(title);
+  expect(focused).not.toBe(stroke);
+  await page.keyboard.press("Escape");
+  await search.click();
+  await expect.poll(() => underline(search)).toBe(focused);
+  await page.locator(".tiptap").click();
+
+  // The word count is on while its panel is open, like statistics.
+  const count = page.getByRole("button", {
+    name: /Document words and target/,
+  });
+  await expect(count).toHaveCSS("box-shadow", "none");
+  await count.click();
+  const panel = page.getByRole("dialog", { name: "This document" });
+  await expect(count).toHaveAttribute("aria-expanded", "true");
+  await expect(count).not.toHaveCSS("box-shadow", "none");
+  await expect(count).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // The target's fields are underlined with the same stroke.
+  await panel.getByRole("button", { name: "Set target" }).click();
+  const words = panel.getByRole("textbox", { name: "Words" });
+  await expect(words).toBeFocused();
+  await expect.poll(() => underline(words)).toBe(focused);
+  await expect(panel.getByLabel(/Deadline/)).toHaveCSS(
+    "border-bottom-color",
+    stroke,
+  );
+  await expect(words).toHaveCSS("border-top-width", "0px");
+
+  // Esc closes it, and the focus goes back to the word count, now off.
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(count).toBeFocused();
+  await expect(count).toHaveCSS("box-shadow", "none");
+
+  // The formatting bar's text style menu lies on the same surface as the
+  // File menu.
+  const surface = (el: Locator) =>
+    el.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.boxShadow, style.borderRadius];
+    });
+  await page.getByRole("button", { name: "File menu" }).click();
+  const fileMenu = page.getByRole("menu");
+  const look = await surface(fileMenu);
+  await page.keyboard.press("Escape");
+  await expect(fileMenu).toHaveCount(0);
+  await page.locator(".tiptap").click();
+  await page.getByRole("combobox", { name: /^Text style/ }).click();
+  const styles = page.locator('[data-slot="select-content"]');
+  await expect.poll(() => surface(styles)).toEqual(look);
+  await page.keyboard.press("Escape");
 });
