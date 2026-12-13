@@ -494,11 +494,24 @@ export function commentInk(p: Palette): string {
   if (!text || !sheet) return toHex(COMMENT_AMBER);
   const ink = mix(COMMENT_AMBER, text, 0.18);
   for (let toward = 0; toward < 1; toward += 0.02) {
-    const marker = rounded(mix(ink, sheet, toward));
+    const marker = warm(rounded(mix(ink, sheet, toward)));
     const painted = mix(sheet, marker, COMMENT_MARK_ACTIVE);
     if (contrast(text, painted) >= 4.6) return toHex(marker);
   }
   return toHex(sheet);
+}
+
+/** A colour taken toward a green sheet can lean green itself: its hue is
+ *  brought back to the warm side of green (oklch 100 to 175 never). */
+function warm(color: Rgb): Rgb {
+  const c = rgbToOklch(color);
+  if (c.C < 0.004 || c.h < 100 || c.h > 175) return color;
+  for (let h = 98; h > 60; h -= 2) {
+    const steered = rounded(oklchToRgb({ ...c, h }));
+    const back = rgbToOklch(steered);
+    if (back.C < 0.004 || back.h < 100 || back.h > 175) return steered;
+  }
+  return rounded(oklchToRgb({ ...c, C: 0 }));
 }
 
 /** The sheet's white in Stone: a touch warm. */

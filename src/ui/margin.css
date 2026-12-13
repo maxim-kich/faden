@@ -340,6 +340,14 @@
     pointer-events: auto;
     transition: none;
   }
+  /* Folded to its tab (focus mode), at the panel's right. */
+  :root.stone .proofread-item.review.folded {
+    border: 0;
+    box-shadow: none;
+  }
+  :root.stone .proofread-panel > .proofread-item.review.folded {
+    align-self: flex-end;
+  }
   :root.stone .proofread-panel > .proofread-item.review {
     flex: 0 1 auto;
     min-height: 0;
@@ -352,7 +360,7 @@
       width: var(--panel);
       max-height: calc(100% - var(--sheet-top) - 16px);
     }
-    &:has(> .proofread-panel:not(:empty)) {
+    &:has(> .proofread-panel > .proofread-item:not(.folded)) {
       --history-area: calc(100cqw - var(--panel) - 4px);
       & :is(.formatbar, .focus-notice) {
         transform: translateX(
@@ -363,7 +371,7 @@
   }
   /* Without the views card (focus mode) the writing makes room as it does
      for the comments list. */
-  :root.stone .main:has(> .proofread-panel:not(:empty)) {
+  :root.stone .main:has(> .proofread-panel > .proofread-item:not(.folded)) {
     --history-area: calc(100cqw - 316px);
   }
   :root.stone .proofread-text > small,

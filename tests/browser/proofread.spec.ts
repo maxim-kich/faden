@@ -1979,6 +1979,50 @@ test.describe("with the stone flag on", () => {
     await expect(history).toHaveCount(0);
   });
 
+  test("after the window narrows, version history opens and it widens again, only version history shows", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await threeSlips(page);
+    await expect(proofreadPanel(page)).toBeVisible();
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(views(page)).toHaveCount(0);
+    await editor(page).focus();
+    await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
+    const history = page.getByRole("dialog", { name: /Version history/ });
+    await expect(history).toBeVisible();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(views(page)).toBeVisible();
+    await expect(history).toBeVisible();
+    await expect(proofreadPanel(page)).toHaveCount(0);
+    await expect(
+      views(page).getByRole("button", { name: "Proofreading" }),
+    ).toHaveAttribute("aria-pressed", "false");
+  });
+
+  test("in focus mode, Hide for now folds the review to its tab, which brings it back", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await threeSlips(page);
+    await views(page)
+      .getByRole("button", { name: /^Focus mode/ })
+      .click();
+    await expect(views(page)).toHaveCount(0);
+    await card(page).getByRole("button", { name: "Hide for now" }).click();
+    await expect(card(page)).toHaveCount(0);
+    const tab = proofreadPanel(page).getByRole("button", {
+      name: "Show the 3 suggestions",
+    });
+    await expect(tab).toBeVisible();
+    await tab.click();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+  });
+
   test("the button beside a selection stays while its proofread runs, disabled", async ({
     page,
   }) => {

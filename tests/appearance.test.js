@@ -889,6 +889,11 @@ test("in the new look, the open thread's passage keeps its words at 4.5:1 in eve
     { canvas: "#ffe0f0", accent: "#ff00aa" },
     { canvas: "#e8f5e9", accent: "#2e7d32" },
     { canvas: "#808080", accent: "#808080" },
+    // Dark green pages, toward which the marker is taken.
+    { canvas: "#005500", accent: "#aabbcc" },
+    { canvas: "#0b2a12", accent: "#88cc99" },
+    { canvas: "#103b1e", accent: "#f0e0a0" },
+    { canvas: "#002200", accent: "#ffffff" },
   ];
   for (const variant of variants) {
     const p = variantPalette(variant);
