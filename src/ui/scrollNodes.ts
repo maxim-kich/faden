@@ -37,6 +37,7 @@ import {
   fileKey,
   planLines,
   scrollLabel,
+  scrollPathShown,
   type EditorLine,
   type ScrollLine,
 } from "../core/scroll";
@@ -93,7 +94,9 @@ export const ScrollTitle = Node.create({
     return [
       "div",
       { class: "scroll-title", contenteditable: "false" },
-      ...(folder ? [["span", { class: "scroll-path" }, `${folder}/`]] : []),
+      ...(folder
+        ? [["span", { class: "scroll-path" }, scrollPathShown(folder)]]
+        : []),
       String(node.attrs.title),
     ];
   },

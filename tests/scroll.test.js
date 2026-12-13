@@ -221,3 +221,10 @@ test("a file's folders inside a Scroll, or none when it is outside", async () =>
   assert.equal(folderInScroll("Novel", "Novels"), null);
   assert.equal(folderInScroll("Novel", ""), null);
 });
+
+test("a name line shows its folders spaced around each slash, and the path stays as it is", async () => {
+  const { scrollPathShown } = await loadTs("core/scroll.ts");
+  assert.equal(scrollPathShown("Chapters"), "Chapters / ");
+  assert.equal(scrollPathShown("Later/Draft"), "Later / Draft / ");
+  assert.equal(scrollLabel("The arrival", "Chapters"), "Chapters/The arrival");
+});

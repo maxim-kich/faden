@@ -12,6 +12,12 @@ export const SCROLL_TITLE = "scrollTitle";
 export const scrollLabel = (title: string, folder: string) =>
   folder ? `${folder}/${title}` : title;
 
+/** How a name line shows the folders before the name: spaced around each
+ *  slash, "Chapters / Part one / ". Only for the screen; `scrollLabel` stays
+ *  the path. */
+export const scrollPathShown = (folder: string) =>
+  `${folder.split("/").join(" / ")} / `;
+
 /** Where a file of the Scroll starts in the editor: its id, and the
  *  position of its line. */
 export type FileStart = { id: string; at: number };

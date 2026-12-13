@@ -5,7 +5,12 @@
 // the editor's own part is src/ui/scrollNodes.ts.
 import { allFolders, treeChildren } from "../treeOrder";
 import type { Workspace } from "../types";
-import { SCROLL_FILE, SCROLL_TITLE, scrollLabel } from "./scrollFiles";
+import {
+  SCROLL_FILE,
+  SCROLL_TITLE,
+  scrollLabel,
+  scrollPathShown,
+} from "./scrollFiles";
 
 /** The editor's document as plain data (Tiptap's JSONContent). */
 export type ScrollJson = {
@@ -16,7 +21,7 @@ export type ScrollJson = {
 };
 
 /** The node names the editor gives a Scroll's own lines. */
-export { SCROLL_FILE, SCROLL_TITLE, scrollLabel };
+export { SCROLL_FILE, SCROLL_TITLE, scrollLabel, scrollPathShown };
 
 /**
  * One line of a Scroll's outline: a file, with the folders it sits in

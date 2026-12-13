@@ -27,7 +27,11 @@ import {
 import { isolateHistory } from "@codemirror/commands";
 import { Button } from "@/components/ui/button";
 import SourceEditor, { type SourceHandle } from "../SourceEditor";
-import { scrollOutline, type ScrollLine } from "../core/scroll";
+import {
+  scrollOutline,
+  scrollPathShown,
+  type ScrollLine,
+} from "../core/scroll";
 import {
   fileAt,
   joinSource,
@@ -75,7 +79,7 @@ class BoundaryWidget extends WidgetType {
     if (folder) {
       const path = document.createElement("span");
       path.className = "scroll-path";
-      path.textContent = `${folder}/`;
+      path.textContent = scrollPathShown(folder);
       title.append(path);
     }
     title.append(this.label.title);
