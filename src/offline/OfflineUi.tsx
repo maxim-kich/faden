@@ -7,7 +7,12 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { clearUpdateBlocked, startUpdate, useOffline } from "./offline";
+import {
+  clearUpdateBlocked,
+  startUpdate,
+  useOffline,
+  waitingWorker,
+} from "./offline";
 import { usePhone } from "../phoneBars";
 import "./offline.css";
 
@@ -76,9 +81,10 @@ function UpdateIcon({ busy, size }: { busy: boolean; size?: number }) {
   );
 }
 
-/** "Later" holds for this visit, for every place the note shows: the
- *  writing area renders its own as the window narrows or widens. */
-let laterChosen = false;
+/** The update the writer said "Later" to. In the new look the note is
+ *  rendered in two places, one or the other as the window narrows or
+ *  widens, and the choice holds in both while that update waits. */
+let laterFor: ServiceWorker | null = null;
 
 /**
  * A quiet note that a new version is ready, for when the file panel, with its
@@ -87,13 +93,18 @@ let laterChosen = false;
  */
 export function UpdateNotice({
   bar = false,
+  keepLater = false,
   ...props
 }: UpdateProps & {
   /** Whether the formatting bar is shown, which the notice keeps clear of. */
   bar?: boolean;
+  /** Whether "Later" holds for the waiting update across renderings. */
+  keepLater?: boolean;
 }) {
   const { update, blocked, stalled, busy, run } = useUpdate(props);
-  const [dismissed, setDismissed] = useState(laterChosen);
+  const [dismissed, setDismissed] = useState(
+    () => keepLater && !!laterFor && laterFor === waitingWorker(),
+  );
   const bottom = useRoomAboveBar(bar && update && !dismissed);
   if (!update || dismissed) return null;
   return (
@@ -125,7 +136,7 @@ export function UpdateNotice({
         aria-label="Later"
         title="Later"
         onClick={() => {
-          laterChosen = true;
+          if (keepLater) laterFor = waitingWorker();
           setDismissed(true);
         }}
       >
