@@ -7,6 +7,8 @@ import {
 } from "./test";
 import {
   backUp,
+  dialogClosed,
+  followDialogs,
   holdSaveEnds,
   keys,
   savedWorkspace,
@@ -94,6 +96,7 @@ test("settings open from the files panel and the keyboard, and Escape returns fo
   page,
 }) => {
   await start(page);
+  await followDialogs(page);
   const button = page.getByRole("button", { name: "Settings", exact: true });
   // Its shortcut isn't shown beside it.
   await expect(button).toHaveText("Settings");
@@ -116,7 +119,9 @@ test("settings open from the files panel and the keyboard, and Escape returns fo
   await dialog.getByRole("tab", { name: "Storage and backup" }).click();
   await expect(dialog.getByRole("heading", { name: "Storage" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
+  // Closed all the way, focus given back included, before it opens again:
+  // a new opening must not meet the old one's last step.
+  await dialogClosed(page);
   // Opened again, it starts on the first section, not where it was left.
   await page.keyboard.press("ControlOrMeta+,");
   await expect(
