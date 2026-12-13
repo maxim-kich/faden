@@ -671,6 +671,10 @@ export function BackupSection({
           value={
             !savedAt ? (
               where
+            ) : stone && !desktop ? (
+              // The new look says only when: the browser is where it
+              // always is.
+              formatAgo(savedAt, now)
             ) : stone ? (
               // The new look stacks the two, with no dot between them.
               <span className="flex flex-col items-end">

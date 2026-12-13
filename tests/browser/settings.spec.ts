@@ -3042,17 +3042,57 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
   await expect(samples.first()).toHaveCSS("border-top-width", "1px");
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // No dots between pieces of information anywhere in Settings.
+  // No dots between pieces of information anywhere in Settings. A restore
+  // of a backup with old versions fills a safety copy and gives the
+  // cleanup something to free, so those layouts are on screen too.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  const backup = JSON.parse(await backUp(page));
+  backup.docs[0].markdown = "Restored writing.";
+  delete backup.docs[0].content;
+  backup.docs[0].revisions = [20, 10, 5].map((days) => ({
+    markdown: `Taken ${days} days ago.`,
+    at: new Date(Date.now() - days * 86_400_000).toISOString(),
+  }));
+  await page.locator('input[accept=".json"]').setInputFiles({
+    name: "restore.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await expect(page.locator(".tiptap")).toHaveText("Restored writing.");
   for (const section of [
     "Appearance",
     "Storage and backup",
     "Keybindings",
     "AI",
     "About",
-  ])
-    await expect(
-      (await openSettings(page, section)).getByRole("tabpanel"),
-    ).not.toContainText("·");
+  ]) {
+    const panel = (await openSettings(page, section)).getByRole("tabpanel");
+    // The safety copy is listed: its date and its count of files.
+    if (section === "Storage and backup") {
+      await expect(panel).toContainText("1 file");
+      // Saved says when, not the browser it always is.
+      await expect(panel.locator('[data-row="Saved"]')).toContainText(
+        /ago|just now/,
+      );
+      await expect(panel.locator('[data-row="Saved"]')).not.toContainText(
+        "In this browser",
+      );
+    }
+    await expect(panel).not.toContainText("·");
+  }
+  await openSettings(page, "Storage and backup");
+  await page.getByRole("combobox", { name: "Keep automatic versions" }).click();
+  await page.getByRole("option", { name: "7 days", exact: true }).click();
+  const cleanup = page.getByRole("dialog", {
+    name: "Keep automatic versions for 7 days?",
+  });
+  await expect(cleanup.locator('[data-row="Frees"]')).toContainText(
+    "2 versions",
+  );
+  await expect(cleanup).not.toContainText("·");
+  await cleanup.getByRole("button", { name: "Cancel" }).click();
+  await expect(cleanup).toHaveCount(0);
 
   // How long versions are kept comes right under the space they take.
   dialog = await openSettings(page, "Storage and backup");
@@ -3100,11 +3140,22 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
       .first()
       .evaluate((el) => {
         const s = getComputedStyle(el);
-        return [s.fontSize, s.fontWeight, s.color];
+        return {
+          size: s.fontSize,
+          lineHeight: s.lineHeight,
+          weight: s.fontWeight,
+          color: s.color,
+        };
       });
+  const version = await style(/^Version /);
+  expect(version).toMatchObject({
+    size: "12px",
+    lineHeight: "16px",
+    weight: "400",
+  });
   expect(
     await style(/^Ready$|^Not yet$|^Off in development$|^Not in this browser$/),
-  ).toEqual(await style(/^Version /));
+  ).toEqual(version);
   await expect(
     dialog.getByRole("link", { name: "Source code", exact: true }),
   ).toHaveAttribute("href", "https://github.com/maxim-kich/faden");
