@@ -43,6 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { flagOn } from "./flags";
 
 export {
   findVersion,
@@ -444,6 +445,13 @@ export default function HistoryPanel({
             {previewing ? "Save current text as a version…" : "Save version…"}
           </Button>
         </div>
+      )}
+      {/* The new look names the list above it; the list's own label
+          already says so to screen readers. */}
+      {flagOn("stone") && (
+        <p className="history-label" aria-hidden="true">
+          Versions
+        </p>
       )}
       <ol className="history-list" aria-label="Versions, newest first">
         <li className={cn("history-row current", !previewId && "selected")}>

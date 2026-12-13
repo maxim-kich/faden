@@ -1278,3 +1278,76 @@ test("Export closed over a version preview focuses the preview", async ({
   await expect(heading).toHaveCount(0);
   await expect(writing(page)).toHaveText("First words.");
 });
+
+test("in the new look, version history has a square switch, a quiet save button and a label over the list, and find's toggles share one fill", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(writing(page)).toBeVisible();
+  await page
+    .getByRole("button", { name: /^Version history/ })
+    .first()
+    .click();
+  const history = panel(page);
+  await expect(history).toBeVisible();
+  await expect(history.locator(".history-header")).toHaveCSS("height", "44px");
+  const show = history.getByRole("switch", { name: "Show changes" });
+  await expect(show).toHaveCSS("border-radius", "2px");
+  await expect(show).toHaveCSS("width", "28px");
+  // The label is only for the eye: the list's own name says it already.
+  await expect(history.locator(".history-label")).toHaveText("Versions");
+  await expect(history.locator(".history-label")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
+  const save = history.getByRole("button", { name: "Save version…" });
+  await expect(save).toHaveCSS("border-top-width", "0px");
+  await expect(save).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  // The version shown has the on fill and an ink marker.
+  const current = history.locator(".history-row.selected");
+  const look = await current.evaluate((row) => {
+    const token = (name: string) => {
+      const el = document.createElement("i");
+      el.style.background = `var(${name})`;
+      row.append(el);
+      const color = getComputedStyle(el).backgroundColor;
+      el.remove();
+      return color;
+    };
+    return {
+      row: getComputedStyle(row).backgroundColor === token("--toggle-on"),
+      marker:
+        getComputedStyle(row, "::before").backgroundColor ===
+        token("--foreground"),
+    };
+  });
+  expect(look).toEqual({ row: true, marker: true });
+
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = page.getByRole("form", { name: "Find and replace" });
+  const matchCase = find.getByRole("button", { name: "Match case" });
+  await matchCase.click();
+  await expect(matchCase).toHaveAttribute("aria-pressed", "true");
+  // Off the button, so the fill is the on state's, not the hover's.
+  await page.mouse.move(0, 0);
+  const on = await matchCase.evaluate((button) => {
+    const el = document.createElement("i");
+    el.style.background = "var(--toggle-on)";
+    button.append(el);
+    const color = getComputedStyle(el).backgroundColor;
+    el.remove();
+    return color;
+  });
+  await expect(matchCase).toHaveCSS("background-color", on);
+});
+
+test("without the new look, version history has no label over the list", async ({
+  page,
+}) => {
+  await start(page);
+  await openFromFileMenu(page, "Version history");
+  await expect(panel(page).getByText("Current version")).toBeVisible();
+  await expect(panel(page).locator(".history-label")).toHaveCount(0);
+});
