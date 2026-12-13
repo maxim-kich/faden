@@ -200,6 +200,12 @@
      hover, and the focus color while typing. */
   --stroke: color-mix(in srgb, var(--border), var(--muted-foreground) 12%);
   --stroke-focus: var(--ring);
+  /* Every toggle that is pressed, on or has its popover open, and its
+     hover one step lighter: a tint of the text, so it shows on the bar,
+     the card, the header and the file list alike. Only the open file keeps
+     the raised white tile. */
+  --toggle-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --toggle-on: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 :root.stone.dark {
   --shadow-sheet:
@@ -211,6 +217,8 @@
   --shadow-float: 0 1px 2px rgb(0 0 0 / 30%), 0 4px 10px -2px rgb(0 0 0 / 45%);
   --shadow-edge: -10px 0 30px rgb(0 0 0 / 45%);
   --shadow-pop: 0 1px 2px rgb(0 0 0 / 30%), 0 12px 32px rgb(0 0 0 / 50%);
+  --toggle-hover: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --toggle-on: color-mix(in srgb, var(--foreground) 16%, transparent);
 }
 
 /* Tailwind's plain `rounded` is a fixed 4px, not a theme step. */

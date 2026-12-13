@@ -839,7 +839,7 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   await expect(bar.getByRole("button", { name: "List kinds" })).toBeVisible();
 });
 
-test("in the new look, the title shows a pencil on hover, every underlined field has the same stroke, and the word count is on while its panel is open", async ({
+test("in the new look, the title shows a pencil, every underlined field has the same stroke, toggles share one fill, and rings show only for the keys", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -858,16 +858,19 @@ test("in the new look, the title shows a pencil on hover, every underlined field
         getComputedStyle(el.closest(".file-search") ?? el).borderBottomColor,
     );
 
-  // The pencil is only a hint: hidden at rest, shown on hover, never hit.
+  // The pencil is only a hint: hidden at rest, shown on hover, fainter
+  // while editing, never hit.
   expect(await pencil()).toEqual({ opacity: "0", pointer: "none" });
   await title.hover();
   await expect.poll(pencil).toEqual({ opacity: "1", pointer: "none" });
   // The title's underline on hover is the search's at rest.
   const stroke = await underline(search);
   await expect.poll(() => underline(title)).toBe(stroke);
-  // Editing hides it, and the underline takes the focus color.
+  // While editing it stays, fainter, and the underline takes the focus
+  // color.
   await title.click();
-  await expect.poll(pencil).toEqual({ opacity: "0", pointer: "none" });
+  await page.mouse.move(640, 500);
+  await expect.poll(pencil).toEqual({ opacity: "0.6", pointer: "none" });
   const focused = await underline(title);
   expect(focused).not.toBe(stroke);
   await page.keyboard.press("Escape");
@@ -875,16 +878,50 @@ test("in the new look, the title shows a pencil on hover, every underlined field
   await expect.poll(() => underline(search)).toBe(focused);
   await page.locator(".tiptap").click();
 
-  // The word count is on while its panel is open, like statistics.
+  // One toggle fill: Bold pressed on the bar, find on in the views card
+  // and the word count while its panel is open, with no raised tile.
+  const fill = (el: Locator) =>
+    el.evaluate((node) => getComputedStyle(node).backgroundColor);
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("A line");
+  await page.keyboard.press("ControlOrMeta+a");
+  const bold = page.locator(".formatbar").getByRole("button", { name: "Bold" });
+  await bold.click();
+  await expect(bold).toHaveAttribute("aria-pressed", "true");
+  // Fills fade in, so each is polled.
+  const on = await page.evaluate(() => {
+    const probe = document.createElement("i");
+    probe.style.backgroundColor = "var(--toggle-on)";
+    document.body.append(probe);
+    const color = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return color;
+  });
+  await expect.poll(() => fill(bold)).toBe(on);
+  await page.keyboard.press("ControlOrMeta+f");
+  const findToggle = page
+    .getByRole("complementary", { name: "Views" })
+    .locator('[aria-pressed="true"]')
+    .first();
+  await expect.poll(() => fill(findToggle)).toBe(on);
+  await expect(findToggle).toHaveCSS("box-shadow", "none");
+  await page.keyboard.press("Escape");
+  await page.locator(".tiptap").click();
   const count = page.getByRole("button", {
     name: /Document words and target/,
   });
-  await expect(count).toHaveCSS("box-shadow", "none");
+  // As tall as the icon buttons beside it.
+  const undo = page
+    .locator(".topbar")
+    .getByRole("button", { name: "Undo", exact: true });
+  expect((await count.boundingBox())!.height).toBe(
+    (await undo.boundingBox())!.height,
+  );
   await count.click();
   const panel = page.getByRole("dialog", { name: "This document" });
   await expect(count).toHaveAttribute("aria-expanded", "true");
-  await expect(count).not.toHaveCSS("box-shadow", "none");
-  await expect(count).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect.poll(() => fill(count)).toBe(on);
+  await expect(count).toHaveCSS("box-shadow", "none");
   // The target's fields are underlined with the same stroke.
   await panel.getByRole("button", { name: "Set target" }).click();
   const words = panel.getByRole("textbox", { name: "Words" });
@@ -896,11 +933,18 @@ test("in the new look, the title shows a pencil on hover, every underlined field
   );
   await expect(words).toHaveCSS("border-top-width", "0px");
 
-  // Esc closes it, and the focus goes back to the word count, now off.
+  // Esc closes it, and the focus goes back to the word count, now off and
+  // with no ring: Esc isn't moving with the keys. Tab is, and shows one.
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(count).toBeFocused();
-  await expect(count).toHaveCSS("box-shadow", "none");
+  await page.mouse.move(640, 500);
+  await expect.poll(() => fill(count)).toMatch(/(\/ 0|, 0)\)$|^transparent$/);
+  await expect(count).toHaveCSS("outline-style", "none");
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(count).toBeFocused();
+  await expect(count).toHaveCSS("outline-style", "solid");
 
   // The formatting bar's text style menu lies on the same surface as the
   // File menu.
