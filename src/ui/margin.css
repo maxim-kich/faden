@@ -1,0 +1,429 @@
+/* The new look in comments and proofreading, loaded only with the stone
+   flag on (flagged.ts). Unlayered, to beat comments.css,
+   commentHighlight.css and proofread.css. Phones keep today's cards,
+   sheets and notes; the marks in the text change at every width. */
+
+/* A commented passage: a warm marker over the words with a line under
+   them, not the theme's accent, so it never reads as selected text. The
+   marker's colour is mixed with the theme's text colour, so it follows
+   each theme in light and dark; the line carries it without colour too. */
+:root.stone {
+  --comment-ink: color-mix(in oklab, #e3a23b 82%, var(--foreground));
+}
+:root.stone .comment-anchor {
+  border-radius: 1px;
+  background: color-mix(
+    in srgb,
+    var(--comment-ink) calc(var(--comment-mark) * 1.6),
+    transparent
+  );
+  box-shadow: inset 0 -1.5px
+    color-mix(
+      in srgb,
+      var(--comment-ink) calc(var(--comment-mark) * 3),
+      transparent
+    );
+}
+
+/* A proofread's suggestion, at its place in the text, as square as the
+   sheet. */
+:root.stone .proofread-mark {
+  border-radius: var(--corner);
+}
+
+/* The comment and proofread buttons beside a selection: square tiles at
+   the views card's height. */
+:root.stone :is(.comment-add, .proofread-add, .comment-open, .proofread-tab),
+:root.stone .proofread-layer.compact .proofread-item.round {
+  border-radius: var(--corner);
+  box-shadow: var(--shadow-float);
+}
+:root.stone .comment-add:is(:hover, :focus-visible),
+:root.stone
+  .proofread-add:not([aria-disabled="true"]):is(:hover, :focus-visible),
+:root.stone .proofread-tab:is(:hover, :focus-visible) {
+  border-color: var(--stroke);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--popover));
+}
+/* A file with a finished proofread: a small square in the file list, as
+   version history marks a version. */
+:root.stone .tree-proofread.finished::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+@media (min-width: 760px) {
+  /* Comments: one type scale with the panels, 13px text and 11.5px
+     names, times and notes. Hover fills --toggle-hover. */
+  :root.stone :is(.comment-card, .comments-panel) {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+  }
+  /* The open thread's card lies on the desk just past the sheet's edge,
+     at the views card's height, with a hairline edge in dark too. */
+  :root.stone .comment-margin {
+    left: calc(100% + 16px);
+  }
+  :root.stone .comment-margin > .comment-card.active {
+    margin: 0;
+  }
+  :root.stone .comment-card {
+    padding: 12px 14px;
+    border-radius: var(--corner);
+  }
+  :root.stone .comment-card.active {
+    border-color: var(--border);
+    box-shadow: var(--shadow-float);
+  }
+  /* The initial in a small square tile, in the quiet fill. */
+  :root.stone .comment-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--corner);
+    background: var(--toggle-on);
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+  :root.stone .comment-message {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+  :root.stone .comment-card > .comment-body {
+    margin-left: 28px;
+  }
+  :root.stone .comment-author {
+    font-size: 12px;
+    font-weight: 500;
+  }
+  :root.stone .comment-byline > time,
+  :root.stone .comment-meta {
+    font-size: 11.5px;
+  }
+  :root.stone .comment-message.first .comment-text {
+    font-size: 13px;
+  }
+  /* The quoted passage: its marker's colour as a thin line beside it. */
+  :root.stone .comment-quote {
+    padding-left: 10px;
+    border-left: 2px solid
+      color-mix(in srgb, var(--comment-ink) 70%, transparent);
+  }
+  /* Resolved, the passage deleted: plain muted words, not pills. */
+  :root.stone .comment-tag {
+    margin-right: 6px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 11.5px;
+  }
+
+  /* ✓ and ⋯ lie flat on the card, without a box around them. */
+  :root.stone .comment-toolbar {
+    padding: 0;
+    border: 0;
+    border-radius: var(--corner);
+    background: var(--popover);
+    box-shadow: none;
+  }
+  :root.stone .comments-list .comment-card:not(.active):hover .comment-toolbar {
+    background: color-mix(in srgb, var(--foreground) 6%, var(--popover));
+  }
+  :root.stone .comment-act {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--corner);
+  }
+  :root.stone .comment-act:is(:hover, [data-state="open"]) {
+    background: var(--toggle-hover);
+  }
+
+  /* The note and reply fields are underlined, like every field in the
+     new look: --stroke at rest, the focus colour while typing. */
+  :root.stone .comment-form textarea {
+    min-height: 30px;
+    padding: 5px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 13px;
+    /* It grows with its text (CommentsUI.tsx): no grip on the line. */
+    resize: none;
+  }
+  :root.stone .comment-form textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root.stone .comment-form textarea:not(.min-h-9) {
+    min-height: 52px;
+  }
+  :root.stone .comment-form.compact textarea {
+    min-height: 30px;
+    padding-inline: 0;
+    border-radius: 0;
+  }
+  :root.stone .comment-form textarea::placeholder {
+    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  }
+  :root.stone .comment-card > .comment-body > .comment-form.compact {
+    margin-top: 6px;
+  }
+  :root.stone .comment-form {
+    gap: 8px;
+  }
+  /* Comment and Reply the ink button, Cancel a quiet text button, all
+     28px tall like the panels' buttons. One that can't be used yet lies
+     flat in the quiet fill with muted text. */
+  :root.stone
+    :is(.comment-form-actions, .comment-confirm)
+    [data-slot="button"] {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  :root.stone .comment-form-actions [data-slot="button"]:disabled {
+    opacity: 1;
+    background: var(--toggle-on);
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    :is(.comment-form-actions, .comment-confirm)
+    [data-variant="ghost"] {
+    padding: 0 8px;
+  }
+  :root.stone .comment-form-actions [data-variant="ghost"] {
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    :is(.comment-form-actions, .comment-confirm)
+    [data-variant="ghost"]:hover {
+    background: var(--toggle-hover);
+  }
+  :root.stone .comment-form-actions [data-variant="ghost"]:hover {
+    color: var(--foreground);
+  }
+
+  /* The list: where version history lies, level with the sheet and the
+     views card, as wide as history, and the sheet makes room the same
+     way. Its header and Show resolved are version history's (panels.css). */
+  :root.stone .app:has(> .views-card) .main {
+    & .comments-panel {
+      top: var(--sheet-top);
+      right: 4px;
+      width: var(--panel);
+      max-height: calc(100% - var(--sheet-top) - 16px);
+      box-shadow: var(--shadow-float);
+    }
+    &:has(> .document-find:not(.leaving)) .comments-panel {
+      top: calc(var(--sheet-top) + 12px + var(--find-bar-height, 0px));
+      max-height: calc(
+        100% - var(--sheet-top) - 28px - var(--find-bar-height, 0px)
+      );
+    }
+    &:has(> .comments-panel:not(.leaving)) {
+      --history-area: calc(100cqw - var(--panel) - 4px);
+      & :is(.formatbar, .focus-notice) {
+        transform: translateX(
+          calc(-50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px)))
+        );
+      }
+    }
+  }
+  :root.stone .comments-open {
+    margin-left: 6px;
+    font-size: 11.5px;
+  }
+  :root.stone .comments-list {
+    gap: 2px;
+    padding: 4px 8px 12px;
+  }
+  /* Closed threads lie flat on the panel; the open one is outlined, not
+     tinted, so its fields and buttons sit on the panel's own colour. */
+  :root.stone .comments-list .comment-card:not(.active):hover {
+    background: var(--toggle-hover);
+  }
+  :root.stone .comments-list .comment-card.active {
+    border-color: var(--border);
+    background: transparent;
+    box-shadow: none;
+  }
+  :root.stone .comments-empty {
+    padding: 4px 16px 14px;
+    font-size: 12px;
+  }
+
+  /* Proofreading. The notes and the review card float beside the sheet
+     like the comment card, with one type scale: 13px text, 11.5px notes,
+     11px kinds. */
+  :root.stone :is(.proofread-item, .proofread-pop) {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    border-color: var(--border);
+    border-radius: var(--corner);
+    font-size: 13px;
+  }
+  :root.stone .proofread-item {
+    box-shadow: var(--shadow-float);
+  }
+  :root.stone .proofread-item.failed {
+    box-shadow:
+      inset 2px 0 0 var(--destructive),
+      var(--shadow-float);
+  }
+  /* Beside the sheet, never over its edge. */
+  :root.stone .proofread-layer:not(.compact) .proofread-item {
+    left: max(
+      calc(100% + 16px),
+      calc(100% - var(--pad, var(--document-gutter)) + var(--proofread-left))
+    );
+  }
+  /* The scroll area keeps its whole width while the notes show, as it
+     does for a comment card (style.css), so the sheet's edge doesn't cut
+     them off; the writing slides left when they need the room. */
+  :root.stone .document-scroll:has(.proofread-item):not(:has(.comment-card)) {
+    margin-right: 0;
+    padding-left: 0;
+  }
+  :root.stone
+    .main.main
+    .document-scroll:has(.proofread-item):not(:has(.comment-card))
+    > * {
+    transform: translateX(calc(-1 * var(--proofread-room, 0px)));
+  }
+  :root.stone .proofread-text > small,
+  :root.stone
+    :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
+    font-size: 11.5px;
+  }
+  :root.stone :is(.proofread-icon, .proofread-decide-icon) {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--corner);
+  }
+  :root.stone
+    :is(.proofread-icon, .proofread-decide-icon):not(
+      [aria-disabled="true"]
+    ):hover {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .proofread-bar {
+    background: var(--toggle-on);
+  }
+
+  /* The review card: the count as a plain title, rows with the panels'
+     fills, the current one in the hover fill with its words larger. */
+  :root.stone .proofread-review-head {
+    min-height: 40px;
+    padding: 6px 8px 4px 14px;
+  }
+  :root.stone .proofread-review-count {
+    font-weight: 500;
+  }
+  :root.stone .proofread-review-notes {
+    padding: 0 14px 6px;
+  }
+  :root.stone .proofread-review-list {
+    padding: 0 8px 8px;
+  }
+  :root.stone :is(.proofread-row, .proofread-row-main) {
+    border-radius: var(--corner);
+  }
+  :root.stone .proofread-row-main {
+    min-height: 28px;
+  }
+  :root.stone .proofread-row-main:hover,
+  :root.stone .proofread-row.marked .proofread-row-main {
+    background: var(--toggle-hover);
+  }
+  :root.stone .proofread-row.current {
+    padding: 10px 8px 10px 10px;
+    background: var(--toggle-hover);
+  }
+  :root.stone .proofread-row.current.marked {
+    box-shadow: inset 0 0 0 1px var(--stroke);
+  }
+  :root.stone .proofread-row.current .proofread-row-main:hover {
+    background: none;
+  }
+  :root.stone .proofread-row.current .proofread-word {
+    font-size: 14px;
+  }
+  /* Each kind as a small square, as version history marks a version. */
+  :root.stone .proofread-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+  }
+  :root.stone .proofread-decide {
+    top: 6px;
+    right: 6px;
+  }
+
+  /* The foot: Accept all the ink button and Reject all a quiet text
+     button beside it, 28px tall, on a hairline. */
+  :root.stone .proofread-review-foot {
+    gap: 8px;
+    padding: 10px 14px 12px;
+  }
+  :root.stone .proofread-review-frow {
+    gap: 4px;
+  }
+  :root.stone .proofread-review-foot [data-slot="button"] {
+    flex: none;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  :root.stone .proofread-review-foot [data-variant="ghost"] {
+    padding: 0 8px;
+    color: var(--muted-foreground);
+  }
+  :root.stone .proofread-review-foot [data-variant="ghost"]:hover {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .proofread-review-fnote {
+    padding: 0;
+    font-size: 11.5px;
+  }
+
+  /* At a suggestion: its kind, then Accept as the ink button and Reject
+     as a quiet text button, as in the card. */
+  :root.stone .proofread-pop {
+    padding: 10px 12px;
+    box-shadow: var(--shadow-pop);
+  }
+  :root.stone .proofread-pop > p {
+    margin-bottom: 8px;
+  }
+  :root.stone .proofread-pop strong {
+    font-weight: 500;
+  }
+  :root.stone .proofread-action {
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--corner);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  :root.stone .proofread-action:not(.primary) {
+    padding: 0 8px;
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    .proofread-action:not(.primary):not([aria-disabled="true"]):hover {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .proofread-action.primary:hover {
+    background: color-mix(in srgb, var(--primary) 88%, var(--popover));
+  }
+  :root.stone .proofread-action[aria-disabled="true"] {
+    border: 0;
+  }
+}
