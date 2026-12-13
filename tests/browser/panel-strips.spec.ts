@@ -149,3 +149,51 @@ test("without the new look, a closed file list leaves no strips", async ({
   await button(page, "Show files").click();
   await expect(button(page, "Hide files")).toBeVisible();
 });
+
+test("in the new look, the open file's strip button shows its row, out of a closed folder and past a search", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  await filesStrip(page).getByRole("button", { name: "Show files" }).click();
+  await page
+    .locator(".tree-heading")
+    .getByRole("button", { name: "New folder", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Part");
+  await button(page, "Create").click();
+  await button(page, "Folder actions: Part").click();
+  await page.getByRole("menuitem", { name: "New file" }).click();
+  await page
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill("Deep");
+  await button(page, "Create").click();
+  await expect(
+    page.getByRole("textbox", { name: "Document title" }),
+  ).toHaveValue("Deep");
+  const open = page.locator(".file-tree [aria-current=page]");
+  const show = filesStrip(page).getByRole("button", {
+    name: "Show Deep in the file list",
+  });
+
+  // Its folder closed: the folder opens and its row takes the focus.
+  await page.locator(".tree-name", { hasText: /^Part$/ }).click();
+  await expect(open).toHaveCount(0);
+  await button(page, "Hide files").click();
+  await show.click();
+  await expect(open).toBeFocused();
+  await expect(open).toHaveText("Deep");
+
+  // A search that hides it: the search clears.
+  const search = page.getByRole("textbox", {
+    name: "Search files",
+    exact: true,
+  });
+  await search.fill("nothing like it");
+  await expect(open).toHaveCount(0);
+  await button(page, "Hide files").click();
+  await show.click();
+  await expect(open).toBeFocused();
+  await expect(search).toHaveValue("");
+});
