@@ -121,6 +121,13 @@
     display: none;
   }
 }
+/* In the new look, over the marks in the sheet's left margin (style.css). */
+@media (min-width: 760px) {
+  :root.stone .section-arrows {
+    left: calc(var(--sheet-left) + var(--pad) / 2 - 16px);
+    transition: left var(--motion-base) var(--motion-ease);
+  }
+}
 @media (forced-colors: active) {
   .section-arrow:focus-visible {
     outline: 2px solid Highlight;

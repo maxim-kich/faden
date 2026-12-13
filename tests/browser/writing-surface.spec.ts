@@ -706,7 +706,7 @@ test("the section rail names each heading on hover and jumps to it", async ({
   await expect(rail).toBeHidden();
 });
 
-test("in the new look, the header is as wide as the sheet, which reaches the window's bottom and moves aside for find", async ({
+test("in the new look, the header is as wide as the sheet, which ends just above the window's bottom and moves aside for find", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -737,7 +737,7 @@ test("in the new look, the header is as wide as the sheet, which reaches the win
     left: 0,
     right: 0,
     text: 660,
-    bottom: 0,
+    bottom: 24,
     findGap: null,
   });
 
@@ -747,5 +747,5 @@ test("in the new look, the header is as wide as the sheet, which reaches the win
   ).toBeFocused();
   await expect
     .poll(edges)
-    .toEqual({ left: 0, right: 0, text: 660, bottom: 0, findGap: 15 });
+    .toEqual({ left: 0, right: 0, text: 608, bottom: 24, findGap: 16 });
 });
