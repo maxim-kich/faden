@@ -476,6 +476,31 @@ export function sheetColor(p: Palette): string {
   return p.canvas;
 }
 
+/** How strongly the new look paints the open thread's passage: the share
+ *  of --comment-ink over the sheet (margin.css: 28% times 1.6). */
+export const COMMENT_MARK_ACTIVE = 0.448;
+const COMMENT_AMBER = { r: 227, g: 162, b: 59 };
+
+/**
+ * The new look's marker for commented passages (--comment-ink): a warm
+ * amber, a little toward the theme's text, so it never reads as the
+ * selection. Where the open thread's passage would leave its words under
+ * 4.5:1 (a dark sheet, whose light text a light marker washes out), the
+ * marker is taken toward the sheet until they read.
+ */
+export function commentInk(p: Palette): string {
+  const text = parseColor(p.text);
+  const sheet = parseColor(sheetColor(p));
+  if (!text || !sheet) return toHex(COMMENT_AMBER);
+  const ink = mix(COMMENT_AMBER, text, 0.18);
+  for (let toward = 0; toward < 1; toward += 0.02) {
+    const marker = rounded(mix(ink, sheet, toward));
+    const painted = mix(sheet, marker, COMMENT_MARK_ACTIVE);
+    if (contrast(text, painted) >= 4.6) return toHex(marker);
+  }
+  return toHex(sheet);
+}
+
 /** The sheet's white in Stone: a touch warm. */
 const SHEET_WHITE = rgbToOklch({ r: 255, g: 254, b: 251 });
 /** Stone's shadow color, a dark warm brown. */

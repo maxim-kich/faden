@@ -9,12 +9,15 @@ import {
   OFFLINE,
   loadFailed,
   prefetchProofreading as prefetch,
+  showProofreadPanel,
   startProofreading as start,
   useAiOn,
   useOnline,
+  useProofreadPanelShown,
   useProofreading,
 } from "./proofreadHub";
 import { Tool } from "./Tool";
+import type { View } from "./PanelStrips";
 
 /** Proofreading's icon: a line of text, a wavy slip mark and a tick,
  *  drawn on the app's 24-unit grid. Its moving form, for a proofread that
@@ -70,6 +73,41 @@ export function ProofreadTool({
       <ProofreadIcon size={16} aria-hidden />
     </Tool>
   );
+}
+
+/**
+ * The new look's Proofreading button in the views card: shows or puts away
+ * proofreading's panel while the file has notes or suggestions there, and
+ * otherwise proofreads the whole page, as the formatting bar's button
+ * does. Absent while AI proofreading is off and nothing waits.
+ */
+export function useProofreadView(docId: string, markdown: string): View | null {
+  const screen = useProofreading();
+  const online = useOnline();
+  const on = useAiOn();
+  const shown = useProofreadPanelShown();
+  const items = !!docId && !!screen?.hasItems(docId);
+  if (!docId || (!on && !items)) return null;
+  const reason = items
+    ? null
+    : screen
+      ? screen.refusal(docId, markdown, null, online)
+      : online
+        ? null
+        : OFFLINE;
+  return {
+    title: "Proofreading",
+    icon: <ProofreadIcon size={16} aria-hidden />,
+    on: shown && items,
+    blocked: reason ? buttonTitle(reason) : undefined,
+    toggle: () => {
+      if (items) showProofreadPanel(!shown);
+      else {
+        prefetch();
+        start(true, docId);
+      }
+    },
+  };
 }
 
 /** A file's mark in the file panel, drawn by the proofreading screen once

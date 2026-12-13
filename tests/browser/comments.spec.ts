@@ -1512,6 +1512,58 @@ test("with the stone flag on, the passage's marker isn't the selection's colour,
     .toBe(0);
 });
 
+test("with the stone flag on, the comments button lies in the views card with its count, and in the list the open thread stands out while the others step back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await start(
+    page,
+    "The morning light fell across the table.\nA cup stood by the window.",
+    "/?flags=stone,comments",
+  );
+  await comment(page, "morning light", "Too plain?");
+  await comment(page, "by the window", "Which window?");
+  await page.keyboard.press("Escape");
+  const views = page.getByRole("complementary", { name: "Views" });
+  const button = views.getByRole("button", { name: "Comments, 2 open" });
+  await expect(button).toBeVisible();
+  await expect(button.locator(".views-count")).toHaveText("2");
+  await expect(
+    page.locator(".topbar").getByRole("button", { name: /^Comments/ }),
+  ).toHaveCount(0);
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  const first = panel(page).getByRole("article", {
+    name: "Comment: Too plain?",
+  });
+  const second = panel(page).getByRole("article", {
+    name: "Comment: Which window?",
+  });
+  await first.locator(".comment-text").first().click();
+  await expect(first).toHaveClass(/active/);
+  await page.mouse.move(2, 2);
+  const colors = () =>
+    page.evaluate(() => {
+      const color = (selector: string) =>
+        getComputedStyle(document.querySelector(selector)!).color;
+      return {
+        active: color(".comments-list .comment-card.active .comment-text"),
+        other: color(".comments-list .comment-card:not(.active) .comment-text"),
+        muted: color(".comments-open"),
+      };
+    });
+  // The others in the muted colour, the open one in the text colour.
+  await expect
+    .poll(async () => {
+      const c = await colors();
+      return c.other === c.muted && c.active !== c.muted;
+    })
+    .toBe(true);
+  // Still a click away.
+  await second.locator(".comment-text").first().click();
+  await expect(second).toHaveClass(/active/);
+});
+
 test("without the stone flag, the comment card keeps its rounded corners and its place over the margin", async ({
   page,
 }) => {

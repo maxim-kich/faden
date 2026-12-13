@@ -1856,52 +1856,150 @@ const PART = "eh old wi";
 test.describe("with the stone flag on", () => {
   test.use({ flags: "stone" });
 
-  test("the review card lies beside the sheet, uncut, with Accept all as a 28px button and Reject all a quiet one beside it", async ({
+  const views = (page: Page) =>
+    page.getByRole("complementary", { name: "Views" });
+  const proofreadPanel = (page: Page) =>
+    page.getByRole("region", { name: "Proofreading" });
+  /** Where the sheet, its header and the panels lie. */
+  const layout = (page: Page) =>
+    page.evaluate(() => {
+      const box = (selector: string) => {
+        const el = document.querySelector(selector);
+        return el && !el.classList.contains("leaving")
+          ? el.getBoundingClientRect()
+          : null;
+      };
+      const sheet = box("article.document")!;
+      const panel = box(".proofread-panel");
+      return {
+        aligned: Math.round(sheet.left - box(".topbar")!.left),
+        // Level with the sheet's top and clear of its right edge.
+        panelTop: panel && Math.round(panel.top - sheet.top),
+        panelClear: !!panel && panel.left >= sheet.right,
+      };
+    });
+
+  for (const width of [1440, 1800])
+    test(`at ${width}px the review lies in a panel where version history does, level with the sheet, with Accept all as a 28px button and Reject all a quiet one beside it`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await fakeModel(page);
+      await start(page);
+      await threeSlips(page);
+      await expect(proofreadPanel(page)).toBeVisible();
+      await expect(
+        proofreadPanel(page).locator(".proofread-review"),
+      ).toHaveCount(1);
+      await expect
+        .poll(() => layout(page))
+        .toEqual({ aligned: 0, panelTop: 0, panelClear: true });
+      const accept = card(page).getByRole("button", { name: "Accept all" });
+      const reject = card(page).getByRole("button", { name: "Reject all" });
+      await expect(accept).toHaveCSS("height", "28px");
+      await expect(card(page)).toHaveCSS("border-radius", "2px");
+      // Side by side at their own widths, not stretched across the foot.
+      const [a, r, c] = await Promise.all(
+        [accept, reject, card(page)].map((l) => l.boundingBox()),
+      );
+      expect(a!.width + r!.width).toBeLessThan(c!.width - 50);
+      expect(Math.abs(a!.y - r!.y)).toBeLessThan(1);
+      await expect(reject).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+      // At a suggestion: Accept the ink button, Reject a quiet one.
+      await going(page, "teh").hover();
+      const pop = popover(page);
+      await expect(pop.getByRole("button", { name: "Accept" })).toHaveCSS(
+        "height",
+        "28px",
+      );
+      await expect(pop.getByRole("button", { name: "Reject" })).toHaveCSS(
+        "border-top-width",
+        "0px",
+      );
+    });
+
+  test("proofreading's panel and version history or find take turns; its button in the views card brings it back, and Hide for now puts it away", async ({
     page,
   }) => {
-    await page.setViewportSize({ width: 1800, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await fakeModel(page);
     await start(page);
+    // Its button sits under its own divider, after Focus mode.
+    const proofreading = views(page).getByRole("button", {
+      name: "Proofreading",
+    });
+    await expect(proofreading).toHaveAttribute("aria-pressed", "false");
+    await expect(views(page).locator("hr")).toHaveCount(2);
     await threeSlips(page);
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const box = (el: Element) => el.getBoundingClientRect();
-          const review = document.querySelector(".proofread-review")!;
-          const sheet = document.querySelector("article.document")!;
-          const scroller = document.querySelector(".document-scroll")!;
-          return {
-            clear: box(review).left >= box(sheet).right + 12,
-            // Inside the scroll area's view, so nothing cuts it off.
-            uncut:
-              box(review).right <= box(scroller).left + scroller.clientWidth,
-          };
-        }),
-      )
-      .toEqual({ clear: true, uncut: true });
-    const accept = card(page).getByRole("button", { name: "Accept all" });
-    const reject = card(page).getByRole("button", { name: "Reject all" });
-    await expect(accept).toHaveCSS("height", "28px");
-    await expect(card(page)).toHaveCSS("border-radius", "2px");
-    // Side by side at their own widths, not stretched across the foot.
-    const [a, r, c] = await Promise.all(
-      [accept, reject, card(page)].map((l) => l.boundingBox()),
-    );
-    expect(a!.width + r!.width).toBeLessThan(c!.width - 50);
-    expect(Math.abs(a!.y - r!.y)).toBeLessThan(1);
-    await expect(reject).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(proofreading).toHaveAttribute("aria-pressed", "true");
 
-    // At a suggestion: Accept the ink button, Reject a quiet one.
-    await going(page, "teh").hover();
-    const pop = popover(page);
-    await expect(pop.getByRole("button", { name: "Accept" })).toHaveCSS(
-      "height",
-      "28px",
+    const history = page.getByRole("dialog", { name: /Version history/ });
+    await views(page).getByRole("button", { name: "Version history" }).click();
+    await expect(history).toBeVisible();
+    await expect(proofreadPanel(page)).toHaveCount(0);
+    await expect(proofreading).toHaveAttribute("aria-pressed", "false");
+    // The suggestions stay in the text meanwhile.
+    await expect(going(page, "teh")).toBeVisible();
+    await expect.poll(() => layout(page)).toMatchObject({ aligned: 0 });
+
+    await proofreading.click();
+    await expect(proofreadPanel(page)).toBeVisible();
+    await expect(history).toHaveCount(0);
+    await expect
+      .poll(() => layout(page))
+      .toEqual({ aligned: 0, panelTop: 0, panelClear: true });
+
+    await views(page).getByRole("button", { name: "Find" }).click();
+    await expect(page.locator(".document-find")).toBeVisible();
+    await expect(proofreadPanel(page)).toHaveCount(0);
+    await proofreading.click();
+    await expect(page.locator(".document-find:not(.leaving)")).toHaveCount(0);
+    await expect(proofreadPanel(page)).toBeVisible();
+
+    await card(page).getByRole("button", { name: "Hide for now" }).click();
+    await expect(proofreadPanel(page)).toHaveCount(0);
+    await expect(proofreading).toHaveAttribute("aria-pressed", "false");
+    await proofreading.click();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+  });
+
+  test("the views card's Proofreading button proofreads the page when nothing waits, and a proofread started closes version history", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter.");
+    const history = page.getByRole("dialog", { name: /Version history/ });
+    await views(page).getByRole("button", { name: "Version history" }).click();
+    await expect(history).toBeVisible();
+    await views(page).getByRole("button", { name: "Proofreading" }).click();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    await expect(history).toHaveCount(0);
+  });
+
+  test("the button beside a selection stays while its proofread runs, disabled", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const model = await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter.");
+    await select(page, "I recieve teh letter.");
+    const button = selectionButton(page);
+    await expect(button).toBeVisible();
+    const release = model.hold();
+    await button.click();
+    await expect(proofreadPanel(page)).toContainText("Proofreading");
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAttribute("aria-disabled", "true");
+    await expect(button).toHaveAttribute(
+      "aria-description",
+      "A proofread is in progress.",
     );
-    await expect(pop.getByRole("button", { name: "Reject" })).toHaveCSS(
-      "border-top-width",
-      "0px",
-    );
+    release();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
   });
 });
 
@@ -3736,5 +3834,43 @@ test.describe("proofreading in a Scroll", () => {
     await expect(page.getByRole("button", { name: /^Proofread/ })).toHaveCount(
       0,
     );
+  });
+});
+
+test.describe("with the stone flag and comments on", () => {
+  test.use({ flags: "stone,comments" });
+
+  test("the comments list and proofreading's panel take turns, both switched from the views card", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter. A quiet morning.");
+    await addComment(page, "quiet morning", "Noted.");
+    const views = page.getByRole("complementary", { name: "Views" });
+    // Comments and Proofreading, in that order, after Focus mode.
+    const names = await views
+      .getByRole("button")
+      .evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+    expect(names.slice(-3).map((n) => n?.replace(/ \(.*\)$/, ""))).toEqual([
+      "Focus mode",
+      "Comments, 1 open",
+      "Proofreading",
+    ]);
+    // The header no longer has the comments button.
+    await expect(
+      page.locator(".topbar").getByRole("button", { name: /^Comments/ }),
+    ).toHaveCount(0);
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("1 of 2 suggestions");
+    const panel = page.getByRole("dialog", { name: "Comments" });
+    const proofreading = page.getByRole("region", { name: "Proofreading" });
+    await views.getByRole("button", { name: "Comments, 1 open" }).click();
+    await expect(panel).toBeVisible();
+    await expect(proofreading).toHaveCount(0);
+    await views.getByRole("button", { name: "Proofreading" }).click();
+    await expect(proofreading).toBeVisible();
+    await expect(panel).toHaveCount(0);
   });
 });

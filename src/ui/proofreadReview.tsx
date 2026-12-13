@@ -40,7 +40,7 @@ import {
   withSigns,
   type DiffMark,
 } from "./proofreadMarks";
-import type { ProofreadView } from "./proofreadHub";
+import { showProofreadPanel, type ProofreadView } from "./proofreadHub";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -846,9 +846,13 @@ const blockedOf = (s: Suggestion) => placing.get(s.id)?.made === false;
 export function ReviewCard({
   job,
   itemRef,
+  panel = false,
 }: {
   job: ProofreadJob;
   itemRef: (el: HTMLDivElement | null) => void;
+  /** In the new look's panel, which "Hide for now" puts away (its button
+   *  in the views card brings it back), rather than folding to a tab. */
+  panel?: boolean;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLUListElement>(null);
@@ -982,6 +986,11 @@ export function ReviewCard({
           label="Hide for now"
           className="proofread-icon"
           onClick={() => {
+            if (panel) {
+              showProofreadPanel(false);
+              focusWriting();
+              return;
+            }
             const had = card.current?.contains(document.activeElement);
             hide(job);
             if (had)

@@ -120,9 +120,27 @@ export const loadFailed = () => failed;
 export const proofreadFollows = (docId: string) =>
   !!screen?.followsTyping(docId);
 
+/** In the new look, whether proofreading's panel shows (its notes and
+ *  review, where version history lies). A proofread started shows it;
+ *  version history, find and the comments list put it away, and it puts
+ *  them away (App.tsx). Its button in the views card toggles it. */
+let panelShown = false;
+export function showProofreadPanel(on: boolean) {
+  if (panelShown === on) return;
+  panelShown = on;
+  changed();
+}
+/** Whether proofreading's panel shows, redrawn as it changes. */
+export const useProofreadPanelShown = () =>
+  useSyncExternalStore(subscribe, () => panelShown);
+
 /** Starts a proofread of the selection or the whole open page. A failed
  *  load is said by the button (loadFailed), never thrown away. */
-export const startProofreading = (whole: boolean, docId?: string) =>
+export const startProofreading = (whole: boolean, docId?: string) => {
+  showProofreadPanel(true);
+  startLoaded(whole, docId);
+};
+const startLoaded = (whole: boolean, docId?: string) =>
   void loadProofreading().then(
     (screen) => screen.startProofread({ whole, docId }),
     () => {},

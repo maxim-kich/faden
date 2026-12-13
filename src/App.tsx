@@ -17,6 +17,7 @@ import {
   FileText,
   Focus,
   Hash,
+  MessageSquare,
   MoreHorizontal,
   PanelLeft,
   TextSearch,
@@ -181,10 +182,16 @@ import {
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { usePanelMotion } from "./ui/panelMotion";
 import { useDeskWheel } from "./ui/deskWheel";
-import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
+import {
+  ProofreadSelectionButton,
+  ProofreadTool,
+  useProofreadView,
+} from "./ui/ProofreadButtons";
 import {
   proofreadFollows,
   setProofreadHost,
+  showProofreadPanel,
+  useProofreadPanelShown,
   useProofreadingLoaded,
   type ProofreadView,
 } from "./ui/proofreadHub";
@@ -1510,6 +1517,24 @@ export default function App() {
     editor,
     doc?.id,
   ]);
+  // The new look's right-hand panels take turns: proofreading's panel puts
+  // version history, find and the comments list away, and each of them
+  // puts it away.
+  const proofreadShown = useProofreadPanelShown();
+  const proofreadHelper = useProofreadView(
+    proofreadDoc?.id ?? "",
+    proofreadDoc?.markdown ?? "",
+  );
+  useEffect(() => {
+    if (!viewsCard || !proofreadShown) return;
+    if (historyOpen) closeHistory(false);
+    setFindVisible(false);
+    if (comments?.panelOpen) comments.setPanelOpen(false);
+  }, [proofreadShown]);
+  const otherPanel = historyOpen || findVisible || !!comments?.panelOpen;
+  useEffect(() => {
+    if (viewsCard && otherPanel) showProofreadPanel(false);
+  }, [otherPanel]);
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
     if (!scroll) return;
@@ -2469,7 +2494,9 @@ export default function App() {
                 </span>
                 <OfflineBadge />
               </span>
-              {Comments && comments && <Comments.CommentCount c={comments} />}
+              {Comments && comments && !(viewsCard && !focus) && (
+                <Comments.CommentCount c={comments} />
+              )}
               {headerHistory && !preview && (
                 <span className="header-history">
                   <HistoryTools
@@ -2999,6 +3026,24 @@ export default function App() {
                 setMenu(null);
               },
             },
+          ]}
+          helpers={[
+            ...(Comments && comments && !comments.hidden
+              ? [
+                  {
+                    title: !comments.comments.length
+                      ? "Comments"
+                      : comments.open
+                        ? `Comments, ${comments.open} open`
+                        : "Comments, all resolved",
+                    icon: <MessageSquare size={16} />,
+                    on: comments.panelOpen,
+                    count: comments.open,
+                    toggle: () => comments.setPanelOpen(!comments.panelOpen),
+                  },
+                ]
+              : []),
+            ...(proofreadHelper ? [proofreadHelper] : []),
           ]}
         />
       )}

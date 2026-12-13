@@ -51,7 +51,12 @@ import {
   markdownOf,
   scopeOf,
 } from "./proofreadPlaces";
-import type { ProofreadHost, ProofreadView } from "./proofreadHub";
+import { createPortal } from "react-dom";
+import {
+  useProofreadPanelShown,
+  type ProofreadHost,
+  type ProofreadView,
+} from "./proofreadHub";
 import {
   ReviewCard,
   commentCardOpen,
@@ -1196,8 +1201,12 @@ export function ProofreadLayer({
     wide: boolean;
     /** The items' left edge, from the text's right edge. */
     left: number;
+    /** In the new look the items lie in a panel where version history
+     *  does, not beside their text (margin.css sets --proofread-panel). */
+    panel: boolean;
     at: Record<string, Place | null>;
-  }>({ wide: true, left: ITEM_LEFT, at: {} });
+  }>({ wide: true, left: ITEM_LEFT, panel: false, at: {} });
+  const shown = useProofreadPanelShown();
   const [opened, setOpened] = useState<string | null>(null);
   const keys = entries.map((e) => e.key).join(",");
   const latest = useRef({ docId, entries, markdown, view });
@@ -1229,9 +1238,14 @@ export function ProofreadLayer({
     const gutter = parseFloat(style.paddingRight) || 0;
     const width = parseFloat(style.maxWidth) || article.offsetWidth;
     const free = Math.max(0, scroller.clientWidth - width);
+    const main = scroller.closest(".main");
+    const panel =
+      !!main &&
+      getComputedStyle(main).getPropertyValue("--proofread-panel").trim() ===
+        "on";
     // The room right of the text, to the edge of the view.
     let room = free / 2 + gutter;
-    let wide = room >= ITEM_ROOM;
+    let wide = panel || room >= ITEM_ROOM;
     if (!wide && entries.length && free + gutter >= ITEM_ROOM) {
       // The writing moves left as far as it needs to, as for comments.
       scroller.dataset.proofreadRoom = "";
@@ -1262,9 +1276,9 @@ export function ProofreadLayer({
     // Centred in that room.
     const left = Math.round(Math.max(ITEM_LEFT, (room - ITEM_WIDTH) / 2));
     setPlaces((old) =>
-      JSON.stringify(old) === JSON.stringify({ wide, left, at })
+      JSON.stringify(old) === JSON.stringify({ wide, left, panel, at })
         ? old
-        : { wide, left, at },
+        : { wide, left, panel, at },
     );
   };
   const schedule = () => {
@@ -1331,6 +1345,8 @@ export function ProofreadLayer({
     const scroller = el?.closest<HTMLElement>(".document-scroll");
     if (!el || !scroller) return;
     const position = () => {
+      // In a panel they lie one under another, as it lays them out.
+      if (places.panel) return;
       const origin = el.getBoundingClientRect().top;
       const viewTop = scroller.getBoundingClientRect().top - origin + 12;
       let below = -Infinity;
@@ -1422,6 +1438,23 @@ export function ProofreadLayer({
     };
   });
 
+  const item = (entry: Entry) => (
+    <Item
+      key={entry.key}
+      entry={entry}
+      itemRef={(el) => {
+        if (el) items.current.set(entry.key, el);
+        else items.current.delete(entry.key);
+      }}
+      compact={!places.wide}
+      panel={places.panel}
+      opened={opened === entry.key}
+      open={(on) => setOpened(on ? entry.key : null)}
+    />
+  );
+  const host = places.panel
+    ? layer.current?.closest(".document-scroll")?.closest(".main")
+    : null;
   return (
     <div
       ref={layer}
@@ -1445,19 +1478,19 @@ export function ProofreadLayer({
                 }}
               />
             )}
-            <Item
-              entry={entry}
-              itemRef={(el) => {
-                if (el) items.current.set(entry.key, el);
-                else items.current.delete(entry.key);
-              }}
-              compact={!places.wide}
-              opened={opened === entry.key}
-              open={(on) => setOpened(on ? entry.key : null)}
-            />
+            {!places.panel && item(entry)}
           </div>
         );
       })}
+      {host &&
+        shown &&
+        entries.length > 0 &&
+        createPortal(
+          <section className="proofread-panel" aria-label="Proofreading">
+            {entries.map(item)}
+          </section>,
+          host,
+        )}
     </div>
   );
 }
@@ -1591,12 +1624,15 @@ function Item({
   entry,
   itemRef: ref,
   compact,
+  panel,
   opened,
   open,
 }: {
   entry: Entry;
   itemRef: (el: HTMLDivElement | null) => void;
   compact: boolean;
+  /** In the new look's panel: "Hide for now" puts the panel away. */
+  panel: boolean;
   opened: boolean;
   open: (on: boolean) => void;
 }) {
@@ -1680,7 +1716,7 @@ function Item({
       </div>
     );
   }
-  if (job) return <ReviewCard job={job} itemRef={ref} />;
+  if (job) return <ReviewCard job={job} itemRef={ref} panel={panel} />;
   if (!notice || commentIsOpen()) return null;
   const canUndo = notice.count > 0 && !!undoView(notice);
   const text =
@@ -1783,3 +1819,7 @@ function ItemButton({
     </button>
   );
 }
+
+/** Whether the file has notes or a review to show in proofreading's
+ *  panel. */
+export const hasItems = (docId: string) => entriesOf(docId).length > 0;
