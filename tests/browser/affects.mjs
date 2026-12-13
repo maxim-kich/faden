@@ -343,6 +343,9 @@ export default [
     /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css|controls\.css|keyboardRings\.ts)$/,
     specs("offline panel-strips tree-order writing-surface"),
   ],
+  // The new look inside version history and find, only with the stone
+  // flag on: the specs that open those panels and the new look's spec.
+  [/^src\/ui\/panels\.css$/, specs("history replace writing-surface")],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker
