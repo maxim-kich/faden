@@ -189,7 +189,27 @@
 :root.stone .files-strip .sidebar-update-note {
   display: none;
 }
-:root.stone .main > .update-notice {
-  position: absolute;
-  bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+/* Layered and of low weight on purpose: the rules that move the bar aside
+   for version history, find and comments move the pill with it. Above a
+   focus note, while one shows. */
+@layer components {
+  :where(:root.stone .main) > div.update-notice {
+    position: absolute;
+    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+    translate: none;
+    transform: translateX(-50%);
+    animation-name: stone-pill-in;
+    transition:
+      bottom var(--motion-fast) var(--motion-ease),
+      transform var(--motion-base) var(--motion-ease);
+  }
+  :where(:root.stone .main:has(> .focus-notice > .focus-notice-text))
+    > div.update-notice {
+    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
+  }
+  @keyframes stone-pill-in {
+    from {
+      opacity: 0;
+    }
+  }
 }

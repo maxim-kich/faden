@@ -318,7 +318,7 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
-test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar", async ({
+test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar, above a focus note and with the bar as it moves aside, and Later holds as the window narrows", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -358,12 +358,50 @@ test("in the new look, the closed file list shows the update above Settings, and
   const pill = (await notice.boundingBox())!;
   const bar = (await page.locator(".formatbar").boundingBox())!;
   expect(pill.y + pill.height).toBeLessThan(bar.y);
-  expect(
-    Math.abs(pill.x + pill.width / 2 - (bar.x + bar.width / 2)),
-  ).toBeLessThan(2);
+  const centres = async () => {
+    const [a, b] = [
+      (await notice.boundingBox())!,
+      (await page.locator(".formatbar").boundingBox())!,
+    ];
+    return Math.round(Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)));
+  };
+  expect(await centres()).toBeLessThan(2);
+
+  // A focus note shows below the pill, never under it.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+Shift+KeyL");
+  const note = page.locator(".focus-notice-text");
+  await expect(note).toBeVisible();
+  await expect
+    .poll(async () => {
+      const [a, b] = [
+        (await notice.boundingBox())!,
+        (await note.boundingBox())!,
+      ];
+      return a.y + a.height <= b.y;
+    })
+    .toBe(true);
+  await page.keyboard.press("ControlOrMeta+Shift+KeyL");
+
+  // Find moves the bar aside, and the pill with it.
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.locator(".document-find")).toBeVisible();
+  await expect.poll(centres).toBeLessThan(2);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".document-find")).toHaveCount(0);
+  await expect.poll(centres).toBeLessThan(2);
+
+  // On a narrow window the same note shows; "Later" holds across the
+  // change.
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(notice).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
   await notice.getByRole("button", { name: "Later" }).click();
   await expect(notice).toHaveCount(0);
   await expect(update).toBeVisible();
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await expect(notice).toHaveCount(0);
 });
 
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({

@@ -76,6 +76,10 @@ function UpdateIcon({ busy, size }: { busy: boolean; size?: number }) {
   );
 }
 
+/** "Later" holds for this visit, for every place the note shows: the
+ *  writing area renders its own as the window narrows or widens. */
+let laterChosen = false;
+
 /**
  * A quiet note that a new version is ready, for when the file panel, with its
  * own update button, is out of view. Nothing reloads until the writer asks,
@@ -89,7 +93,7 @@ export function UpdateNotice({
   bar?: boolean;
 }) {
   const { update, blocked, stalled, busy, run } = useUpdate(props);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissed, setDismissed] = useState(laterChosen);
   const bottom = useRoomAboveBar(bar && update && !dismissed);
   if (!update || dismissed) return null;
   return (
@@ -120,7 +124,10 @@ export function UpdateNotice({
         className="update-notice-dismiss"
         aria-label="Later"
         title="Later"
-        onClick={() => setDismissed(true)}
+        onClick={() => {
+          laterChosen = true;
+          setDismissed(true);
+        }}
       >
         <X />
       </Button>

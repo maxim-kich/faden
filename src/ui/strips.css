@@ -86,7 +86,7 @@
       }
       &:is(.history-open, :has(> .document-find:not(.leaving))) {
         --history-area: calc(100cqw - var(--panel) - 4px);
-        & :is(.formatbar, .focus-notice) {
+        & :is(.formatbar, .focus-notice, .update-notice) {
           transform: translateX(
             calc(
               -50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px))
