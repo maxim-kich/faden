@@ -170,6 +170,12 @@ export const STONE_THEME: ThemeDefinition = {
       sidebar: "#e3e0da",
       sidebarForeground: "#1f1e1b",
       sidebarRowSelected: "#fffefb",
+      // Hover fills, field borders and code are set too: derived, they lean
+      // olive. These are the mock-up's warm tint over their surface.
+      sidebarRowHover: "#d8d4cd",
+      accentSurface: "#e6e3de",
+      input: "#88857e",
+      codeBackground: "#e6e3dd",
     },
   },
   dark: {
@@ -179,7 +185,9 @@ export const STONE_THEME: ThemeDefinition = {
       text: "#eceae5",
       textMuted: "#bcb8ae",
       surface: "#2b2a26",
-      accentSurface: "#38362f",
+      accentSurface: "#3a3732",
+      sidebarRowHover: "#2a2926",
+      selection: "#64605a",
       border: "#36342f",
       sidebar: "#1e1d1a",
       sidebarForeground: "#eceae5",
