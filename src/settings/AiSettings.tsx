@@ -86,6 +86,7 @@ import {
   subscribeAiOn,
 } from "../platform/aiSwitch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
+import { flagOn } from "../flags";
 
 // With its list, on demand: see ModelPicker.tsx.
 const ModelPicker = lazy(() => import("./ModelPicker"));
@@ -1113,6 +1114,7 @@ function KeyField({
         variant="outline"
         size="icon"
         aria-label={shown ? "Hide key" : "Show key"}
+        title={flagOn("stone") ? (shown ? "Hide key" : "Show key") : undefined}
         aria-pressed={shown}
         // Keeps what is typed from being saved by leaving the field.
         onMouseDown={(e) => e.preventDefault()}

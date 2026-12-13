@@ -716,6 +716,7 @@ function RestoreCopies({
   onDownload: (copy: RestoreCopyInfo) => void;
   onRestore: (copy: RestoreCopyInfo) => void;
 }) {
+  const stone = flagOn("stone");
   const [copies, setCopies] = useState<RestoreCopyInfo[] | Error | null>(null);
   useEffect(() => {
     // Reread whenever copies change (a restore's copy is listed once its
@@ -758,9 +759,14 @@ function RestoreCopies({
             <li
               key={copy.id}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
-              title={copy.titles.join(", ")}
+              // The new look gives text buttons no tooltip: the files'
+              // names show over the date only.
+              title={stone ? undefined : copy.titles.join(", ")}
             >
-              <span className="text-xs text-muted-foreground tabular-nums">
+              <span
+                className="text-xs text-muted-foreground tabular-nums"
+                title={stone ? copy.titles.join(", ") : undefined}
+              >
                 {when} · {files}
               </span>
               <span className="flex gap-1">
