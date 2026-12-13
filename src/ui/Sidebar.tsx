@@ -23,7 +23,7 @@ import { Tool } from "./Tool";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
 /** The new look: the search is a line of its own that Esc leaves, and the new file and
-    folder buttons sit beside a "Files" heading over the tree. */
+    folder buttons sit beside a "Library" heading over the tree. */
 const stone = flagOn("stone");
 
 /** Whether an Esc belongs to the file search: in the new look, Esc in a
@@ -146,7 +146,7 @@ export function Sidebar({
           {search}
           {!filter && (
             <div className="tree-heading">
-              <span>Files</span>
+              <span>Library</span>
               {actions}
             </div>
           )}

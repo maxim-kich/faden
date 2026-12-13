@@ -266,9 +266,9 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   await page.goto("/?flags=stone");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
-  // The new file and folder buttons sit beside the "Files" heading.
+  // The new file and folder buttons sit beside the "Library" heading.
   const heading = page.locator(".tree-heading");
-  await expect(heading).toContainText("Files");
+  await expect(heading).toHaveText("Library");
   await heading
     .getByRole("button", { name: "New folder", exact: true })
     .click();
@@ -343,6 +343,54 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   await fill(page.getByRole("button", { name: "Settings", exact: true }));
   await fill(page.locator(".stats-trigger"));
   await fill(heading.getByRole("button", { name: "New file", exact: true }));
+  // The chevron rail: at every level, icons line up whether the row is a
+  // file or a folder, each level steps in 16px, and a folder's guide line
+  // runs through its chevron's centre. It has the search line's color.
+  await folder.locator(".tree-name").first().click();
+  await expect.poll(look).toEqual({ turn: "90deg", guide: "1px" });
+  const rail = await page.evaluate(() => {
+    const left = (el: Element) => el.getBoundingClientRect().left;
+    const rows = [...document.querySelectorAll(".tree-row")];
+    const icons = rows.map((row) => {
+      const depth = Number(getComputedStyle(row).getPropertyValue("--depth"));
+      const icon = row.querySelector(".tree-name > svg:not(.tree-turn)")!;
+      return Math.round(left(icon) - left(row) - depth * 16);
+    });
+    const guides = [
+      ...document.querySelectorAll(
+        ".tree-folder > [data-slot=collapsible-content]",
+      ),
+    ]
+      .filter((content) => content.getClientRects().length)
+      .map((content) => {
+        const chevron = content.parentElement!.querySelector(".tree-turn")!;
+        const box = chevron.getBoundingClientRect();
+        const line = getComputedStyle(content, "::before");
+        const x = left(content) + parseFloat(line.left) + 0.5;
+        return {
+          off: Math.round(x - (box.left + box.width / 2)),
+          color: line.backgroundColor,
+        };
+      });
+    return {
+      icons: [...new Set(icons)],
+      guides,
+      search: getComputedStyle(document.querySelector(".file-search")!)
+        .borderBottomColor,
+    };
+  });
+  expect(rail.icons).toEqual([22]);
+  expect(rail.guides.length).toBeGreaterThan(1);
+  for (const guide of rail.guides)
+    expect(guide).toEqual({ off: 0, color: rail.search });
+  // While the statistics are open, their button is on, like the open row.
+  const stats = page.locator(".stats-trigger");
+  await stats.click();
+  await expect(stats).toHaveAttribute("aria-expanded", "true");
+  await page.mouse.move(600, 400);
+  await expect
+    .poll(() => stats.evaluate((el) => getComputedStyle(el).backgroundColor))
+    .toBe("rgb(255, 254, 251)");
 });
 
 test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; elsewhere, or with nothing to clear, Esc closes it", async ({

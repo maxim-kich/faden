@@ -265,19 +265,28 @@
     opacity: 1;
   }
   /* The new look's file list: a header as tall as the writing's, a search
-     that is only underlined, a "Files" heading with the new file and folder
-     buttons, and a quiet tree: chevrons, thin outline icons, guide lines
-     down open folders, and the open file on a plain raised row. */
+     that is only underlined, a "Library" heading with the new file and folder
+     buttons, and a quiet tree on a chevron rail: every row keeps a chevron
+     column, files too, each level steps in by that column, and the guide
+     line down an open folder runs through its chevron's centre. The open
+     file lies on a plain raised row. */
+  :root.stone .sidebar {
+    --tree-base: 4px;
+    --tree-step: 16px;
+    --tree-chev: 16px;
+    /* Underlines and guide lines: a touch darker than the panel's dividers. */
+    --stroke: color-mix(in srgb, var(--border), var(--muted-foreground) 12%);
+  }
   :root.stone .sidebar-heading {
     height: 58px;
   }
   :root.stone .file-search {
     flex: none;
-    margin: 0 1px 8px;
-    padding: 7px 0 7px 4px;
+    margin: 0 0 8px;
+    padding: 7px 0 7px var(--tree-base);
     background: none;
     border: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--stroke);
     border-radius: 0;
   }
   :root.stone .file-search:focus-within {
@@ -287,7 +296,8 @@
   :root.stone .tree-heading {
     display: flex;
     align-items: center;
-    margin: 6px 1px 4px 5px;
+    margin: 6px 0 4px;
+    padding-left: var(--tree-base);
     color: var(--muted-foreground);
     font-size: 11px;
     letter-spacing: 0.06em;
@@ -303,6 +313,12 @@
   :root.stone .tree-row {
     min-height: 30px;
     margin: 0;
+    /* Beats the 15px steps set on each row. */
+    padding-left: calc(var(--depth, 0) * var(--tree-step)) !important;
+  }
+  :root.stone .tree-row.drop-before::before,
+  :root.stone .tree-row.drop-after::after {
+    left: calc(var(--tree-base) + var(--depth, 0) * var(--tree-step));
   }
   :root.stone .tree-row.selected {
     background: var(--sidebar-row-selected);
@@ -315,11 +331,11 @@
       var(--shadow-row);
   }
   :root.stone .tree-row > .tree-name {
-    gap: 7px;
-    /* Beat the button's own height and padding, as above. */
+    /* Beat the button's own gap, height and padding, as above. */
+    gap: 0 !important;
     height: 30px !important;
     padding-block: 0;
-    padding-left: 4px !important;
+    padding-left: var(--tree-base) !important;
     color: var(--muted-foreground);
   }
   :root.stone .tree-row > .folder-name,
@@ -327,22 +343,25 @@
     font-size: 13px;
     color: var(--sidebar-foreground);
   }
-  /* A file keeps a chevron's room, so names line up with folders'. */
+  /* The chevron column: a folder's chevron centred in it, a file's empty. */
   :root.stone .tree-row > .tree-name:not(.folder-name)::before {
     content: "";
-    width: 12px;
+    width: var(--tree-chev);
     flex: none;
   }
-  :root.stone .tree-name svg {
-    stroke-width: 1.75;
-  }
   :root.stone .tree-name svg.tree-turn {
+    margin-inline: calc((var(--tree-chev) - 12px) / 2);
     color: var(--muted-foreground);
     stroke-width: 2.5;
     transition: rotate var(--motion-fast) var(--motion-ease);
   }
   :root.stone .tree-name[aria-expanded="true"] .tree-turn {
     rotate: 90deg;
+  }
+  /* The icon, 2px after the chevron column and 6px before the name. */
+  :root.stone .tree-name > svg:not(.tree-turn) {
+    margin: 0 6px 0 2px;
+    stroke-width: 1.75;
   }
   :root.stone .tree-folder > [data-slot="collapsible-content"] {
     position: relative;
@@ -352,10 +371,12 @@
     position: absolute;
     top: 0;
     bottom: 4px;
-    left: calc(var(--depth, 0) * 15px + 10px);
+    left: calc(
+      var(--tree-base) + var(--depth, 0) * var(--tree-step) + var(--tree-chev) /
+        2 - 0.5px
+    );
     width: 1px;
-    /* A step darker than the panel's lines, so it reads in both schemes. */
-    background: color-mix(in srgb, var(--border), var(--muted-foreground) 25%);
+    background: var(--stroke);
     pointer-events: none;
   }
   .main {
@@ -1234,9 +1255,14 @@
 :root.stone .tree-heading .icon-button:hover,
 :root.stone .file-search .icon-button:hover,
 :root.stone .sidebar-footer .stats-trigger:hover,
-:root.stone .sidebar-footer .stats-trigger[data-state="open"],
 :root.stone .sidebar-footer .sidebar-settings:hover {
   background: var(--sidebar-row-hover);
+}
+/* While its statistics are open, the button is on: raised like the open
+   file's row. (Its data-state is the tooltip's, so aria-expanded says.) */
+:root.stone .sidebar-footer .stats-trigger[aria-expanded="true"] {
+  background: var(--sidebar-row-selected);
+  box-shadow: var(--shadow-row);
 }
 @media (max-width: 759px) {
   .document-status .word-count {
