@@ -68,6 +68,27 @@ test("in the new look, closed panels leave strips of buttons that open them", as
       }),
     )
     .toBe(true);
+  // The open file and the history card's clock are on, like the open
+  // file's row, even under the pointer.
+  for (const on of [
+    left.getByRole("button", { name: "Show Untitled in the file list" }),
+    right.getByRole("button", { name: "Version history" }),
+  ]) {
+    await on.hover();
+    await expect
+      .poll(() =>
+        on.evaluate((el) => {
+          const probe = document.createElement("i");
+          probe.style.color = "var(--sidebar-row-selected)";
+          document.body.append(probe);
+          const fill = getComputedStyle(probe).color;
+          probe.remove();
+          const style = getComputedStyle(el);
+          return style.backgroundColor === fill && style.boxShadow !== "none";
+        }),
+      )
+      .toBe(true);
+  }
   // The history card sits 10px from the window's top and right edges.
   const card = (await right.locator(".panel-strip-group").boundingBox())!;
   expect(Math.round(card.y)).toBe(10);
