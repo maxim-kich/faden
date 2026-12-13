@@ -480,3 +480,82 @@ test("in the new look, the section marks are faint, and the current one full ink
     });
   await expect.poll(look).toEqual(["faint", "ink"]);
 });
+
+test("in the new look, comment cards in the margin keep their room, and the writing doesn't pan", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 2000, height: 900 });
+  await page.goto("/?flags=stone,comments");
+  const writing = page.locator(".tiptap");
+  await writing.click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("A sentence worth a note.");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+Alt+KeyM");
+  const field = page.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(field).toBeFocused();
+  await field.fill("A note.");
+  await field.press("ControlOrMeta+Enter");
+  await expect(field).toHaveCount(0);
+  const card = page.locator(".comment-margin > .comment-card");
+  await expect(card).toHaveCount(1);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const box = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect();
+        const scroller = document.querySelector(".document-scroll")!;
+        return {
+          // The sheet stays under its header, unpanned.
+          aligned: Math.round(box(".document").left - box(".topbar").left),
+          panned: scroller.scrollLeft,
+          // The card fits inside the scroll area's view.
+          fits:
+            box(".comment-margin > .comment-card").right <=
+            scroller.getBoundingClientRect().left + scroller.clientWidth,
+        };
+      }),
+    )
+    .toEqual({ aligned: 0, panned: 0, fits: true });
+});
+
+test("in the new look, the right-hand panels widen to leave the same desk either side of the sheet, and lie as low as the card", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1728, height: 1000 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const card = viewsCard(page);
+  await card.getByRole("button", { name: "Version history" }).click();
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(
+    page.getByRole("textbox", { name: "Find in document", exact: true }),
+  ).toBeFocused();
+  const layout = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect();
+      const sheet = box(".document");
+      const history = box(".history-panel");
+      const find = box(".document-find");
+      const shadow = (selector: string) =>
+        getComputedStyle(document.querySelector(selector)!).boxShadow;
+      return {
+        even:
+          Math.abs(
+            sheet.left - box(".sidebar").right - (history.left - sheet.right),
+          ) <= 1,
+        wider: history.width > 300 && find.width === history.width,
+        stacked: Math.round(history.top - find.bottom),
+        oneShadow: new Set([
+          shadow(".history-panel"),
+          shadow(".document-find"),
+          shadow(".views-card .panel-strip-group"),
+        ]).size,
+      };
+    });
+  await expect
+    .poll(layout)
+    .toEqual({ even: true, wider: true, stacked: 12, oneShadow: 1 });
+});

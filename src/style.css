@@ -634,10 +634,14 @@
     }
     /* The scroll area ends 16px right of the sheet, so its scrollbar runs
        beside the sheet. Its left padding keeps the sheet centred in the
-       writing area; the desk right of it hands the wheel on (deskWheel.ts). */
+       writing area; the desk right of it hands the wheel on (deskWheel.ts).
+       Comment cards in the margin, past the sheet's edge, keep the whole
+       width, as before. */
     :root.stone .document-scroll {
       scrollbar-gutter: stable both-edges;
       overflow-x: hidden;
+    }
+    :root.stone .document-scroll:not(:has(.comment-card)) {
       /* 16px, or less where the desk beside the sheet is narrower. */
       --rest: calc(
         100cqw - var(--area) / 2 - var(--sheet) / 2 -
@@ -647,7 +651,7 @@
       padding-left: calc(var(--rest) - 100cqw + var(--area));
     }
     /* Centred in the scroll area by the padding above, not moved aside. */
-    :root.stone .main.main .document-scroll > * {
+    :root.stone .main.main .document-scroll:not(:has(.comment-card)) > * {
       transform: none;
     }
     :root.stone .document-scroll::after {
@@ -1140,32 +1144,6 @@
     .main .history-panel {
       top: 76px;
       max-height: calc(100% - 96px);
-    }
-    /* The new look: level with the sheet and the views card, as far from
-       the card as the card is from the window's edge. */
-    :root.stone
-      .app:has(> .views-card)
-      .main
-      :is(.history-panel, .document-find) {
-      top: 70px;
-      right: 4px;
-    }
-    :root.stone
-      .app:has(> .views-card)
-      .main.history-open:has(> .document-find:not(.leaving))
-      .history-panel {
-      top: calc(78px + var(--find-bar-height, 0px));
-    }
-    /* The sheet keeps its gap to the panel, now 12px further right. */
-    :root.stone
-      .app:has(> .views-card)
-      :is(.history-open, .main:has(> .document-find:not(.leaving))) {
-      --history-area: calc(100cqw - 304px);
-      & :is(.formatbar, .focus-notice) {
-        transform: translateX(
-          calc(-50% - min(152px, max(0px, 50cqw - 50% - 12px)))
-        );
-      }
     }
     .main.history-open:has(> .document-find:not(.leaving)) .history-panel {
       top: calc(84px + var(--find-bar-height, 0px));
