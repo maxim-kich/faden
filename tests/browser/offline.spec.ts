@@ -318,17 +318,19 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
-test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar, above a focus note and with the bar as it moves aside, and closes with an x", async ({
+test("in the new look on a wide window, the update shows as the file panel's button or, closed, above Settings in its strip, never as a note", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await firstVisit(page, "/?flags=stone");
   await deploy(page);
   const notice = page.locator(".update-notice");
-  // With the file list open, its own button, and no pill.
+  // With the file list open, its own button.
   await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
   await expect(notice).toHaveCount(0);
 
+  // Closed: the button above Settings in the strip, its tooltip to the
+  // right, and still no note.
   await page.getByRole("button", { name: "Hide files" }).click();
   const strip = page.getByRole("navigation", { name: "Files" });
   const update = strip.getByRole("button", {
@@ -352,53 +354,11 @@ test("in the new look, the closed file list shows the update above Settings, and
     "data-side",
     "right",
   );
-
-  // The pill: above the formatting bar, centred on it.
-  await expect(notice).toContainText("Update available");
-  const pill = (await notice.boundingBox())!;
-  const bar = (await page.locator(".formatbar").boundingBox())!;
-  expect(pill.y + pill.height).toBeLessThan(bar.y);
-  const centres = async () => {
-    const [a, b] = [
-      (await notice.boundingBox())!,
-      (await page.locator(".formatbar").boundingBox())!,
-    ];
-    return Math.round(Math.abs(a.x + a.width / 2 - (b.x + b.width / 2)));
-  };
-  expect(await centres()).toBeLessThan(2);
-
-  // A focus note shows below the pill, never under it.
-  await page.locator(".tiptap").click();
-  await page.keyboard.press("ControlOrMeta+Shift+KeyL");
-  const note = page.locator(".focus-notice-text");
-  await expect(note).toBeVisible();
-  await expect
-    .poll(async () => {
-      const [a, b] = [
-        (await notice.boundingBox())!,
-        (await note.boundingBox())!,
-      ];
-      return a.y + a.height <= b.y;
-    })
-    .toBe(true);
-  await page.keyboard.press("ControlOrMeta+Shift+KeyL");
-
-  // Find moves the bar aside, and the pill with it.
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(page.locator(".document-find")).toBeVisible();
-  await expect.poll(centres).toBeLessThan(2);
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".document-find")).toHaveCount(0);
-  await expect.poll(centres).toBeLessThan(2);
-
-  // The pill closes with a small x, named and with a tooltip.
-  const close = notice.getByRole("button", { name: "Close" });
-  await expect(notice.getByRole("button", { name: "Later" })).toHaveCount(0);
-  await close.hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Close");
-  await close.click();
   await expect(notice).toHaveCount(0);
-  await expect(update).toBeVisible();
+
+  // Phones keep the note.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(notice).toContainText("Update available");
 });
 
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({
