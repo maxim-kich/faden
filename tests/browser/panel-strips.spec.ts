@@ -1092,6 +1092,18 @@ test("in the new look, version history and find show tooltips on icon buttons on
     await expect(banner.getByRole("button", { name })).not.toHaveAttribute(
       "title",
     );
+  // Nor does its close button, which Esc still answers.
+  await history
+    .getByRole("button", { name: /^Version actions: / })
+    .first()
+    .hover();
+  await expect(tips).toHaveText("Version actions");
+  await banner.getByRole("button", { name: "Back to current" }).hover();
+  await expect(tips).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(banner).toHaveCount(0);
+  await history.getByText("Draft", { exact: true }).click();
+  await expect(banner).toBeVisible();
   await history.getByText("Draft", { exact: true }).click();
   await expect(banner).toHaveCount(0);
 

@@ -609,6 +609,16 @@ export function VersionPreview({
   }, [comparison]);
   const words = (n: number) =>
     `${n.toLocaleString()} ${n === 1 ? "word" : "words"}`;
+  const back = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Back to current"
+      onClick={onExit}
+    >
+      <X size={16} />
+    </Button>
+  );
   return (
     <>
       <div
@@ -641,19 +651,15 @@ export function VersionPreview({
           >
             Restore
           </Button>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Back to current"
-                onClick={onExit}
-              >
-                <X size={16} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>Back to current (Esc)</TooltipContent>
-          </Tooltip>
+          {/* The new look's close buttons need no tooltip. */}
+          {stone ? (
+            back
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>{back}</TooltipTrigger>
+              <TooltipContent>Back to current (Esc)</TooltipContent>
+            </Tooltip>
+          )}
         </div>
       </div>
       <article
