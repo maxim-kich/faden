@@ -341,6 +341,28 @@
     border-color: var(--ring);
     background: transparent;
   }
+  /* The new look: the title is edited in place, with no box. An underline
+     shows on hover and while editing; the text stays where it was. */
+  :root.stone .title-field {
+    margin-left: 0;
+  }
+  :root.stone .title-field::after,
+  :root.stone .document-title {
+    padding-left: 0;
+    border-width: 0 0 1px;
+    border-radius: 0;
+  }
+  :root.stone .document-title {
+    padding-right: 0;
+    background: none;
+    box-shadow: none;
+  }
+  :root.stone .document-title:hover {
+    border-color: var(--border);
+  }
+  :root.stone .document-title:focus {
+    border-color: var(--foreground);
+  }
   .document-status {
     display: flex;
     gap: 6px;
