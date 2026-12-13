@@ -284,6 +284,9 @@ export type View = {
   icon: ReactNode;
   on: boolean;
   disabled?: boolean;
+  /** Why it can't be used just now. Unlike `disabled`, it keeps its place
+   *  in the Tab order and shows the reason in its tooltip. */
+  blocked?: string;
   toggle: () => void;
 };
 
@@ -296,12 +299,14 @@ export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
   const button = (view: View) => (
     <Tool
       key={view.title}
-      title={view.title}
+      title={view.blocked ?? view.title}
+      label={view.title}
       tipSide="left"
       className={view.on ? on : look}
       aria-pressed={view.on}
       disabled={view.disabled}
-      onClick={view.toggle}
+      aria-disabled={view.blocked ? true : undefined}
+      onClick={view.blocked ? undefined : view.toggle}
     >
       {view.icon}
     </Tool>
