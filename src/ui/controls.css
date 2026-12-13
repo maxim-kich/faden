@@ -127,10 +127,20 @@
   outline: none;
 }
 
-/* Selected text: a pale warm grey on the white sheet; the theme's own,
-   made for the darker desk, is mixed halfway to the sheet. */
+/* Selected text: pale on the sheet. The theme's own selection, made for
+   the desk, is mixed toward the sheet: most of the way in light, part of
+   the way in dark, where the text stays light on it. */
+:root.stone ::selection {
+  background: color-mix(in srgb, var(--selection) 70%, var(--paper));
+}
 :root.stone:not(.dark) ::selection {
-  background: color-mix(in srgb, var(--selection) 50%, var(--paper));
+  background: color-mix(in srgb, var(--selection) 40%, var(--paper));
+}
+
+/* The closed file list's strip: the button that opens the list stands a
+   little apart from the three under it. */
+:root.stone .files-strip .panel-strip-group > :first-child {
+  margin-bottom: 8px;
 }
 
 /* The title says it can be renamed: a small pencil after its text, on
