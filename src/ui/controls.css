@@ -19,10 +19,15 @@
 }
 /* Their hover fill is the file list's. On the dark card that fill would
    hardly show, so dark keeps the brighter accent. Setting the shared color
-   lets the rows and ghost buttons inside follow. Menus have their own,
-   below. */
+   lets the menu rows and ghost buttons inside follow. From 760px menus
+   have their own, below. */
 :root.stone:not(.dark)
-  :is([data-slot="popover-content"], [data-slot="select-content"]) {
+  :is(
+    [data-slot="popover-content"],
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="select-content"]
+  ) {
   --accent: var(--sidebar-row-hover);
 }
 /* One type size in menus and on the link's buttons, as in the panels. */
@@ -234,7 +239,13 @@
    also keeps its ring, hairline dividers and Delete in calm red. Phones
    keep today's taller rows. */
 @media (min-width: 760px) {
+  /* As specific as the light one above, so it wins in light too. */
   :root.stone
+    :is(
+      [data-slot="dropdown-menu-content"],
+      [data-slot="dropdown-menu-sub-content"]
+    ),
+  :root.stone:not(.dark)
     :is(
       [data-slot="dropdown-menu-content"],
       [data-slot="dropdown-menu-sub-content"]
