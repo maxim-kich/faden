@@ -2564,7 +2564,7 @@ export default function App() {
                       setMenu(null);
                     }}
                   >
-                    Save as…
+                    {strips ? "Save as" : "Save as…"}
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
@@ -2578,7 +2578,7 @@ export default function App() {
                     setMenu(null);
                   }}
                 >
-                  Export…
+                  {strips ? "Export" : "Export…"}
                 </DropdownMenuItem>
                 {!scroll && (
                   <DropdownMenuItem
@@ -2664,7 +2664,7 @@ export default function App() {
                       setMenu(null);
                     }}
                   >
-                    Delete file…
+                    {strips ? "Delete file" : "Delete file…"}
                   </DropdownMenuItem>
                 )}
               </WriterMenu>
