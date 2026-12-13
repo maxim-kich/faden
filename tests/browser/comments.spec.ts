@@ -1454,6 +1454,79 @@ test("copied text carries no comment ids, with comments on or off; a cut passage
   }
 });
 
+test("with the stone flag on, the passage's marker isn't the selection's colour, the card lies beside the sheet with an underlined reply, and the list lies where version history does", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await page.emulateMedia({ colorScheme: "light" });
+  await start(
+    page,
+    "The morning light fell across the table.",
+    "/?flags=stone,comments",
+  );
+  await comment(page, "morning light", "Too plain?");
+  await highlight(page).click();
+  const card = margin(page).getByRole("article", {
+    name: "Comment: Too plain?",
+  });
+  await expect(card).toHaveCSS("border-radius", "2px");
+  const look = () =>
+    page.evaluate(() => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const mark = document.querySelector(".tiptap .comment-anchor")!;
+      const sheet = document.querySelector("article.document")!;
+      const card = document.querySelector(".comment-margin > .comment-card")!;
+      return {
+        mark: getComputedStyle(mark).backgroundColor,
+        selection: getComputedStyle(mark, "::selection").backgroundColor,
+        // On the desk, clear of the sheet's edge.
+        clear: Math.round(box(card).left - box(sheet).right),
+      };
+    });
+  await expect.poll(async () => (await look()).clear).toBe(16);
+  const { mark, selection } = await look();
+  expect(mark).not.toBe(selection);
+  // The reply field is underlined, not boxed.
+  const reply = card.getByRole("textbox", { name: "Reply", exact: true });
+  await expect(reply).toHaveCSS("border-top-width", "0px");
+  await expect(reply).toHaveCSS("border-bottom-width", "1px");
+  await reply.fill("Maybe.");
+  await expect(
+    card.getByRole("button", { name: "Reply", exact: true }),
+  ).toHaveCSS("height", "28px");
+  await reply.fill("");
+
+  // The list: level with the sheet's top.
+  await page.getByRole("button", { name: "Comments, 1 open" }).click();
+  await expect(panel(page)).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const top = (selector: string) =>
+          Math.round(
+            document.querySelector(selector)!.getBoundingClientRect().top,
+          );
+        return top(".comments-panel") - top("article.document");
+      }),
+    )
+    .toBe(0);
+});
+
+test("without the stone flag, the comment card keeps its rounded corners and its place over the margin", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 900 });
+  await start(page, "The morning light fell across the table.");
+  await comment(page, "morning light", "Too plain?");
+  await highlight(page).click();
+  const card = margin(page).getByRole("article", {
+    name: "Comment: Too plain?",
+  });
+  await expect(card).toHaveCSS("border-radius", "10px");
+  const reply = card.getByRole("textbox", { name: "Reply", exact: true });
+  await expect(reply).toHaveCSS("border-top-width", "1px");
+});
+
 test.describe("with comments turned off", () => {
   // Each test turns them on and off itself, through the address.
   test.use({ flags: "", viewport: { width: 1440, height: 900 } });

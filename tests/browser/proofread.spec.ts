@@ -1853,6 +1853,58 @@ test("a double click on Reject decides only the suggestion it was drawn for", as
 const PARTLY = "Please read teh old wierd note.";
 const PART = "eh old wi";
 
+test.describe("with the stone flag on", () => {
+  test.use({ flags: "stone" });
+
+  test("the review card lies beside the sheet, uncut, with Accept all as a 28px button and Reject all a quiet one beside it", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1800, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await threeSlips(page);
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const box = (el: Element) => el.getBoundingClientRect();
+          const review = document.querySelector(".proofread-review")!;
+          const sheet = document.querySelector("article.document")!;
+          const scroller = document.querySelector(".document-scroll")!;
+          return {
+            clear: box(review).left >= box(sheet).right + 12,
+            // Inside the scroll area's view, so nothing cuts it off.
+            uncut:
+              box(review).right <= box(scroller).left + scroller.clientWidth,
+          };
+        }),
+      )
+      .toEqual({ clear: true, uncut: true });
+    const accept = card(page).getByRole("button", { name: "Accept all" });
+    const reject = card(page).getByRole("button", { name: "Reject all" });
+    await expect(accept).toHaveCSS("height", "28px");
+    await expect(card(page)).toHaveCSS("border-radius", "2px");
+    // Side by side at their own widths, not stretched across the foot.
+    const [a, r, c] = await Promise.all(
+      [accept, reject, card(page)].map((l) => l.boundingBox()),
+    );
+    expect(a!.width + r!.width).toBeLessThan(c!.width - 50);
+    expect(Math.abs(a!.y - r!.y)).toBeLessThan(1);
+    await expect(reject).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+    // At a suggestion: Accept the ink button, Reject a quiet one.
+    await going(page, "teh").hover();
+    const pop = popover(page);
+    await expect(pop.getByRole("button", { name: "Accept" })).toHaveCSS(
+      "height",
+      "28px",
+    );
+    await expect(pop.getByRole("button", { name: "Reject" })).toHaveCSS(
+      "border-top-width",
+      "0px",
+    );
+  });
+});
+
 test.describe("with comments", () => {
   test.use({ flags: "comments" });
 
