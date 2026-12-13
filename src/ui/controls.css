@@ -119,8 +119,8 @@
 }
 
 /* Keyboard rings show only while the writer moves with the keys (Tab, the
-   arrows; keyboardRings.ts marks it). After a click, Esc or Enter opens or
-   closes something, the focus lands without a ring. */
+   arrows; keyboardRings.ts marks it, and a pointer press ends it). After a
+   click opens something, the focus that Esc brings back has no ring. */
 :root.stone:not([data-keys]) :focus-visible,
 :root.stone:not([data-keys])
   :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]):focus {

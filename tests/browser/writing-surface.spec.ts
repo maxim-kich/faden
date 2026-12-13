@@ -847,6 +847,21 @@ test("in the new look, the title shows a pencil, every underlined field has the 
   const title = page.getByRole("textbox", { name: "Document title" });
   const search = page.getByRole("textbox", { name: "Search files" });
   await expect(title).toBeVisible();
+  // Scrolled to the top, the sheet starts 8px under the 52px header, and
+  // the views card lines up with it.
+  expect(
+    await page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect();
+      return {
+        header: Math.round(box(".topbar").height),
+        gap: Math.round(box(".document").top - box(".topbar").bottom),
+        card: Math.round(
+          box(".views-card .panel-strip-group").top - box(".document").top,
+        ),
+      };
+    }),
+  ).toEqual({ header: 52, gap: 8, card: 0 });
   const pencil = () =>
     title.evaluate((input) => {
       const style = getComputedStyle(input.parentElement!, "::before");
@@ -933,16 +948,26 @@ test("in the new look, the title shows a pencil, every underlined field has the 
   );
   await expect(words).toHaveCSS("border-top-width", "0px");
 
-  // Esc closes it, and the focus goes back to the word count, now off and
-  // with no ring: Esc isn't moving with the keys. Tab is, and shows one.
+  // Opened with a click, Esc closes it and the focus goes back to the
+  // word count, now off and with no ring.
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
   await expect(count).toBeFocused();
   await page.mouse.move(640, 500);
   await expect.poll(() => fill(count)).toMatch(/(\/ 0|, 0)\)$|^transparent$/);
   await expect(count).toHaveCSS("outline-style", "none");
+  // Tab shows the ring, and Shift, Enter and Esc keep it: opened and closed
+  // from the keyboard, the ring is back on the word count.
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
+  await expect(count).toBeFocused();
+  await expect(count).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Shift");
+  await expect(count).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Enter");
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
   await expect(count).toBeFocused();
   await expect(count).toHaveCSS("outline-style", "solid");
 
