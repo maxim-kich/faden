@@ -8,6 +8,7 @@ import {
   sanitizeAppearance,
   sanitizeFontSize,
   schemeFor,
+  shadowTint,
   sheetColor,
   type AppearanceSettings,
   type Scheme,
@@ -71,7 +72,9 @@ export function applyAppearance(
   const sheet = flagOn("stone") ? [sheetColor(palette)] : [];
   const variables: Record<string, string> = {
     ...paletteVariables(palette),
-    ...(sheet.length ? { "--paper": sheet[0] } : {}),
+    ...(sheet.length
+      ? { "--paper": sheet[0], "--shadow-tint": shadowTint(palette) }
+      : {}),
     // Writing outside the focus, readable on the page, code and table headers.
     "--text-dimmed": dimmedText(palette.text, [
       ...sheet,

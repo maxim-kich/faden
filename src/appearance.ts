@@ -454,7 +454,17 @@ export function sheetColor(p: Palette): string {
   const canvas = parseColor(p.canvas);
   if (!canvas) return p.canvas;
   const dark = isDark(canvas);
-  const toward = dark ? { r: 255, g: 255, b: 255 } : { r: 255, g: 254, b: 251 };
+  // In light mode a near-white in the page's own hue, never warmer than
+  // Stone's: cream on a cool page looks like a stain, and on a neutral page
+  // the sheet stays neutral.
+  const page = rgbToOklch(canvas);
+  const toward = dark
+    ? { r: 255, g: 255, b: 255 }
+    : oklchToRgb({
+        L: SHEET_WHITE.L,
+        C: Math.min(SHEET_WHITE.C, page.C),
+        h: page.h,
+      });
   const readers = [p.text, p.textMuted, p.link]
     .map(parseColor)
     .filter((c): c is Rgb => !!c);
@@ -463,6 +473,27 @@ export function sheetColor(p: Palette): string {
     if (readers.every((c) => contrast(c, sheet) >= 4.5)) return toHex(sheet);
   }
   return p.canvas;
+}
+
+/** The sheet's white in Stone: a touch warm. */
+const SHEET_WHITE = rgbToOklch({ r: 255, g: 254, b: 251 });
+/** Stone's shadow color, a dark warm brown. */
+const STONE_SHADOW = rgbToOklch({ r: 40, g: 32, b: 18 });
+
+/**
+ * The color the new look's shadows are made of in light mode (dark mode's
+ * are black): Stone's warm brown, turned to the page's hue, and as grey as
+ * the page is. A cool page gets cool shadows, a neutral one neutral; warm
+ * hues lean no further toward yellow than Stone's own, and green hues go
+ * grey.
+ */
+export function shadowTint(p: Palette): string {
+  const page = rgbToOklch(parseColor(p.canvas) ?? { r: 235, g: 233, b: 228 });
+  const green = page.h >= 100 && page.h <= 175;
+  const yellower = page.h > STONE_SHADOW.h && page.h < 100;
+  const h = yellower ? STONE_SHADOW.h : page.h;
+  const C = green ? 0 : Math.min(STONE_SHADOW.C, page.C * 4);
+  return toHex(rounded(oklchToRgb({ L: STONE_SHADOW.L, C, h })));
 }
 
 /** The CSS custom properties a palette sets, shared by shadcn and the app. */
