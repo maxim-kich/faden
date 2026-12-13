@@ -277,7 +277,7 @@
     --tree-chev: 16px;
   }
   :root.stone .sidebar-heading {
-    height: 58px;
+    height: var(--header-height);
   }
   :root.stone .file-search {
     flex: none;
@@ -614,6 +614,8 @@
     :root.stone .topbar {
       position: relative;
       z-index: 6;
+      height: var(--header-height);
+      min-height: var(--header-height);
       width: var(--sheet);
       margin: 0 auto;
       padding: 0;
@@ -625,7 +627,9 @@
       content: "";
       position: absolute;
       inset: 100% -16px auto;
-      height: 12px;
+      /* As tall as the desk above the sheet, so it never shades the sheet
+         scrolled to the top. */
+      height: var(--sheet-gap);
       background: linear-gradient(var(--background), transparent);
       pointer-events: none;
     }
@@ -661,8 +665,8 @@
       /* Its full width even where a scrollbar's gutter narrows the area. */
       width: var(--sheet);
       margin-inline: calc((100% - var(--sheet)) / 2);
-      min-height: calc(100% - 36px);
-      margin-top: 12px;
+      min-height: calc(100% - var(--sheet-gap) - 24px);
+      margin-top: var(--sheet-gap);
       padding-inline: var(--pad);
     }
     /* Below the last line, room for the formatting bar and no more:

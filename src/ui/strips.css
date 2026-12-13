@@ -50,11 +50,10 @@
     padding: 10px 0;
     border-top: 1px solid var(--border);
   }
-  /* Level with the sheet's top: under the header (58px) and the sheet's
-     12px gap. */
+  /* Level with the sheet's top (theme.css). */
   .views-card {
     width: 52px;
-    padding: 70px 10px 0 6px;
+    padding: var(--sheet-top) 10px 0 6px;
   }
   .views-card hr {
     width: 16px;
@@ -76,14 +75,14 @@
     :root.stone .app:has(> .views-card) .main {
       --panel: clamp(300px, 100cqw - var(--writing-width) - 232px, 480px);
       & :is(.history-panel, .document-find) {
-        top: 70px;
+        top: var(--sheet-top);
         right: 4px;
         z-index: 30;
         width: var(--panel);
         box-shadow: var(--shadow-float);
       }
       &.history-open:has(> .document-find:not(.leaving)) .history-panel {
-        top: calc(82px + var(--find-bar-height, 0px));
+        top: calc(var(--sheet-top) + 12px + var(--find-bar-height, 0px));
       }
       &:is(.history-open, :has(> .document-find:not(.leaving))) {
         --history-area: calc(100cqw - var(--panel) - 4px);
