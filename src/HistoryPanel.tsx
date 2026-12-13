@@ -146,6 +146,7 @@ export default function HistoryPanel({
   onRestore,
   onDuplicate,
   leaving,
+  saving,
 }: {
   doc: WritingDoc;
   /** In a Scroll, the file it shows: its path inside the Scroll. */
@@ -165,8 +166,10 @@ export default function HistoryPanel({
   onDuplicate: (v: Version) => void;
   /** Closed, and sliding out: nothing in it can be used any more. */
   leaving?: boolean;
+  /** Opened to save a version: it starts with the name form. */
+  saving?: boolean;
 }) {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(saving ? "new" : null);
   // A version whose name removal would delete it, awaiting confirmation,
   // and why: its age, or a full history.
   const [confirming, setConfirming] = useState<{
@@ -180,7 +183,8 @@ export default function HistoryPanel({
   const revisions = doc.revisions || [];
   const items = useMemo(() => groupVersions(revisions), [doc.revisions]);
   useEffect(() => {
-    heading.current?.focus();
+    // The name form, when it opens with the panel, has the focus already.
+    if (!saving) heading.current?.focus();
   }, []);
   // Another file opened under the panel: drop a half-typed name.
   const shownDoc = useRef(doc.id);

@@ -169,6 +169,8 @@ import {
   type ScrollPlace,
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
+import { FilesStrip, HistoryStrip } from "./ui/PanelStrips";
+import { flagOn } from "./flags";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
   proofreadFollows,
@@ -251,6 +253,8 @@ const NEWER_SAVED =
   "Newer writing was saved in another tab or window. Reload this page to see it before you change anything here.";
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
+/** The new look: closed panels leave a strip of buttons on the desk. */
+const strips = flagOn("stone");
 /** No folder is a Scroll. */
 const NONE: readonly string[] = [];
 /** How long finishing saves waits: "slow" after SAVE_WAIT. */
@@ -408,6 +412,8 @@ export default function App() {
   const [fileDirty, setFileDirty] = useState(false);
   // Version history: the floating panel and the read-only preview it opens.
   const [historyOpen, setHistoryOpen] = useState(false);
+  // Opened to save a version: the panel starts with the name form.
+  const [historySaving, setHistorySaving] = useState(false);
   const [historyRound, setHistoryRound] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
@@ -1634,9 +1640,10 @@ export default function App() {
     setFindVisible(false);
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
-  function openHistory() {
+  function openHistory(saving = false) {
     // A Scroll with no file has no versions.
     if (!historyDoc) return;
+    setHistorySaving(saving);
     // The panel compares versions with the text as typed so far.
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
@@ -2195,6 +2202,17 @@ export default function App() {
       return (await finishSaves()) === true;
     },
   };
+  /** Opens the file list from its strip, and focuses the first of
+   *  `targets` found there. */
+  function showFiles(...targets: string[]) {
+    setSidebar(true);
+    requestAnimationFrame(() => {
+      for (const target of targets) {
+        const found = document.querySelector<HTMLElement>(`.sidebar ${target}`);
+        if (found) return found.focus();
+      }
+    });
+  }
   const sidebarContent = (
     <Sidebar
       mobile={mobile}
@@ -2261,6 +2279,21 @@ export default function App() {
         onChange={restoreBackup}
       />
       {!focus && sidebar && !mobile && sidebarContent}
+      {strips && !focus && !sidebar && !mobile && (
+        <FilesStrip
+          file={scroll ? folderName(scroll) : doc.title || "Untitled"}
+          showFiles={() => showFiles('[aria-label="Hide files"]')}
+          searchFiles={() => showFiles('[aria-label="Search files"]')}
+          newFile={() => openWriterDialog({ type: "newFile", value: "" })}
+          showFile={() =>
+            showFiles(
+              '.file-tree [aria-current="page"]',
+              ".file-tree .tree-name",
+            )
+          }
+          openSettings={() => openSettings()}
+        />
+      )}
       <Sheet
         open={mobile && sidebar && !focus}
         onOpenChange={(open) => {
@@ -2301,7 +2334,7 @@ export default function App() {
         {!focus && (
           <header className="topbar">
             <div className="document-location">
-              {!sidebar && (
+              {!sidebar && !(strips && !mobile) && (
                 <Tool title="Show files" onClick={() => setSidebar(true)}>
                   <PanelLeft size={18} />
                 </Tool>
@@ -2810,6 +2843,7 @@ export default function App() {
             settle={(revisions) => settleRevisions(historyDoc.id, revisions)}
             onRestore={restore}
             onDuplicate={duplicateVersion}
+            saving={historySaving}
           />
         )}
         {Comments && comments && <Comments.CommentsLayer c={comments} />}
@@ -2830,6 +2864,13 @@ export default function App() {
           />
         )}
       </main>
+      {strips && !focus && !historyOpen && !mobile && (
+        <HistoryStrip
+          disabled={!historyDoc}
+          openHistory={() => openHistory()}
+          saveVersion={() => openHistory(true)}
+        />
+      )}
       <UiDialog
         open={!!dialog}
         onOpenChange={(open) => {
