@@ -455,9 +455,19 @@
   @media (min-width: 760px) {
     :root.stone .main {
       --area: var(--history-area, 100cqw);
-      --text: min(var(--writing-width), var(--area) - 208px);
+      /* Where that would leave the text under 360px (a narrow window with
+         a panel open), the desk and margins give way first, down to 12px
+         each, as the text column does without the new look. */
+      --text: min(
+        var(--writing-width),
+        max(var(--area) - 208px, min(360px, var(--area) - 48px))
+      );
       --side: calc((var(--area) - var(--text)) / 2);
-      --pad: clamp(40px, var(--side) - 64px, max(40px, var(--document-gutter)));
+      --pad: clamp(
+        min(40px, var(--side) / 2),
+        var(--side) - 64px,
+        max(40px, var(--document-gutter))
+      );
       --sheet: calc(var(--text) + 2 * var(--pad));
     }
     :root.stone .topbar {

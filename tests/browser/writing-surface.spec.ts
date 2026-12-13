@@ -706,15 +706,16 @@ test("the section rail names each heading on hover and jumps to it", async ({
   await expect(rail).toBeHidden();
 });
 
-test("in the new look, the header is as wide as the sheet, which ends just above the window's bottom and moves aside for find", async ({
+test("in the new look, the header is as wide as the sheet, which ends just above the window's bottom, keeps clear of the section marks and moves aside for find", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto("/?flags=stone");
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.type("A short note.");
-  await expect(page.locator(".tiptap")).toHaveText("A short note.");
+  await page.keyboard.type("## One\nA short note.\n## Two\nAnother.");
+  await expect(page.locator(".tiptap h2")).toHaveCount(2);
+  await expect(page.locator(".section-nav")).toBeVisible();
   const edges = () =>
     page.evaluate(() => {
       const box = (selector: string) =>
@@ -731,6 +732,8 @@ test("in the new look, the header is as wide as the sheet, which ends just above
         findGap: document.querySelector(".document-find")
           ? Math.round(box(".document-find").left - sheet.right)
           : null,
+        // The section marks stay on the desk, left of the sheet.
+        marksClear: box(".section-nav").right <= sheet.left,
       };
     });
   expect(await edges()).toEqual({
@@ -739,13 +742,27 @@ test("in the new look, the header is as wide as the sheet, which ends just above
     text: 660,
     bottom: 24,
     findGap: null,
+    marksClear: true,
   });
 
   await page.keyboard.press("ControlOrMeta+f");
   await expect(
     page.getByRole("textbox", { name: "Find in document", exact: true }),
   ).toBeFocused();
+  await expect.poll(edges).toEqual({
+    left: 0,
+    right: 0,
+    text: 512,
+    bottom: 24,
+    findGap: 64,
+    marksClear: true,
+  });
+
+  // A narrow window with the file list and find open: the desk and the
+  // sheet's margins give way, and the text keeps the width it has without
+  // the new look.
+  await page.setViewportSize({ width: 760, height: 800 });
   await expect
     .poll(edges)
-    .toEqual({ left: 0, right: 0, text: 512, bottom: 24, findGap: 64 });
+    .toMatchObject({ left: 0, right: 0, text: 174, findGap: 12 });
 });
