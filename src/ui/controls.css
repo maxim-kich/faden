@@ -177,10 +177,10 @@
   opacity: 1;
 }
 
-/* While a new version waits: its button above Settings at the foot of the
-   closed file list, and its pill above the formatting bar, centred on the
-   writing like the focus notes. The note that the writing isn't saved yet
-   is the pill's to say; the strip has no room for it. */
+/* While a new version waits, its button sits above Settings at the foot
+   of the closed file list, in place of the note the old look shows. The
+   note that the writing isn't saved yet has no room in the strip; the
+   button's name says to try again. */
 :root.stone .panel-strip-foot {
   flex-direction: column;
   align-items: center;
@@ -188,28 +188,4 @@
 }
 :root.stone .files-strip .sidebar-update-note {
   display: none;
-}
-/* Layered and of low weight on purpose: the rules that move the bar aside
-   for version history, find and comments move the pill with it. Above a
-   focus note, while one shows. */
-@layer components {
-  :where(:root.stone .main) > div.update-notice {
-    position: absolute;
-    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
-    translate: none;
-    transform: translateX(-50%);
-    animation-name: stone-pill-in;
-    transition:
-      bottom var(--motion-fast) var(--motion-ease),
-      transform var(--motion-base) var(--motion-ease);
-  }
-  :where(:root.stone .main:has(> .focus-notice > .focus-notice-text))
-    > div.update-notice {
-    bottom: calc(136px + env(safe-area-inset-bottom, 0px));
-  }
-  @keyframes stone-pill-in {
-    from {
-      opacity: 0;
-    }
-  }
 }

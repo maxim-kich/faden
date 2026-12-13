@@ -83,13 +83,10 @@ function UpdateIcon({ busy, size }: { busy: boolean; size?: number }) {
  */
 export function UpdateNotice({
   bar = false,
-  close = false,
   ...props
 }: UpdateProps & {
   /** Whether the formatting bar is shown, which the notice keeps clear of. */
   bar?: boolean;
-  /** The new look: a Close button with a tooltip instead of Later. */
-  close?: boolean;
 }) {
   const { update, blocked, stalled, busy, run } = useUpdate(props);
   const [dismissed, setDismissed] = useState(false);
@@ -117,33 +114,16 @@ export function UpdateNotice({
         {busy && <UpdateIcon busy />}
         {busy ? UPDATING : blocked || stalled ? "Try again" : "Reload"}
       </Button>
-      {close ? (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              className="update-notice-dismiss"
-              aria-label="Close"
-              onClick={() => setDismissed(true)}
-            >
-              <X />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Close</TooltipContent>
-        </Tooltip>
-      ) : (
-        <Button
-          size="icon-xs"
-          variant="ghost"
-          className="update-notice-dismiss"
-          aria-label="Later"
-          title="Later"
-          onClick={() => setDismissed(true)}
-        >
-          <X />
-        </Button>
-      )}
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        className="update-notice-dismiss"
+        aria-label="Later"
+        title="Later"
+        onClick={() => setDismissed(true)}
+      >
+        <X />
+      </Button>
     </div>
   );
 }

@@ -2375,11 +2375,6 @@ export default function App() {
       </Sheet>
       <main className={cn("main", historyOpen && "history-open")}>
         {writingFocus.notice}
-        {/* In the new look the update pill sits above the formatting bar,
-            centred on the writing like the other notes there. */}
-        {strips && !mobile && !(sidebar && !focus) && (
-          <UpdateNotice {...updateProps} close />
-        )}
         {!focus && (
           <header className="topbar">
             <div className="document-location">
@@ -3325,7 +3320,9 @@ export default function App() {
           />
         </Suspense>
       )}
-      {/* The file panel has its own update button while it's in view. */}
+      {/* The file panel has its own update button while it's in view, and
+          in the new look the closed file list's strip has one: no note
+          there. */}
       {!(sidebar && !focus) && !(strips && !mobile) && (
         <UpdateNotice {...updateProps} bar={!focus && toolbar && !preview} />
       )}
