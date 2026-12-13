@@ -1,6 +1,6 @@
 import {
   Clock,
-  FileText,
+  File,
   PanelLeft,
   Plus,
   RotateCcw,
@@ -50,7 +50,7 @@ export function FilesStrip({
           className={cn(look, "panel-strip-on")}
           onClick={showFile}
         >
-          <FileText size={16} />
+          <File size={16} />
         </Tool>
       </div>
       <div className="panel-strip-foot">
