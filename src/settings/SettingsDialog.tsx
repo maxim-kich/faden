@@ -56,6 +56,7 @@ import { AiSettingsSection } from "./AiSettings";
 import { AppSection, BackupSection, StorageSection } from "./StorageSettings";
 import { SettingsUpdateButton, type UpdateProps } from "../offline/OfflineUi";
 import { loadLicenses } from "../platform/licenses";
+import { flagOn } from "../flags";
 
 // The web app's version, set by vite.config.ts from git
 // (scripts/web-version.mjs). The desktop app has its own, in package.json.
@@ -763,6 +764,7 @@ function AboutSettings({
   desktop: boolean;
   newVersion?: UpdateProps;
 }) {
+  const stone = flagOn("stone");
   return (
     <div className="grid grid-cols-1 gap-8">
       <SettingsSection title="About Faden">
@@ -782,22 +784,27 @@ function AboutSettings({
             </div>
           }
         />
-        <SettingsRow
-          title="Source code"
-          description="Faden’s code is on GitHub, where you can read it, report a problem or suggest a change."
-          control={
-            // A new tab on the web; the desktop app hands the address to the
-            // system browser (setWindowOpenHandler in desktop/main.js).
-            <Button variant="outline" size="sm" asChild>
-              <a href={SOURCE_CODE} target="_blank" rel="noopener noreferrer">
-                Open on GitHub
-              </a>
-            </Button>
-          }
-        />
-        <LicensesRow />
+        {!stone && (
+          <SettingsRow
+            title="Source code"
+            description="Faden’s code is on GitHub, where you can read it, report a problem or suggest a change."
+            control={
+              // A new tab on the web; the desktop app hands the address to the
+              // system browser (setWindowOpenHandler in desktop/main.js).
+              <Button variant="outline" size="sm" asChild>
+                <a href={SOURCE_CODE} target="_blank" rel="noopener noreferrer">
+                  Open on GitHub
+                </a>
+              </Button>
+            }
+          />
+        )}
+        {!stone && <LicensesRow />}
       </SettingsSection>
-      {!desktop && <AppSection />}
+      {!desktop && <AppSection title={stone ? "PWA App" : "App"} />}
+      {/* The new look: the source code and licenses as two plain links
+          under a line. */}
+      {stone && <AboutLinks />}
     </div>
   );
 }
@@ -815,11 +822,9 @@ const LICENSES_ONLINE =
  * page address with the app, and the desktop app opens no second window.
  * They load on each Show until they have loaded once in this window.
  */
-function LicensesRow() {
-  const [open, setOpen] = useState(false);
+function useLicenses(open: boolean) {
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const id = useId();
   useEffect(() => {
     if (!open || text !== null) return;
     let current = true;
@@ -833,6 +838,30 @@ function LicensesRow() {
       current = false;
     };
   }, [open, text]);
+  return failed
+    ? `The licenses couldn’t be loaded here. You can read them online: ${LICENSES_ONLINE}`
+    : (text ?? "Loading…");
+}
+
+/** The licenses, shown in a box under what opened them. */
+function LicensesText({ id, text }: { id: string; text: string }) {
+  return (
+    <pre
+      id={id}
+      role="region"
+      tabIndex={0}
+      aria-label="Licenses"
+      className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
+    >
+      {text}
+    </pre>
+  );
+}
+
+function LicensesRow() {
+  const [open, setOpen] = useState(false);
+  const text = useLicenses(open);
+  const id = useId();
   return (
     <SettingsRow
       title="Licenses"
@@ -849,19 +878,41 @@ function LicensesRow() {
         </Button>
       }
     >
-      {open && (
-        <pre
-          id={id}
-          role="region"
-          tabIndex={0}
-          aria-label="Licenses"
-          className="max-h-80 overflow-auto rounded-md border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]"
-        >
-          {failed
-            ? `The licenses couldn’t be loaded here. You can read them online: ${LICENSES_ONLINE}`
-            : (text ?? "Loading…")}
-        </pre>
-      )}
+      {open && <LicensesText id={id} text={text} />}
     </SettingsRow>
+  );
+}
+
+/** The new look's About: the source code and the licenses as two plain
+    links under a line, without the words about them. */
+function AboutLinks() {
+  const [open, setOpen] = useState(false);
+  const text = useLicenses(open);
+  const id = useId();
+  return (
+    <div className="about-links grid gap-3 border-t pt-4">
+      <div className="flex gap-5 text-[13px]">
+        {/* A new tab on the web; the desktop app hands the address to the
+            system browser (setWindowOpenHandler in desktop/main.js). */}
+        <a
+          href={SOURCE_CODE}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+        >
+          Source code
+        </a>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={id}
+          onClick={() => setOpen((was) => !was)}
+          className="cursor-pointer text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+        >
+          Licenses
+        </button>
+      </div>
+      {open && <LicensesText id={id} text={text} />}
+    </div>
   );
 }

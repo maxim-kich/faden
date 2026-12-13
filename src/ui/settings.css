@@ -96,10 +96,26 @@
   :root.stone .settings-row > div > div > :first-child {
     font-size: 13px;
     font-weight: 400;
+    line-height: 20px;
+  }
+  /* A switch sits on its title's line, not centred against the help. */
+  :root.stone .settings-row > div:has(> div > [data-slot="switch"]) {
+    align-items: flex-start;
+  }
+  :root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
+    display: flex;
+    height: 20px;
+    align-items: center;
   }
   :root.stone .settings-row > div > div > :nth-child(2) {
     font-size: 12px;
   }
+  /* Keybindings: the search's own underline is its only line. */
+  :root.stone .settings-section:has([role="searchbox"]) + .settings-section {
+    border-top: 0;
+    padding-top: 0;
+  }
+
   /* Small uppercase labels over fields. */
   :root.stone .settings-dialog .field-label {
     font-size: 11px;
@@ -231,6 +247,75 @@
   :root.stone .writing-preview {
     border-color: var(--border);
     background: transparent;
+  }
+
+  /* AI providers: each one a card with a hairline edge, its header over
+     its fields. */
+  :root.stone .provider-list {
+    display: grid;
+    gap: 8px;
+  }
+  :root.stone .provider-list > li {
+    padding: 4px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--corner);
+  }
+  :root.stone .provider-head {
+    padding-inline: 0;
+  }
+  :root.stone .provider-head .rounded-full {
+    border-radius: var(--corner);
+  }
+  :root.stone .provider-body {
+    padding: 4px 0 8px 32px;
+    gap: 14px;
+  }
+  /* The key's field, its eye and Connect on one line, as tall. */
+  :root.stone
+    .settings-dialog
+    .provider-body
+    :is([data-slot="input"], [data-slot="button"]) {
+    height: 32px;
+  }
+  :root.stone
+    .settings-dialog
+    .provider-body
+    [data-slot="button"][data-size="icon"] {
+    width: 32px;
+    border-color: transparent;
+    color: var(--muted-foreground);
+  }
+  :root.stone .provider-remove {
+    padding-top: 0;
+    border-top: 0;
+  }
+  /* Remove provider and Add provider: quiet text buttons, their words in
+     line with the fields. */
+  :root.stone
+    .settings-dialog
+    :is(.provider-remove, .provider-add)
+    button:not(:disabled) {
+    margin-left: -8px;
+    padding-inline: 8px;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    .settings-dialog
+    :is(.provider-remove, .provider-add)
+    button:not(:disabled):hover {
+    background: var(--toggle-hover);
+  }
+  :root.stone .settings-dialog .provider-remove button:not(:disabled):hover {
+    color: var(--destructive);
+  }
+  :root.stone .settings-dialog .provider-add button:not(:disabled):hover {
+    color: var(--foreground);
+  }
+  :root.stone .provider-add {
+    padding: 4px 0 0;
   }
 }
 
