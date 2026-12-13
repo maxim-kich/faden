@@ -168,7 +168,7 @@ import {
   type ScrollJump,
   type ScrollPlace,
 } from "./ui/scrollPlace";
-import { Sidebar } from "./ui/Sidebar";
+import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
   proofreadFollows,
@@ -2272,6 +2272,9 @@ export default function App() {
             side="left"
             showCloseButton={false}
             className="w-[min(285px,85vw)] max-w-none p-0"
+            onEscapeKeyDown={(event) => {
+              if (searchTakesEscape(event, filter)) event.preventDefault();
+            }}
             onOpenAutoFocus={(event) => {
               event.preventDefault();
               // On touch screens the sheet itself takes focus, so no
