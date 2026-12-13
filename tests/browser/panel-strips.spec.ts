@@ -36,12 +36,21 @@ test("in the new look, closed panels leave strips of buttons that open them", as
     "Browse files, Untitled open",
     "Settings",
   ]);
-  expect(await names(right)).toEqual([
+  expect(
+    (await names(right)).map((name) => name?.replace(/ \(.*\)$/, "")),
+  ).toEqual([
     "Version history",
     "Find",
     "Markdown",
     "Formatting",
+    "Typewriter mode",
+    "Focus mode",
   ]);
+  // A divider between the views and the modes; the header keeps neither.
+  await expect(right.locator("hr")).toHaveCount(1);
+  await expect(
+    page.locator(".topbar").getByRole("button", { name: /Typewriter|Focus/ }),
+  ).toHaveCount(0);
   await expect(button(page, "Show files")).toHaveCount(1);
   // Square corners.
   for (const strip of [left, right])
@@ -166,7 +175,8 @@ test("in the new look, the views card switches version history, find, Markdown a
   for (const name of ["Version history", "Find", "Markdown"])
     await expect(view(name)).toHaveAttribute("aria-pressed", "false");
 
-  // Version history opens beside the card, which stays where it was.
+  // Version history opens beside the card, which stays where it was:
+  // level with it and the sheet, as far from it as it is from the edge.
   const panel = page.getByRole("dialog", { name: /Version history/ });
   await view("Version history").click();
   await expect(panel).toBeVisible();
@@ -175,9 +185,14 @@ test("in the new look, the views card switches version history, find, Markdown a
   await expect
     .poll(async () => {
       const box = (await panel.boundingBox())!;
-      return box.x + box.width <= home[0];
+      const sheet = (await page.locator(".document").boundingBox())!;
+      return [
+        Math.round(box.y),
+        Math.round(home[0] - box.x - box.width),
+        Math.round(sheet.y),
+      ];
     })
-    .toBe(true);
+    .toEqual([home[1], 10, home[1]]);
   await view("Version history").click();
   await expect(panel).toHaveCount(0);
   await expect(view("Version history")).toHaveAttribute(
@@ -212,6 +227,18 @@ test("in the new look, the views card switches version history, find, Markdown a
   await expect(view("Formatting")).toHaveAttribute("aria-pressed", "false");
   await view("Formatting").click();
   await expect(page.locator(".formatbar")).toBeVisible();
+
+  // Typewriter mode switches on and off; focus mode hides the card, and
+  // Esc brings it back.
+  const typewriter = card.getByRole("button", { name: /^Typewriter mode/ });
+  await typewriter.click();
+  await expect(typewriter).toHaveAttribute("aria-pressed", "true");
+  await typewriter.click();
+  await expect(typewriter).toHaveAttribute("aria-pressed", "false");
+  await card.getByRole("button", { name: /^Focus mode/ }).click();
+  await expect(card).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(card).toBeVisible();
 
   // The card is their only home: the File menu no longer has them.
   await button(page, "File menu").click();
@@ -384,4 +411,72 @@ test("in the new look, the file list glides closed and open, and stays put with 
   await button(page, "Hide files").click();
   await expect(filesStrip(page)).toBeVisible();
   expect(await moved()).toEqual([]);
+});
+
+test("in the new look, the writing's scrollbar runs beside the sheet, and the desk around it still scrolls the writing", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Line\n".repeat(60));
+  const scroller = page.locator(".document-scroll");
+  const edges = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect();
+      return Math.round(box(".document-scroll").right - box(".document").right);
+    });
+  // The scroll area ends 16px past the sheet, with or without a panel.
+  expect(await edges()).toBe(16);
+  await viewsCard(page)
+    .getByRole("button", { name: "Version history" })
+    .click();
+  await expect(
+    page.getByRole("dialog", { name: /Version history/ }),
+  ).toBeVisible();
+  await expect.poll(edges).toBe(16);
+  await viewsCard(page)
+    .getByRole("button", { name: "Version history" })
+    .click();
+
+  // A wheel over the desk right of it, or left of the sheet, scrolls.
+  for (const x of [1150, 120]) {
+    await scroller.evaluate((el) => el.scrollTo(0, 0));
+    await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(0);
+    await page.mouse.move(x, 400);
+    await page.mouse.wheel(0, 300);
+    await expect
+      .poll(() => scroller.evaluate((el) => el.scrollTop))
+      .toBeGreaterThan(100);
+  }
+});
+
+test("in the new look, the section marks are faint, and the current one full ink", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("## One\nA note.\n## Two\nAnother.");
+  const marks = page.locator(".section-mark > span");
+  await expect(marks).toHaveCount(2);
+  // The current mark is drawn in the text's ink; the others are see-through.
+  const look = () =>
+    marks.evaluateAll((all) => {
+      const ink = getComputedStyle(document.body).color;
+      return all
+        .map((el) => {
+          const fill = getComputedStyle(el).backgroundColor;
+          if (el.parentElement!.hasAttribute("aria-current"))
+            return fill === ink ? "ink" : fill;
+          const alpha = /(rgba|\/)/.test(fill)
+            ? Number(fill.match(/([\d.]+)\)$/)![1])
+            : 1;
+          return alpha < 0.6 ? "faint" : fill;
+        })
+        .sort();
+    });
+  await expect.poll(look).toEqual(["faint", "ink"]);
 });

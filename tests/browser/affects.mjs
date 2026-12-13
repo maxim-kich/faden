@@ -339,7 +339,7 @@ export default [
   // The closed panels' strips, only with the stone flag on: the spec
   // that tests them and the ones that test the new look.
   [
-    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts)$/,
+    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css)$/,
     specs("panel-strips tree-order writing-surface"),
   ],
   // Spec files that mention the formatting bar's class name or label, its

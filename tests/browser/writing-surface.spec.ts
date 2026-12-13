@@ -749,11 +749,12 @@ test("in the new look, the header is as wide as the sheet, which ends just above
   await expect(
     page.getByRole("textbox", { name: "Find in document", exact: true }),
   ).toBeFocused();
-  // Find opens beside the views card, which keeps its 52px column.
+  // Find opens beside the views card, which keeps its 52px column; the
+  // panel sits 10px from it.
   await expect.poll(edges).toEqual({
     left: 0,
     right: 0,
-    text: 460,
+    text: 472,
     bottom: 24,
     findGap: 64,
     marksClear: true,
@@ -761,9 +762,10 @@ test("in the new look, the header is as wide as the sheet, which ends just above
 
   // A narrow window with the file list and find open: the desk and the
   // sheet's margins give way, and the text keeps the width it has without
-  // the new look, less the views card's 52px.
+  // the new look, less the views card's column (52px, 12px of it given
+  // back by the panel's place beside the card).
   await page.setViewportSize({ width: 760, height: 800 });
   await expect
     .poll(edges)
-    .toMatchObject({ left: 0, right: 0, text: 122, findGap: 12 });
+    .toMatchObject({ left: 0, right: 0, text: 134, findGap: 12 });
 });

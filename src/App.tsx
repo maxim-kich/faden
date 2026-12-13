@@ -12,7 +12,16 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
-import { FileText, Focus, MoreHorizontal, PanelLeft } from "lucide-react";
+import {
+  Clock,
+  FileText,
+  Focus,
+  Hash,
+  MoreHorizontal,
+  PanelLeft,
+  TextSearch,
+  Type,
+} from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
 import { setShowsSource, showsSource } from "./platform/sourceViews";
@@ -170,9 +179,8 @@ import {
   type ScrollPlace,
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
-import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
 import { usePanelMotion } from "./ui/panelMotion";
-import { flagOn } from "./flags";
+import { useDeskWheel } from "./ui/deskWheel";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
 import {
   proofreadFollows,
@@ -255,8 +263,6 @@ const NEWER_SAVED =
   "Newer writing was saved in another tab or window. Reload this page to see it before you change anything here.";
 /** Long enough for any save that still works, in milliseconds. */
 const SAVE_WAIT = 10_000;
-/** The new look: closed panels leave a strip of buttons on the desk. */
-const strips = flagOn("stone");
 /** No folder is a Scroll. */
 const NONE: readonly string[] = [];
 /** How long finishing saves waits: "slow" after SAVE_WAIT. */
@@ -799,8 +805,17 @@ export default function App() {
   const ready = showingSource ? !!source : !!writing;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
+  // The new look (stone flag): closed panels leave a strip of buttons on
+  // the desk, and a card switches the views. Loaded with the flag.
+  const Strips = flagged.strips;
+  const strips = !!Strips;
   // The new look: panels opening and closing glide.
-  usePanelMotion(app, [sidebar], strips && !focus && !mobile);
+  usePanelMotion(
+    app,
+    [sidebar, historyOpen, findVisible],
+    strips && !focus && !mobile,
+  );
+  useDeskWheel(app, documentScroll, strips && !mobile && !!workspace && !!doc);
   /** The new look: version history, find, Markdown and formatting are
    *  switched in a card at the desk's right edge. */
   const viewsCard = strips && !mobile;
@@ -2288,7 +2303,7 @@ export default function App() {
       />
       {!focus && sidebar && !mobile && sidebarContent}
       {strips && !focus && !sidebar && !mobile && (
-        <FilesStrip
+        <Strips.FilesStrip
           file={scroll ? folderName(scroll) : doc.title || "Untitled"}
           showFiles={() => showFiles('[aria-label="Hide files"]')}
           searchFiles={() => showFiles('[aria-label="Search files"]')}
@@ -2443,22 +2458,27 @@ export default function App() {
                 <OfflineBadge />
               </span>
               {Comments && comments && <Comments.CommentCount c={comments} />}
-              <Tool
-                title={titled("Typewriter mode", "typewriter")}
-                active={writingFocus.settings.typewriter}
-                onClick={writingFocus.toggleTypewriter}
-              >
-                <AlignVerticalSpaceAround size={17} />
-              </Tool>
-              <Tool
-                title={titled("Focus mode", "focusMode")}
-                onClick={() => {
-                  setFocus(true);
-                  setMenu(null);
-                }}
-              >
-                <Focus size={17} />
-              </Tool>
+              {/* In the new look, these two are in the views card. */}
+              {!viewsCard && (
+                <Tool
+                  title={titled("Typewriter mode", "typewriter")}
+                  active={writingFocus.settings.typewriter}
+                  onClick={writingFocus.toggleTypewriter}
+                >
+                  <AlignVerticalSpaceAround size={17} />
+                </Tool>
+              )}
+              {!viewsCard && (
+                <Tool
+                  title={titled("Focus mode", "focusMode")}
+                  onClick={() => {
+                    setFocus(true);
+                    setMenu(null);
+                  }}
+                >
+                  <Focus size={17} />
+                </Tool>
+              )}
               <WriterMenu
                 open={menu === "app"}
                 onOpenChange={(open) => {
@@ -2893,30 +2913,60 @@ export default function App() {
         )}
       </main>
       {viewsCard && !focus && (
-        <ViewsCard
-          history={{
-            on: historyOpen,
-            disabled: !historyDoc,
-            toggle: () => (historyOpen ? closeHistory() : openHistory()),
-          }}
-          find={{
-            on: findVisible,
-            toggle: () => (findVisible ? closeFind() : openFind()),
-          }}
-          markdown={
-            scroll
-              ? {
-                  on: scrollSource,
-                  disabled: scrollSource && scrollSourceOnly.length > 0,
-                  toggle: toggleScrollSource,
-                }
-              : {
-                  on: usingSource,
-                  disabled: !!doc.sourceOnlyReason,
-                  toggle: toggleSource,
-                }
-          }
-          formatting={{ on: toolbar, toggle: () => setToolbar((on) => !on) }}
+        <Strips.ViewsCard
+          views={[
+            {
+              title: "Version history",
+              icon: <Clock size={16} />,
+              on: historyOpen,
+              disabled: !historyDoc,
+              toggle: () => (historyOpen ? closeHistory() : openHistory()),
+            },
+            {
+              title: "Find",
+              icon: <TextSearch size={16} />,
+              on: findVisible,
+              toggle: () => (findVisible ? closeFind() : openFind()),
+            },
+            {
+              title: "Markdown",
+              icon: <Hash size={16} />,
+              ...(scroll
+                ? {
+                    on: scrollSource,
+                    disabled: scrollSource && scrollSourceOnly.length > 0,
+                    toggle: toggleScrollSource,
+                  }
+                : {
+                    on: usingSource,
+                    disabled: !!doc.sourceOnlyReason,
+                    toggle: toggleSource,
+                  }),
+            },
+            {
+              title: "Formatting",
+              icon: <Type size={16} />,
+              on: toolbar,
+              toggle: () => setToolbar((on) => !on),
+            },
+          ]}
+          modes={[
+            {
+              title: titled("Typewriter mode", "typewriter"),
+              icon: <AlignVerticalSpaceAround size={16} />,
+              on: writingFocus.settings.typewriter,
+              toggle: writingFocus.toggleTypewriter,
+            },
+            {
+              title: titled("Focus mode", "focusMode"),
+              icon: <Focus size={16} />,
+              on: false,
+              toggle: () => {
+                setFocus(true);
+                setMenu(null);
+              },
+            },
+          ]}
         />
       )}
       <UiDialog
