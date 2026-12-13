@@ -102,3 +102,20 @@
     box-shadow: var(--shadow-float);
   }
 }
+
+/* Beside the views card, version history and find come and go with the
+   sheet (panelMotion.ts), not by today's slide; unlayered, to beat it.
+   With reduced motion, a closing one is gone at once. */
+@media (min-width: 760px) {
+  :root.stone
+    .app:has(> .views-card)
+    .main
+    > :is(.history-panel, .document-find) {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root.stone .app:has(> .views-card) .main > .leaving {
+      visibility: hidden;
+    }
+  }
+}
