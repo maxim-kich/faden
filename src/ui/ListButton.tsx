@@ -14,14 +14,26 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { Tool } from "./Tool";
+import { formatBinding } from "../keybindings";
+import { mac } from "../platform";
 
 import type { ListKind } from "../core/lists";
 
-export const LIST_KINDS: { kind: ListKind; name: string; icon: typeof List }[] =
-  [
-    { kind: "bulletList", name: "Bullet list", icon: List },
-    { kind: "orderedList", name: "Numbered list", icon: ListOrdered },
-  ];
+export const LIST_KINDS: {
+  kind: ListKind;
+  name: string;
+  icon: typeof List;
+  /** Its fixed shortcut (keybindings.ts). */
+  keys: string;
+}[] = [
+  { kind: "bulletList", name: "Bullet list", icon: List, keys: "mod+shift+8" },
+  {
+    kind: "orderedList",
+    name: "Numbered list",
+    icon: ListOrdered,
+    keys: "mod+shift+7",
+  },
+];
 
 /** The kind last chosen from the menu, kept for this session so the bar
     shows it again after it hides for focus mode or a preview. */
@@ -31,6 +43,7 @@ let lastChosen: ListKind = "bulletList";
     or removes the kind it shows: the list the caret is in, or else the
     kind last chosen from the menu. */
 export function ListButton({
+  separate,
   phone,
   disabled,
   current,
@@ -38,6 +51,8 @@ export function ListButton({
   isAlready,
   focusWriting,
 }: {
+  /** The new look: one button per kind, with no menu. */
+  separate?: boolean;
   phone: boolean;
   disabled: boolean;
   /** The kind of list the caret is in, if any. */
@@ -78,6 +93,23 @@ export function ListButton({
       <ChevronDownIcon className="size-3 opacity-70" />
     </Button>
   );
+  if (separate)
+    return (
+      <div className="list-kind-buttons flex" role="group" aria-label="Lists">
+        {LIST_KINDS.map(({ kind, name, icon: KindIcon, keys }) => (
+          <Tool
+            key={kind}
+            title={`${name} (${formatBinding(keys, mac)})`}
+            label={name}
+            disabled={disabled}
+            active={current === kind}
+            onClick={() => apply(kind)}
+          >
+            <KindIcon size={16} />
+          </Tool>
+        ))}
+      </div>
+    );
   return (
     // The button and its arrow share one outline (see style.css), so they
     // read as one control while staying two buttons.
@@ -148,7 +180,6 @@ export function ListButton({
         >
           <DropdownMenuTrigger asChild>{arrowButton}</DropdownMenuTrigger>
           <DropdownMenuContent
-            className="formatbar-menu"
             side="top"
             align="start"
             aria-label="List kinds"

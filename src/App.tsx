@@ -2461,15 +2461,17 @@ export default function App() {
               </span>
               {Comments && comments && <Comments.CommentCount c={comments} />}
               {headerHistory && !preview && (
-                <HistoryTools
-                  ready={ready}
-                  usingSource={showingSource}
-                  editor={writing}
-                  source={source}
-                  format={format}
-                  keys
-                  size={17}
-                />
+                <span className="header-history">
+                  <HistoryTools
+                    ready={ready}
+                    usingSource={showingSource}
+                    editor={writing}
+                    source={source}
+                    format={format}
+                    keys
+                    size={17}
+                  />
+                </span>
               )}
               {/* In the new look, these two are in the views card. */}
               {!viewsCard && (

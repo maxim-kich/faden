@@ -137,7 +137,6 @@ export function FormatBar({
             </SelectValue>
           </SelectTrigger>
           <SelectContent
-            className="formatbar-menu"
             side="top"
             onCloseAutoFocus={(event) => {
               if (stylePicked.current) event.preventDefault();
@@ -150,6 +149,13 @@ export function FormatBar({
             ))}
           </SelectContent>
         </Select>
+      )}
+      {/* The new look divides the text style from the inline formatting. */}
+      {letters && (
+        <Separator
+          orientation="vertical"
+          className="mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
+        />
       )}
       {[
         {
@@ -166,6 +172,7 @@ export function FormatBar({
         },
       ].map(markTool)}
       <ListButton
+        separate={letters}
         phone={phone}
         disabled={!ready}
         current={usingSource ? null : (format?.list ?? null)}
