@@ -999,7 +999,12 @@ test("in the new look, the title shows a pencil, every underlined field has the 
   await page.keyboard.press("Escape");
   await expect(fileMenu).toHaveCount(0);
   await page.locator(".tiptap").click();
-  await page.getByRole("combobox", { name: /^Text style/ }).click();
+  // Like the bar's other buttons, the text style list says its name.
+  const textStyle = page.getByRole("combobox", { name: /^Text style/ });
+  await textStyle.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Text style");
+  await textStyle.click();
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   const styles = page.locator('[data-slot="select-content"]');
   await expect.poll(() => surface(styles)).toEqual(look);
   await page.keyboard.press("Escape");

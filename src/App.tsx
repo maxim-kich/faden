@@ -2378,7 +2378,7 @@ export default function App() {
         {/* In the new look the update pill sits above the formatting bar,
             centred on the writing like the other notes there. */}
         {strips && !mobile && !(sidebar && !focus) && (
-          <UpdateNotice {...updateProps} keepLater />
+          <UpdateNotice {...updateProps} close />
         )}
         {!focus && (
           <header className="topbar">
@@ -3327,11 +3327,7 @@ export default function App() {
       )}
       {/* The file panel has its own update button while it's in view. */}
       {!(sidebar && !focus) && !(strips && !mobile) && (
-        <UpdateNotice
-          {...updateProps}
-          bar={!focus && toolbar && !preview}
-          keepLater={strips}
-        />
+        <UpdateNotice {...updateProps} bar={!focus && toolbar && !preview} />
       )}
     </div>
   );

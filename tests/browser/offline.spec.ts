@@ -318,7 +318,7 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
-test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar, above a focus note and with the bar as it moves aside, and Later holds as the window narrows", async ({
+test("in the new look, the closed file list shows the update above Settings, and its pill sits above the formatting bar, above a focus note and with the bar as it moves aside, and closes with an x", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -391,42 +391,14 @@ test("in the new look, the closed file list shows the update above Settings, and
   await expect(page.locator(".document-find")).toHaveCount(0);
   await expect.poll(centres).toBeLessThan(2);
 
-  // On a narrow window the same note shows; "Later" holds across the
-  // change.
-  await page.setViewportSize({ width: 700, height: 800 });
-  await expect(notice).toBeVisible();
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await notice.getByRole("button", { name: "Later" }).click();
+  // The pill closes with a small x, named and with a tooltip.
+  const close = notice.getByRole("button", { name: "Close" });
+  await expect(notice.getByRole("button", { name: "Later" })).toHaveCount(0);
+  await close.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("Close");
+  await close.click();
   await expect(notice).toHaveCount(0);
   await expect(update).toBeVisible();
-  await page.setViewportSize({ width: 700, height: 800 });
-  await expect(page.locator(".tiptap")).toBeVisible();
-  await expect(notice).toHaveCount(0);
-
-  // "Later" was for that update: a newer one shows the note again.
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.evaluate(() =>
-    navigator.serviceWorker.getRegistration().then((r) => {
-      (window as any).deferred = r!.waiting;
-    }),
-  );
-  await deploy(page);
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() =>
-          navigator.serviceWorker
-            .getRegistration()
-            .then(
-              (r) => !!r!.waiting && r!.waiting !== (window as any).deferred,
-            ),
-        ),
-      { timeout: 20000 },
-    )
-    .toBe(true);
-  await strip.getByRole("button", { name: "Show files" }).click();
-  await page.getByRole("button", { name: "Hide files" }).click();
-  await expect(notice).toContainText("Update available");
 });
 
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({

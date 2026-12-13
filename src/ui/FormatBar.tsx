@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import { Bold, Italic, Link2, Quote, Redo2, Undo2 } from "lucide-react";
 import type { SourceHandle } from "../SourceEditor";
@@ -11,6 +11,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { flagOn } from "../flags";
 import { formatBinding } from "../keybindings";
 import { mac } from "../platform";
@@ -78,6 +83,10 @@ export function FormatBar({
 }) {
   const stylePicked = useRef(false);
   const letters = flagOn("stone") && !phone;
+  // The new look names the text style list in a tooltip, like the bar's
+  // other buttons; it stays closed while the list is open.
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [styleTip, setStyleTip] = useState(false);
   const markTool = ({
     name,
     icon: Icon,
@@ -99,6 +108,16 @@ export function FormatBar({
       <Icon size={16} />
     </Tool>
   );
+  const styleTrigger = (
+    <SelectTrigger
+      aria-label={`Text style: ${styleName(textLevel)}`}
+      className="h-8 w-auto gap-1 border-0 bg-transparent px-2 text-xs shadow-none"
+    >
+      <SelectValue>
+        <span className="style-label">{styleShort(textLevel)}</span>
+      </SelectValue>
+    </SelectTrigger>
+  );
   return (
     <div
       className="formatbar"
@@ -118,6 +137,8 @@ export function FormatBar({
           disabled={!ready}
           onOpenChange={(open) => {
             if (open) stylePicked.current = false;
+            setStyleOpen(open);
+            setStyleTip(false);
           }}
           value={String(textLevel)}
           onValueChange={(value) => {
@@ -128,14 +149,20 @@ export function FormatBar({
             requestAnimationFrame(() => setTextLevel(level));
           }}
         >
-          <SelectTrigger
-            aria-label={`Text style: ${styleName(textLevel)}`}
-            className="h-8 w-auto gap-1 border-0 bg-transparent px-2 text-xs shadow-none"
-          >
-            <SelectValue>
-              <span className="style-label">{styleShort(textLevel)}</span>
-            </SelectValue>
-          </SelectTrigger>
+          {letters ? (
+            <Tooltip
+              open={styleTip && !styleOpen}
+              onOpenChange={(open) => setStyleTip(open && !styleOpen)}
+            >
+              {/* Its data-slot stays the list's, which the bar's styles use. */}
+              <TooltipTrigger asChild data-slot="select-trigger">
+                {styleTrigger}
+              </TooltipTrigger>
+              <TooltipContent>Text style</TooltipContent>
+            </Tooltip>
+          ) : (
+            styleTrigger
+          )}
           <SelectContent
             side="top"
             onCloseAutoFocus={(event) => {
