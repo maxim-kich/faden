@@ -2202,16 +2202,13 @@ export default function App() {
       return (await finishSaves()) === true;
     },
   };
-  /** Opens the file list from its strip, and focuses the first of
-   *  `targets` found there. */
-  function showFiles(...targets: string[]) {
+  /** Opens the file list from its strip, and focuses what `target` finds
+   *  there. */
+  function showFiles(target: string) {
     setSidebar(true);
-    requestAnimationFrame(() => {
-      for (const target of targets) {
-        const found = document.querySelector<HTMLElement>(`.sidebar ${target}`);
-        if (found) return found.focus();
-      }
-    });
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`.sidebar ${target}`)?.focus(),
+    );
   }
   const sidebarContent = (
     <Sidebar
@@ -2285,12 +2282,17 @@ export default function App() {
           showFiles={() => showFiles('[aria-label="Hide files"]')}
           searchFiles={() => showFiles('[aria-label="Search files"]')}
           newFile={() => openWriterDialog({ type: "newFile", value: "" })}
-          showFile={() =>
-            showFiles(
-              '.file-tree [aria-current="page"]',
-              ".file-tree .tree-name",
-            )
-          }
+          showFile={() => {
+            // Its row is shown: no search, and the folders around it open.
+            const place = scroll ?? doc.folder;
+            setFilter("");
+            setCollapsed((old) =>
+              old.filter(
+                (f) => !place.startsWith(`${f}/`) && (scroll || f !== place),
+              ),
+            );
+            showFiles('.file-tree [aria-current="page"]');
+          }}
           openSettings={() => openSettings()}
         />
       )}
