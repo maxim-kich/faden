@@ -345,7 +345,7 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   await fill(heading.getByRole("button", { name: "New file", exact: true }));
 });
 
-test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; Esc again closes it", async ({
+test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; elsewhere, or with nothing to clear, Esc closes it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
@@ -362,7 +362,22 @@ test("in the new look on a phone, Esc in a search clears it and keeps the file s
   await expect(sheet).toHaveAttribute("data-state", "open");
   // The open file's row has focus again, inside the sheet.
   await expect(sheet.locator('.tree-name[aria-current="page"]')).toBeFocused();
+  // Esc from the clear button isn't the search's: the sheet closes.
+  await field.fill("Untitled");
+  await field.press("Tab");
+  await expect(
+    sheet.getByRole("button", { name: "Clear search", exact: true }),
+  ).toBeFocused();
+  // Its tooltip, shown on keyboard focus, takes the first Esc, as anywhere.
+  await expect(page.getByRole("tooltip")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   // With nothing to clear, Esc closes the sheet as before.
+  await page.getByRole("button", { name: "Show files", exact: true }).click();
+  await expect(sheet).toHaveAttribute("data-state", "open");
+  await field.fill("");
   await field.focus();
   await field.press("Escape");
   await expect(sheet).toHaveCount(0);
