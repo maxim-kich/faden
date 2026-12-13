@@ -81,7 +81,7 @@
   },
   "main": "desktop/main.js",
   "productName": "Faden",
-  "description": "A simple Markdown editor for writers that keeps your writing on your own device.",
+  "description": "A simple editor for writers that keeps your writing on your own device.",
   "homepage": "https://fdn.md",
   "build": {
     "appId": "md.fdn.faden",

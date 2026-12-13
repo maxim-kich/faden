@@ -1,6 +1,6 @@
 # User guide
 
-Faden is a Markdown editor for writers. It runs in your browser at
+Faden is an editor for writers. It runs in your browser at
 https://writer.fdn.md, or as a desktop app for Linux, macOS and Windows that
 you can build from the source code.
 

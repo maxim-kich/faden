@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  A simple Markdown editor for writers that keeps your writing on your own device.
+  A simple editor for writers that keeps your writing on your own device.
 </p>
 
 <p align="center">

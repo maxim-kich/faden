@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Faden",
   "short_name": "fdn",
-  "description": "A simple Markdown editor for writers. Your writing stays on this device.",
+  "description": "A simple editor for writers. Your writing stays on this device.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

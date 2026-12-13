@@ -768,7 +768,7 @@ function AboutSettings({
       <SettingsSection title="About Faden">
         <SettingsRow
           title="Faden"
-          description="A simple Markdown editor for writers."
+          description="A simple editor for writers."
           control={
             <div className="flex flex-col items-start gap-2 md:items-end">
               {/* While a new version waits, Update sits above the number. */}
