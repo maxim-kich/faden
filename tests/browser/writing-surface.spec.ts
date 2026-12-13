@@ -705,3 +705,47 @@ test("the section rail names each heading on hover and jumps to it", async ({
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(rail).toBeHidden();
 });
+
+test("in the new look, the header is as wide as the sheet, which reaches the window's bottom and moves aside for find", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("A short note.");
+  await expect(page.locator(".tiptap")).toHaveText("A short note.");
+  const edges = () =>
+    page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect();
+      const header = box(".topbar");
+      const sheet = box(".document");
+      const text = box(".tiptap");
+      return {
+        left: Math.round(sheet.left - header.left),
+        right: Math.round(sheet.right - header.right),
+        // The line width setting still sets the text column.
+        text: Math.round(text.width),
+        bottom: Math.round(window.innerHeight - sheet.bottom),
+        findGap: document.querySelector(".document-find")
+          ? Math.round(box(".document-find").left - sheet.right)
+          : null,
+      };
+    });
+  expect(await edges()).toEqual({
+    left: 0,
+    right: 0,
+    text: 660,
+    bottom: 0,
+    findGap: null,
+  });
+
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(
+    page.getByRole("textbox", { name: "Find in document", exact: true }),
+  ).toBeFocused();
+  await expect
+    .poll(edges)
+    .toEqual({ left: 0, right: 0, text: 660, bottom: 0, findGap: 15 });
+});

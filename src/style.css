@@ -444,6 +444,44 @@
     box-shadow: var(--shadow-sheet);
     border-radius: var(--corner);
   }
+  /* One sheet from under the header to the end of the text, at least to
+     the window's bottom. The text is as wide as it is without the sheet
+     (the right-hand column narrows it as before); the gaps beside it are
+     split between the sheet's margin and the desk. The header is as wide
+     as the sheet and glides with it. Both scrollbar gutters are reserved,
+     so the sheet centres under the header. */
+  @media (min-width: 760px) {
+    :root.stone .main {
+      --area: var(--history-area, 100cqw);
+      --text: min(
+        var(--writing-width),
+        var(--history-area, 100cqw - 2 * var(--document-gutter) + 48px) - 48px
+      );
+      --side: calc((var(--area) - var(--text)) / 2);
+      --pad: min(
+        var(--document-gutter),
+        max(var(--side) / 2, var(--side) - 24px)
+      );
+      --sheet: calc(var(--text) + 2 * var(--pad));
+    }
+    :root.stone .topbar {
+      width: var(--sheet);
+      margin: 0 auto;
+      padding: 0;
+      border: 0;
+      transform: translateX(calc(var(--area) / 2 - 50cqw));
+      transition: transform var(--motion-base) var(--motion-ease);
+    }
+    :root.stone .document-scroll {
+      scrollbar-gutter: stable both-edges;
+    }
+    :root.stone .main .document-scroll .document {
+      max-width: var(--sheet);
+      min-height: calc(100% - 4px);
+      margin-top: 4px;
+      padding-inline: var(--pad);
+    }
+  }
   .writing-editor {
     font-family: var(--font-writing);
     font-size: var(--writing-size);

@@ -14,8 +14,9 @@ import { parseArgs } from "node:util";
 // new feature that must be there from the start, not one that could load
 // when it is first used. JavaScript set to 420 kB in December 2026 to leave
 // room, by the owner's decision; CSS raised to 18.9 kB the same month, also
-// by the owner's decision, for the dialog changes and the text style picker.
-export const BUDGET = { js: 420, css: 18.9 };
+// by the owner's decision, for the dialog changes and the text style picker,
+// and to 19.0 kB for the redesign's writing sheet.
+export const BUDGET = { js: 420, css: 19.0 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;
