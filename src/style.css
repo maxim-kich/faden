@@ -445,21 +445,20 @@
     border-radius: var(--corner);
   }
   /* One sheet from under the header to the end of the text, at least to
-     near the window's bottom, with the desk around it. Its side margins
-     are at least 40px, room for the section marks; on a narrow window the
-     text gets narrower first. The header is as wide as the sheet, glides
-     with it beside the right-hand column, and fades the text scrolling
-     under it. Both scrollbar gutters are reserved, so the sheet centres
-     under the header. */
+     near the window's bottom, with the desk around it. The desk beside it
+     is at least 64px, so the section marks and a Scroll's arrows keep
+     their place on the desk, clear of the sheet; its margins are at least
+     40px. On a narrow window the text gets narrower first. The header is
+     as wide as the sheet, glides with it beside the right-hand column, and
+     fades the text scrolling under it. Both scrollbar gutters are
+     reserved, so the sheet centres under the header. */
   @media (min-width: 760px) {
     :root.stone .main {
       --area: var(--history-area, 100cqw);
-      --text: min(var(--writing-width), var(--area) - 112px);
+      --text: min(var(--writing-width), var(--area) - 208px);
       --side: calc((var(--area) - var(--text)) / 2);
-      --pad: clamp(40px, var(--side) - 24px, max(40px, var(--document-gutter)));
+      --pad: clamp(40px, var(--side) - 64px, max(40px, var(--document-gutter)));
       --sheet: calc(var(--text) + 2 * var(--pad));
-      /* Where the sheet's left edge is, in the writing area. */
-      --sheet-left: calc(var(--area) / 2 - var(--sheet) / 2);
     }
     :root.stone .topbar {
       position: relative;
@@ -1172,14 +1171,6 @@
 @media (max-width: 759px) {
   .section-nav {
     display: none;
-  }
-}
-/* In the new look the marks sit in the sheet's left margin, and move with
-   it beside the right-hand column. */
-@media (min-width: 760px) {
-  :root.stone .section-nav {
-    left: calc(var(--sheet-left) + var(--pad) / 2 - 20px);
-    transition: left var(--motion-base) var(--motion-ease);
   }
 }
 

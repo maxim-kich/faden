@@ -747,5 +747,5 @@ test("in the new look, the header is as wide as the sheet, which ends just above
   ).toBeFocused();
   await expect
     .poll(edges)
-    .toEqual({ left: 0, right: 0, text: 608, bottom: 24, findGap: 16 });
+    .toEqual({ left: 0, right: 0, text: 512, bottom: 24, findGap: 64 });
 });
