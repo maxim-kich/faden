@@ -19,15 +19,32 @@ export const Tool = forwardRef<
     label?: string;
     /** Set only for toggles; exposed to assistive technology as pressed. */
     active?: boolean;
-    /** No tooltip, while what the button opens is showing. */
+    /** No tooltip while this is set, such as while what the button opens
+        is showing. Given at all, the tooltip is held here, so one that was
+        showing when it was set stays closed after. */
     quiet?: boolean;
+    /** Where the tooltip shows: above, unless a neighbour lies there. */
+    tipSide?: "top" | "right" | "left";
   } & React.ComponentProps<typeof Button>
 >(function Tool(
-  { title, label, active, quiet, children, className, ...props },
+  { title, label, active, quiet, tipSide, children, className, ...props },
   ref,
 ) {
+  const [tip, setTip] = useState(false);
+  const [wasQuiet, setWasQuiet] = useState(quiet);
+  if (quiet !== wasQuiet) {
+    setWasQuiet(quiet);
+    if (quiet) setTip(false);
+  }
+  const held =
+    quiet === undefined
+      ? {}
+      : {
+          open: tip && !quiet,
+          onOpenChange: (o: boolean) => setTip(o && !quiet),
+        };
   return (
-    <Tooltip open={quiet ? false : undefined}>
+    <Tooltip {...held}>
       <TooltipTrigger asChild>
         <Button
           ref={ref}
@@ -46,7 +63,7 @@ export const Tool = forwardRef<
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>{title}</TooltipContent>
+      <TooltipContent side={tipSide}>{title}</TooltipContent>
     </Tooltip>
   );
 });

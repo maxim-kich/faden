@@ -28,6 +28,9 @@ const HOVER_OPEN = 175;
 const HOVER_CLOSE = 250;
 /** From a strip button to what it opens: past the tray, onto the desk. */
 const STRIP_GAP = 14;
+/** The least room a flyout leaves to the window's edge; a longer file
+    list scrolls inside it. */
+const WINDOW_EDGE = 12;
 
 /** Opens a popover or menu on a mouse hover as well as on a click, a tap or
     the keyboard. Opened by hovering, it closes when the pointer leaves both
@@ -88,7 +91,11 @@ function useHoverOpen(onOpen?: () => void) {
       },
     },
     content: {
-      onPointerEnter: enter,
+      // Back on it before it closes: it stays. On one still fading out,
+      // as when a dialog it opened goes away, it doesn't open again.
+      onPointerEnter: (e: React.PointerEvent) => {
+        if (e.pointerType === "mouse" && open) clearTimeout(timer.current);
+      },
       onPointerLeave: leave,
       onOpenAutoFocus: (e: Event) => {
         if (hovered.current) e.preventDefault();
@@ -107,7 +114,9 @@ function useHoverOpen(onOpen?: () => void) {
   };
 }
 
-/** 28px square, with the file list rows' hover. */
+/** 28px square, with the file list rows' hover. In a column of these a
+    tooltip shows beside its button (tipSide), not over the next one up,
+    where it would hold on while the pointer moves there. */
 const look = "size-7 hover:bg-sidebar-row-hover hover:text-foreground";
 /** On, like the open file's row and the open statistics button: raised,
     and it stays so under the pointer. */
@@ -141,15 +150,30 @@ export function FilesStrip({
   const words = useFolderWords();
   const files = useHoverOpen(browse);
   const adding = useHoverOpen();
+  // While any of the strip's menus is open, none of its buttons has a
+  // tooltip: it would lie over the menu.
+  const busy = files.open || adding.open;
   return (
     <nav className="panel-strip files-strip" aria-label="Files">
       {/* The tray, a layer of its own so it can slide as the list closes. */}
       <div className="files-strip-tray" aria-hidden />
       <div className="panel-strip-group">
-        <Tool className={look} title="Show files" onClick={showFiles}>
+        <Tool
+          className={look}
+          title="Show files"
+          quiet={busy}
+          tipSide="right"
+          onClick={showFiles}
+        >
           <PanelLeft size={16} />
         </Tool>
-        <Tool className={look} title="Search files" onClick={searchFiles}>
+        <Tool
+          className={look}
+          title="Search files"
+          quiet={busy}
+          tipSide="right"
+          onClick={searchFiles}
+        >
           <Search size={16} />
         </Tool>
         <DropdownMenu
@@ -161,7 +185,8 @@ export function FilesStrip({
             <Tool
               className={look}
               title={`New file or ${words.folder}`}
-              quiet={adding.open}
+              quiet={busy}
+              tipSide="right"
               {...adding.trigger}
             >
               <Plus size={16} />
@@ -186,7 +211,8 @@ export function FilesStrip({
               title={file}
               label={`Browse files, ${file} open`}
               className={on}
-              quiet={files.open}
+              quiet={busy}
+              tipSide="right"
               {...files.trigger}
             >
               <File size={16} />
@@ -196,18 +222,31 @@ export function FilesStrip({
             side="right"
             sideOffset={STRIP_GAP}
             align="start"
-            className="strip-tree w-64 shadow-(--shadow-float) max-h-[min(480px,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5"
+            collisionPadding={WINDOW_EDGE}
+            className="strip-tree w-64 shadow-(--shadow-float) max-h-[min(480px,calc(100dvh-24px))] overflow-y-auto overscroll-contain p-1.5"
             aria-label="Files"
             {...files.content}
             onOpenAutoFocus={(e) => {
               e.preventDefault();
-              if (files.hovered.current) return;
-              // From the keyboard or a click: on the open file's row.
               const content = e.currentTarget as HTMLElement;
-              (
+              const row =
                 content.querySelector<HTMLElement>('[aria-current="page"]') ??
-                content.querySelector<HTMLElement>(".tree-name")
-              )?.focus();
+                content.querySelector<HTMLElement>(".tree-name");
+              // A long list scrolls to the open file's row, and again once
+              // the flyout has grown to full size, unless the writer has
+              // scrolled it by then; from the keyboard or a click the focus
+              // goes there too.
+              if (!files.hovered.current) row?.focus({ preventScroll: true });
+              row?.scrollIntoView({ block: "nearest" });
+              const at = content.scrollTop;
+              content.addEventListener(
+                "animationend",
+                () => {
+                  if (content.scrollTop === at)
+                    row?.scrollIntoView({ block: "nearest" });
+                },
+                { once: true },
+              );
             }}
           >
             <nav aria-label="Documents" className="file-tree-root">
@@ -217,7 +256,13 @@ export function FilesStrip({
         </Popover>
       </div>
       <div className="panel-strip-foot">
-        <Tool className={look} title="Settings" onClick={openSettings}>
+        <Tool
+          className={look}
+          title="Settings"
+          quiet={busy}
+          tipSide="right"
+          onClick={openSettings}
+        >
           <SettingsIcon size={16} />
         </Tool>
       </div>
@@ -244,6 +289,7 @@ export function ViewsCard({ views, modes }: { views: View[]; modes: View[] }) {
     <Tool
       key={view.title}
       title={view.title}
+      tipSide="left"
       className={view.on ? on : look}
       aria-pressed={view.on}
       disabled={view.disabled}
