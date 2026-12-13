@@ -33,7 +33,7 @@ export const searchTakesEscape = (event: Event, filter: string) =>
   stone &&
   !!filter &&
   event.target instanceof Element &&
-  !!event.target.closest(".file-search");
+  event.target.matches(".file-search input");
 
 /** The files sidebar: search, new file and folder, the tree, Settings,
     statistics and the update button. The caller renders one element of it,
