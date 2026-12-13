@@ -154,11 +154,12 @@ export const CUSTOM_THEME_ID = "custom";
  * The new look's colors: warm stone greys, a black accent (near-white in
  * dark), lines and the file list from the redesign. While the "stone" flag
  * is on it takes the Faden theme's place, under the Faden theme's id, so a
- * writer on the default theme gets it; see adoptStoneLook.
+ * writer on the default theme gets it; see adoptStoneLook. It keeps the
+ * Faden name too: it is Faden's own theme, only in the new look.
  */
 export const STONE_THEME: ThemeDefinition = {
   id: DEFAULT_THEME_ID,
-  label: "Stone",
+  label: "Faden",
   light: {
     canvas: "#ebe9e4",
     accent: "#1f1e1b",
