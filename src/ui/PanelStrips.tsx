@@ -189,7 +189,8 @@ export function FilesStrip({
             <Tool
               className={look}
               title={`New file or ${words.folder}`}
-              quiet={busy}
+              // What it opens on hover says what it does: no tooltip.
+              quiet
               tipSide="right"
               {...adding.trigger}
             >
@@ -215,7 +216,8 @@ export function FilesStrip({
               title={file}
               label={`Browse files, ${file} open`}
               className={on}
-              quiet={busy}
+              // What it opens on hover says what it does: no tooltip.
+              quiet
               tipSide="right"
               {...files.trigger}
             >

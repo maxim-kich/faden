@@ -688,6 +688,19 @@ test("in the new look, one tooltip at a time, none over a strip's menu, and none
   await expect(tips).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
+  // The + and open file buttons have no tooltip at all, even from the
+  // keyboard: what they open says what they do. Their names stay.
+  await page.mouse.move(700, 400);
+  const add = strip.getByRole("button", { name: "New file or folder" });
+  await strip.getByRole("button", { name: "Search files" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  await page.waitForTimeout(700);
+  await expect(tips).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(open).toBeFocused();
+  await page.waitForTimeout(700);
+  await expect(tips).toHaveCount(0);
   // The card: one tooltip at a time, gone once the pointer leaves.
   const card = viewsCard(page);
   // The pointer glides, as a hand's does, from one button to the next.

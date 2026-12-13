@@ -7,12 +7,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import {
-  clearUpdateBlocked,
-  startUpdate,
-  useOffline,
-  waitingWorker,
-} from "./offline";
+import { clearUpdateBlocked, startUpdate, useOffline } from "./offline";
 import { usePhone } from "../phoneBars";
 import "./offline.css";
 
@@ -81,11 +76,6 @@ function UpdateIcon({ busy, size }: { busy: boolean; size?: number }) {
   );
 }
 
-/** The update the writer said "Later" to. In the new look the note is
- *  rendered in two places, one or the other as the window narrows or
- *  widens, and the choice holds in both while that update waits. */
-let laterFor: ServiceWorker | null = null;
-
 /**
  * A quiet note that a new version is ready, for when the file panel, with its
  * own update button, is out of view. Nothing reloads until the writer asks,
@@ -93,18 +83,16 @@ let laterFor: ServiceWorker | null = null;
  */
 export function UpdateNotice({
   bar = false,
-  keepLater = false,
+  close = false,
   ...props
 }: UpdateProps & {
   /** Whether the formatting bar is shown, which the notice keeps clear of. */
   bar?: boolean;
-  /** Whether "Later" holds for the waiting update across renderings. */
-  keepLater?: boolean;
+  /** The new look: a Close button with a tooltip instead of Later. */
+  close?: boolean;
 }) {
   const { update, blocked, stalled, busy, run } = useUpdate(props);
-  const [dismissed, setDismissed] = useState(
-    () => keepLater && !!laterFor && laterFor === waitingWorker(),
-  );
+  const [dismissed, setDismissed] = useState(false);
   const bottom = useRoomAboveBar(bar && update && !dismissed);
   if (!update || dismissed) return null;
   return (
@@ -129,19 +117,33 @@ export function UpdateNotice({
         {busy && <UpdateIcon busy />}
         {busy ? UPDATING : blocked || stalled ? "Try again" : "Reload"}
       </Button>
-      <Button
-        size="icon-xs"
-        variant="ghost"
-        className="update-notice-dismiss"
-        aria-label="Later"
-        title="Later"
-        onClick={() => {
-          if (keepLater) laterFor = waitingWorker();
-          setDismissed(true);
-        }}
-      >
-        <X />
-      </Button>
+      {close ? (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="icon-xs"
+              variant="ghost"
+              className="update-notice-dismiss"
+              aria-label="Close"
+              onClick={() => setDismissed(true)}
+            >
+              <X />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Close</TooltipContent>
+        </Tooltip>
+      ) : (
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="update-notice-dismiss"
+          aria-label="Later"
+          title="Later"
+          onClick={() => setDismissed(true)}
+        >
+          <X />
+        </Button>
+      )}
     </div>
   );
 }
