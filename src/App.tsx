@@ -1531,10 +1531,12 @@ export default function App() {
     setFindVisible(false);
     if (comments?.panelOpen) comments.setPanelOpen(false);
   }, [proofreadShown]);
+  // Also when the window widens into the new look with another panel
+  // already open: that one stays.
   const otherPanel = historyOpen || findVisible || !!comments?.panelOpen;
   useEffect(() => {
     if (viewsCard && otherPanel) showProofreadPanel(false);
-  }, [otherPanel]);
+  }, [otherPanel, viewsCard]);
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
     if (!scroll) return;

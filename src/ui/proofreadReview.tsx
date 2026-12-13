@@ -850,8 +850,8 @@ export function ReviewCard({
 }: {
   job: ProofreadJob;
   itemRef: (el: HTMLDivElement | null) => void;
-  /** In the new look's panel, which "Hide for now" puts away (its button
-   *  in the views card brings it back), rather than folding to a tab. */
+  /** In the new look's panel, which "Hide for now" puts away while the
+   *  views card is there to bring it back, rather than folding to a tab. */
   panel?: boolean;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
@@ -986,7 +986,9 @@ export function ReviewCard({
           label="Hide for now"
           className="proofread-icon"
           onClick={() => {
-            if (panel) {
+            // Put away while the views card is there to bring it back;
+            // in focus mode, where it isn't, folded to its tab.
+            if (panel && document.querySelector(".views-card")) {
               showProofreadPanel(false);
               focusWriting();
               return;
