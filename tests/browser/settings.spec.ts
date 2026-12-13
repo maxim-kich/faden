@@ -2983,3 +2983,62 @@ test("with the stone flag on, Settings has square controls, underlined fields an
   await expect(search).toHaveCSS("border-top-width", "0px");
   await expect(search).toHaveCSS("padding-left", "22px");
 });
+
+test("with the stone flag on, Settings keeps versions under space used, puts switches on their title's line and shows providers and links plainly", async ({
+  page,
+}) => {
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const top = async (text: string) =>
+    (await dialog.getByText(text, { exact: true }).boundingBox())!.y;
+
+  // A switch sits on its title's line, not centred against the help.
+  let dialog = await openSettings(page);
+  const middle = (box: { y: number; height: number } | null) =>
+    box!.y + box!.height / 2;
+  const title = dialog.getByText("Typewriter mode", { exact: true });
+  const typewriter = dialog.getByRole("switch", { name: "Typewriter mode" });
+  await typewriter.scrollIntoViewIfNeeded();
+  expect(
+    Math.abs(
+      middle(await typewriter.boundingBox()) -
+        middle(await title.boundingBox()),
+    ),
+  ).toBeLessThanOrEqual(2);
+
+  // How long versions are kept comes right under the space they take.
+  dialog = await openSettings(page, "Storage and backup");
+  expect(await top("Keep automatic versions")).toBeGreaterThan(
+    await top("Space used"),
+  );
+
+  // Each AI provider is a card with a hairline edge.
+  dialog = await openSettings(page, "AI");
+  await dialog.getByRole("switch", { name: "Use AI proofreading" }).click();
+  const provider = dialog.locator("li[data-provider]").first();
+  await expect(provider).toHaveCSS("border-top-width", "1px");
+  await expect(provider).toHaveCSS("border-left-style", "solid");
+  await expect(provider).toHaveCSS("border-radius", "2px");
+
+  // About: the browser's app section is "PWA App", and the source code
+  // and licenses are two plain links under it.
+  dialog = await openSettings(page, "About");
+  await expect(
+    dialog.getByRole("heading", { name: "PWA App", exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("link", { name: "Source code", exact: true }),
+  ).toHaveAttribute("href", "https://github.com/maxim-kich/faden");
+  await expect(
+    dialog.getByRole("link", { name: "Open on GitHub" }),
+  ).toHaveCount(0);
+  const licenses = dialog.getByRole("button", {
+    name: "Licenses",
+    exact: true,
+  });
+  await licenses.click();
+  await expect(licenses).toHaveAttribute("aria-expanded", "true");
+  await expect(dialog.getByRole("region", { name: "Licenses" })).toContainText(
+    "MIT License",
+  );
+});

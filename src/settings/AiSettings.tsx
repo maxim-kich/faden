@@ -366,7 +366,7 @@ function AiSetup() {
         <ul
           ref={list}
           aria-label="Providers"
-          className="divide-y"
+          className="provider-list divide-y"
           onPointerMove={dragTo}
           onPointerUp={endDrag}
           onPointerCancel={() => setDragging(null)}
@@ -388,7 +388,7 @@ function AiSetup() {
             />
           ))}
         </ul>
-        <div className="px-4 py-3">
+        <div className="provider-add px-4 py-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="outline" size="sm">
@@ -651,7 +651,7 @@ function ProviderItem({
       data-provider={entry.id}
       className={cn("grid grid-cols-1", dragged && "bg-accent/60")}
     >
-      <div className="flex items-center gap-1 px-2 py-1.5">
+      <div className="provider-head flex items-center gap-1 px-2 py-1.5">
         <button
           type="button"
           data-handle={entry.id}
@@ -747,7 +747,7 @@ function ProviderItem({
           id={`${id}-body`}
           role="region"
           aria-labelledby={`${id}-header`}
-          className="grid grid-cols-1 gap-3 px-4 py-3"
+          className="provider-body grid grid-cols-1 gap-3 px-4 py-3"
         >
           <div className="grid gap-1.5">
             <label
@@ -924,7 +924,7 @@ function ProviderItem({
               </Suspense>
             </div>
           )}
-          <div className="border-t pt-2">
+          <div className="provider-remove border-t pt-2">
             <Button
               type="button"
               variant="ghost"

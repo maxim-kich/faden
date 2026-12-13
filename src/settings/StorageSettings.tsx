@@ -117,6 +117,7 @@ export function StorageSection({
     (n, d) => n + historySize(d.revisions),
     0,
   );
+  const stone = flagOn("stone");
   return (
     <SettingsSection title="Storage">
       <HistoryRow
@@ -125,13 +126,16 @@ export function StorageSection({
         open={filesOpen}
         onToggle={() => setFilesOpen((v) => !v)}
       />
-      <KeepVersionsRow history={history} />
+      {!stone && <KeepVersionsRow history={history} />}
       {!desktop && (
         <SpaceRow
           historyBytes={historyBytes}
           onRemoveOldVersions={() => setFilesOpen(true)}
         />
       )}
+      {/* The new look keeps how long versions stay under the space they
+          take. */}
+      {stone && <KeepVersionsRow history={history} />}
       {!desktop && <ProtectedRow />}
     </SettingsSection>
   );
@@ -599,10 +603,10 @@ function ProtectedRow() {
 }
 
 /** About → App, in the browser: whether it works offline, and Install. */
-export function AppSection() {
+export function AppSection({ title = "App" }: { title?: string }) {
   const offline = useOffline();
   return (
-    <SettingsSection title="App">
+    <SettingsSection title={title}>
       <Row
         label="Works offline"
         value={
