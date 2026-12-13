@@ -3036,6 +3036,24 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
       ),
   ).toBe(true);
 
+  // On a phone too.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await samples.first().scrollIntoViewIfNeeded();
+  await expect(samples.first()).toHaveCSS("border-top-width", "1px");
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // No dots between pieces of information anywhere in Settings.
+  for (const section of [
+    "Appearance",
+    "Storage and backup",
+    "Keybindings",
+    "AI",
+    "About",
+  ])
+    await expect(
+      (await openSettings(page, section)).getByRole("tabpanel"),
+    ).not.toContainText("·");
+
   // How long versions are kept comes right under the space they take.
   dialog = await openSettings(page, "Storage and backup");
   expect(await top("Keep automatic versions")).toBeGreaterThan(
@@ -3075,6 +3093,18 @@ test("with the stone flag on, Settings keeps versions under space used, puts swi
   await expect(
     dialog.getByRole("heading", { name: "Links", exact: true }),
   ).toBeVisible();
+  // The values on the right share the version's small, muted style.
+  const style = (text: RegExp) =>
+    dialog
+      .getByText(text)
+      .first()
+      .evaluate((el) => {
+        const s = getComputedStyle(el);
+        return [s.fontSize, s.fontWeight, s.color];
+      });
+  expect(
+    await style(/^Ready$|^Not yet$|^Off in development$|^Not in this browser$/),
+  ).toEqual(await style(/^Version /));
   await expect(
     dialog.getByRole("link", { name: "Source code", exact: true }),
   ).toHaveAttribute("href", "https://github.com/maxim-kich/faden");

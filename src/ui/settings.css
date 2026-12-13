@@ -98,6 +98,9 @@
     font-weight: 400;
     line-height: 20px;
   }
+  :root.stone .settings-dialog .row-label {
+    font-size: 13px;
+  }
   /* A switch sits on its title's line, not centred against the help. */
   :root.stone .settings-row > div:has(> div > [data-slot="switch"]) {
     flex-direction: row;
@@ -241,14 +244,6 @@
     border-radius: 1px;
   }
 
-  /* The font samples: in a quiet box, so they read as examples. */
-  :root.stone .font-sample {
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner);
-    background: var(--muted);
-    color: var(--foreground);
-  }
   /* The text preview: text on the dialog. */
   :root.stone .writing-preview {
     border-color: var(--border);
@@ -323,6 +318,25 @@
   :root.stone .provider-add {
     padding: 4px 0 0;
   }
+}
+
+/* At every width: the font samples in their boxes, and one style for the
+   values on the right of a row, the version's: small and muted. */
+/* The font samples read as examples. */
+:root.stone .font-sample {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner);
+  background: var(--muted);
+  color: var(--foreground);
+}
+:root.stone .settings-dialog .settings-value {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+}
+:root.stone .settings-dialog .settings-value:not(.text-destructive) {
+  color: var(--muted-foreground);
 }
 
 /* The sliders: a hairline track, ink up to a small square thumb. Windows'

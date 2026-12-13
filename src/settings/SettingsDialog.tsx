@@ -781,10 +781,16 @@ function AboutSettings({
               {!desktop && newVersion && (
                 <SettingsUpdateButton {...newVersion} />
               )}
-              <span className="text-xs tabular-nums text-muted-foreground">
+              <span className="settings-value text-xs tabular-nums text-muted-foreground">
                 Version {desktop ? desktopVersion : webVersion}
-                {desktop && " · Desktop"}
+                {desktop && !stone && " · Desktop"}
               </span>
+              {/* The new look puts it under the number, with no dot. */}
+              {desktop && stone && (
+                <span className="settings-value text-xs text-muted-foreground">
+                  Desktop
+                </span>
+              )}
             </div>
           }
         />

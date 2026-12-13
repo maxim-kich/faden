@@ -62,10 +62,10 @@ function Row({
   return (
     <div className="grid gap-1.5 px-4 py-3" data-row={label}>
       <div className="flex min-h-8 items-center justify-between gap-4">
-        <span className="text-sm text-foreground">{label}</span>
+        <span className="row-label text-sm text-foreground">{label}</span>
         <span
           className={cn(
-            "flex shrink-0 items-center gap-3 text-sm tabular-nums",
+            "settings-value flex shrink-0 items-center gap-3 text-sm tabular-nums",
             warn ? "text-destructive" : "text-muted-foreground",
           )}
         >
@@ -502,9 +502,16 @@ function CleanupDialog({
             >
               <span>Frees</span>
               <span className="text-muted-foreground tabular-nums">
-                {removed
-                  ? `${formatBytes(freed)} · ${plural(removed, "version")}`
-                  : "Nothing to remove"}
+                {!removed ? (
+                  "Nothing to remove"
+                ) : flagOn("stone") ? (
+                  <span className="flex flex-col items-end">
+                    <span>{formatBytes(freed)}</span>
+                    <span>{plural(removed, "version")}</span>
+                  </span>
+                ) : (
+                  `${formatBytes(freed)} · ${plural(removed, "version")}`
+                )}
               </span>
             </div>
           </div>
@@ -653,6 +660,7 @@ export function BackupSection({
   const now = useNow();
   const stale = !backedUpAt || now - backedUpAt > BACKUP_REMINDER;
   const where = desktop ? "On this computer" : "In this browser";
+  const stone = flagOn("stone");
   return (
     <SettingsSection title="Backup">
       {saveError ? (
@@ -660,7 +668,19 @@ export function BackupSection({
       ) : (
         <Row
           label="Saved"
-          value={savedAt ? `${where} · ${formatAgo(savedAt, now)}` : where}
+          value={
+            !savedAt ? (
+              where
+            ) : stone ? (
+              // The new look stacks the two, with no dot between them.
+              <span className="flex flex-col items-end">
+                <span>{where}</span>
+                <span>{formatAgo(savedAt, now)}</span>
+              </span>
+            ) : (
+              `${where} · ${formatAgo(savedAt, now)}`
+            )
+          }
         />
       )}
       <Row
@@ -763,12 +783,21 @@ function RestoreCopies({
               // names show over the date only.
               title={stone ? undefined : copy.titles.join(", ")}
             >
-              <span
-                className="text-xs text-muted-foreground tabular-nums"
-                title={stone ? copy.titles.join(", ") : undefined}
-              >
-                {when} · {files}
-              </span>
+              {stone ? (
+                // The new look keeps the date and the count apart, with no
+                // dot between them.
+                <span
+                  className="flex gap-3 text-xs text-muted-foreground tabular-nums"
+                  title={copy.titles.join(", ")}
+                >
+                  <span>{when}</span>
+                  <span>{files}</span>
+                </span>
+              ) : (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {when} · {files}
+                </span>
+              )}
               <span className="flex gap-1">
                 <Button
                   variant="ghost"
