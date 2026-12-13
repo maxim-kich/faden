@@ -1295,6 +1295,24 @@ test("in the new look, version history has a square switch, a quiet save button 
   const show = history.getByRole("switch", { name: "Show changes" });
   await expect(show).toHaveCSS("border-radius", "2px");
   await expect(show).toHaveCSS("width", "28px");
+  // On or off, the thumb rests 2px inside the track's edge: the gaps
+  // left and right of it, once it has slid.
+  const gaps = () =>
+    show.evaluate((track) => {
+      const outer = track.getBoundingClientRect();
+      const inner = track.firstElementChild!.getBoundingClientRect();
+      return [
+        Math.round(inner.left - outer.left),
+        Math.round(outer.right - inner.right),
+      ];
+    });
+  await expect.poll(gaps).toEqual([2, 14]);
+  await show.click();
+  await expect(show).toHaveAttribute("aria-checked", "true");
+  await expect.poll(gaps).toEqual([14, 2]);
+  await show.click();
+  await expect(show).toHaveAttribute("aria-checked", "false");
+  await expect.poll(gaps).toEqual([2, 14]);
   // The label is only for the eye: the list's own name says it already.
   await expect(history.locator(".history-label")).toHaveText("Versions");
   await expect(history.locator(".history-label")).toHaveAttribute(
@@ -1341,6 +1359,10 @@ test("in the new look, version history has a square switch, a quiet save button 
     return color;
   });
   await expect(matchCase).toHaveCSS("background-color", on);
+
+  // Phones keep today's panel, without the label.
+  await page.setViewportSize({ width: 390, height: 740 });
+  await expect(history.locator(".history-label")).toHaveCSS("display", "none");
 });
 
 test("without the new look, version history has no label over the list", async ({

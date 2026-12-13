@@ -50,10 +50,11 @@
     border-radius: 1px;
     background: var(--paper, var(--background));
     box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
-    transform: translateX(1px);
+    /* Tailwind places the thumb with `translate`; this replaces it. */
+    translate: 1px 0;
   }
   :root.stone .history-toggle [data-slot="switch-thumb"][data-state="checked"] {
-    transform: translateX(13px);
+    translate: 13px 0;
   }
   /* On the dark card a dark thumb would hardly show while off. */
   :root.stone.dark
@@ -212,5 +213,11 @@
     button:not(.icon-button):not(:disabled):hover {
     background: var(--toggle-hover);
     color: var(--foreground);
+  }
+}
+/* Phones keep today's list, without the label over it. */
+@media (max-width: 759px) {
+  :root.stone .history-label {
+    display: none;
   }
 }
