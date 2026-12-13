@@ -18,8 +18,13 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
+import { flagOn } from "../flags";
 import { Tool } from "./Tool";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
+
+/** The new look: the search is a line of its own, and the new file and
+    folder buttons sit beside a "Files" heading over the tree. */
+const stone = flagOn("stone");
 
 /** The files sidebar: search, new file and folder, the tree, Settings,
     statistics and the update button. The caller renders one element of it,
@@ -57,6 +62,39 @@ export function Sidebar({
   children: ReactNode;
 }) {
   const words = useFolderWords();
+  const search = (
+    <Label className="file-search">
+      <Search size={14} />
+      <Input
+        className="h-auto rounded-none border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
+        placeholder={stone ? "Search files" : "Search"}
+        aria-label="Search files"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+      />
+      {filter && (
+        <Tool title="Clear search" onClick={() => setFilter("")}>
+          <X size={13} />
+        </Tool>
+      )}
+    </Label>
+  );
+  const actions = (
+    <>
+      <Tool
+        title={`New ${words.folder}`}
+        onClick={() => openWriterDialog({ type: "newFolder", value: "" })}
+      >
+        <NewFolderIcon size={16} />
+      </Tool>
+      <Tool
+        title="New file"
+        onClick={() => openWriterDialog({ type: "newFile", value: "" })}
+      >
+        <Plus size={18} />
+      </Tool>
+    </>
+  );
   return (
     <aside
       className={cn("sidebar", mobile && "h-full w-full border-0")}
@@ -68,39 +106,22 @@ export function Sidebar({
           <PanelLeft size={17} />
         </Tool>
       </header>
-      <div className={cn("file-controls", filter && "searching")}>
-        <Label className="file-search">
-          <Search size={14} />
-          <Input
-            className="h-auto rounded-none border-0 bg-transparent p-0 text-xs shadow-none focus-visible:ring-0 md:text-xs dark:bg-transparent"
-            placeholder="Search"
-            aria-label="Search files"
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          {filter && (
-            <Tool title="Clear search" onClick={() => setFilter("")}>
-              <X size={13} />
-            </Tool>
+      {stone ? (
+        <>
+          {search}
+          {!filter && (
+            <div className="tree-heading">
+              <span>Files</span>
+              {actions}
+            </div>
           )}
-        </Label>
-        {!filter && (
-          <div className="file-actions">
-            <Tool
-              title={`New ${words.folder}`}
-              onClick={() => openWriterDialog({ type: "newFolder", value: "" })}
-            >
-              <NewFolderIcon size={16} />
-            </Tool>
-            <Tool
-              title="New file"
-              onClick={() => openWriterDialog({ type: "newFile", value: "" })}
-            >
-              <Plus size={18} />
-            </Tool>
-          </div>
-        )}
-      </div>
+        </>
+      ) : (
+        <div className={cn("file-controls", filter && "searching")}>
+          {search}
+          {!filter && <div className="file-actions">{actions}</div>}
+        </div>
+      )}
       <ScrollArea className="file-tree min-h-0 flex-1">
         <nav
           aria-label="Documents"

@@ -260,6 +260,68 @@ test("tree rows start under the search icon and step in 15px a level", async ({
   expect(Math.abs((await icon("Inner")) - search - 15)).toBeLessThanOrEqual(1);
 });
 
+test("in the new look, the search is underlined, open folders have a turned chevron and a guide line, and the open file's row is plain", async ({
+  page,
+}) => {
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
+  // The new file and folder buttons sit beside the "Files" heading.
+  const heading = page.locator(".tree-heading");
+  await expect(heading).toContainText("Files");
+  await heading
+    .getByRole("button", { name: "New folder", exact: true })
+    .click();
+  await page
+    .getByRole("textbox", { name: "Folder name", exact: true })
+    .fill("Part/Inner");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
+  const search = await page.locator(".file-search").evaluate((el) => {
+    const style = getComputedStyle(el);
+    return {
+      background: style.backgroundColor,
+      top: style.borderTopWidth,
+      bottom: style.borderBottomWidth,
+    };
+  });
+  expect(search).toEqual({
+    background: "rgba(0, 0, 0, 0)",
+    top: "0px",
+    bottom: "1px",
+  });
+  const folder = page.locator(".tree-folder", {
+    has: page.locator(".tree-name > span", { hasText: /^Part$/ }),
+  });
+  const look = () =>
+    folder.evaluate((el) => {
+      const content = el.querySelector(
+        ":scope > [data-slot=collapsible-content]",
+      );
+      return {
+        turn: getComputedStyle(el.querySelector(".tree-turn")!).rotate,
+        // Shown only while the folder's files are.
+        guide: content?.getClientRects().length
+          ? getComputedStyle(content, "::before").width
+          : null,
+      };
+    });
+  await expect.poll(look).toEqual({ turn: "90deg", guide: "1px" });
+  // The open file's row: the sheet's paper, no accent and no bar.
+  const selected = page.locator(".tree-row.selected");
+  await expect(selected).toContainText("Untitled");
+  expect(
+    await selected.evaluate((el) => ({
+      background: getComputedStyle(el).backgroundColor,
+      bar: getComputedStyle(el, "::before").content,
+      border: getComputedStyle(el).borderLeftWidth,
+    })),
+  ).toEqual({ background: "rgb(255, 254, 251)", bar: "none", border: "0px" });
+  // Closed, the chevron turns back and the guide line goes with the files.
+  await folder.locator(".tree-name").first().click();
+  await expect.poll(look).toEqual({ turn: "none", guide: null });
+});
+
 test("folders are named and renamed by name alone, and moved with Move", async ({
   page,
 }) => {

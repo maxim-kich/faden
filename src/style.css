@@ -264,6 +264,93 @@
   .tree-row > .icon-button:focus-visible {
     opacity: 1;
   }
+  /* The new look's file list: a header as tall as the writing's, a search
+     that is only underlined, a "Files" heading with the new file and folder
+     buttons, and a quiet tree: chevrons, thin outline icons, guide lines
+     down open folders, and the open file on a plain raised row. */
+  :root.stone .sidebar-heading {
+    height: 58px;
+  }
+  :root.stone .file-search {
+    flex: none;
+    margin: 0 1px 8px;
+    padding: 7px 0 7px 4px;
+    background: none;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+  }
+  :root.stone .file-search:focus-within {
+    border-color: var(--ring);
+    box-shadow: 0 1px 0 var(--ring);
+  }
+  :root.stone .tree-heading {
+    display: flex;
+    align-items: center;
+    margin: 6px 1px 4px 5px;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  :root.stone .tree-heading > span {
+    flex: 1;
+  }
+  :root.stone .tree-heading > .icon-button {
+    width: 28px;
+    height: 28px;
+  }
+  :root.stone .tree-row {
+    min-height: 30px;
+    margin: 0;
+  }
+  :root.stone .tree-row.selected {
+    background: var(--sidebar-row-selected);
+    box-shadow: var(--shadow-row);
+  }
+  :root.stone .tree-row > .tree-name {
+    gap: 7px;
+    /* Beat the button's own height and padding, as above. */
+    height: 30px !important;
+    padding-block: 0;
+    padding-left: 4px !important;
+    color: var(--muted-foreground);
+  }
+  :root.stone .tree-row > .folder-name,
+  :root.stone .tree-row > .tree-name[aria-current="page"] {
+    font-size: 13px;
+    color: var(--sidebar-foreground);
+  }
+  /* A file keeps a chevron's room, so names line up with folders'. */
+  :root.stone .tree-row > .tree-name:not(.folder-name)::before {
+    content: "";
+    width: 12px;
+    flex: none;
+  }
+  :root.stone .tree-name svg {
+    stroke-width: 1.75;
+  }
+  :root.stone .tree-name svg.tree-turn {
+    color: var(--muted-foreground);
+    stroke-width: 2.5;
+    transition: rotate var(--motion-fast) var(--motion-ease);
+  }
+  :root.stone .tree-name[aria-expanded="true"] .tree-turn {
+    rotate: 90deg;
+  }
+  :root.stone .tree-folder > [data-slot="collapsible-content"] {
+    position: relative;
+  }
+  :root.stone .tree-folder > [data-slot="collapsible-content"]::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 4px;
+    left: calc(var(--depth, 0) * 15px + 10px);
+    width: 1px;
+    background: var(--border);
+    pointer-events: none;
+  }
   .main {
     display: flex;
     flex-direction: column;

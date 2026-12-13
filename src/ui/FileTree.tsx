@@ -1,8 +1,10 @@
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import {
   ChevronDown,
   ChevronRight,
+  File,
   FileText,
+  FolderOpen,
   MoreHorizontal,
 } from "lucide-react";
 import { ReorderItems, type TreeReorder } from "../treeReorder";
@@ -30,6 +32,11 @@ import { ProofreadMark } from "./ProofreadButtons";
 import { FolderIcon, FolderWordsProvider } from "./folderWords";
 import { scrollMarkAbove, scrollMarkOf } from "../core/scrollMarks";
 import { folderWords } from "../core/folderWords";
+import { flagOn } from "../flags";
+
+/** The new look: plain outline icons, an open folder while it is open, one
+    chevron that turns, and a guide line down each open folder (style.css). */
+const stone = flagOn("stone");
 
 /** Why a folder's Scroll switch can't be turned off in its own menu. */
 const scrollNote = (above: string) => `Turned on in “${folderName(above)}”`;
@@ -134,18 +141,23 @@ export function FileTree({
           // kept for when that one is turned off.
           const scrollAbove = scrollMarkAbove(folder, scrollMarks);
           const words = folderWords(!!scrollFrom);
-          const icon = (
-            <FolderWordsProvider value={words}>
-              <FolderIcon size={15} />
-            </FolderWordsProvider>
-          );
           const expanded = !collapsed.includes(folder);
+          const icon =
+            stone && expanded && !scrollFrom ? (
+              <FolderOpen size={15} />
+            ) : (
+              <FolderWordsProvider value={words}>
+                <FolderIcon size={15} />
+              </FolderWordsProvider>
+            );
           const folderRow = reorder.row(child, parent, depth, expanded);
           const setExpanded = (open: boolean) =>
             setCollapsed((old) =>
               open ? old.filter((item) => item !== folder) : [...old, folder],
             );
-          const chevron = expanded ? (
+          const chevron = stone ? (
+            <ChevronRight className="tree-turn size-3" />
+          ) : expanded ? (
             <ChevronDown size={14} />
           ) : (
             <ChevronRight size={14} />
@@ -154,6 +166,9 @@ export function FileTree({
             <Collapsible
               key={folder}
               className="tree-folder"
+              style={
+                stone ? ({ "--depth": depth } as CSSProperties) : undefined
+              }
               open={expanded}
               onOpenChange={setExpanded}
             >
@@ -354,7 +369,7 @@ export function FileTree({
               aria-current={file.id === doc.id && !scroll ? "page" : undefined}
               onKeyDown={reorder.keyDown(child, parent)}
             >
-              <FileText size={15} />
+              {stone ? <File size={15} /> : <FileText size={15} />}
               <span>{file.title}</span>
             </TreeName>
             <ProofreadMark docId={file.id} />
