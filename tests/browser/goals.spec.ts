@@ -256,3 +256,41 @@ test("with the stone flag on, statistics show large numbers with muted words, a 
   await expect(count).toHaveCSS("font-size", "24px");
   await expect(count.locator("span")).toHaveCSS("color", muted);
 });
+
+test("statistics split a count into number and word only with the stone flag on, and phones keep today's panel", async ({
+  page,
+}) => {
+  // Flag off: each count is one piece of text, with no muted word.
+  await page.goto("/");
+  await expect(writing(page)).toBeVisible();
+  await statsButton(page).click();
+  const session = statsPanel(page).locator(".goals-figure").first();
+  await expect(session).toHaveText("0 words");
+  await expect(session.locator("span")).toHaveCount(0);
+  await closePanel(page, statsPanel(page));
+  await wordCount(page).click();
+  await expect(docPanel(page).locator(".goals-figure-large span")).toHaveCount(
+    0,
+  );
+  await closePanel(page, docPanel(page));
+
+  // Flag on at phone width: the panel fits and keeps today's sizes.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(writing(page)).toBeVisible();
+  await page.getByRole("button", { name: "Show files" }).click();
+  await statsButton(page).click();
+  const panel = statsPanel(page);
+  await expect(panel).toBeVisible();
+  const box = await panel.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(15);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(375);
+  const figure = panel.locator(".goals-figure").first();
+  await expect(figure).toHaveText("0 words");
+  await expect(figure).toHaveCSS("font-size", "15px");
+  await expect(panel.locator("h3").first()).toHaveCSS("font-weight", "600");
+  await expect(panel.locator(".goals-history")).toHaveCSS(
+    "border-bottom-width",
+    "0px",
+  );
+});
