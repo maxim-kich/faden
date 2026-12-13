@@ -76,6 +76,9 @@ const CHECK_EVERY = 30 * 60 * 1000;
 const RELOAD_WAIT = 15 * 1000;
 const MIN_CHECK_GAP = 10 * 60 * 1000;
 
+/** The new version that waits, to tell one update from the next. */
+export const waitingWorker = () => registration?.waiting ?? null;
+
 export function startOfflineSupport() {
   if (desktop) return;
   startStorageStatus();

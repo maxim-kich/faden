@@ -402,6 +402,31 @@ test("in the new look, the closed file list shows the update above Settings, and
   await page.setViewportSize({ width: 700, height: 800 });
   await expect(page.locator(".tiptap")).toBeVisible();
   await expect(notice).toHaveCount(0);
+
+  // "Later" was for that update: a newer one shows the note again.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.evaluate(() =>
+    navigator.serviceWorker.getRegistration().then((r) => {
+      (window as any).deferred = r!.waiting;
+    }),
+  );
+  await deploy(page);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          navigator.serviceWorker
+            .getRegistration()
+            .then(
+              (r) => !!r!.waiting && r!.waiting !== (window as any).deferred,
+            ),
+        ),
+      { timeout: 20000 },
+    )
+    .toBe(true);
+  await strip.getByRole("button", { name: "Show files" }).click();
+  await page.getByRole("button", { name: "Hide files" }).click();
+  await expect(notice).toContainText("Update available");
 });
 
 test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({
