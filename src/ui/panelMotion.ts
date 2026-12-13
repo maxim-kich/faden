@@ -136,10 +136,17 @@ export function usePanelMotion(
     const changed = last.current !== null && last.current !== shown;
     before.current = null;
     last.current = shown;
-    if (!on || !was || !changed) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const page = app.current;
-    if (!page) return;
+    if (!page || !changed) return;
+    // Whatever happens next, a panel shown again doesn't keep the faded
+    // end of its way out, even when nothing is to move now.
+    for (const kind of Object.keys(SIDE) as Side[]) {
+      const el = page.querySelector(SIDE[kind]);
+      if (el && !el.classList.contains("leaving"))
+        ours(el).forEach((a) => a.cancel());
+    }
+    if (!on || !was) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     // Measured afresh, without the last change's moves: each new one starts
     // from where the last left things.
     for (const el of page.querySelectorAll(

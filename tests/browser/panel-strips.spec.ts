@@ -813,18 +813,68 @@ const rightPanels = (page: Page) =>
     };
   });
 
-/** Presses the views card's buttons in turn, two frames apart, so each
- *  press lands while the last one's move is still under way. */
+/** Presses the views card's buttons in turn, each while the last press's
+ *  moves are held halfway, so each press takes over from them. Reports
+ *  any panel that jumped (in place or opacity) as a new move took over,
+ *  how many moves were replaced, and any element left with two moves. */
 const pressQuickly = (page: Page, names: string[]) =>
   page.evaluate(async (names) => {
+    const kinds = {
+      find: ".main > .document-find",
+      history: ".main > .history-panel",
+    };
+    const ours = () =>
+      document.getAnimations().filter((a) => a.id === "panel-motion");
+    const look = () =>
+      Object.entries(kinds).map(([kind, selector]) => {
+        const el = document.querySelector(selector);
+        if (!el) return { kind, at: null };
+        const box = el.getBoundingClientRect();
+        const opacity = Number(getComputedStyle(el).opacity);
+        return { kind, at: { x: box.left, y: box.top, opacity } };
+      });
+    const jumps: string[] = [];
+    let replaced = 0;
+    let doubled = 0;
     for (const name of names) {
-      document
-        .querySelector<HTMLElement>(`.views-card [aria-label^="${name}"]`)!
-        .click();
-      await new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      );
+      const button = document.querySelector<HTMLElement>(
+        `.views-card [aria-label^="${name}"]`,
+      )!;
+      const pressed = button.getAttribute("aria-pressed");
+      const old = ours();
+      const before = look();
+      button.click();
+      // React renders the press in a microtask, before any timer can run.
+      for (
+        let i = 0;
+        i < 20 && button.getAttribute("aria-pressed") === pressed;
+        i++
+      )
+        await null;
+      replaced += old.filter((a) => a.playState === "idle").length;
+      const fresh = ours().filter((a) => !old.includes(a));
+      const targets = ours().map((a) => (a.effect as KeyframeEffect).target);
+      doubled += targets.length - new Set(targets).size;
+      // Each new move starts where things showed a moment ago.
+      fresh.forEach((a) => {
+        a.pause();
+        a.currentTime = 0;
+      });
+      look().forEach(({ kind, at }, i) => {
+        const was = before[i].at;
+        if (
+          at &&
+          was &&
+          (Math.abs(at.x - was.x) > 1 ||
+            Math.abs(at.y - was.y) > 1 ||
+            Math.abs(at.opacity - was.opacity) > 0.02)
+        )
+          jumps.push(`${name}: ${kind} ${JSON.stringify({ was, at })}`);
+      });
+      fresh.forEach((a) => (a.currentTime = 100));
     }
+    ours().forEach((a) => a.play());
+    return { jumps, replaced, doubled };
   }, names);
 
 const rest = { opacity: "1", translate: "none", visible: "visible" };
@@ -884,13 +934,15 @@ test("in the new look, version history and find come in from the card's side, gl
 
   // Pressed in quick turns, each press taking over from the last move,
   // both end where they belong, fully shown.
-  await pressQuickly(page, [
+  let quick = await pressQuickly(page, [
     "Find",
     "Find",
     "Find",
     "Version history",
     "Version history",
   ]);
+  expect(quick).toMatchObject({ jumps: [], doubled: 0 });
+  expect(quick.replaced).toBeGreaterThan(0);
   await animationsDone(page);
   now = await rightPanels(page);
   expect(now.find).toMatchObject({ top: 0, gap: 10, leaving: false, ...rest });
@@ -898,7 +950,9 @@ test("in the new look, version history and find come in from the card's side, gl
   expect(now.stacked).toBe(12);
 
   // And closed in quick turns, the one left moves up and the other goes.
-  await pressQuickly(page, ["Find", "Find", "Find"]);
+  quick = await pressQuickly(page, ["Find", "Find", "Find"]);
+  expect(quick).toMatchObject({ jumps: [], doubled: 0 });
+  expect(quick.replaced).toBeGreaterThan(0);
   await expect(page.locator(".main > .document-find")).toHaveCount(0);
   await animationsDone(page);
   expect((await rightPanels(page)).history).toMatchObject({
@@ -907,11 +961,12 @@ test("in the new look, version history and find come in from the card's side, gl
     leaving: false,
     ...rest,
   });
-  await pressQuickly(page, [
+  quick = await pressQuickly(page, [
     "Version history",
     "Version history",
     "Version history",
   ]);
+  expect(quick).toMatchObject({ jumps: [], doubled: 0 });
   await expect(page.locator(".main > .history-panel")).toHaveCount(0);
   await expect(
     card.getByRole("button", { name: "Version history" }),
@@ -951,4 +1006,55 @@ test("in the new look with reduced motion, version history and find come and go 
           ).length,
     ),
   ).toBe(0);
+});
+
+test("in the new look, find shown again just after closing, with motion now reduced, is fully shown", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  const card = viewsCard(page);
+  await card.getByRole("button", { name: /^Find/ }).click();
+  await expect(page.locator(".main > .document-find")).toBeVisible();
+  await animationsDone(page);
+  const shown = await page.evaluate(async () => {
+    const button = document.querySelector<HTMLElement>(
+      '.views-card [aria-label^="Find"]',
+    )!;
+    const press = async (pressed: string) => {
+      button.click();
+      for (
+        let i = 0;
+        i < 20 && button.getAttribute("aria-pressed") !== pressed;
+        i++
+      )
+        await null;
+    };
+    const find = () => document.querySelector(".main > .document-find")!;
+    const ours = () =>
+      find()
+        .getAnimations()
+        .filter((a) => a.id === "panel-motion");
+    // Closing, it fades out on its way back to the card...
+    await press("false");
+    const leaving = ours().length;
+    // ...and before it is gone, motion is reduced and it is shown again.
+    const query = window.matchMedia.bind(window);
+    window.matchMedia = (q: string) =>
+      q.includes("reduced-motion")
+        ? ({ matches: true } as MediaQueryList)
+        : query(q);
+    await press("true");
+    return {
+      leaving,
+      after: ours().length,
+      opacity: getComputedStyle(find()).opacity,
+      translate: getComputedStyle(find()).translate,
+    };
+  });
+  expect(shown).toEqual({
+    leaving: 1,
+    after: 0,
+    opacity: "1",
+    translate: "none",
+  });
 });
