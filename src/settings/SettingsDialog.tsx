@@ -293,7 +293,7 @@ export default function SettingsDialog({
           orientation={narrow ? "horizontal" : "vertical"}
           className="min-h-0 min-w-0 flex-1 gap-0 sm:flex-row"
         >
-          <div className="flex shrink-0 flex-col border-b bg-sidebar text-sidebar-foreground sm:w-52 sm:border-r sm:border-b-0">
+          <div className="settings-nav flex shrink-0 flex-col border-b bg-sidebar text-sidebar-foreground sm:w-52 sm:border-r sm:border-b-0">
             <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-2 sm:pb-3">
               <DialogTitle className="text-base">Settings</DialogTitle>
               <DialogDescription className="sr-only">
@@ -498,7 +498,7 @@ function FontField({
         </div>
       )}
       <p
-        className="truncate rounded-md bg-muted px-3 py-2 text-[15px] text-foreground"
+        className="font-sample truncate rounded-md bg-muted px-3 py-2 text-[15px] text-foreground"
         style={{ fontFamily: fontStack(choice, fallback) }}
         aria-hidden
       >

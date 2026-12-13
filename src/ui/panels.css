@@ -31,37 +31,6 @@
   :root.stone .history-toggle label {
     font-size: 13px;
   }
-  /* The switch: square, the dividers' color when off and the ink when on. */
-  :root.stone .history-toggle [data-slot="switch"] {
-    width: 28px;
-    height: 16px;
-    padding: 0 1px;
-    border: 0;
-    border-radius: var(--corner);
-    box-shadow: none;
-    background: var(--stroke);
-  }
-  :root.stone .history-toggle [data-slot="switch"][data-state="checked"] {
-    background: var(--foreground);
-  }
-  :root.stone .history-toggle [data-slot="switch-thumb"] {
-    width: 12px;
-    height: 12px;
-    border-radius: 1px;
-    background: var(--paper, var(--background));
-    box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
-    /* Tailwind places the thumb with `translate`; this replaces it. */
-    translate: 1px 0;
-  }
-  :root.stone .history-toggle [data-slot="switch-thumb"][data-state="checked"] {
-    translate: 13px 0;
-  }
-  /* On the dark card a dark thumb would hardly show while off. */
-  :root.stone.dark
-    .history-toggle
-    [data-slot="switch-thumb"][data-state="unchecked"] {
-    background: var(--muted-foreground);
-  }
   :root.stone .history-notice {
     margin: 4px 16px 8px;
   }

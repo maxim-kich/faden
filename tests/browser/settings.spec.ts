@@ -2921,3 +2921,48 @@ test("a restore whose save failed in one tab doesn't count when another tab's re
     "Version 1.",
   ]);
 });
+
+test("with the stone flag on, Settings has square controls, underlined fields and quiet fills", async ({
+  page,
+}) => {
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const dialog = await openSettings(page);
+  await expect(dialog).toHaveCSS("border-radius", "2px");
+  // The section shown has the on fill, not a ring.
+  const tab = dialog.getByRole("tab", { name: "Appearance", exact: true });
+  await expect(tab).toHaveCSS("box-shadow", "none");
+  expect(
+    await tab.evaluate((el) => getComputedStyle(el).backgroundColor),
+  ).not.toBe("rgba(0, 0, 0, 0)");
+  // Every switch is the square one from version history.
+  const typewriter = dialog.getByRole("switch", { name: "Typewriter mode" });
+  await expect(typewriter).toHaveCSS("width", "28px");
+  await expect(typewriter).toHaveCSS("border-radius", "2px");
+  // Lists and fields are underlined only.
+  const font = dialog.getByRole("combobox", { name: "Writing font" });
+  await expect(font).toHaveCSS("border-top-width", "0px");
+  await expect(font).toHaveCSS("border-bottom-width", "1px");
+  // The sliders' thumbs are square.
+  await expect(dialog.getByRole("slider", { name: "Text size" })).toHaveCSS(
+    "border-radius",
+    "1px",
+  );
+  // Buttons that open a further step have no trailing dots.
+  await expect(
+    dialog.getByRole("button", { name: "Import", exact: true }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Reset", exact: true }),
+  ).toBeVisible();
+  // The theme chosen has the on fill and an ink edge, not a white tile.
+  const chosen = dialog.locator(".settings-tile:has(> input:checked)").first();
+  await expect(chosen).not.toHaveCSS("background-color", "rgb(255, 255, 255)");
+
+  const search = (await openSettings(page, "Keybindings")).getByRole(
+    "searchbox",
+    { name: "Search keybindings" },
+  );
+  await expect(search).toHaveCSS("border-top-width", "0px");
+  await expect(search).toHaveCSS("padding-left", "22px");
+});

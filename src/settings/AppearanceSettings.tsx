@@ -55,6 +55,7 @@ import {
 } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
+import { flagOn } from "../flags";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 /** Whether a custom theme differs from an untouched copy of a built-in. */
@@ -104,7 +105,10 @@ export function ThemePreview({
   return (
     <div
       aria-hidden
-      className={cn("flex h-16 overflow-hidden rounded-md border", className)}
+      className={cn(
+        "theme-preview flex h-16 overflow-hidden rounded-md border",
+        className,
+      )}
       style={{ background: palette.canvas, borderColor: palette.border }}
     >
       <div
@@ -154,7 +158,7 @@ function RadioTile({
   return (
     <label
       className={cn(
-        "relative grid cursor-pointer gap-2 rounded-lg border bg-background p-2 text-sm transition-colors hover:bg-accent/60",
+        "settings-tile relative grid cursor-pointer gap-2 rounded-lg border bg-background p-2 text-sm transition-colors hover:bg-accent/60",
         // A solid ring: the half-opacity shadcn ring fades on light canvases.
         "has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring",
         // The focus color always reads at 3:1 on the page; the accent may not.
@@ -210,7 +214,10 @@ function ColorField({
   return (
     <div className="flex items-center gap-2">
       {!hideLabel && (
-        <label htmlFor={id} className="min-w-0 flex-1 truncate text-xs">
+        <label
+          htmlFor={id}
+          className="field-label min-w-0 flex-1 truncate text-xs"
+        >
           {label}
         </label>
       )}
@@ -680,7 +687,7 @@ export function AppearanceSettingsPanel({
               data-import
               onClick={() => importInput.current?.click()}
             >
-              <Upload /> Import…
+              <Upload /> {flagOn("stone") ? "Import" : "Import…"}
             </Button>
             <Button
               variant="ghost"
@@ -1029,7 +1036,7 @@ export function AppearanceSettingsPanel({
                 data-reset
                 onClick={() => setConfirmReset(true)}
               >
-                <RotateCcw /> Reset…
+                <RotateCcw /> {flagOn("stone") ? "Reset" : "Reset…"}
               </Button>
             )
           }

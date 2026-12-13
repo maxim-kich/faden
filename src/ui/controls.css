@@ -189,3 +189,45 @@
 :root.stone .files-strip .sidebar-update-note {
   display: none;
 }
+
+/* One switch, in version history and in Settings: square, the dividers'
+   color when off and the ink when on. Phones keep today's, and so does
+   Windows' high contrast mode, which colors the shadcn switch itself. */
+@media (min-width: 640px) and (forced-colors: none) {
+  :root.stone :is(.history-toggle, .settings-dialog) [data-slot="switch"] {
+    width: 28px;
+    height: 16px;
+    padding: 0 1px;
+    border: 0;
+    border-radius: var(--corner);
+    box-shadow: none;
+    background: var(--stroke);
+  }
+  :root.stone
+    :is(.history-toggle, .settings-dialog)
+    [data-slot="switch"][data-state="checked"] {
+    background: var(--foreground);
+  }
+  :root.stone
+    :is(.history-toggle, .settings-dialog)
+    [data-slot="switch-thumb"] {
+    width: 12px;
+    height: 12px;
+    border-radius: 1px;
+    background: var(--paper, var(--background));
+    box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
+    /* Tailwind places the thumb with `translate`; this replaces it. */
+    translate: 1px 0;
+  }
+  :root.stone
+    :is(.history-toggle, .settings-dialog)
+    [data-slot="switch-thumb"][data-state="checked"] {
+    translate: 13px 0;
+  }
+  /* On the dark card a dark thumb would hardly show while off. */
+  :root.stone.dark
+    :is(.history-toggle, .settings-dialog)
+    [data-slot="switch-thumb"][data-state="unchecked"] {
+    background: var(--muted-foreground);
+  }
+}

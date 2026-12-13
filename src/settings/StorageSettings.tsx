@@ -39,6 +39,7 @@ import {
   useStorageStatus,
   type SpaceUsed,
 } from "../storage/storageStatus";
+import { flagOn } from "../flags";
 import { SettingsSection } from "./SettingsLayout";
 
 /** A backup older than this, or none, earns a reminder. */
@@ -346,7 +347,7 @@ function HistoryFiles({ history }: { history: HistoryCleanup }) {
                 aria-label={`Clean up “${path(doc)}”`}
                 onClick={() => setCleaning(doc)}
               >
-                Clean up…
+                {flagOn("stone") ? "Clean up" : "Clean up…"}
               </Button>
             </span>
           </li>
@@ -362,7 +363,7 @@ function HistoryFiles({ history }: { history: HistoryCleanup }) {
         )}
         {files.length > 1 && (
           <Button variant="ghost" size="xs" onClick={() => setCleaning("all")}>
-            Clean up all files…
+            {flagOn("stone") ? "Clean up all files" : "Clean up all files…"}
           </Button>
         )}
       </div>
@@ -688,7 +689,7 @@ export function BackupSection({
         label="Restore from backup"
         value={
           <Button variant="outline" size="sm" onClick={onRestore}>
-            Restore…
+            {flagOn("stone") ? "Restore" : "Restore…"}
           </Button>
         }
       />
