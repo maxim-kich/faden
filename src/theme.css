@@ -181,21 +181,28 @@
    which. The colors are the Stone theme's, in appearance.ts. */
 :root.stone {
   --corner: 2px;
+  /* What the light shadows are made of: Stone's warm brown, or the theme's
+     own shade (applyAppearance.ts), so a cool theme gets no brown shadows. */
+  --shade: var(--shadow-tint, rgb(40 32 18));
   --shadow-sheet:
-    0 1px 1px rgb(40 32 18 / 5%), 0 3px 8px rgb(40 32 18 / 5%),
-    0 22px 44px -14px rgb(40 32 18 / 14%);
+    0 1px 1px color-mix(in srgb, var(--shade) 5%, transparent),
+    0 3px 8px color-mix(in srgb, var(--shade) 5%, transparent),
+    0 22px 44px -14px color-mix(in srgb, var(--shade) 14%, transparent);
   --shadow-tray:
     inset -1px 0 0 rgb(0 0 0 / 6%), inset -10px 0 18px -12px rgb(0 0 0 / 14%);
   /* The open file's row, raised a little out of the file list. */
-  --shadow-row: 0 1px 2px rgb(40 32 18 / 10%);
+  --shadow-row: 0 1px 2px color-mix(in srgb, var(--shade) 10%, transparent);
   /* The right-hand card and panels, all at one height above the desk. */
   --shadow-float:
-    0 1px 2px rgb(40 32 18 / 6%), 0 4px 10px -2px rgb(40 32 18 / 10%);
+    0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent),
+    0 4px 10px -2px color-mix(in srgb, var(--shade) 10%, transparent);
   /* What floats elsewhere (find, history, comments) lies at the same height. */
   --shadow-lift: var(--shadow-float);
-  --shadow-edge: -10px 0 30px rgb(40 32 18 / 12%);
+  --shadow-edge: -10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
   /* Popovers and menus, a little above the sheet. */
-  --shadow-pop: 0 1px 2px rgb(40 32 18 / 6%), 0 12px 32px rgb(40 32 18 / 14%);
+  --shadow-pop:
+    0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent),
+    0 12px 32px color-mix(in srgb, var(--shade) 14%, transparent);
   /* Every underlined field: a touch darker than the dividers at rest and on
      hover, and the focus color while typing. */
   --stroke: color-mix(in srgb, var(--border), var(--muted-foreground) 12%);

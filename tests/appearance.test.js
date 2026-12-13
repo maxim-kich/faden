@@ -700,6 +700,51 @@ test("the new look's sheet keeps text and links readable", () => {
   assert.notEqual(sheetColor(variantPalette(STONE_THEME.light)), "#ebe9e4");
 });
 
+test("in the new look, every theme's sheet and shadows take the theme's own hue", () => {
+  const { sheetColor, shadowTint, STONE_THEME } = appearance;
+  const oklch = (value) => color.rgbToOklch(color.parseColor(value));
+  // Stone keeps the colors it was drawn with.
+  assert.equal(sheetColor(variantPalette(STONE_THEME.light)), "#fefdfa");
+  assert.equal(shadowTint(variantPalette(STONE_THEME.light)), "#282012");
+  const variants = [
+    ...BUILT_IN_THEMES.flatMap((t) => [t.light, t.dark]),
+    STONE_THEME.light,
+    STONE_THEME.dark,
+    // Custom pages: pure white, black, cool, pink, green, mid grey.
+    { canvas: "#ffffff", accent: "#ffff00" },
+    { canvas: "#000000", accent: "#0000ff" },
+    { canvas: "#002b36", accent: "#b58900" },
+    { canvas: "#ffe0f0", accent: "#ff00aa" },
+    { canvas: "#e8f5e9", accent: "#2e7d32" },
+    { canvas: "#808080", accent: "#808080" },
+  ];
+  for (const variant of variants) {
+    const p = variantPalette(variant);
+    const name = `${variant.canvas} ${variant.accent}`;
+    const sheet = color.parseColor(sheetColor(p));
+    const on = (role) => color.contrast(color.parseColor(p[role]), sheet);
+    // What lies on the sheet stays as readable as Settings checks it.
+    for (const role of ["text", "textMuted", "link"])
+      assert.ok(on(role) >= 4.5, `${name} ${role}`);
+    assert.ok(on("focus") >= 3, `${name} focus`);
+    assert.ok(on("selection") >= 1.25, `${name} selection`);
+    // A light sheet is no more colorful than its page, and never cream on
+    // a cool or neutral page.
+    const page = oklch(p.canvas);
+    const paper = oklch(sheetColor(p));
+    if (!color.isDark(color.parseColor(p.canvas))) {
+      assert.ok(paper.C <= Math.max(page.C, 0.0025), `${name} sheet chroma`);
+      if (page.C < 0.001) assert.ok(paper.C < 0.002, `${name} neutral sheet`);
+    }
+    // Shadows: never green, grey on a grey page, cool on a cool one.
+    const shade = oklch(shadowTint(p));
+    assert.ok(shade.C < 0.004 || shade.h < 100 || shade.h > 175, name);
+    if (page.C < 0.001) assert.ok(shade.C < 0.004, `${name} grey shadow`);
+    if (page.C > 0.002 && page.h > 200 && page.h < 300)
+      assert.ok(shade.h > 200 && shade.h < 300, `${name} cool shadow`);
+  }
+});
+
 test("the new look's shadows are warm or neutral, never green", () => {
   const theme = readFileSync(
     new URL("../src/theme.css", import.meta.url),
