@@ -307,7 +307,7 @@ export default [
   // Spec files that mention "recovery".
   [
     /^src\/ui\/RecoveryScreen\.tsx$/,
-    ["history", "offline", "settings", "storage", ...CORE],
+    ["history", "offline", "panel-strips", "settings", "storage", ...CORE],
   ],
   // Spec files that mention the banners' class names, buttons or an alert
   // on the page, or that restore a backup over open writing.

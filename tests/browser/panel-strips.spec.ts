@@ -255,7 +255,7 @@ test("in the new look, the views card switches version history, find, Markdown a
   // The card is their only home: the File menu no longer has them.
   await button(page, "File menu").click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Export…" })).toBeVisible();
+  await expect(menu.getByRole("menuitem", { name: "Export" })).toBeVisible();
   for (const name of ["Find", "Version history"])
     await expect(menu.getByRole("menuitem", { name, exact: true })).toHaveCount(
       0,
@@ -1130,4 +1130,157 @@ test("in the new look, version history and find show tooltips on icon buttons on
       .hover({ force: true });
     await expect(tips).toHaveCount(0);
   }
+});
+
+/** A color as the page computes it, here `value` set on an element in
+ *  `inside`, so variables resolve as they do there. */
+const colorOf = (page: Page, value: string, inside = "body") =>
+  page.evaluate(
+    ([value, inside]) => {
+      const probe = document.createElement("div");
+      probe.style.background = value;
+      document.querySelector(inside)!.append(probe);
+      const color = getComputedStyle(probe).backgroundColor;
+      probe.remove();
+      return color;
+    },
+    [value, inside],
+  );
+
+test("in the new look, menus have square 28px rows, the toggle fill on the row chosen with the keys, hairline dividers, a calm red Delete and no trailing dots", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
+  // Opened and moved through with the keys.
+  await button(page, "File menu").focus();
+  await page.keyboard.press("Enter");
+  const menu = page.getByRole("menu");
+  const items = menu.getByRole("menuitem");
+  await expect(items).toHaveText([
+    "Export",
+    "Rename file",
+    "Move file",
+    "Delete file",
+  ]);
+  const content = '[data-slot="dropdown-menu-content"]';
+  const hover = await colorOf(page, "var(--toggle-hover)", content);
+  const first = items.first();
+  await expect(first).toHaveCSS("height", "28px");
+  await expect(first).toHaveCSS("border-radius", "2px");
+  await expect(first).toHaveCSS("font-size", "13px");
+  await page.keyboard.press("ArrowDown");
+  const chosen = items.nth(1);
+  await expect(chosen).toBeFocused();
+  await expect(chosen).toHaveCSS("background-color", hover);
+  // The keys' ring stays, so the row is plain to see.
+  await expect(chosen).toHaveCSS("outline-style", "solid");
+  await expect(items.first()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const divider = menu.locator('[data-slot="dropdown-menu-separator"]');
+  await expect(divider).toHaveCSS("height", "1px");
+  await expect(divider).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--border)", content),
+  );
+  const remove = items.last();
+  const red = await colorOf(page, "var(--destructive)", content);
+  await expect(remove).toHaveCSS("color", red);
+  await page.keyboard.press("End");
+  await expect(remove).toBeFocused();
+  await expect(remove).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--error-surface)", content),
+  );
+  await expect(remove).toHaveCSS("color", red);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+
+  // A folder's menu: the same rows, and Export without dots too.
+  await page
+    .getByRole("button", { name: /^New folder/ })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("textbox", { name: "Folder name" }).fill("Novel");
+  await dialog.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await button(page, "Folder actions: Novel").click();
+  await expect(menu.getByRole("menuitem", { name: "Export" })).toHaveText(
+    "Export",
+  );
+  await expect(
+    menu.getByRole("menuitemcheckbox", { name: "Scroll" }),
+  ).toHaveCSS("height", "28px");
+  await page.keyboard.press("Escape");
+
+  // Phones keep today's taller rows.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await button(page, "File menu").click();
+  const row = (await items.first().boundingBox())!;
+  expect(row.height).toBeGreaterThan(28);
+});
+
+test("in the new look, the screen shown when the writing can't be opened is a sheet with one ink button and quiet text buttons", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/?flags=stone");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  // Saved by a newer version: it can't be opened.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("keyval-store");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("keyval", "readwrite");
+          const store = tx.objectStore("keyval");
+          const get = store.get("faden.format");
+          get.onsuccess = () =>
+            store.put({ ...get.result, format: 99 }, "faden.format");
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  const screen = page.locator("main.recovery");
+  await expect(screen).toContainText("newer version");
+  await expect(screen).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--paper)"),
+  );
+  await expect(screen).not.toHaveCSS("box-shadow", "none");
+  await expect(screen).toHaveCSS("border-radius", "2px");
+  await expect(screen.getByRole("heading")).toHaveCSS("font-size", "22px");
+  const buttons = screen.locator(':scope > [data-slot="button"]');
+  await expect(buttons).toHaveText([
+    "Try again",
+    "Restore backup",
+    "Download saved workspace",
+  ]);
+  const retry = buttons.first();
+  await expect(retry).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--primary)"),
+  );
+  await expect(retry).toHaveCSS(
+    "color",
+    await colorOf(page, "var(--primary-foreground)"),
+  );
+  for (const quiet of [buttons.nth(1), buttons.nth(2)]) {
+    await expect(quiet).toHaveCSS("height", "28px");
+    await expect(quiet).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(quiet).toHaveCSS("font-size", "13px");
+  }
+  await expect(retry).toHaveCSS("height", "28px");
+
+  // Phones keep today's screen.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(screen).toHaveCSS("box-shadow", "none");
 });

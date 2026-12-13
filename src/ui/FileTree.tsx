@@ -290,7 +290,7 @@ export function FileTree({
                       setMenu(null);
                     }}
                   >
-                    Export…
+                    {stone ? "Export" : "Export…"}
                   </DropdownMenuItem>
                   <ReorderItems
                     reorder={reorder}
