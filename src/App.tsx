@@ -170,7 +170,7 @@ import {
   type ScrollPlace,
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
-import { FilesStrip, HistoryStrip } from "./ui/PanelStrips";
+import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
 import { usePanelMotion } from "./ui/panelMotion";
 import { flagOn } from "./flags";
 import { ProofreadSelectionButton, ProofreadTool } from "./ui/ProofreadButtons";
@@ -414,8 +414,6 @@ export default function App() {
   const [fileDirty, setFileDirty] = useState(false);
   // Version history: the floating panel and the read-only preview it opens.
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Opened to save a version: the panel starts with the name form.
-  const [historySaving, setHistorySaving] = useState(false);
   const [historyRound, setHistoryRound] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
@@ -802,11 +800,10 @@ export default function App() {
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
   // The new look: panels opening and closing glide.
-  usePanelMotion(
-    app,
-    [sidebar, historyOpen, findVisible],
-    strips && !focus && !mobile,
-  );
+  usePanelMotion(app, [sidebar], strips && !focus && !mobile);
+  /** The new look: version history, find, Markdown and formatting are
+   *  switched in a card at the desk's right edge. */
+  const viewsCard = strips && !mobile;
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
   caret.current = () => {
     if (showingSource) return source?.caret();
@@ -1648,10 +1645,9 @@ export default function App() {
     setFindVisible(false);
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
-  function openHistory(saving = false) {
+  function openHistory() {
     // A Scroll with no file has no versions.
     if (!historyDoc) return;
-    setHistorySaving(saving);
     // The panel compares versions with the text as typed so far.
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
@@ -2538,44 +2534,49 @@ export default function App() {
                     Move file
                   </DropdownMenuItem>
                 )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => openFind()}>
-                  Find
-                </DropdownMenuItem>
-                <DropdownMenuSwitchItem
-                  checked={toolbar}
-                  onCheckedChange={setToolbar}
-                >
-                  Formatting
-                </DropdownMenuSwitchItem>
-                {/* Kept for each file and each Scroll: each opens as it was
-                    left. A Scroll with a file only Markdown can show stays
-                    in Markdown. */}
-                {scroll && (
-                  <DropdownMenuSwitchItem
-                    checked={scrollSource}
-                    disabled={scrollSource && scrollSourceOnly.length > 0}
-                    onCheckedChange={toggleScrollSource}
-                  >
-                    Markdown
-                  </DropdownMenuSwitchItem>
+                {/* In the new look these live in the views card. */}
+                {!viewsCard && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => openFind()}>
+                      Find
+                    </DropdownMenuItem>
+                    <DropdownMenuSwitchItem
+                      checked={toolbar}
+                      onCheckedChange={setToolbar}
+                    >
+                      Formatting
+                    </DropdownMenuSwitchItem>
+                    {/* Kept for each file and each Scroll: each opens as it was
+                        left. A Scroll with a file only Markdown can show stays
+                        in Markdown. */}
+                    {scroll && (
+                      <DropdownMenuSwitchItem
+                        checked={scrollSource}
+                        disabled={scrollSource && scrollSourceOnly.length > 0}
+                        onCheckedChange={toggleScrollSource}
+                      >
+                        Markdown
+                      </DropdownMenuSwitchItem>
+                    )}
+                    {!scroll && (
+                      <DropdownMenuSwitchItem
+                        checked={usingSource}
+                        disabled={!!doc.sourceOnlyReason}
+                        onCheckedChange={toggleSource}
+                      >
+                        Markdown
+                      </DropdownMenuSwitchItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      disabled={!historyDoc}
+                      onSelect={() => openHistory()}
+                    >
+                      Version history
+                    </DropdownMenuItem>
+                  </>
                 )}
-                {!scroll && (
-                  <DropdownMenuSwitchItem
-                    checked={usingSource}
-                    disabled={!!doc.sourceOnlyReason}
-                    onCheckedChange={toggleSource}
-                  >
-                    Markdown
-                  </DropdownMenuSwitchItem>
-                )}
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!historyDoc}
-                  onSelect={() => openHistory()}
-                >
-                  Version history
-                </DropdownMenuItem>
                 {!scroll && <DropdownMenuSeparator />}
                 {!scroll && (
                   <DropdownMenuItem
@@ -2871,7 +2872,6 @@ export default function App() {
             settle={(revisions) => settleRevisions(historyDoc.id, revisions)}
             onRestore={restore}
             onDuplicate={duplicateVersion}
-            saving={historySaving}
           />
         )}
         {Comments && comments && <Comments.CommentsLayer c={comments} />}
@@ -2892,12 +2892,31 @@ export default function App() {
           />
         )}
       </main>
-      {/* Find and version history take the card's column when open. */}
-      {strips && !focus && !historyOpen && !findVisible && !mobile && (
-        <HistoryStrip
-          disabled={!historyDoc}
-          openHistory={() => openHistory()}
-          saveVersion={() => openHistory(true)}
+      {viewsCard && !focus && (
+        <ViewsCard
+          history={{
+            on: historyOpen,
+            disabled: !historyDoc,
+            toggle: () => (historyOpen ? closeHistory() : openHistory()),
+          }}
+          find={{
+            on: findVisible,
+            toggle: () => (findVisible ? closeFind() : openFind()),
+          }}
+          markdown={
+            scroll
+              ? {
+                  on: scrollSource,
+                  disabled: scrollSource && scrollSourceOnly.length > 0,
+                  toggle: toggleScrollSource,
+                }
+              : {
+                  on: usingSource,
+                  disabled: !!doc.sourceOnlyReason,
+                  toggle: toggleSource,
+                }
+          }
+          formatting={{ on: toolbar, toggle: () => setToolbar((on) => !on) }}
         />
       )}
       <UiDialog

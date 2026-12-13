@@ -269,8 +269,9 @@
      buttons, and a quiet tree on a chevron rail: every row keeps a chevron
      column, files too, each level steps in by that column, and the guide
      line down an open folder runs through its chevron's centre. The open
-     file lies on a plain raised row. */
-  :root.stone .sidebar {
+     file lies on a plain raised row. The closed list's flyout shows the
+     same tree (strip-tree). */
+  :root.stone :is(.sidebar, .strip-tree) {
     --tree-base: 4px;
     --tree-step: 16px;
     --tree-chev: 16px;
@@ -334,7 +335,7 @@
   /* Above the writing area, which glides under them as a panel opens or
      closes (panelMotion.ts). */
   .files-strip,
-  .history-strip,
+  .views-card,
   :root.stone .app > .sidebar {
     position: relative;
     z-index: 7;
@@ -360,11 +361,13 @@
     padding: 10px 0;
     border-top: 1px solid var(--border);
   }
-  .history-strip {
+  /* Level with the sheet's top: under the header (58px) and the sheet's
+     12px gap. */
+  .views-card {
     width: 52px;
-    padding: 10px 10px 0 6px;
+    padding: 70px 10px 0 6px;
   }
-  .history-strip .panel-strip-group {
+  .views-card .panel-strip-group {
     padding: 6px 4px;
     background: var(--popover);
     box-shadow:

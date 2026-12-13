@@ -1,10 +1,10 @@
-import { test, expect, type Page } from "./test";
+import { test, expect, type Locator, type Page } from "./test";
 import { followDialogs } from "./helpers";
 
 const filesStrip = (page: Page) =>
   page.getByRole("navigation", { name: "Files" });
-const historyStrip = (page: Page) =>
-  page.getByRole("complementary", { name: "Version history" });
+const viewsCard = (page: Page) =>
+  page.getByRole("complementary", { name: "Views" });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
@@ -22,7 +22,7 @@ test("in the new look, closed panels leave strips of buttons that open them", as
 }) => {
   await closeFiles(page);
   const left = filesStrip(page);
-  const right = historyStrip(page);
+  const right = viewsCard(page);
   // Top to bottom, then Settings at the strip's foot; the header's own
   // "Show files" button gives way to the strip's.
   const names = (strip: typeof left) =>
@@ -38,8 +38,9 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   ]);
   expect(await names(right)).toEqual([
     "Version history",
-    "Save version",
-    "Restore a version",
+    "Find",
+    "Markdown",
+    "Formatting",
   ]);
   await expect(button(page, "Show files")).toHaveCount(1);
   // Square corners.
@@ -68,11 +69,11 @@ test("in the new look, closed panels leave strips of buttons that open them", as
       }),
     )
     .toBe(true);
-  // The open file and the history card's clock are on, like the open
-  // file's row, even under the pointer.
+  // The open file, and a view that is on (formatting, at first), look on
+  // like the open file's row, even under the pointer.
   for (const on of [
     left.getByRole("button", { name: "Browse files, Untitled open" }),
-    right.getByRole("button", { name: "Version history" }),
+    right.getByRole("button", { name: "Formatting" }),
   ]) {
     await on.hover();
     await expect
@@ -89,9 +90,10 @@ test("in the new look, closed panels leave strips of buttons that open them", as
       )
       .toBe(true);
   }
-  // The history card sits 10px from the window's top and right edges.
+  // The views card sits level with the sheet's top, 10px from the right.
   const card = (await right.locator(".panel-strip-group").boundingBox())!;
-  expect(Math.round(card.y)).toBe(10);
+  const sheet = (await page.locator(".document").boundingBox())!;
+  expect(Math.round(card.y)).toBe(Math.round(sheet.y));
   expect(Math.round(1280 - card.x - card.width)).toBe(10);
 
   // The keyboard reaches them: search opens the file list, focused on it.
@@ -149,44 +151,77 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 });
 
-test("in the new look, the right strip opens version history, ready to save a version", async ({
+test("in the new look, the views card switches version history, find, Markdown and formatting, and stays put", async ({
   page,
 }) => {
   await closeFiles(page);
-  const right = historyStrip(page);
+  const card = viewsCard(page);
+  const view = (name: string) => card.getByRole("button", { name });
+  const place = async () => {
+    const box = (await card.locator(".panel-strip-group").boundingBox())!;
+    return [Math.round(box.x), Math.round(box.y)];
+  };
+  const home = await place();
+  await expect(view("Formatting")).toHaveAttribute("aria-pressed", "true");
+  for (const name of ["Version history", "Find", "Markdown"])
+    await expect(view(name)).toHaveAttribute("aria-pressed", "false");
+
+  // Version history opens beside the card, which stays where it was.
   const panel = page.getByRole("dialog", { name: /Version history/ });
-  await right.getByRole("button", { name: "Save version" }).click();
-  await expect(
-    panel.getByRole("textbox", { name: "Version title" }),
-  ).toBeFocused();
-  // The open panel takes the strip's place.
-  await expect(right).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await panel.getByRole("button", { name: "Close version history" }).click();
-  await expect(right).toBeVisible();
+  await view("Version history").click();
+  await expect(panel).toBeVisible();
+  await expect(view("Version history")).toHaveAttribute("aria-pressed", "true");
+  expect(await place()).toEqual(home);
+  await expect
+    .poll(async () => {
+      const box = (await panel.boundingBox())!;
+      return box.x + box.width <= home[0];
+    })
+    .toBe(true);
+  await view("Version history").click();
+  await expect(panel).toHaveCount(0);
+  await expect(view("Version history")).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
 
-  // Find takes the card's column too.
-  await page.locator(".tiptap").click();
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(
-    page.getByRole("textbox", { name: "Find in document", exact: true }),
-  ).toBeFocused();
-  await expect(right).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(right).toBeVisible();
+  // Find, the same way.
+  const find = page.getByRole("textbox", {
+    name: "Find in document",
+    exact: true,
+  });
+  await view("Find").click();
+  await expect(find).toBeFocused();
+  await expect(view("Find")).toHaveAttribute("aria-pressed", "true");
+  expect(await place()).toEqual(home);
+  await view("Find").click();
+  await expect(find).toHaveCount(0);
+  await expect(view("Find")).toHaveAttribute("aria-pressed", "false");
 
-  // No version is chosen yet: restoring starts in the panel.
-  for (const name of ["Version history", "Restore a version"]) {
-    await right.getByRole("button", { name }).click();
-    await expect(
-      page.getByRole("heading", { name: /Version history/ }),
-    ).toBeFocused();
-    await expect(
-      panel.getByRole("textbox", { name: "Version title" }),
-    ).toHaveCount(0);
-    await panel.getByRole("button", { name: "Close version history" }).click();
-    await expect(right).toBeVisible();
-  }
+  // Markdown switches to the source and back.
+  await view("Markdown").click();
+  await expect(page.locator(".cm-content")).toBeVisible();
+  await expect(view("Markdown")).toHaveAttribute("aria-pressed", "true");
+  await view("Markdown").click();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await expect(view("Markdown")).toHaveAttribute("aria-pressed", "false");
+
+  // Formatting hides the formatting bar and shows it again.
+  await view("Formatting").click();
+  await expect(page.locator(".formatbar")).toHaveCount(0);
+  await expect(view("Formatting")).toHaveAttribute("aria-pressed", "false");
+  await view("Formatting").click();
+  await expect(page.locator(".formatbar")).toBeVisible();
+
+  // The card is their only home: the File menu no longer has them.
+  await button(page, "File menu").click();
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem", { name: "Export…" })).toBeVisible();
+  for (const name of ["Find", "Version history"])
+    await expect(menu.getByRole("menuitem", { name, exact: true })).toHaveCount(
+      0,
+    );
+  await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
 });
 
 test("without the new look, a closed file list leaves no strips", async ({
@@ -200,6 +235,16 @@ test("without the new look, a closed file list leaves no strips", async ({
   await expect(page.locator(".panel-strip")).toHaveCount(0);
   await button(page, "Show files").click();
   await expect(button(page, "Hide files")).toBeVisible();
+  // The File menu keeps the views.
+  await button(page, "File menu").click();
+  for (const name of ["Find", "Version history"])
+    await expect(
+      page.getByRole("menuitem", { name, exact: true }),
+    ).toBeVisible();
+  for (const name of ["Formatting", "Markdown"])
+    await expect(
+      page.getByRole("menuitemcheckbox", { name, exact: true }),
+    ).toBeVisible();
 });
 
 test("in the new look, the open file's button shows the file tree on hover, opens a file from it, and shows a row in a closed folder", async ({
@@ -223,6 +268,33 @@ test("in the new look, the open file's button shows the file tree on hover, open
   await button(page, "Create").click();
   const title = page.getByRole("textbox", { name: "Document title" });
   await expect(title).toHaveValue("Deep");
+  // How the tree shows Part and the file in it, in the panel and then in
+  // the flyout: they look the same.
+  const look = (tree: Locator) =>
+    tree.evaluate((root) => {
+      const left = root.getBoundingClientRect().left;
+      const row = (name: string) => {
+        const span = [...root.querySelectorAll(".tree-name > span")].find(
+          (el) => el.textContent === name,
+        )!;
+        const button = span.parentElement!;
+        const style = getComputedStyle(button);
+        return {
+          icon: Math.round(
+            button.querySelector("svg:not(.tree-turn)")!.getBoundingClientRect()
+              .left - left,
+          ),
+          height: Math.round(button.getBoundingClientRect().height),
+          size: style.fontSize,
+          weight: style.fontWeight,
+        };
+      };
+      return { folder: row("Part"), file: row("Deep") };
+    });
+  const inPanel = await look(
+    page.locator(".sidebar nav[aria-label=Documents]"),
+  );
+  expect(inPanel.file.icon).toBeGreaterThan(inPanel.folder.icon);
   // Part closed, with the open file in it.
   await page.locator(".tree-name", { hasText: /^Part$/ }).click();
   await button(page, "Hide files").click();
@@ -236,6 +308,10 @@ test("in the new look, the open file's button shows the file tree on hover, open
     .hover();
   await expect(flyout.locator("[aria-current=page]")).toHaveText("Deep");
   await expect(page.locator(".tiptap")).toBeFocused();
+  // (Once it has finished growing in.)
+  await expect
+    .poll(() => look(flyout.locator("nav[aria-label=Documents]")))
+    .toEqual(inPanel);
   // It stays open as the pointer moves into it, and a file opens there.
   await flyout.locator(".tree-name", { hasText: /^Untitled$/ }).click();
   await expect(title).toHaveValue("Untitled");
@@ -249,6 +325,32 @@ test("in the new look, the open file's button shows the file tree on hover, open
   await expect(flyout).toBeVisible();
   await page.mouse.move(700, 400);
   await expect(flyout).toHaveCount(0);
+
+  // Hovering never takes the focus from the writing: typing still goes
+  // there after + shows its menu.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+End");
+  await filesStrip(page)
+    .getByRole("button", { name: "New file or folder" })
+    .hover();
+  await expect(page.getByRole("menu")).toBeVisible();
+  await page.keyboard.type("Typed on.");
+  await expect(page.locator(".tiptap")).toContainText("Typed on.");
+  await page.mouse.move(700, 400);
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.locator(".tiptap")).toBeFocused();
+
+  // A click elsewhere keeps the focus where it puts it.
+  await filesStrip(page)
+    .getByRole("button", { name: "Browse files, Untitled open" })
+    .hover();
+  await expect(flyout).toBeVisible();
+  await title.click();
+  await expect(flyout).toHaveCount(0);
+  await expect(title).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" note");
+  await expect(title).toHaveValue("Untitled note");
 });
 
 test("in the new look, the file list glides closed and open, and stays put with reduced motion", async ({

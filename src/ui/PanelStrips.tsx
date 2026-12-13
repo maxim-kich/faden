@@ -1,11 +1,13 @@
 import {
   Clock,
   File,
+  Hash,
   PanelLeft,
   Plus,
-  RotateCcw,
   Search,
   Settings as SettingsIcon,
+  TextSearch,
+  Type,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -91,10 +93,18 @@ function useHoverOpen(onOpen?: () => void) {
     content: {
       onPointerEnter: enter,
       onPointerLeave: leave,
+      onOpenAutoFocus: (e: Event) => {
+        if (hovered.current) e.preventDefault();
+      },
       onCloseAutoFocus: (e: Event) => {
         if (!hovered.current) return;
         e.preventDefault();
-        before.current?.focus({ preventScroll: true });
+        // Back where it was only if it was inside, or lost: never away
+        // from where the writer has just put it, such as a click outside.
+        const active = document.activeElement;
+        const box = e.currentTarget as HTMLElement | null;
+        if (!active || active === document.body || box?.contains(active))
+          before.current?.focus({ preventScroll: true });
       },
     },
   };
@@ -188,7 +198,7 @@ export function FilesStrip({
             side="right"
             sideOffset={STRIP_GAP}
             align="start"
-            className="w-64 max-h-[min(480px,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5"
+            className="strip-tree w-64 max-h-[min(480px,var(--radix-popover-content-available-height))] overflow-y-auto p-1.5"
             aria-label="Files"
             {...files.content}
             onOpenAutoFocus={(e) => {
@@ -217,46 +227,45 @@ export function FilesStrip({
   );
 }
 
-/** The new look: version history, closed, as a few buttons at the desk's
-    right edge. Each opens the panel; "Save version" starts naming one
-    there, and a version to restore is chosen there too. */
-export function HistoryStrip({
-  disabled,
-  openHistory,
-  saveVersion,
+/** One of the views card's switches. */
+type View = { on: boolean; disabled?: boolean; toggle: () => void };
+
+/** The new look: a card at the desk's right edge, level with the sheet's
+    top, that switches the writing's views. Version history and find open
+    beside it, between the sheet and the card; Markdown and formatting
+    change how the writing shows. Each button says whether its view is on. */
+export function ViewsCard({
+  history,
+  find,
+  markdown,
+  formatting,
 }: {
-  /** No file to keep versions of (a Scroll with no file). */
-  disabled: boolean;
-  openHistory: () => void;
-  saveVersion: () => void;
+  history: View;
+  find: View;
+  markdown: View;
+  formatting: View;
 }) {
+  const views: [string, View, ReactNode][] = [
+    ["Version history", history, <Clock size={16} />],
+    ["Find", find, <TextSearch size={16} />],
+    ["Markdown", markdown, <Hash size={16} />],
+    ["Formatting", formatting, <Type size={16} />],
+  ];
   return (
-    <aside className="panel-strip history-strip" aria-label="Version history">
+    <aside className="panel-strip views-card" aria-label="Views">
       <div className="panel-strip-group">
-        <Tool
-          title="Version history"
-          className={on}
-          disabled={disabled}
-          onClick={openHistory}
-        >
-          <Clock size={16} />
-        </Tool>
-        <Tool
-          className={look}
-          title="Save version"
-          disabled={disabled}
-          onClick={saveVersion}
-        >
-          <Plus size={16} />
-        </Tool>
-        <Tool
-          className={look}
-          title="Restore a version"
-          disabled={disabled}
-          onClick={openHistory}
-        >
-          <RotateCcw size={16} />
-        </Tool>
+        {views.map(([title, view, icon]) => (
+          <Tool
+            key={title}
+            title={title}
+            className={view.on ? on : look}
+            aria-pressed={view.on}
+            disabled={view.disabled}
+            onClick={view.toggle}
+          >
+            {icon}
+          </Tool>
+        ))}
       </div>
     </aside>
   );
