@@ -264,8 +264,15 @@ async function select(page: Page, text: string, skip = 0) {
 
 const selectionButton = (page: Page) =>
   page.getByRole("button", { name: "Proofread the selection" });
+/** The formatting bar's button; in the new look, the views card's. */
 const pageButton = (page: Page) =>
-  page.getByRole("button", { name: "Proofread the page" });
+  page
+    .getByRole("button", { name: "Proofread the page" })
+    .or(
+      page
+        .getByRole("complementary", { name: "Views" })
+        .getByRole("button", { name: "Proofreading" }),
+    );
 /** The notes and cards beside the text; not the copy a note leaves for a
  *  moment as it goes. */
 const item = (page: Page) => page.locator(".proofread-item:not(.leaving)");
@@ -1879,6 +1886,76 @@ test.describe("with the stone flag on", () => {
     page.getByRole("complementary", { name: "Views" });
   const proofreadPanel = (page: Page) =>
     page.getByRole("region", { name: "Proofreading" });
+
+  test("the formatting bar has no proofread button and no divider at its end: the views card has Proofreading", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter.");
+    const bar = page.locator(".formatbar");
+    await expect(bar).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Proofread the page" }),
+    ).toHaveCount(0);
+    await expect(bar.getByRole("separator").last()).toBeHidden();
+    await expect(
+      views(page).getByRole("button", { name: "Proofreading" }),
+    ).toBeVisible();
+    // The selection's own button stays.
+    await select(page, "I recieve teh letter.");
+    await expect(selectionButton(page)).toBeVisible();
+  });
+
+  test("a proofread that finds nothing says so and goes by itself after a moment, held while the pointer is over it, and leaves the views card's button unpressed", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await editor(page).fill("A quiet morning.");
+    const button = views(page).getByRole("button", { name: "Proofreading" });
+    await button.click();
+    await expect(item(page)).toHaveText("No slips found.");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    // Held under the pointer, past the time it would go.
+    await item(page).hover();
+    await page.waitForTimeout(3500);
+    await expect(item(page)).toHaveText("No slips found.");
+    await page.mouse.move(2, 2);
+    await expect(item(page)).toHaveCount(0, { timeout: 4000 });
+    // Left alone, it goes sooner than other notes (6s).
+    await editor(page).press("ControlOrMeta+End");
+    await page.keyboard.type(" Then rain.");
+    await button.click();
+    await expect(item(page)).toHaveText("No slips found.");
+    await page.mouse.move(2, 2);
+    await expect(item(page)).toHaveCount(0, { timeout: 4000 });
+  });
+
+  test("the views card's Proofreading button is pressed while a proofread runs and while its suggestions wait, and not once all are decided", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const model = await fakeModel(page);
+    await start(page);
+    await editor(page).fill("I recieve teh letter.");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("A wierd day.");
+    const button = views(page).getByRole("button", { name: "Proofreading" });
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+    const release = model.hold();
+    await button.click();
+    await expect(item(page)).toHaveText(/Proofreading/);
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    release();
+    await expect(card(page)).toContainText("1 of 3 suggestions");
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await card(page).getByRole("button", { name: "Accept all" }).click();
+    await expect(card(page)).toHaveCount(0);
+    await expect(button).toHaveAttribute("aria-pressed", "false");
+  });
 
   for (const width of [1440, 1800])
     test(`at ${width}px the review lies in a panel where version history does, level with the sheet, with Accept all as a 28px button and Reject all a quiet one beside it`, async ({

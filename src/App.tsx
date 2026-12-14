@@ -2724,7 +2724,9 @@ export default function App() {
             openLinkDialog={openLinkDialog}
             history={!headerHistory}
             proofread={
-              !scroll && (
+              // The new look's views card has Proofreading instead.
+              !scroll &&
+              !(viewsCard && !focus) && (
                 <ProofreadTool docId={doc.id} markdown={doc.markdown} />
               )
             }

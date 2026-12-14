@@ -67,6 +67,7 @@ import {
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
+import { flagOn } from "../flags";
 import { createLucideIcon } from "lucide-react";
 import "./proofread.css";
 
@@ -1503,6 +1504,8 @@ export function ProofreadLayer({
  *  Once it goes, the editor's Undo and History still take the edits back. */
 export const NOTE_SECONDS = 6;
 export const UNDO_NOTE_SECONDS = 10;
+/** The new look's "no slips" note, which says less, goes sooner. */
+export const CLEAN_NOTE_SECONDS = 2.5;
 /** How long a note takes to go, in milliseconds (the proofreading
  *  styles' `.proofread-item.leaving`). */
 const NOTE_LEAVING = 240;
@@ -1556,7 +1559,10 @@ export function goesByItself(n: ProofreadNotice, canUndo: boolean) {
     n.stale === 0 &&
     !n.dropped;
   if (!outcome) return 0;
-  if (n.count === 0) return NOTE_SECONDS;
+  if (n.count === 0)
+    return n.kind === "clean" && flagOn("stone")
+      ? CLEAN_NOTE_SECONDS
+      : NOTE_SECONDS;
   return canUndo ? UNDO_NOTE_SECONDS : 0;
 }
 
@@ -1826,3 +1832,5 @@ function ItemButton({
 /** Whether the file has notes or a review to show in proofreading's
  *  panel. */
 export const hasItems = (docId: string) => entriesOf(docId).length > 0;
+/** Whether a proofread runs, or its suggestions wait for the writer. */
+export const hasWork = (docId: string) => proofreads.jobs(docId).length > 0;
