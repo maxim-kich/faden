@@ -19,8 +19,7 @@
 }
 /* Their hover fill is the file list's. On the dark card that fill would
    hardly show, so dark keeps the brighter accent. Setting the shared color
-   lets the menu rows and ghost buttons inside follow. From 760px menus
-   have their own, below. */
+   lets the ghost buttons inside follow. Menus have their own, below. */
 :root.stone:not(.dark)
   :is(
     [data-slot="popover-content"],
@@ -192,9 +191,9 @@
 }
 
 /* One switch, in version history and in Settings: square, the dividers'
-   color when off and the ink when on. Phones keep today's, and so does
-   Windows' high contrast mode, which colors the shadcn switch itself. */
-@media (min-width: 640px) and (forced-colors: none) {
+   color when off and the ink when on. Windows' high contrast mode keeps
+   today's, as it colors the shadcn switch itself. */
+@media (forced-colors: none) {
   :root.stone :is(.history-toggle, .settings-dialog) [data-slot="switch"] {
     width: 28px;
     height: 16px;
@@ -237,74 +236,71 @@
    rest): rows 28px tall in 13px text with square corners, the toggle
    hover fill under the pointer and on the row chosen with the keys, which
    also keeps its ring, hairline dividers and Delete in calm red. Phones
-   keep today's taller rows. */
-@media (min-width: 760px) {
-  /* As specific as the light one above, so it wins in light too. */
-  :root.stone
-    :is(
-      [data-slot="dropdown-menu-content"],
-      [data-slot="dropdown-menu-sub-content"]
-    ),
-  :root.stone:not(.dark)
-    :is(
-      [data-slot="dropdown-menu-content"],
-      [data-slot="dropdown-menu-sub-content"]
-    ) {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    min-width: 160px;
-  }
-  :root.stone
-    :is(
-      [data-slot="dropdown-menu-item"],
-      [data-slot="dropdown-menu-checkbox-item"],
-      [data-slot="dropdown-menu-radio-item"],
-      [data-slot="dropdown-menu-switch-item"],
-      [data-slot="dropdown-menu-sub-trigger"]
-    ) {
-    min-height: 28px;
-    padding-top: 0;
-    padding-bottom: 0;
-    border-radius: var(--corner);
-    font-size: 13px;
-  }
-  :root.stone
-    :is(
-      [data-slot="dropdown-menu-item"],
-      [data-slot="dropdown-menu-checkbox-item"],
-      [data-slot="dropdown-menu-radio-item"],
-      [data-slot="dropdown-menu-switch-item"],
-      [data-slot="dropdown-menu-sub-trigger"]
-    )
-    svg:not([class*="size-"]) {
-    width: 14px;
-    height: 14px;
-  }
-  :root.stone [data-slot="dropdown-menu-separator"] {
-    margin: 4px -4px;
-    background: var(--border);
-  }
-  :root.stone [data-slot="dropdown-menu-label"] {
-    padding-top: 6px;
-    padding-bottom: 4px;
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--muted-foreground);
-  }
-  /* Deleting: red words, and under the pointer the error surface, which
-     every theme keeps readable with them (appearance.ts). */
-  :root.stone [data-slot="dropdown-menu-item"][data-variant="destructive"] {
-    color: var(--destructive);
-  }
-  :root.stone
-    [data-slot="dropdown-menu-item"][data-variant="destructive"]:focus {
-    background: var(--error-surface);
-    color: var(--destructive);
-  }
+   have taller rows (phone.css). */
+/* As specific as the light one above, so it wins in light too. */
+:root.stone
+  :is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"]
+  ),
+:root.stone:not(.dark)
+  :is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"]
+  ) {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  min-width: 160px;
+}
+:root.stone
+  :is(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="dropdown-menu-switch-item"],
+    [data-slot="dropdown-menu-sub-trigger"]
+  ) {
+  min-height: 28px;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-radius: var(--corner);
+  font-size: 13px;
+}
+:root.stone
+  :is(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="dropdown-menu-switch-item"],
+    [data-slot="dropdown-menu-sub-trigger"]
+  )
+  svg:not([class*="size-"]) {
+  width: 14px;
+  height: 14px;
+}
+:root.stone [data-slot="dropdown-menu-separator"] {
+  margin: 4px -4px;
+  background: var(--border);
+}
+:root.stone [data-slot="dropdown-menu-label"] {
+  padding-top: 6px;
+  padding-bottom: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+}
+/* Deleting: red words, and under the pointer the error surface, which
+   every theme keeps readable with them (appearance.ts). */
+:root.stone [data-slot="dropdown-menu-item"][data-variant="destructive"] {
+  color: var(--destructive);
+}
+:root.stone [data-slot="dropdown-menu-item"][data-variant="destructive"]:focus {
+  background: var(--error-surface);
+  color: var(--destructive);
 }
 /* A menu's switch, like the Scroll one, is the square switch of Settings
    and version history. */
-@media (min-width: 760px) and (forced-colors: none) {
+@media (forced-colors: none) {
   :root.stone [data-slot="dropdown-menu-switch-item"] > span[aria-hidden] {
     width: 28px;
     height: 16px;
@@ -347,49 +343,48 @@
 /* The screen shown when the writing can't be opened: a sheet on the desk,
    in the theme's own sheet color, with a calm title, the reason in the
    muted text, and Try again as the one ink button beside quiet text
-   buttons, all 28px tall in 13px text. Phones keep today's screen. */
-@media (min-width: 760px) {
-  :root.stone .recovery {
-    max-width: 560px;
-    margin: 12vh auto 0;
-    padding: 36px 40px 32px;
-    border-radius: var(--corner);
-    background: var(--paper, var(--background));
-    box-shadow: var(--shadow-sheet);
-    font-size: 14px;
-    line-height: 1.6;
-  }
-  :root.stone .recovery h1 {
-    margin: 0 0 8px;
-    font-size: 22px;
-    line-height: 1.3;
-  }
-  :root.stone .recovery > p {
-    margin: 0 0 20px;
-  }
-  :root.stone .recovery > [data-slot="button"] {
-    height: 28px;
-    margin: 0 4px 0 0;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--corner);
-    background: transparent;
-    color: var(--muted-foreground);
-    font-size: 13px;
-    font-weight: 500;
-    box-shadow: none;
-  }
-  :root.stone .recovery > [data-slot="button"]:hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .recovery > .recovery-retry {
-    padding: 0 10px;
-    background: var(--primary);
-    color: var(--primary-foreground);
-  }
-  :root.stone .recovery > .recovery-retry:hover {
-    background: var(--primary-hover);
-    color: var(--primary-foreground);
-  }
+   buttons, all 28px tall in 13px text. On phones the sheet fills the
+   screen (phone.css). */
+:root.stone .recovery {
+  max-width: 560px;
+  margin: 12vh auto 0;
+  padding: 36px 40px 32px;
+  border-radius: var(--corner);
+  background: var(--paper, var(--background));
+  box-shadow: var(--shadow-sheet);
+  font-size: 14px;
+  line-height: 1.6;
+}
+:root.stone .recovery h1 {
+  margin: 0 0 8px;
+  font-size: 22px;
+  line-height: 1.3;
+}
+:root.stone .recovery > p {
+  margin: 0 0 20px;
+}
+:root.stone .recovery > [data-slot="button"] {
+  height: 28px;
+  margin: 0 4px 0 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+:root.stone .recovery > [data-slot="button"]:hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .recovery > .recovery-retry {
+  padding: 0 10px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+:root.stone .recovery > .recovery-retry:hover {
+  background: var(--primary-hover);
+  color: var(--primary-foreground);
 }

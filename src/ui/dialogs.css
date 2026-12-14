@@ -1,292 +1,287 @@
 /* The new look in the dialogs (Panel.tsx and the plain ones) and the
    messages above the writing, loaded only with the stone flag on
    (flagged.ts). Settings has its own, in settings.css. Unlayered, to beat
-   the shadcn fills, rings and boxes. Phones keep today's dialogs and
-   messages. */
+   the shadcn fills, rings and boxes. Phones have their own sizes, in
+   phone.css. */
 
-@media (min-width: 640px) {
-  /* What lies under a dialog: the desk, dimmed in the theme's own shade. */
-  :root.stone [data-slot="dialog-overlay"] {
-    background: color-mix(in srgb, var(--shade) 30%, transparent);
-  }
-  :root.stone.dark [data-slot="dialog-overlay"] {
-    background: rgb(0 0 0 / 55%);
-  }
+/* What lies under a dialog: the desk, dimmed in the theme's own shade. */
+:root.stone [data-slot="dialog-overlay"] {
+  background: color-mix(in srgb, var(--shade) 30%, transparent);
+}
+:root.stone.dark [data-slot="dialog-overlay"] {
+  background: rgb(0 0 0 / 55%);
+}
 
-  /* One shell, Settings': the card color, a hairline edge, square corners
-     and the popovers' shadow. Hover fills --toggle-hover. */
-  :root.stone [data-slot="dialog-content"]:not(.settings-dialog) {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    border-color: var(--border);
-    border-radius: var(--corner);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-pop);
-    font-size: 13px;
-  }
-  :root.stone
-    [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog) {
-    gap: 12px;
-    padding: 18px 20px 16px;
-  }
+/* One shell, Settings': the card color, a hairline edge, square corners
+   and the popovers' shadow. Hover fills --toggle-hover. */
+:root.stone [data-slot="dialog-content"]:not(.settings-dialog) {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  border-color: var(--border);
+  border-radius: var(--corner);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+:root.stone [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog) {
+  gap: 12px;
+  padding: 18px 20px 16px;
+}
 
-  /* Titles as Settings': 15px. What follows in the 13px text, its help
-     and the path under the title in the muted 12px. */
-  :root.stone
-    [data-slot="dialog-content"]:not(.settings-dialog)
-    [data-slot="dialog-title"] {
-    font-size: 15px;
-    font-weight: 600;
-    line-height: 20px;
-  }
-  :root.stone
-    [data-slot="dialog-content"]:not(.settings-dialog)
-    [data-slot="dialog-description"] {
-    font-size: 12px;
-    line-height: 16px;
-  }
-  :root.stone
-    [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog)
-    [data-slot="dialog-description"] {
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  :root.stone .dialog-panel .panel-body {
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  :root.stone .dialog-panel :is(.panel-hint, .text-xs) {
-    font-size: 12px;
-    line-height: 16px;
-  }
+/* Titles as Settings': 15px. What follows in the 13px text, its help
+   and the path under the title in the muted 12px. */
+:root.stone
+  [data-slot="dialog-content"]:not(.settings-dialog)
+  [data-slot="dialog-title"] {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+:root.stone
+  [data-slot="dialog-content"]:not(.settings-dialog)
+  [data-slot="dialog-description"] {
+  font-size: 12px;
+  line-height: 16px;
+}
+:root.stone
+  [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog)
+  [data-slot="dialog-description"] {
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root.stone .dialog-panel .panel-body {
+  font-size: 13px;
+  line-height: 1.5;
+}
+:root.stone .dialog-panel :is(.panel-hint, .text-xs) {
+  font-size: 12px;
+  line-height: 16px;
+}
 
-  /* Labels over fields: plain and muted, as in the panels' forms. */
-  :root.stone
-    .dialog-panel
-    :is(
-      legend,
-      [data-slot="label"]:has(
-        + :is([data-slot="input"], [data-slot="select-trigger"])
-      )
-    ) {
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 16px;
-    color: var(--muted-foreground);
-  }
-  /* A switch's title, with its help under it, as in Settings' rows. */
-  :root.stone .dialog-panel [data-slot="label"]:has(+ p) {
-    font-size: 13px;
-    font-weight: 400;
-  }
+/* Labels over fields: plain and muted, as in the panels' forms. */
+:root.stone
+  .dialog-panel
+  :is(
+    legend,
+    [data-slot="label"]:has(
+      + :is([data-slot="input"], [data-slot="select-trigger"])
+    )
+  ) {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}
+/* A switch's title, with its help under it, as in Settings' rows. */
+:root.stone .dialog-panel [data-slot="label"]:has(+ p) {
+  font-size: 13px;
+  font-weight: 400;
+}
 
-  /* Fields and lists are underlined, as in Settings: --stroke at rest and
-     on hover, the focus color while typing or chosen with the keys. A
-     field that is its row (the name, the search) keeps no line. */
-  :root.stone
-    .dialog-panel
-    .panel-body
-    :is([data-slot="input"], [data-slot="select-trigger"]) {
-    padding-left: 0;
-    padding-right: 0;
-    border: 0;
-    border-bottom: 1px solid var(--stroke);
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  :root.stone .dialog-panel .panel-body [data-slot="select-trigger"]:hover {
-    background: transparent;
-  }
-  :root.stone
-    .dialog-panel
-    .panel-body
-    :is([data-slot="input"]:focus, [data-slot="select-trigger"]:focus-visible) {
-    border-color: var(--stroke-focus);
-    box-shadow: none;
-  }
+/* Fields and lists are underlined, as in Settings: --stroke at rest and
+   on hover, the focus color while typing or chosen with the keys. A
+   field that is its row (the name, the search) keeps no line. */
+:root.stone
+  .dialog-panel
+  .panel-body
+  :is([data-slot="input"], [data-slot="select-trigger"]) {
+  padding-left: 0;
+  padding-right: 0;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root.stone .dialog-panel .panel-body [data-slot="select-trigger"]:hover {
+  background: transparent;
+}
+:root.stone
+  .dialog-panel
+  .panel-body
+  :is([data-slot="input"]:focus, [data-slot="select-trigger"]:focus-visible) {
+  border-color: var(--stroke-focus);
+  box-shadow: none;
+}
 
-  /* A choice of tiles, like the export formats: a hairline edge; the one
-     chosen has the on fill and an ink edge, as Settings' themes. */
-  :root.stone .dialog-panel label:has(> input[type="radio"]) {
-    border-color: var(--border);
-    background: transparent;
-  }
-  :root.stone .dialog-panel label:has(> input[type="radio"]):hover {
-    background: var(--toggle-hover);
-  }
-  :root.stone .dialog-panel label:has(> input[type="radio"]:checked) {
-    border-color: var(--foreground);
-    background: var(--toggle-on);
-  }
+/* A choice of tiles, like the export formats: a hairline edge; the one
+   chosen has the on fill and an ink edge, as Settings' themes. */
+:root.stone .dialog-panel label:has(> input[type="radio"]) {
+  border-color: var(--border);
+  background: transparent;
+}
+:root.stone .dialog-panel label:has(> input[type="radio"]):hover {
+  background: var(--toggle-hover);
+}
+:root.stone .dialog-panel label:has(> input[type="radio"]:checked) {
+  border-color: var(--foreground);
+  background: var(--toggle-on);
+}
 
-  /* The buttons, at the bottom on the right: one ink button for what the
-     dialog is for, the others quiet text, all 28px tall in 13px text. */
-  :root.stone .panel-footer {
-    gap: 4px;
-    padding: 4px 16px 14px;
-    border-top: 0;
-  }
-  :root.stone .panel-fields + .panel-footer {
-    padding-top: 12px;
-  }
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"] {
-    height: 28px;
-    padding: 0 10px;
-    font-size: 13px;
-    font-weight: 500;
-    box-shadow: none;
-  }
-  :root.stone [data-slot="dialog-footer"] {
-    gap: 4px;
-    margin-top: 4px;
-  }
-  /* What can't be done yet lies flat in the quiet fill, not faded ink. */
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"]:disabled {
-    opacity: 1;
-    background: var(--toggle-on);
-    color: var(--muted-foreground);
-  }
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"]:is([data-variant="ghost"], [data-variant="outline"]) {
-    padding: 0 8px;
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted-foreground);
-  }
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"]:is(
-      [data-variant="ghost"],
-      [data-variant="outline"]
-    ):hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  /* Deleting: clearly red, but calm: red words on the error surface, not
-     a block. Every theme's palette keeps those two readable (4.5:1, in
-     appearance.ts), so the fill stays the same under the pointer, which
-     draws a red edge instead. */
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"][data-variant="destructive"] {
-    background: var(--error-surface);
-    color: var(--destructive);
-  }
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"][data-variant="destructive"]:hover {
-    background: var(--error-surface);
-    box-shadow: inset 0 0 0 1px var(--destructive);
-  }
+/* The buttons, at the bottom on the right: one ink button for what the
+   dialog is for, the others quiet text, all 28px tall in 13px text. */
+:root.stone .panel-footer {
+  gap: 4px;
+  padding: 4px 16px 14px;
+  border-top: 0;
+}
+:root.stone .panel-fields + .panel-footer {
+  padding-top: 12px;
+}
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"] {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+:root.stone [data-slot="dialog-footer"] {
+  gap: 4px;
+  margin-top: 4px;
+}
+/* What can't be done yet lies flat in the quiet fill, not faded ink. */
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"]:disabled {
+  opacity: 1;
+  background: var(--toggle-on);
+  color: var(--muted-foreground);
+}
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"]:is([data-variant="ghost"], [data-variant="outline"]) {
+  padding: 0 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"]:is(
+    [data-variant="ghost"],
+    [data-variant="outline"]
+  ):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+/* Deleting: clearly red, but calm: red words on the error surface, not
+   a block. Every theme's palette keeps those two readable (4.5:1, in
+   appearance.ts), so the fill stays the same under the pointer, which
+   draws a red edge instead. */
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"][data-variant="destructive"] {
+  background: var(--error-surface);
+  color: var(--destructive);
+}
+:root.stone
+  :is(.panel-footer, [data-slot="dialog-footer"])
+  [data-slot="button"][data-variant="destructive"]:hover {
+  background: var(--error-surface);
+  box-shadow: inset 0 0 0 1px var(--destructive);
+}
 
-  /* Replace in all files: the Replace field lines up with the search
-     above it, its icon under the search's and its words under the
-     search's, on an underline instead of a box, as replace in find. */
-  :root.stone .project-replace-field {
-    gap: 12px;
-    height: 44px;
-    padding: 0;
-    border: 0;
-    border-bottom: 1px solid var(--stroke);
-    border-radius: 0;
-  }
-  :root.stone .project-replace-field:focus-within {
-    border-color: var(--stroke-focus);
-  }
-  :root.stone .project-replace-field > svg {
-    width: 16px;
-    height: 16px;
-    flex: none;
-  }
-  :root.stone .project-replace-field [data-slot="input"] {
-    height: 100%;
-    padding: 0;
-    font-size: 16px;
-  }
-  /* Its option toggles in find's colors: muted at rest, the toggle fills
-     under the pointer and when on. */
-  :root.stone .project-replace .icon-button {
-    color: var(--muted-foreground);
-  }
-  :root.stone .project-replace .icon-button:not(:disabled):hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .project-replace .icon-button[aria-pressed="true"] {
-    background: var(--toggle-on);
-    color: var(--foreground);
-  }
+/* Replace in all files: the Replace field lines up with the search
+   above it, its icon under the search's and its words under the
+   search's, on an underline instead of a box, as replace in find. */
+:root.stone .project-replace-field {
+  gap: 12px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  border-radius: 0;
+}
+:root.stone .project-replace-field:focus-within {
+  border-color: var(--stroke-focus);
+}
+:root.stone .project-replace-field > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+:root.stone .project-replace-field [data-slot="input"] {
+  height: 100%;
+  padding: 0;
+  font-size: 16px;
+}
+/* Its option toggles in find's colors: muted at rest, the toggle fills
+   under the pointer and when on. */
+:root.stone .project-replace .icon-button {
+  color: var(--muted-foreground);
+}
+:root.stone .project-replace .icon-button:not(:disabled):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .project-replace .icon-button[aria-pressed="true"] {
+  background: var(--toggle-on);
+  color: var(--foreground);
 }
 
 /* The messages above the writing: cards as wide as the sheet and in line
    with it, under the header, with quiet text buttons and the × inside. */
-@media (min-width: 760px) {
-  :root.stone .main > :is(.error-banner, .restore-banner) {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    width: var(--sheet);
-    max-width: none;
-    margin: 0 auto var(--sheet-gap);
-    transform: translateX(calc(var(--area) / 2 - 50cqw));
-    transition: transform var(--motion-base) var(--motion-ease);
-    gap: 8px;
-    padding: 6px 6px 6px 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-float);
-    font-size: 13px;
-    line-height: 1.5;
-  }
-  /* Something went wrong: the error surface and red words, a hairline of
-     the same red. */
-  :root.stone .main > .error-banner {
-    border-color: color-mix(in srgb, var(--destructive) 22%, var(--border));
-    background: var(--error-surface);
-    color: var(--destructive);
-  }
-  :root.stone
-    :is(.error-banner, .restore-banner)
-    [data-slot="alert-description"] {
-    font-size: 13px;
-  }
-  :root.stone
-    :is(.error-banner, .restore-banner)
-    > [data-slot="button"]:not(.icon-button) {
-    height: 28px;
-    padding: 0 8px;
-    border: 0;
-    background: transparent;
-    font-size: 13px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  :root.stone .restore-banner > [data-slot="button"] {
-    color: var(--muted-foreground);
-  }
-  :root.stone .restore-banner > [data-slot="button"]:hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .error-banner > [data-slot="button"] {
-    color: var(--destructive);
-  }
-  /* On the error surface already: a red edge under the pointer, so the
-     words stay as readable. */
-  :root.stone .error-banner > [data-slot="button"]:hover {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--destructive);
-    color: var(--destructive);
-  }
-  :root.stone :is(.error-banner, .restore-banner) > .icon-button {
-    flex-shrink: 0;
-  }
+:root.stone .main > :is(.error-banner, .restore-banner) {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  width: var(--sheet);
+  max-width: none;
+  margin: 0 auto var(--sheet-gap);
+  transform: translateX(calc(var(--area) / 2 - 50cqw));
+  transition: transform var(--motion-base) var(--motion-ease);
+  gap: 8px;
+  padding: 6px 6px 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  line-height: 1.5;
+}
+/* Something went wrong: the error surface and red words, a hairline of
+   the same red. */
+:root.stone .main > .error-banner {
+  border-color: color-mix(in srgb, var(--destructive) 22%, var(--border));
+  background: var(--error-surface);
+  color: var(--destructive);
+}
+:root.stone
+  :is(.error-banner, .restore-banner)
+  [data-slot="alert-description"] {
+  font-size: 13px;
+}
+:root.stone
+  :is(.error-banner, .restore-banner)
+  > [data-slot="button"]:not(.icon-button) {
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+:root.stone .restore-banner > [data-slot="button"] {
+  color: var(--muted-foreground);
+}
+:root.stone .restore-banner > [data-slot="button"]:hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .error-banner > [data-slot="button"] {
+  color: var(--destructive);
+}
+/* On the error surface already: a red edge under the pointer, so the
+   words stay as readable. */
+:root.stone .error-banner > [data-slot="button"]:hover {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--destructive);
+  color: var(--destructive);
+}
+:root.stone :is(.error-banner, .restore-banner) > .icon-button {
+  flex-shrink: 0;
 }

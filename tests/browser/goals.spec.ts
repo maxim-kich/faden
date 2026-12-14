@@ -287,7 +287,7 @@ test("with the stone flag on, statistics show large numbers with muted words, a 
     .not.toBe(muted);
 });
 
-test("statistics split a count into number and word only with the stone flag on, and phones keep today's panel", async ({
+test("statistics split a count into number and word only with the stone flag on, on phones too", async ({
   page,
 }) => {
   // Flag off: each count is one piece of text, with no muted word.
@@ -304,7 +304,7 @@ test("statistics split a count into number and word only with the stone flag on,
   );
   await closePanel(page, docPanel(page));
 
-  // Flag on at phone width: the panel fits and keeps today's sizes.
+  // Flag on at phone width: the panel fits, in the new look's type.
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto("/?flags=stone");
   await expect(writing(page)).toBeVisible();
@@ -317,10 +317,19 @@ test("statistics split a count into number and word only with the stone flag on,
   expect(box!.x + box!.width).toBeLessThanOrEqual(375);
   const figure = panel.locator(".goals-figure").first();
   await expect(figure).toHaveText("0 words");
-  await expect(figure).toHaveCSS("font-size", "15px");
-  await expect(panel.locator("h3").first()).toHaveCSS("font-weight", "600");
+  await expect(figure).toHaveCSS("font-size", "24px");
+  await expect(figure.locator("span")).toHaveText("words");
+  await expect(panel.locator("h3").first()).toHaveCSS("font-weight", "400");
   await expect(panel.locator(".goals-history")).toHaveCSS(
     "border-bottom-width",
-    "0px",
+    "1px",
   );
+  // Set goal is small to look at but 44px to tap, and the goal's field is
+  // in 16px text, which phones don't zoom into.
+  const setGoal = panel.getByRole("button", { name: "Set goal" });
+  await expect(setGoal).toHaveCSS("height", "44px");
+  await setGoal.click();
+  await expect(
+    panel.locator('.goals-form [data-slot="input"]').first(),
+  ).toHaveCSS("font-size", "16px");
 });

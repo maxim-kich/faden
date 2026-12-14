@@ -2590,12 +2590,21 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
   await close.click();
   await expect(restoredBanner(page)).toHaveCount(0);
 
-  // Phones keep today's message, across the screen.
+  // On a phone the message is a card too, inside the screen's edges, with
+  // its × 44px to tap.
   await page.setViewportSize({ width: 390, height: 740 });
   const error = page.locator(".error-banner");
-  await expect(error).toHaveCSS("box-shadow", "none");
-  expect(Math.round((await error.boundingBox())!.width)).toBe(390);
-  // …and today's dialogs, on today's dimmed backdrop.
+  await expect(error).not.toHaveCSS("box-shadow", "none");
+  await expect(error).toHaveCSS("border-radius", "2px");
+  const card = (await error.boundingBox())!;
+  expect(Math.round(card.x)).toBe(12);
+  expect(Math.round(card.width)).toBe(366);
+  await expect(error.locator(":scope > .icon-button")).toHaveCSS(
+    "height",
+    "44px",
+  );
+  // …and the dialogs share the shell, on the theme's shade, in 15px text
+  // with buttons 44px tall.
   await page.keyboard.press("ControlOrMeta+o");
   const open = page.getByRole("dialog", { name: "Open a file" });
   await expect(open).toBeVisible();
@@ -2609,9 +2618,14 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
       probe.remove();
       return { today, shown: getComputedStyle(overlay).backgroundColor };
     });
-  expect(backdrop.shown).toBe(backdrop.today);
+  expect(backdrop.shown).not.toBe(backdrop.today);
   await expect(open).not.toHaveCSS("box-shadow", "none");
-  await expect(open).not.toHaveCSS("font-size", "13px");
+  await expect(open).toHaveCSS("border-radius", "2px");
+  await expect(open).toHaveCSS("font-size", "15px");
+  for (const each of await open
+    .locator('.panel-footer [data-slot="button"]')
+    .all())
+    await expect(each).toHaveCSS("height", "44px");
 });
 
 test("with the stone flag off, the restore message's × keeps its tooltip and its button its box", async ({
