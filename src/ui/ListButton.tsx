@@ -44,6 +44,7 @@ let lastChosen: ListKind = "bulletList";
     kind last chosen from the menu. */
 export function ListButton({
   separate,
+  folded,
   phone,
   disabled,
   current,
@@ -53,6 +54,9 @@ export function ListButton({
 }: {
   /** The new look: one button per kind, with no menu. */
   separate?: boolean;
+  /** The new look on phones, where two 44px buttons don't fit: one button
+      that opens the kinds, each a toggle. */
+  folded?: boolean;
   phone: boolean;
   disabled: boolean;
   /** The kind of list the caret is in, if any. */
@@ -93,6 +97,60 @@ export function ListButton({
       <ChevronDownIcon className="size-3 opacity-70" />
     </Button>
   );
+  if (folded)
+    return (
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <Tool
+            ref={arrow}
+            title="Lists"
+            quiet={open}
+            disabled={disabled}
+            data-on={current ? "" : undefined}
+          >
+            <Icon size={16} />
+          </Tool>
+        </PopoverTrigger>
+        <PopoverContent
+          ref={row}
+          side="top"
+          sideOffset={10}
+          collisionPadding={8}
+          aria-label="Lists"
+          className="flex w-auto gap-0.5 p-1"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            giveBack.current = document.activeElement === arrow.current;
+            if (giveBack.current)
+              row.current?.querySelector<HTMLElement>("button")?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!giveBack.current) event.preventDefault();
+          }}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {LIST_KINDS.map(({ kind, name, icon: KindIcon }) => (
+            <Button
+              key={kind}
+              type="button"
+              variant="ghost"
+              className="h-11 px-3"
+              aria-label={name}
+              aria-pressed={current === kind || isAlready(kind)}
+              onClick={() => {
+                giveBack.current = false;
+                setOpen(false);
+                lastChosen = kind;
+                setChosen(kind);
+                apply(kind);
+              }}
+            >
+              <KindIcon size={16} />
+            </Button>
+          ))}
+        </PopoverContent>
+      </Popover>
+    );
   if (separate)
     return (
       <div className="list-kind-buttons flex" role="group" aria-label="Lists">
