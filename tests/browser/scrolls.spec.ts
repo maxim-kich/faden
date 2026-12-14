@@ -317,6 +317,10 @@ test("the word count counts the Scroll's files, and a selection in it", async ({
 test("the rail's arrows and their keys go from file to file, named after it, and stay put above a document's own marks", async ({
   page,
 }) => {
+  // It types 60 headings one key at a time, about 360 keys, each a little
+  // slower as the marks grow: alone in Firefox the test takes about 19 s,
+  // and beside other tests it runs past the usual 30 s.
+  test.slow();
   await openWithScrolls(page);
   // "Middle" has two headings: their marks show while the caret is in it.
   await importScroll(page, {
