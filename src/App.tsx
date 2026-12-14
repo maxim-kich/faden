@@ -826,6 +826,9 @@ export default function App() {
   /** The new look: version history, find, Markdown and formatting are
    *  switched in a card at the desk's right edge. */
   const viewsCard = strips && !mobile;
+  /** The new look on a phone: typewriter and focus mode are rows in the
+   *  File menu, not buttons in the header. */
+  const modesInMenu = strips && mobile;
   // With the card, Undo and Redo move from the formatting bar to the header.
   const headerHistory = viewsCard;
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
@@ -2512,8 +2515,9 @@ export default function App() {
                   />
                 </span>
               )}
-              {/* In the new look, these two are in the views card. */}
-              {!viewsCard && (
+              {/* In the new look, these two are in the views card, or on a
+                  phone in the File menu. */}
+              {!viewsCard && !modesInMenu && (
                 <Tool
                   title={titled("Typewriter mode", "typewriter")}
                   active={writingFocus.settings.typewriter}
@@ -2522,7 +2526,7 @@ export default function App() {
                   <AlignVerticalSpaceAround size={17} />
                 </Tool>
               )}
-              {!viewsCard && (
+              {!viewsCard && !modesInMenu && (
                 <Tool
                   title={titled("Focus mode", "focusMode")}
                   onClick={() => {
@@ -2641,6 +2645,25 @@ export default function App() {
                       >
                         Markdown
                       </DropdownMenuSwitchItem>
+                    )}
+                    {modesInMenu && (
+                      <>
+                        <DropdownMenuSwitchItem
+                          checked={writingFocus.settings.typewriter}
+                          onCheckedChange={writingFocus.toggleTypewriter}
+                        >
+                          Typewriter mode
+                        </DropdownMenuSwitchItem>
+                        <DropdownMenuSwitchItem
+                          checked={focus}
+                          onCheckedChange={(on) => {
+                            setFocus(on);
+                            setMenu(null);
+                          }}
+                        >
+                          Focus mode
+                        </DropdownMenuSwitchItem>
+                      </>
                     )}
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
