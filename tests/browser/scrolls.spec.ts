@@ -1397,6 +1397,16 @@ test.describe("comments in a Scroll", () => {
     );
   }
   async function comment(page: Page, words: string, note: string) {
+    // WebKit takes no shortcut for a new comment while the list is open:
+    // #135.
+    const list = page.getByRole("dialog", { name: "Comments" });
+    if (
+      page.context().browser()?.browserType().name() === "webkit" &&
+      (await list.count())
+    ) {
+      await page.getByRole("button", { name: "Close comments" }).click();
+      await expect(list).toHaveCount(0);
+    }
     await selectInScroll(page, words);
     await page.keyboard.press(`${mod}+Alt+KeyM`);
     const field = page.getByRole("textbox", { name: "Comment", exact: true });

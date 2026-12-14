@@ -855,7 +855,11 @@ export default function App() {
   const keepTextStill = useCallback(() => {
     const scroller = documentScroll.current;
     const last = banners.current;
-    const height = room(errorBanner.current) + room(restoreBanner.current);
+    // In whole pixels, as scroll positions are in some browsers: so a
+    // fraction never adds up over several changes.
+    const height = Math.round(
+      room(errorBanner.current) + room(restoreBanner.current),
+    );
     let by = height - last.height;
     const same = scroller === last.scroller;
     last.height = height;
