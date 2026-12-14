@@ -1912,26 +1912,30 @@ test.describe("with the stone flag on", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.clock.install();
     await fakeModel(page);
     await start(page);
     await editor(page).fill("A quiet morning.");
     const button = views(page).getByRole("button", { name: "Proofreading" });
+    const note = item(page);
     await button.click();
-    await expect(item(page)).toHaveText("No slips found.");
+    await expect(note).toHaveText("No slips found.");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     // Held under the pointer, past the time it would go.
-    await item(page).hover();
-    await page.waitForTimeout(3500);
-    await expect(item(page)).toHaveText("No slips found.");
+    await note.hover();
+    await page.clock.fastForward(10_000);
+    await expect(note).toHaveText("No slips found.");
+    // Held while the focus is in it, too.
+    await note.getByRole("button").first().focus();
     await page.mouse.move(2, 2);
-    await expect(item(page)).toHaveCount(0, { timeout: 4000 });
-    // Left alone, it goes sooner than other notes (6s).
-    await editor(page).press("ControlOrMeta+End");
-    await page.keyboard.type(" Then rain.");
-    await button.click();
-    await expect(item(page)).toHaveText("No slips found.");
-    await page.mouse.move(2, 2);
-    await expect(item(page)).toHaveCount(0, { timeout: 4000 });
+    await page.clock.fastForward(10_000);
+    await expect(note).toHaveText("No slips found.");
+    // Let go, it goes after a moment, sooner than other notes (6s).
+    await editor(page).focus();
+    await page.clock.fastForward(2_000);
+    await expect(note).toHaveText("No slips found.");
+    await page.clock.fastForward(1_500);
+    await expect(note).toHaveCount(0);
   });
 
   test("the views card's Proofreading button is pressed while a proofread runs and while its suggestions wait, and not once all are decided", async ({
