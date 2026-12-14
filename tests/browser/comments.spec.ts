@@ -2116,8 +2116,10 @@ for (const width of [390, 320])
       const meta = list.locator(".comment-row-meta");
       await expect(meta).toHaveCount(2);
       await expect(meta.first()).toContainText("Resolved");
-      for (const line of await meta.allTextContents())
-        expect(line).not.toContain("·");
+      // Each row on its own: Firefox's page crashes when Playwright reads
+      // every row's text in one call here, while the page itself is fine.
+      for (const row of [meta.first(), meta.last()])
+        await expect(row).not.toContainText("·");
       await expect(list.getByRole("switch")).toHaveCSS("border-radius", "2px");
     });
   });
