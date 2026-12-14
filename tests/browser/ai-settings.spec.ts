@@ -297,7 +297,7 @@ test("AI proofreading is off at first: no proofread button, and Settings → AI 
     await page.locator(".tiptap").focus();
     await page.keyboard.press("ControlOrMeta+a");
     await expect
-      .poll(() => page.evaluate(() => String(getSelection())))
+      .poll(() => page.evaluate(() => String(getSelection()).trim()))
       .toBe("Some text to proofread.");
   };
   await selectAll();
