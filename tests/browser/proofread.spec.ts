@@ -4138,4 +4138,38 @@ for (const width of [390, 320])
       expect(Math.round(box.width)).toBe(44);
       expect(Math.round(box.height)).toBe(44);
     });
+
+    test("Undo and Try again in a note are 44px tall to tap and stay links to look at", async ({
+      page,
+    }) => {
+      const model = await fakeModel(page);
+      await start(page, { edits: "auto" });
+      await editor(page).fill("I recieve teh letter.");
+      /** The link's look, and where a tap 20px above or below its middle
+       *  lands: still on it. */
+      const reachable = async (link: Locator) => {
+        await expect(link).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+        await animationsDone(page);
+        const box = (await link.boundingBox())!;
+        expect(box.height).toBeLessThan(30);
+        const hits = await link.evaluate((el, at) => {
+          const x = at.x + at.width / 2;
+          const y = at.y + at.height / 2;
+          return [y - 20, y + 20].map((top) =>
+            el.contains(document.elementFromPoint(x, top)),
+          );
+        }, box);
+        expect(hits).toEqual([true, true]);
+      };
+
+      await pageButton(page).click();
+      await expect(item(page)).toContainText("2 edits made");
+      await reachable(item(page).getByRole("button", { name: "Undo" }));
+
+      model.fail(402);
+      await item(page).getByRole("button", { name: "Dismiss" }).click();
+      await pageButton(page).click();
+      await expect(item(page)).toContainText("out of credit");
+      await reachable(item(page).getByRole("button", { name: "Try again" }));
+    });
   });

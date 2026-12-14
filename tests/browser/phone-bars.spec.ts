@@ -866,6 +866,9 @@ for (const width of [390, 320])
         await expect(button).toHaveCSS("height", "44px");
         await expect(button).toHaveCSS("font-size", "15px");
       }
+      await expect(
+        banner.getByRole("button", { name: "Back to current" }),
+      ).toHaveCSS("width", "44px");
       await panel
         .getByRole("button", { name: "Close version history" })
         .click();
