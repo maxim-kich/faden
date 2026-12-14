@@ -200,6 +200,7 @@ export function FormatBar({
       ].map(markTool)}
       <ListButton
         separate={letters}
+        folded={flagOn("stone") && phone}
         phone={phone}
         disabled={!ready}
         current={usingSource ? null : (format?.list ?? null)}

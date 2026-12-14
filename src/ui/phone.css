@@ -68,31 +68,10 @@
     width: 44px;
     border-inline: 6px solid transparent;
   }
-  /* The list button and its arrow: one 32px tile, as tall as the rest. */
-  :root.stone .formatbar .list-button .icon-button {
-    width: 34px;
-    padding-left: 10px;
-  }
-  :root.stone .formatbar .list-button .list-kinds {
-    width: 22px;
-    padding: 0 4px 0 0;
-  }
-  :root.stone
-    .formatbar
-    .list-button:is(
-      :hover,
-      :active,
-      :has(> [aria-pressed="true"], > [data-state="open"], > :focus-visible)
-    ) {
-    background: linear-gradient(var(--accent), var(--accent)) center / 100% 32px
-      no-repeat;
-  }
-  :root.stone .formatbar .list-button:has(> [aria-pressed="true"]) {
-    background: linear-gradient(var(--toggle-on), var(--toggle-on)) center /
-      100% 32px no-repeat;
-  }
-  :root.stone .formatbar .list-button [aria-pressed="true"] {
-    background: transparent;
+  /* Lists: one button, on while the caret is in a list, that opens the
+     kinds (ListButton.tsx). Two 44px buttons wouldn't fit a 320px screen. */
+  :root.stone .formatbar > .icon-button[data-on] {
+    background: var(--toggle-on);
   }
   :root.stone .format-letter {
     font:
@@ -166,11 +145,35 @@
 @media (max-width: 759px) {
   /* Menus: rows 44px tall in 15px text, and the text styles' buttons as
      tall. */
-  :root.stone [aria-label="Text style"] > [data-slot="button"] {
+  :root.stone
+    :is([aria-label="Text style"], [aria-label="Lists"])
+    > [data-slot="button"] {
     height: 44px;
+    min-width: 44px;
   }
-  :root.stone [aria-label="Text style"] > [aria-pressed="true"] {
+  :root.stone
+    :is([aria-label="Text style"], [aria-label="Lists"])
+    > [aria-pressed="true"] {
     background: var(--toggle-on);
+  }
+
+  /* Every field takes 16px text, which phones don't zoom into, whatever
+     the new look's type sets around it (hence !important). The title
+     keeps its own size. */
+  :root.stone
+    :is(
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="color"],
+        [type="range"],
+        [type="file"],
+        .document-title
+      ),
+      textarea,
+      select
+    ) {
+    font-size: 16px !important;
   }
   :root.stone
     :is(
@@ -362,18 +365,30 @@
     font-size: 17px;
   }
   :root.stone .settings-heading p,
-  :root.stone .settings-row > div > div > :nth-child(2),
+  :root.stone
+    .settings-row
+    > div
+    > div
+    > :nth-child(2):not(input, textarea, select, [data-slot="select-trigger"]),
   :root.stone .settings-dialog .settings-value {
     font-size: 13px;
     line-height: 18px;
   }
-  :root.stone .settings-row > div > div > :first-child,
+  :root.stone
+    .settings-row
+    > div
+    > div
+    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]),
   :root.stone .settings-dialog .row-label,
   :root.stone .settings-tile,
   :root.stone .settings-dialog [data-slot="select-trigger"] {
     font-size: 15px;
   }
-  :root.stone .settings-row > div > div > :first-child {
+  :root.stone
+    .settings-row
+    > div
+    > div
+    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]) {
     line-height: 24px;
   }
   :root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
@@ -387,8 +402,9 @@
     min-height: 44px;
     font-size: 15px;
   }
-  :root.stone .settings-dialog .settings-nav [data-slot="button"] {
+  :root.stone .settings-nav [data-slot="dialog-close"] {
     width: 44px;
+    height: 44px;
   }
   :root.stone .settings-dialog .field-label {
     font-size: 12px;

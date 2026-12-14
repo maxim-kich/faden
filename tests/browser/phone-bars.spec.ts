@@ -704,6 +704,33 @@ for (const width of [390, 320])
       await bold.tap();
       await expect(bold).toHaveAttribute("aria-pressed", "true");
       await bold.tap();
+      // Every button in the bar is at least 44px wide and 44px tall.
+      const tools = bar.locator(":scope > button:visible");
+      expect(await tools.count()).toBe(6);
+      for (const tool of await tools.all()) {
+        const each = (await tool.boundingBox())!;
+        expect(Math.round(each.height)).toBe(44);
+        expect(Math.round(each.width)).toBeGreaterThanOrEqual(44);
+      }
+      // Lists: one button that opens the kinds, each a 44px toggle.
+      const lists = bar.getByRole("button", { name: "Lists" });
+      await lists.tap();
+      const kinds = page.getByRole("dialog", { name: "Lists" });
+      const bullets = kinds.getByRole("button", { name: "Bullet list" });
+      for (const kind of await kinds.getByRole("button").all()) {
+        await expect(kind).toHaveCSS("height", "44px");
+        expect(
+          await kind.evaluate((el) => parseFloat(getComputedStyle(el).width)),
+        ).toBeGreaterThanOrEqual(44);
+      }
+      await bullets.tap();
+      await expect(writing(page).locator("ul")).toHaveCount(1);
+      await expect(lists).toHaveAttribute("data-on", "");
+      await lists.tap();
+      await expect(bullets).toHaveAttribute("aria-pressed", "true");
+      await bullets.tap();
+      await expect(writing(page).locator("ul")).toHaveCount(0);
+      await expect(lists).not.toHaveAttribute("data-on");
 
       // The file list: its rows and buttons 44px tall.
       await writing(page).evaluate((el: HTMLElement) => el.blur());
@@ -728,6 +755,21 @@ for (const width of [390, 320])
       await expect(tab).toHaveCSS("font-size", "15px");
       await expect(tab).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
       await expect(tab).toHaveCSS("box-shadow", "none");
+      // Its × is 44px to tap.
+      const shut = settings.locator('.settings-nav [data-slot="dialog-close"]');
+      await expect(shut).toHaveCSS("width", "44px");
+      await expect(shut).toHaveCSS("height", "44px");
+      // Its fields, the custom theme's name too, take 16px text, which
+      // phones don't zoom into.
+      await settings.getByRole("button", { name: /Customize/ }).click();
+      // It starts over the custom theme there already.
+      await settings.getByRole("button", { name: "Replace" }).click();
+      const fields = settings.locator(
+        'input:visible:not([type="radio"], [type="checkbox"], [type="color"], [type="range"]), textarea:visible',
+      );
+      await expect.poll(() => fields.count()).toBeGreaterThan(1);
+      for (const field of await fields.all())
+        await expect(field).toHaveCSS("font-size", "16px");
       await page.keyboard.press("Escape");
       await expect(settings).toHaveCount(0);
       await page.keyboard.press("Escape");

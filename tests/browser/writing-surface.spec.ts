@@ -834,11 +834,13 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   await expect(bullets).toHaveAttribute("aria-pressed", "true");
   await expect(numbered).toHaveAttribute("aria-pressed", "false");
 
-  // Phones keep today's bar and its icons.
+  // Phones keep the icons, and the list kinds fold into one Lists button
+  // (phone-bars.spec.ts tests it).
   await page.setViewportSize({ width: 390, height: 740 });
   await expect(bold.locator("svg")).toBeVisible();
   await expect(header.getByRole("button", { name: "Undo" })).toHaveCount(0);
-  await expect(bar.getByRole("button", { name: "List kinds" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Lists" })).toBeVisible();
+  await expect(bar.getByRole("button", { name: "List kinds" })).toHaveCount(0);
 });
 
 test("in the new look, the title shows a pencil, every underlined field has the same stroke, toggles share one fill, and rings show only for the keys", async ({
