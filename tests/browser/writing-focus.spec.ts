@@ -109,9 +109,31 @@ const coast = (page: Page, from: number) =>
     from,
   );
 /**
+ * Resolves once the page has stood still for three animation frames in a
+ * row: the glide or a wheel scroll has done its last step. Counted in
+ * frames, not time, as both move once a frame, and WebKit on Linux paints
+ * the long writing on its shadowed sheet at only about ten frames a second.
+ */
+const atRest = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        const el = document.querySelector(".document-scroll")!;
+        let last = el.scrollTop;
+        let still = 0;
+        const step = () => {
+          still = el.scrollTop === last ? still + 1 : 0;
+          last = el.scrollTop;
+          if (still === 3) resolve();
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+/**
  * Brings the caret line to the middle by typing, then types one key while a
- * flick coasts (see `coast`), and resolves with how far the caret line ends
- * up from the middle.
+ * flick coasts (see `coast`), and resolves with how far the caret line is
+ * from the middle once the page has come to rest.
  *
  * The page's timer can stall on a busy machine. A stall longer than the
  * app's gap between two events of one wheel stream (WHEEL_STREAM_GAP in
@@ -130,7 +152,7 @@ async function typeWhileCoasting(page: Page, from: number, near: number) {
     // One keystroke while the page is still coasting.
     await page.keyboard.type("B");
     const stall = await coasting;
-    await page.waitForTimeout(300);
+    await atRest(page);
     const offset = Math.abs(await caretOffset(page));
     if (offset < near || stall < 250 || attempt === 3) return offset;
   }
@@ -258,8 +280,10 @@ test.describe("writing focus", () => {
 
     // A wheel scroll is not snapped back, nor is a click elsewhere.
     await page.mouse.move(640, 400);
+    const top = await scrollTop(page);
     await page.mouse.wheel(0, 900);
-    await page.waitForTimeout(400);
+    await expect.poll(() => scrollTop(page)).not.toBe(top);
+    await atRest(page);
     const scrolled = await scrollTop(page);
     expect(scrolled).toBeGreaterThan(500);
     await page.waitForTimeout(400);
@@ -413,8 +437,10 @@ test.describe("writing focus", () => {
 
     // A fresh swipe after a pause still scrolls freely and stays put.
     await page.mouse.move(640, 300);
+    const before = await scrollTop(page);
     await page.mouse.wheel(0, 600);
-    await page.waitForTimeout(500);
+    await expect.poll(() => scrollTop(page)).not.toBe(before);
+    await atRest(page);
     const after = await scrollTop(page);
     await page.waitForTimeout(300);
     expect(await scrollTop(page)).toBe(after);
