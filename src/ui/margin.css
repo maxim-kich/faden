@@ -1,7 +1,7 @@
 /* The new look in comments and proofreading, loaded only with the stone
    flag on (flagged.ts). Unlayered, to beat comments.css,
-   commentHighlight.css and proofread.css. Phones keep today's cards,
-   sheets and notes; the marks in the text change at every width. */
+   commentHighlight.css and proofread.css. The marks in the text change at
+   every width; phones' sheets, cards and notes are in phone.css. */
 
 /* A commented passage: a warm marker over the words with a line under
    them, not the theme's accent, so it never reads as selected text. Its
@@ -69,6 +69,16 @@
   color: var(--foreground);
 }
 
+/* The open thread takes the sheet's colour: on a phone, its whole sheet.
+   In dark, where the sheet is close to the panels' colour, a lifted tint
+   of the text. */
+:root.stone {
+  --card-on: var(--paper);
+}
+:root.stone.dark {
+  --card-on: color-mix(in srgb, var(--foreground) 7%, var(--popover));
+}
+
 @media (min-width: 760px) {
   /* Comments: one type scale with the panels, 13px text and 11.5px
      names, times and notes. Hover fills --toggle-hover. */
@@ -89,14 +99,8 @@
     border-radius: var(--corner);
   }
   /* The open thread's card, beside the sheet or in the list, takes the
-     sheet's colour and floats a little, with no outline. In dark, where
-     the sheet is close to the panels' colour, a lifted tint of the text. */
-  :root.stone {
-    --card-on: var(--paper);
-  }
-  :root.stone.dark {
-    --card-on: color-mix(in srgb, var(--foreground) 7%, var(--popover));
-  }
+     sheet's colour (--card-on, above) and floats a little, with no
+     outline. */
   :root.stone .comment-card.active {
     border-color: transparent;
     background: var(--card-on);
@@ -292,25 +296,161 @@
     padding: 4px 16px 14px;
     font-size: 12px;
   }
+}
 
-  /* Proofreading. The notes and the review card float beside the sheet
-     like the comment card, with one type scale: 13px text, 11.5px notes,
-     11px kinds. */
-  :root.stone :is(.proofread-item, .proofread-pop) {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    border-color: var(--border);
-    border-radius: var(--corner);
-    font-size: 13px;
-  }
-  :root.stone .proofread-item {
-    box-shadow: var(--shadow-float);
-  }
-  :root.stone .proofread-item.failed {
-    box-shadow:
-      inset 2px 0 0 var(--destructive),
-      var(--shadow-float);
-  }
+/* Proofreading. The notes and the review card float beside the sheet
+   like the comment card, with one type scale: 13px text, 11.5px notes,
+   11px kinds. (Where they lie is below; phones' sizes are in phone.css.) */
+:root.stone :is(.proofread-item, .proofread-pop) {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  border-color: var(--border);
+  border-radius: var(--corner);
+  font-size: 13px;
+}
+:root.stone .proofread-item {
+  box-shadow: var(--shadow-float);
+}
+:root.stone .proofread-item.failed {
+  box-shadow:
+    inset 2px 0 0 var(--destructive),
+    var(--shadow-float);
+}
+:root.stone .proofread-text > small,
+:root.stone
+  :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
+  font-size: 11.5px;
+}
+:root.stone :is(.proofread-icon, .proofread-decide-icon) {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--corner);
+}
+:root.stone
+  :is(.proofread-icon, .proofread-decide-icon):not(
+    [aria-disabled="true"]
+  ):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .proofread-bar {
+  background: var(--toggle-on);
+}
+
+/* The review card: the count as a plain title, rows with the panels'
+   fills, the current one in the hover fill with its words larger. */
+:root.stone .proofread-review-head {
+  min-height: 40px;
+  padding: 6px 8px 4px 14px;
+}
+:root.stone .proofread-review-count {
+  font-weight: 500;
+}
+:root.stone .proofread-review-notes {
+  padding: 0 14px 6px;
+}
+:root.stone .proofread-review-list {
+  padding: 0 8px 8px;
+}
+:root.stone :is(.proofread-row, .proofread-row-main) {
+  border-radius: var(--corner);
+}
+:root.stone .proofread-row-main {
+  min-height: 28px;
+}
+:root.stone .proofread-row-main:hover,
+:root.stone .proofread-row.marked .proofread-row-main {
+  background: var(--toggle-hover);
+}
+:root.stone .proofread-row.current {
+  padding: 10px 8px 10px 10px;
+  background: var(--toggle-hover);
+}
+:root.stone .proofread-row.current.marked {
+  box-shadow: inset 0 0 0 1px var(--stroke);
+}
+:root.stone .proofread-row.current .proofread-row-main:hover {
+  background: none;
+}
+:root.stone .proofread-row.current .proofread-word {
+  font-size: 14px;
+}
+/* Each kind as a small square, as version history marks a version. */
+:root.stone .proofread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+:root.stone .proofread-decide {
+  top: 6px;
+  right: 6px;
+}
+
+/* The foot: Accept all the ink button and Reject all a quiet text
+   button beside it, 28px tall, on a hairline. */
+:root.stone .proofread-review-foot {
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+:root.stone .proofread-review-frow {
+  gap: 4px;
+}
+:root.stone .proofread-review-foot [data-slot="button"] {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+:root.stone .proofread-review-foot [data-variant="ghost"] {
+  padding: 0 8px;
+  color: var(--muted-foreground);
+}
+:root.stone .proofread-review-foot [data-variant="ghost"]:hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .proofread-review-fnote {
+  padding: 0;
+  font-size: 11.5px;
+}
+
+/* At a suggestion: its kind, then Accept as the ink button and Reject
+   as a quiet text button, as in the card. */
+:root.stone .proofread-pop {
+  padding: 10px 12px;
+  box-shadow: var(--shadow-pop);
+}
+:root.stone .proofread-pop > p {
+  margin-bottom: 8px;
+}
+:root.stone .proofread-pop strong {
+  font-weight: 500;
+}
+:root.stone .proofread-action {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--corner);
+  font-size: 13px;
+  font-weight: 500;
+}
+:root.stone .proofread-action:not(.primary) {
+  padding: 0 8px;
+  color: var(--muted-foreground);
+}
+:root.stone .proofread-action:not(.primary):not([aria-disabled="true"]):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root.stone .proofread-action.primary:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--popover));
+}
+:root.stone .proofread-action[aria-disabled="true"] {
+  border: 0;
+}
+
+@media (min-width: 760px) {
   /* The notes and the review lie in a panel where version history and
      the comments list do (proofreadScreen.tsx reads --proofread-panel),
      one under another, the review's list scrolling inside it. */
@@ -401,139 +541,5 @@
   :root.stone .main:has(> .proofread-panel) .proofread-overlay {
     background: none;
     animation: none;
-  }
-  :root.stone .proofread-text > small,
-  :root.stone
-    :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
-    font-size: 11.5px;
-  }
-  :root.stone :is(.proofread-icon, .proofread-decide-icon) {
-    width: 24px;
-    height: 24px;
-    border-radius: var(--corner);
-  }
-  :root.stone
-    :is(.proofread-icon, .proofread-decide-icon):not(
-      [aria-disabled="true"]
-    ):hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .proofread-bar {
-    background: var(--toggle-on);
-  }
-
-  /* The review card: the count as a plain title, rows with the panels'
-     fills, the current one in the hover fill with its words larger. */
-  :root.stone .proofread-review-head {
-    min-height: 40px;
-    padding: 6px 8px 4px 14px;
-  }
-  :root.stone .proofread-review-count {
-    font-weight: 500;
-  }
-  :root.stone .proofread-review-notes {
-    padding: 0 14px 6px;
-  }
-  :root.stone .proofread-review-list {
-    padding: 0 8px 8px;
-  }
-  :root.stone :is(.proofread-row, .proofread-row-main) {
-    border-radius: var(--corner);
-  }
-  :root.stone .proofread-row-main {
-    min-height: 28px;
-  }
-  :root.stone .proofread-row-main:hover,
-  :root.stone .proofread-row.marked .proofread-row-main {
-    background: var(--toggle-hover);
-  }
-  :root.stone .proofread-row.current {
-    padding: 10px 8px 10px 10px;
-    background: var(--toggle-hover);
-  }
-  :root.stone .proofread-row.current.marked {
-    box-shadow: inset 0 0 0 1px var(--stroke);
-  }
-  :root.stone .proofread-row.current .proofread-row-main:hover {
-    background: none;
-  }
-  :root.stone .proofread-row.current .proofread-word {
-    font-size: 14px;
-  }
-  /* Each kind as a small square, as version history marks a version. */
-  :root.stone .proofread-dot {
-    width: 6px;
-    height: 6px;
-    border-radius: 1px;
-  }
-  :root.stone .proofread-decide {
-    top: 6px;
-    right: 6px;
-  }
-
-  /* The foot: Accept all the ink button and Reject all a quiet text
-     button beside it, 28px tall, on a hairline. */
-  :root.stone .proofread-review-foot {
-    gap: 8px;
-    padding: 10px 14px 12px;
-  }
-  :root.stone .proofread-review-frow {
-    gap: 4px;
-  }
-  :root.stone .proofread-review-foot [data-slot="button"] {
-    flex: none;
-    height: 28px;
-    padding: 0 10px;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  :root.stone .proofread-review-foot [data-variant="ghost"] {
-    padding: 0 8px;
-    color: var(--muted-foreground);
-  }
-  :root.stone .proofread-review-foot [data-variant="ghost"]:hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .proofread-review-fnote {
-    padding: 0;
-    font-size: 11.5px;
-  }
-
-  /* At a suggestion: its kind, then Accept as the ink button and Reject
-     as a quiet text button, as in the card. */
-  :root.stone .proofread-pop {
-    padding: 10px 12px;
-    box-shadow: var(--shadow-pop);
-  }
-  :root.stone .proofread-pop > p {
-    margin-bottom: 8px;
-  }
-  :root.stone .proofread-pop strong {
-    font-weight: 500;
-  }
-  :root.stone .proofread-action {
-    height: 28px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--corner);
-    font-size: 13px;
-    font-weight: 500;
-  }
-  :root.stone .proofread-action:not(.primary) {
-    padding: 0 8px;
-    color: var(--muted-foreground);
-  }
-  :root.stone
-    .proofread-action:not(.primary):not([aria-disabled="true"]):hover {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .proofread-action.primary:hover {
-    background: color-mix(in srgb, var(--primary) 88%, var(--popover));
-  }
-  :root.stone .proofread-action[aria-disabled="true"] {
-    border: 0;
   }
 }

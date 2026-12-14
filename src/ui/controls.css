@@ -190,11 +190,13 @@
   display: none;
 }
 
-/* One switch, in version history and in Settings: square, the dividers'
-   color when off and the ink when on. Windows' high contrast mode keeps
-   today's, as it colors the shadcn switch itself. */
+/* One switch, in version history, comments and Settings: square, the
+   dividers' color when off and the ink when on. Windows' high contrast
+   mode keeps today's, as it colors the shadcn switch itself. */
 @media (forced-colors: none) {
-  :root.stone :is(.history-toggle, .settings-dialog) [data-slot="switch"] {
+  :root.stone
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
+    [data-slot="switch"] {
     width: 28px;
     height: 16px;
     padding: 0 1px;
@@ -204,12 +206,12 @@
     background: var(--stroke);
   }
   :root.stone
-    :is(.history-toggle, .settings-dialog)
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"][data-state="checked"] {
     background: var(--foreground);
   }
   :root.stone
-    :is(.history-toggle, .settings-dialog)
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"] {
     width: 12px;
     height: 12px;
@@ -220,13 +222,13 @@
     translate: 1px 0;
   }
   :root.stone
-    :is(.history-toggle, .settings-dialog)
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"][data-state="checked"] {
     translate: 13px 0;
   }
   /* On the dark card a dark thumb would hardly show while off. */
   :root.stone.dark
-    :is(.history-toggle, .settings-dialog)
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"][data-state="unchecked"] {
     background: var(--muted-foreground);
   }

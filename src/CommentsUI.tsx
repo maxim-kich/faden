@@ -44,7 +44,13 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { followVisibleArea } from "./visibleArea";
+import { flagOn } from "./flags";
 import "./comments.css";
+
+/** Between the pieces of a list row's line. The new look has no dots: its
+ *  pieces stand apart (phone.css), and the space keeps them apart for
+ *  screen readers. */
+const dot = flagOn("stone") ? " " : " · ";
 
 /**
  * The cards, margin and panel. Loaded on first use (Comments.tsx), so
@@ -1227,18 +1233,34 @@ function PhoneList({
                     <span className="comment-row-text">
                       <b>{comment.author}</b> {comment.text}
                     </span>
+                    {/* The new look parts them with space, not dots. */}
                     <span className="comment-row-meta">
-                      {n > 0 && `${n} ${n === 1 ? "reply" : "replies"} · `}
+                      {n > 0 && (
+                        <span>
+                          {n} {n === 1 ? "reply" : "replies"}
+                          {dot}
+                        </span>
+                      )}
                       <time dateTime={when} title={fullMessageTime(when)}>
                         {messageTime(when)}
                       </time>
-                      {comment.resolved && " · Resolved"}
-                      {comment.orphaned && " · Text deleted"}
+                      {comment.resolved && (
+                        <span>
+                          {dot}
+                          Resolved
+                        </span>
+                      )}
+                      {comment.orphaned && (
+                        <span>
+                          {dot}
+                          Text deleted
+                        </span>
+                      )}
                       {c.drafts[comment.id]?.trim() && (
-                        <>
-                          {" · "}
+                        <span>
+                          {dot}
                           <span className="comment-row-draft">Draft</span>
-                        </>
+                        </span>
                       )}
                     </span>
                     <ChevronRight

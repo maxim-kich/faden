@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, type Locator, type Page, type Route } from "./test";
-import { savedWorkspace, switchSource } from "./helpers";
+import { animationsDone, savedWorkspace, switchSource } from "./helpers";
 
 // AI proofreading from the click to the result. OpenRouter is never asked
 // for real: a route answers as the model would, finding a few known slips
@@ -4044,3 +4044,98 @@ test.describe("with the stone flag and comments on", () => {
     await expect(cards).toBeVisible();
   });
 });
+
+for (const width of [390, 320])
+  test.describe(`on a phone in the new look, ${width}px wide`, () => {
+    test.use({
+      viewport: { width, height: 800 },
+      hasTouch: true,
+      flags: "stone",
+    });
+
+    test("the running note, the disabled button, the review card, its suggestions and No slips found are calm, square and 44px to tap", async ({
+      page,
+    }) => {
+      const model = await fakeModel(page);
+      await start(page);
+      await editor(page).fill("I recieve teh letter.");
+      const square = async (button: Locator) => {
+        const box = (await button.boundingBox())!;
+        expect(Math.round(box.width)).toBe(44);
+        expect(Math.round(box.height)).toBe(44);
+        await expect(button).toHaveCSS("border-radius", "2px");
+      };
+      /** Text buttons: 44px to tap, 15px text. */
+      const touch = async (button: Locator) => {
+        await expect(button).toHaveCSS("height", "44px");
+        await expect(button).toHaveCSS("font-size", "15px");
+      };
+
+      // While it runs: the selection's button stays, square and dimmed,
+      // and the note at the text's edge is its icon until tapped.
+      const release = model.hold();
+      await select(page, "I recieve teh letter.");
+      const add = selectionButton(page);
+      await square(add);
+      await add.click();
+      await expect(add).toHaveAttribute("aria-disabled", "true");
+      await expect(add).toHaveCSS("opacity", "0.5");
+      await square(add);
+      const round = item(page).getByRole("button", { name: "Proofreading" });
+      const tile = (await round.boundingBox())!;
+      expect([Math.round(tile.width), Math.round(tile.height)]).toEqual([
+        44, 44,
+      ]);
+      await expect(item(page)).toHaveCSS("border-radius", "2px");
+      await round.click();
+      await expect(item(page)).toHaveText(/Proofreading/);
+      await expect(item(page)).toHaveCSS("font-size", "15px");
+      await expect(item(page)).toHaveCSS("border-radius", "2px");
+      release();
+
+      // The review card: square, its rows and icons 44px to tap, Accept
+      // all in ink and Reject all a quiet text button.
+      await expect(card(page)).toContainText("1 of 2 suggestions");
+      await expect(card(page)).toHaveCSS("border-radius", "2px");
+      for (const name of [/^Accept:/, /^Reject:/])
+        await square(card(page).getByRole("button", { name }).first());
+      const all = card(page).getByRole("button", { name: "Accept all" });
+      const none = card(page).getByRole("button", { name: "Reject all" });
+      await touch(all);
+      await touch(none);
+      await expect(none).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      expect(
+        await all.evaluate((el) => getComputedStyle(el).backgroundColor),
+      ).not.toBe("rgba(0, 0, 0, 0)");
+      for (const row of await card(page)
+        .locator(".proofread-row:not(.current) .proofread-row-main")
+        .all())
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await animationsDone(page);
+      const inside = (await card(page).boundingBox())!;
+      expect(inside.x).toBeGreaterThanOrEqual(0);
+      expect(inside.x + inside.width).toBeLessThanOrEqual(width);
+
+      // At a suggestion in the text: Accept in ink, Reject quiet, both
+      // 44px to tap.
+      await going(page, "teh").click();
+      const pop = popover(page);
+      await expect(pop).toBeVisible();
+      await expect(pop).toHaveCSS("border-radius", "2px");
+      for (const name of ["Accept", "Reject"])
+        await touch(pop.getByRole("button", { name }));
+      await pop.getByRole("button", { name: "Accept" }).click();
+      await all.click();
+      await expect(card(page)).toHaveCount(0);
+
+      // No slips found: a note in 15px text with its × 44px to tap.
+      await pageButton(page).click();
+      const note = item(page);
+      await expect(note).toHaveText("No slips found.");
+      await expect(note).toHaveCSS("font-size", "15px");
+      const close = note.getByRole("button");
+      const box = (await close.boundingBox())!;
+      expect(Math.round(box.width)).toBe(44);
+      expect(Math.round(box.height)).toBe(44);
+    });
+  });

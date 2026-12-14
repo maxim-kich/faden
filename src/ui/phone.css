@@ -413,14 +413,461 @@
   :root.stone .settings-dialog [data-slot="slider"] {
     min-height: 44px;
   }
-  :root.stone :is(.history-toggle, .settings-dialog) [data-slot="switch"] {
+  :root.stone
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
+    [data-slot="switch"] {
     position: relative;
   }
   :root.stone
-    :is(.history-toggle, .settings-dialog)
+    :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"]::after {
     content: "";
     position: absolute;
     inset: -14px -8px;
+  }
+}
+
+@media (max-width: 759px) {
+  /* Version history: the desktop's panel (panels.css) as a sheet at the
+     foot of the screen, in 15px text with its dates and labels in the
+     muted 13px, and every row and button 44px to tap. */
+  :root.stone .history-panel {
+    left: 12px;
+    right: 12px;
+    box-shadow: var(--shadow-float);
+    font-size: 15px;
+  }
+  :root.stone .history-header {
+    height: auto;
+    min-height: 52px;
+    padding: 4px 4px 4px 16px;
+  }
+  :root.stone .history-header h2 {
+    font-size: 17px;
+  }
+  :root.stone :is(.history-file, .history-row-meta, .history-row-description),
+  :root.stone :is(.history-group-trigger, .history-empty, .history-notice),
+  :root.stone :is(.history-form label, .history-form-hint, .history-confirm) {
+    font-size: 13px;
+  }
+  :root.stone .history-header > [data-slot="button"],
+  :root.stone .history-row-menu {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root.stone .history-toggle {
+    height: 44px;
+  }
+  :root.stone .history-toggle label {
+    font-size: 15px;
+  }
+  /* Save version: a quiet text button, its fill 32px tall. */
+  :root.stone .history-save {
+    padding: 0 4px;
+  }
+  :root.stone .history-save [data-slot="button"],
+  :root.stone .history-form [data-slot="button"] {
+    height: 44px;
+    padding: 0 12px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone .history-save [data-slot="button"]:active {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .history-form :is([data-slot="input"], [data-slot="textarea"]) {
+    font-size: 16px;
+  }
+  :root.stone .history-form [data-slot="input"] {
+    height: 44px;
+  }
+  :root.stone .history-label {
+    margin: 12px 16px 4px;
+    font-size: 12px;
+  }
+  :root.stone .history-list {
+    padding: 0 4px 8px;
+  }
+  :root.stone .history-row-main {
+    min-height: 44px;
+    padding: 10px 4px 10px 28px;
+  }
+  :root.stone .history-row::before,
+  :root.stone :is(.history-row.named, .history-row.current)::before {
+    top: 18px;
+  }
+  :root.stone .history-group-trigger {
+    min-height: 44px;
+  }
+
+  /* A version shown in place of the text: its banner is a card inside the
+     screen's edges, with quiet text buttons, Restore in ink, and every
+     button 44px to tap. */
+  :root.stone .main .document-scroll .version-banner {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    width: auto;
+    margin: 8px 12px 0;
+    padding: 0 0 0 14px;
+    border-color: var(--border);
+    border-radius: var(--corner);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+    font-size: 15px;
+  }
+  :root.stone .version-banner [data-slot="button"] {
+    height: 44px;
+    padding: 0 10px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone .version-banner [data-variant="ghost"] {
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  :root.stone .version-banner .icon-button {
+    width: 44px;
+    padding: 0;
+    border-inline: 6px solid transparent;
+  }
+
+  /* Find and replace, at the top of the writing: the desktop's panel with
+     fields in 16px text, which phones don't zoom into, and every button
+     44px to tap. */
+  :root.stone .document-find {
+    font-size: 15px;
+  }
+  :root.stone .document-find .find-row {
+    padding: 0 4px 0 12px;
+  }
+  :root.stone
+    :is(.document-find, .document-find .find-replace)
+    > .find-row:first-child {
+    margin: 0 4px 0 12px;
+    padding: 0;
+  }
+  :root.stone .document-find [data-slot="input"] {
+    height: 44px;
+    font-size: 16px;
+  }
+  :root.stone .find-status {
+    font-size: 13px;
+  }
+  :root.stone .document-find .icon-button {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root.stone .document-find .find-close {
+    margin-left: 0;
+  }
+  :root.stone .document-find :is(.find-actions, .find-options) {
+    padding: 0 4px;
+  }
+  :root.stone
+    .document-find
+    :is(.find-actions, .find-options)
+    button:not(.icon-button) {
+    height: 44px;
+    padding: 0 8px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone
+    .document-find
+    :is(.find-actions, .find-options)
+    button:not(.icon-button):not(:disabled):active {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+
+  /* Comments: the thread and the list fill the screen (comments.css).
+     The open thread lies on the sheet's colour, its passage marked as in
+     the text with a thin line beside it, and its fields are underlined. */
+  :root.stone .comment-sheet {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    box-shadow: -10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
+  }
+  :root.stone.dark .comment-sheet {
+    box-shadow: -10px 0 30px rgb(0 0 0 / 45%);
+  }
+  :root.stone .comment-sheet-thread,
+  :root.stone .comment-sheet-thread .comment-bar {
+    background: var(--card-on);
+  }
+  :root.stone .comment-sheet-back,
+  :root.stone .comment-sheet-end {
+    color: var(--foreground);
+  }
+  :root.stone .comment-sheet-title h2 {
+    font-size: 17px;
+    font-weight: 500;
+  }
+  :root.stone
+    :is(.comment-sheet-back, .comment-sheet-nav, .comment-sheet-end):active,
+  :root.stone .comment-sheet .comment-act:active {
+    background: var(--toggle-hover);
+  }
+  :root.stone .comment-context {
+    margin: 0 0 20px;
+    padding: 2px 0 0 12px;
+    border-left: 2px solid
+      color-mix(in srgb, var(--comment-ink, #e3a23b) 70%, transparent);
+    border-radius: 0;
+    background: transparent;
+  }
+  :root.stone .comment-context.orphaned {
+    padding-bottom: 2px;
+  }
+  /* As strong as the open thread's passage in the text. */
+  :root.stone .comment-context mark {
+    --comment-mark: 28%;
+    border-radius: 1px;
+    background: color-mix(
+      in srgb,
+      var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 1.6),
+      transparent
+    );
+    box-shadow: inset 0 -1.5px
+      color-mix(
+        in srgb,
+        var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 3),
+        transparent
+      );
+  }
+  :root.stone .comment-context-show {
+    min-height: 44px;
+    color: var(--muted-foreground);
+  }
+  :root.stone .comment-sheet .comment-avatar {
+    border-radius: var(--corner);
+    background: var(--toggle-on);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+  :root.stone .comment-sheet .comment-author {
+    font-weight: 500;
+  }
+  /* Resolved, the passage deleted: plain muted words, not pills. */
+  :root.stone .comment-sheet .comment-tag {
+    margin-right: 6px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 13px;
+  }
+  :root.stone .comment-sheet .comment-toolbar {
+    top: -10px;
+    right: -10px;
+  }
+  :root.stone .comment-sheet .comment-act {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--corner);
+  }
+  /* Editing a message: the desktop's underlined field and buttons, at
+     touch size. */
+  :root.stone .comment-sheet .comment-form textarea {
+    min-height: 44px;
+    padding: 10px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  :root.stone .comment-sheet .comment-form textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root.stone
+    .comment-sheet
+    :is(.comment-form-actions, .comment-confirm)
+    [data-slot="button"] {
+    height: 44px;
+    min-height: 0;
+    padding: 0 14px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  :root.stone .comment-sheet .comment-form-actions [data-variant="ghost"] {
+    padding: 0 10px;
+    color: var(--muted-foreground);
+  }
+  :root.stone
+    .comment-sheet
+    .comment-form-actions
+    [data-slot="button"]:disabled,
+  :root.stone .comment-send:disabled {
+    opacity: 1;
+    background: var(--toggle-on);
+    color: var(--muted-foreground);
+  }
+  /* The composer at the foot: an underlined field and a square ink send
+     button. */
+  :root.stone .comment-bar {
+    align-items: flex-end;
+  }
+  :root.stone .comment-bar textarea {
+    min-height: 44px;
+    padding: 11px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+  }
+  :root.stone .comment-bar textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root.stone .comment-bar textarea::placeholder {
+    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  }
+  :root.stone .comment-send {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--corner);
+  }
+  /* The list: rows on hairlines, each passage's line in its marker's
+     colour, resolved ones in the muted colour. */
+  :root.stone .comment-sheet-toggle {
+    font-size: 15px;
+  }
+  :root.stone .comment-row:active {
+    background: var(--toggle-hover);
+  }
+  :root.stone .comment-row-quote {
+    border-left-color: color-mix(
+      in srgb,
+      var(--comment-ink, #e3a23b) 70%,
+      transparent
+    );
+  }
+  :root.stone .comment-row-text b {
+    font-weight: 500;
+  }
+  :root.stone .comment-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+    font-size: 13px;
+  }
+
+  /* Proofreading at the text's edge: the desktop's notes and card
+     (margin.css) in 15px text, its kinds and notes in the muted 13px, and
+     every button 44px to tap. */
+  :root.stone :is(.proofread-item, .proofread-pop) {
+    font-size: 15px;
+  }
+  :root.stone .proofread-text > small,
+  :root.stone .proofread-kindline,
+  :root.stone .proofread-review-fnote,
+  :root.stone
+    :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
+    font-size: 13px;
+  }
+  /* A note's ×: 44px to tap, its fill 32px, while the note stays as low
+     as its text. */
+  :root.stone .proofread-item:not(.review):not(.round) .proofread-icon {
+    width: 44px;
+    height: 44px;
+    margin: -8px -6px -8px 0;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root.stone .proofread-item.round > button,
+  :root.stone .proofread-add.phone {
+    width: 44px;
+    height: 44px;
+  }
+  :root.stone .proofread-add.phone {
+    border-radius: var(--corner);
+  }
+  :root.stone .proofread-add.phone.beside {
+    right: 52px;
+  }
+  :root.stone .proofread-add[aria-disabled="true"] {
+    box-shadow: none;
+  }
+  /* Accept and Reject, at a suggestion and in the card: the ink button
+     and a quiet text button, 44px to tap with a 32px fill. */
+  :root.stone .proofread-action,
+  :root.stone .proofread-review-foot [data-slot="button"] {
+    height: 44px;
+    padding: 0 14px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone .proofread-action:not(.primary),
+  :root.stone .proofread-review-foot [data-variant="ghost"] {
+    padding: 0 10px;
+  }
+  :root.stone
+    .proofread-action:not(.primary):not([aria-disabled="true"]):active,
+  :root.stone .proofread-review-foot [data-variant="ghost"]:active {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root.stone .proofread-pop {
+    padding: 8px 8px 4px 12px;
+  }
+  :root.stone .proofread-pop > p {
+    margin-bottom: 0;
+  }
+  :root.stone .proofread-review-head {
+    min-height: 48px;
+    padding: 2px 2px 2px 14px;
+  }
+  :root.stone .proofread-item.review .proofread-icon,
+  :root.stone .proofread-decide-icon {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root.stone .proofread-decide {
+    top: 0;
+    right: 0;
+    gap: 0;
+  }
+  :root.stone .proofread-kindline {
+    margin-right: 88px;
+  }
+  :root.stone .proofread-review-list {
+    padding: 0 4px 8px;
+  }
+  :root.stone .proofread-row-main {
+    min-height: 44px;
+  }
+  :root.stone .proofread-row.current {
+    padding: 12px 8px 12px 10px;
+  }
+  :root.stone .proofread-row.current .proofread-word {
+    font-size: 16px;
+  }
+  :root.stone .proofread-review-foot {
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  :root.stone .proofread-review-fnote {
+    padding: 4px 6px 0;
+  }
+  :root.stone .proofread-tab {
+    height: 44px;
+    padding: 0 14px 0 12px;
+    font-size: 15px;
   }
 }

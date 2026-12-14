@@ -796,7 +796,128 @@ for (const width of [390, 320])
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
       await expect(dialog).toHaveCount(0);
     });
+
+    test("version history, its banner and find are 44px to tap, in 15px text with 16px fields", async ({
+      page,
+    }) => {
+      await open(page);
+      const fileMenu = async (item: string) => {
+        await page.getByRole("button", { name: "File menu" }).click();
+        await page.getByRole("menuitem", { name: item }).click();
+      };
+
+      // Version history: a sheet inside the screen's edges, its rows,
+      // switch, Save version and × 44px to tap.
+      await fileMenu("Version history");
+      const panel = page.getByRole("dialog", { name: "Version history" });
+      await expect(panel).toBeVisible();
+      await animationsDone(page);
+      const box = (await panel.boundingBox())!;
+      expect(box.x).toBe(12);
+      expect(Math.round(box.x + box.width)).toBe(width - 12);
+      await expect(panel).toHaveCSS("border-radius", "2px");
+      await expect(panel.getByRole("heading")).toHaveCSS("font-size", "17px");
+      const save = panel.getByRole("button", { name: "Save version" });
+      await expect(save).toHaveCSS("height", "44px");
+      await expect(save).toHaveCSS("font-size", "15px");
+      await expect(save).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(
+        panel.getByRole("button", { name: "Close version history" }),
+      ).toHaveCSS("height", "44px");
+      await expect(panel.locator(".history-toggle")).toHaveCSS(
+        "height",
+        "44px",
+      );
+      const current = panel.locator(".history-row-main").first();
+      expect((await current.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await expect(current.locator(".history-row-title")).toHaveCSS(
+        "font-size",
+        "15px",
+      );
+      await expect(current.locator(".history-row-meta")).toHaveCSS(
+        "font-size",
+        "13px",
+      );
+      // Naming a version: a 16px field, and the ink button 44px to tap.
+      await save.click();
+      const name = panel.getByRole("textbox", { name: "Version title" });
+      await expect(name).toHaveCSS("font-size", "16px");
+      await name.fill("First draft");
+      const named = panel.getByRole("button", { name: "Save version" });
+      await expect(named).toHaveCSS("height", "44px");
+      await named.click();
+      const row = panel
+        .locator(".history-row")
+        .filter({ hasText: "First draft" });
+      await expect(
+        row.getByRole("button", { name: /^Version actions/ }),
+      ).toHaveCSS("width", "44px");
+
+      // The banner of the version shown: a card inside the screen's
+      // edges, its buttons 44px to tap in 15px text.
+      await row.locator(".history-row-main").click();
+      const banner = page.getByRole("region", { name: "Version preview" });
+      await expect(banner).toBeVisible();
+      const card = (await banner.boundingBox())!;
+      expect(Math.round(card.x)).toBe(12);
+      expect(Math.round(card.x + card.width)).toBe(width - 12);
+      await expect(banner).not.toHaveCSS("box-shadow", "none");
+      for (const button of await banner.getByRole("button").all()) {
+        await expect(button).toHaveCSS("height", "44px");
+        await expect(button).toHaveCSS("font-size", "15px");
+      }
+      await panel
+        .getByRole("button", { name: "Close version history" })
+        .click();
+      await expect(panel).toHaveCount(0);
+      await expect(banner).toHaveCount(0);
+
+      // Find and replace: 16px fields, and every button 44px tall, with
+      // the panel still inside the screen at 320px.
+      await fileMenu("Find");
+      const find = page.locator(".document-find");
+      const field = find.getByRole("textbox", { name: "Find in document" });
+      await field.fill("draft");
+      await find.getByRole("button", { name: /^Replace/ }).click();
+      const replace = find.getByRole("textbox", { name: "Replace with" });
+      await expect(replace).toBeFocused();
+      await animationsDone(page);
+      for (const input of [field, replace]) {
+        await expect(input).toHaveCSS("font-size", "16px");
+        await expect(input).toHaveCSS("height", "44px");
+      }
+      for (const button of await find.getByRole("button").all()) {
+        const size = (await button.boundingBox())!;
+        expect(Math.round(size.height)).toBe(44);
+        expect(size.x + size.width).toBeLessThanOrEqual(width - 12);
+      }
+      await expect(find.getByRole("button", { name: "Replace all" })).toHaveCSS(
+        "font-size",
+        "15px",
+      );
+    });
   });
+
+test("without the new look, phones keep today's version history and find", async ({
+  page,
+}) => {
+  await page.setViewportSize(UPRIGHT);
+  await open(page);
+  await page.getByRole("button", { name: "File menu" }).click();
+  await page.getByRole("menuitem", { name: "Version history" }).click();
+  const panel = page.getByRole("dialog", { name: "Version history" });
+  await expect(panel.getByRole("heading")).toHaveCSS("font-size", "13px");
+  await expect(panel.locator(".history-label")).toHaveCount(0);
+  const save = panel.getByRole("button", { name: "Save version…" });
+  expect((await save.boundingBox())!.height).toBeLessThanOrEqual(32);
+  await panel.getByRole("button", { name: "Close version history" }).click();
+  await page.getByRole("button", { name: "File menu" }).click();
+  await page.getByRole("menuitem", { name: "Find" }).click();
+  const close = page
+    .locator(".document-find")
+    .getByRole("button", { name: "Close find" });
+  expect((await close.boundingBox())!.height).toBeLessThanOrEqual(32);
+});
 
 test("without the new look, phones keep today's header and formatting bar", async ({
   page,

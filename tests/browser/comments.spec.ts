@@ -2014,3 +2014,136 @@ test.describe("with comments turned off", () => {
     });
   });
 });
+
+for (const width of [390, 320])
+  test.describe(`on a phone in the new look, ${width}px wide`, () => {
+    test.use({
+      viewport: { width, height: 800 },
+      hasTouch: true,
+      flags: "stone,comments",
+    });
+
+    test("the composer, the open thread, a resolved one and the list are calm, square and 44px to tap", async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: "light" });
+      await start(
+        page,
+        "The boats were in and the rope lay drying on the wall.\nThe fishermen were late again.",
+      );
+      const thread = page.getByRole("dialog", {
+        name: "Comment",
+        exact: true,
+      });
+      const square = async (button: Locator) => {
+        await expect(button).toHaveCSS("width", "44px");
+        await expect(button).toHaveCSS("height", "44px");
+        await expect(button).toHaveCSS("border-radius", "2px");
+      };
+      const underlined = async (field: Locator) => {
+        await expect(field).toHaveCSS("border-top-width", "0px");
+        await expect(field).toHaveCSS("border-bottom-width", "1px");
+        await expect(field).toHaveCSS("border-radius", "0px");
+        await expect(field).toHaveCSS("font-size", "16px");
+      };
+
+      // The composer: an underlined field and a square send button, flat
+      // in the quiet fill until there is something to send.
+      for (const [words, note] of [
+        ["rope lay drying", "Which wall?"],
+        ["fishermen", "Name them?"],
+      ]) {
+        await select(page, words);
+        await page.getByRole("button", { name: /^Add comment/ }).click();
+        const composer = page.getByRole("dialog", { name: "New comment" });
+        const field = composer.getByRole("textbox", { name: "Comment" });
+        await underlined(field);
+        const send = composer.getByRole("button", { name: "Comment" });
+        await square(send);
+        await expect(send).toBeDisabled();
+        await expect(send).toHaveCSS("opacity", "1");
+        await field.fill(note);
+        await send.click();
+        await expect(composer).toHaveCount(0);
+      }
+
+      // The open thread lies on the sheet's colour, its passage marked as
+      // in the text, ✓ and ⋯ 44px square.
+      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+      await page.locator(".tiptap .comment-anchor").first().tap();
+      await page.getByRole("button", { name: /^Open comment/ }).tap();
+      await expect(thread).toBeVisible();
+      await animationsDone(page);
+      const colours = await page.evaluate(() => ({
+        sheet: getComputedStyle(document.querySelector("article.document")!)
+          .backgroundColor,
+        thread: getComputedStyle(document.querySelector(".comment-sheet")!)
+          .backgroundColor,
+        mark: getComputedStyle(document.querySelector(".comment-context mark")!)
+          .backgroundColor,
+        anchor: getComputedStyle(
+          document.querySelector(".tiptap .comment-anchor")!,
+        ).backgroundColor,
+      }));
+      expect(colours.thread).toBe(colours.sheet);
+      expect(colours.mark).toBe(colours.anchor);
+      await expect(thread.locator(".comment-context")).toHaveCSS(
+        "background-color",
+        "rgba(0, 0, 0, 0)",
+      );
+      for (const name of ["Resolve", "More actions"])
+        await square(thread.getByRole("button", { name, exact: true }));
+      await expect(thread.locator(".comment-avatar")).toHaveCSS(
+        "border-radius",
+        "2px",
+      );
+      await underlined(thread.getByRole("textbox", { name: "Reply" }));
+      await square(thread.getByRole("button", { name: "Send reply" }));
+
+      // Resolved: plain muted words, not a pill.
+      await thread
+        .getByRole("button", { name: "Resolve", exact: true })
+        .click();
+      const tag = thread.locator(".comment-tag");
+      await expect(tag).toHaveText("Resolved");
+      await expect(tag).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+      // The list: no dots between the pieces of a row's line.
+      await thread.getByRole("button", { name: "All comments" }).click();
+      const list = page.getByRole("dialog", { name: "Comments" });
+      await expect(list).toBeVisible();
+      await list.getByRole("switch").click();
+      const meta = list.locator(".comment-row-meta");
+      await expect(meta).toHaveCount(2);
+      await expect(meta.first()).toContainText("Resolved");
+      for (const line of await meta.allTextContents())
+        expect(line).not.toContain("·");
+      await expect(list.getByRole("switch")).toHaveCSS("border-radius", "2px");
+    });
+  });
+
+test("without the new look, a phone's comment list keeps its dots", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await start(page, "The boats were in and the rope lay drying on the wall.");
+  await select(page, "rope lay drying");
+  await page.getByRole("button", { name: /^Add comment/ }).click();
+  const composer = page.getByRole("dialog", { name: "New comment" });
+  await composer.getByRole("textbox", { name: "Comment" }).fill("Which wall?");
+  await composer.getByRole("button", { name: "Comment" }).click();
+  await expect(composer).toHaveCount(0);
+  await page.locator(".tiptap .comment-anchor").click();
+  await page.getByRole("button", { name: /^Open comment/ }).click();
+  const thread = page.getByRole("dialog", { name: "Comment", exact: true });
+  await thread.getByRole("textbox", { name: "Reply" }).fill("The old one.");
+  await thread.getByRole("button", { name: "Send reply" }).click();
+  await expect(thread.locator(".comment-avatar").first()).not.toHaveCSS(
+    "border-radius",
+    "2px",
+  );
+  await thread.getByRole("button", { name: "All comments" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Comments" }).locator(".comment-row-meta"),
+  ).toContainText("1 reply · ");
+});

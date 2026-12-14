@@ -1379,9 +1379,9 @@ test("in the new look, version history has a square switch, a quiet save button 
   });
   expect(under).toBe(true);
 
-  // Phones keep today's panel, without the label.
+  // Phones have the label too.
   await page.setViewportSize({ width: 390, height: 740 });
-  await expect(history.locator(".history-label")).toHaveCSS("display", "none");
+  await expect(history.locator(".history-label")).toHaveCSS("display", "block");
 });
 
 test("without the new look, version history has no label over the list", async ({
