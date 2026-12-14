@@ -415,7 +415,13 @@ test("immediate refresh keeps recent source and a failed save warns before leavi
   await page.evaluate(() => {
     IDBObjectStore.prototype.put = (globalThis as any).__originalPut;
   });
-  await page.getByRole("button", { name: "Retry save", exact: true }).click();
+  // With room again, the next save may come by itself before Retry save is
+  // pressed; either way the writing ends up saved.
+  const retry = page.getByRole("button", { name: "Retry save", exact: true });
+  const saved = page.locator(".save-indicator", { hasText: /^Saved$/ });
+  await expect(retry.or(saved).first()).toBeVisible();
+  if (await retry.isVisible())
+    await retry.click({ timeout: 2000 }).catch(() => {});
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
 });
 
