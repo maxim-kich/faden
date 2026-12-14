@@ -532,7 +532,7 @@
     color: var(--muted-foreground);
     font-weight: 500;
   }
-  :root.stone .version-banner .icon-button {
+  :root.stone .version-banner [data-size^="icon"] {
     width: 44px;
     padding: 0;
     border-inline: 6px solid transparent;
@@ -783,9 +783,30 @@
   :root.stone .proofread-item:not(.review):not(.round) .proofread-icon {
     width: 44px;
     height: 44px;
-    margin: -8px -6px -8px 0;
+    margin: -9px -6px -9px 0;
     padding: 6px;
     background-clip: content-box !important;
+  }
+  /* Undo, History, Try again and Why, links in a note's or the card's
+     words: they look as they do, but are 44px tall to tap. The note
+     leaves room above and below its words for that. */
+  :root.stone :is(.proofread-link, .proofread-review-whybutton) {
+    position: relative;
+  }
+  :root.stone :is(.proofread-link, .proofread-review-whybutton)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -6px;
+    right: -6px;
+    height: 44px;
+    translate: 0 -50%;
+  }
+  :root.stone .proofread-item:not(.review):not(.round) {
+    padding-block: 9px 12px;
+  }
+  :root.stone .proofread-item:not(.review):not(.round) > .proofread-text {
+    padding-top: 2px;
   }
   :root.stone .proofread-item.round > button,
   :root.stone .proofread-add.phone {
