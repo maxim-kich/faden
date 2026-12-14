@@ -98,7 +98,9 @@ export function useProofreadView(docId: string, markdown: string): View | null {
   return {
     title: "Proofreading",
     icon: <ProofreadIcon size={16} aria-hidden />,
-    on: shown && items,
+    // Pressed while a proofread runs or its suggestions wait, not for a
+    // note that only reports.
+    on: shown && !!screen?.hasWork(docId),
     blocked: reason ? buttonTitle(reason) : undefined,
     toggle: () => {
       if (items) showProofreadPanel(!shown);
