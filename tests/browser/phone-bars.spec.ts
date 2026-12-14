@@ -663,3 +663,113 @@ test("the phone layout's keyboard tracking stops on a larger window", async ({
   await expect(app).toHaveAttribute("data-keyboard", "");
   expect(await barBottom(page)).toBe(412);
 });
+
+for (const width of [390, 320])
+  test.describe(`in the new look, ${width}px wide`, () => {
+    test.use({
+      viewport: { width, height: 800 },
+      hasTouch: true,
+      flags: "stone",
+    });
+
+    test("the header, the formatting bar, the file list, menus, Settings and dialogs are 44px to tap", async ({
+      page,
+    }) => {
+      await open(page);
+      const height = async (locator: ReturnType<Page["locator"]>) =>
+        Math.round((await locator.boundingBox())!.height);
+
+      // The header: every button 44px square.
+      for (const button of await topbar(page).getByRole("button").all()) {
+        const box = (await button.boundingBox())!;
+        expect(Math.round(box.height)).toBe(44);
+        expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
+      }
+
+      // The formatting bar: the desktop's card, still low and inside the
+      // screen, its buttons 44px tall with a fill no bigger than 32px.
+      await writing(page).locator("p").first().click();
+      const bar = formatbar(page);
+      await expect(bar).toHaveCSS("border-radius", "2px");
+      await expect(bar).not.toHaveCSS("box-shadow", "none");
+      expect(await barBottom(page)).toBe(792);
+      const box = (await bar.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(12);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 12);
+      expect(box.height).toBeLessThanOrEqual(46);
+      const bold = bar.getByRole("button", { name: "Bold", exact: true });
+      expect(await height(bold)).toBe(44);
+      await expect(bold).toHaveCSS("background-clip", "padding-box");
+      await expect(bold).toHaveCSS("border-top-width", "6px");
+      await bold.tap();
+      await expect(bold).toHaveAttribute("aria-pressed", "true");
+      await bold.tap();
+
+      // The file list: its rows and buttons 44px tall.
+      await writing(page).evaluate((el: HTMLElement) => el.blur());
+      await page.getByRole("button", { name: "Show files" }).click();
+      const sidebar = page.locator(".sidebar");
+      await expect(sidebar.locator(".tree-row").first()).toBeVisible();
+      for (const row of await sidebar.locator(".tree-row").all())
+        expect(await height(row)).toBe(44);
+      for (const button of await sidebar
+        .locator(".sidebar-heading, .tree-heading, .sidebar-footer")
+        .getByRole("button")
+        .all())
+        expect(await height(button)).toBe(44);
+
+      // Settings: the sections across the top as 44px toggles, the chosen
+      // one filled, in 15px text.
+      await sidebar.getByRole("button", { name: /^Settings/ }).click();
+      const settings = page.getByRole("dialog", { name: "Settings" });
+      const tab = settings.getByRole("tab", { name: "Appearance" });
+      await expect(tab).toHaveAttribute("data-state", "active");
+      expect(await height(tab)).toBe(44);
+      await expect(tab).toHaveCSS("font-size", "15px");
+      await expect(tab).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(tab).toHaveCSS("box-shadow", "none");
+      await page.keyboard.press("Escape");
+      await expect(settings).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(sidebar).toBeHidden();
+
+      // Menus: rows 44px tall in 15px text.
+      await page.getByRole("button", { name: "File menu" }).click();
+      const remove = page.getByRole("menuitem", { name: "Delete file" });
+      await expect(remove).toHaveCSS("height", "44px");
+      await expect(remove).toHaveCSS("font-size", "15px");
+
+      // A dialog: the shell, its buttons 44px to tap in 15px text.
+      await remove.click();
+      const dialog = page.getByRole("dialog", { name: "Delete file" });
+      await expect(dialog).toHaveCSS("border-radius", "2px");
+      for (const name of ["Cancel", "Delete"]) {
+        const button = dialog.getByRole("button", { name, exact: true });
+        await expect(button).toHaveCSS("height", "44px");
+        await expect(button).toHaveCSS("font-size", "15px");
+      }
+      const close = dialog.locator('[data-slot="dialog-close"]');
+      await expect(close).toHaveCSS("height", "44px");
+      await expect(close).toHaveCSS("width", "44px");
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+    });
+  });
+
+test("without the new look, phones keep today's header and formatting bar", async ({
+  page,
+}) => {
+  await page.setViewportSize(UPRIGHT);
+  await open(page);
+  for (const button of await topbar(page).getByRole("button").all())
+    expect((await button.boundingBox())!.height).toBeLessThanOrEqual(32);
+  await writing(page).locator("p").first().click();
+  await expect(formatbar(page)).toHaveCSS("min-height", "42px");
+  expect(
+    Math.round(
+      (await formatbar(page)
+        .getByRole("button", { name: "Bold", exact: true })
+        .boundingBox())!.height,
+    ),
+  ).toBe(32);
+});

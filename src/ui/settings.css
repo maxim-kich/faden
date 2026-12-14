@@ -1,323 +1,321 @@
 /* The new look in Settings, loaded only with the stone flag on
    (flagged.ts). Its switches are in controls.css, shared with version
    history. Unlayered, to beat the shadcn fills, rings and boxes. Phones
-   keep today's Settings. */
-@media (min-width: 640px) {
-  /* The popovers' surface: the card color, a hairline edge, square
-     corners and one soft shadow. Hover fills --toggle-hover; on, pressed
-     and selected --toggle-on. */
-  :root.stone .settings-dialog {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    border-color: var(--border);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-pop);
-    font-size: 13px;
-  }
+   have their own sizes, in phone.css. */
 
-  /* The sections, down the side: the file list's tray and rows. */
-  :root.stone .settings-nav {
-    border-right-width: 0;
-    box-shadow: var(--shadow-tray);
-  }
-  :root.stone .settings-nav [data-slot="dialog-title"] {
-    font-size: 15px;
-    font-weight: 600;
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"] {
-    height: 29px;
-    gap: 9px;
-    padding: 0 8px;
-    border: 0;
-    border-radius: var(--corner);
-    color: var(--muted-foreground);
-    font-size: 13px;
-    font-weight: 400;
-    box-shadow: none;
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"] svg {
-    width: 15px;
-    height: 15px;
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"]:hover {
-    background: var(--toggle-hover);
-    color: var(--sidebar-foreground);
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"][data-state="active"] {
-    background: var(--toggle-on);
-    color: var(--sidebar-foreground);
-    font-weight: 500;
-    box-shadow: none;
-  }
+/* The popovers' surface: the card color, a hairline edge, square
+   corners and one soft shadow. Hover fills --toggle-hover; on, pressed
+   and selected --toggle-on. */
+:root.stone .settings-dialog {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  border-color: var(--border);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
 
-  /* Sections lie on the dialog, not on cards, with a line between them. */
-  :root.stone .settings-dialog [data-slot="tabs-content"] .gap-8 {
-    gap: 16px;
-  }
-  :root.stone .settings-section {
-    gap: 6px;
-    padding-top: 16px;
-    border-top: 1px solid var(--border);
-  }
-  :root.stone [data-slot="tabs-content"] > .settings-section:first-child,
-  :root.stone
-    [data-slot="tabs-content"]
-    > :first-child
-    > .settings-section:first-child {
-    padding-top: 0;
-    border-top: 0;
-  }
-  :root.stone .settings-heading {
-    padding-inline: 0;
-  }
-  :root.stone .settings-heading h3 {
-    font-size: 14px;
-    font-weight: 600;
-  }
-  :root.stone .settings-heading p {
-    font-size: 12.5px;
-  }
-  :root.stone .settings-card {
-    border: 0;
-    border-radius: 0;
-    background: transparent;
-  }
-  :root.stone .settings-card > * {
-    padding-inline: 0;
-    border-bottom-width: 0;
-  }
+/* The sections, down the side: the file list's tray and rows. */
+:root.stone .settings-nav {
+  border-right-width: 0;
+  box-shadow: var(--shadow-tray);
+}
+:root.stone .settings-nav [data-slot="dialog-title"] {
+  font-size: 15px;
+  font-weight: 600;
+}
+:root.stone .settings-nav [data-slot="tabs-trigger"] {
+  height: 29px;
+  gap: 9px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--corner);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 400;
+  box-shadow: none;
+}
+:root.stone .settings-nav [data-slot="tabs-trigger"] svg {
+  width: 15px;
+  height: 15px;
+}
+:root.stone .settings-nav [data-slot="tabs-trigger"]:hover {
+  background: var(--toggle-hover);
+  color: var(--sidebar-foreground);
+}
+:root.stone .settings-nav [data-slot="tabs-trigger"][data-state="active"] {
+  background: var(--toggle-on);
+  color: var(--sidebar-foreground);
+  font-weight: 500;
+  box-shadow: none;
+}
 
-  /* Rows: 13px titles, their help in the muted 12px under them. */
-  :root.stone .settings-row {
-    gap: 10px;
-    padding-block: 10px;
-  }
-  :root.stone .settings-row > div > div > :first-child {
-    font-size: 13px;
-    font-weight: 400;
-    line-height: 20px;
-  }
-  :root.stone .settings-dialog .row-label {
-    font-size: 13px;
-  }
-  /* A switch sits on its title's line, not centred against the help. */
-  :root.stone .settings-row > div:has(> div > [data-slot="switch"]) {
-    flex-direction: row;
-    justify-content: space-between;
-    align-items: flex-start;
-  }
-  :root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
-    flex-shrink: 0;
-    display: flex;
-    height: 20px;
-    align-items: center;
-  }
-  :root.stone .settings-row > div > div > :nth-child(2) {
-    font-size: 12px;
-  }
-  /* Keybindings: the search's own underline is its only line. */
-  :root.stone .settings-section:has([role="searchbox"]) + .settings-section {
-    border-top: 0;
-    padding-top: 0;
-  }
+/* Sections lie on the dialog, not on cards, with a line between them. */
+:root.stone .settings-dialog [data-slot="tabs-content"] .gap-8 {
+  gap: 16px;
+}
+:root.stone .settings-section {
+  gap: 6px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+:root.stone [data-slot="tabs-content"] > .settings-section:first-child,
+:root.stone
+  [data-slot="tabs-content"]
+  > :first-child
+  > .settings-section:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+:root.stone .settings-heading {
+  padding-inline: 0;
+}
+:root.stone .settings-heading h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+:root.stone .settings-heading p {
+  font-size: 12.5px;
+}
+:root.stone .settings-card {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+:root.stone .settings-card > * {
+  padding-inline: 0;
+  border-bottom-width: 0;
+}
 
-  /* Small uppercase labels over fields. */
-  :root.stone .settings-dialog .field-label {
-    font-size: 11px;
-    font-weight: 400;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--muted-foreground);
-  }
+/* Rows: 13px titles, their help in the muted 12px under them. */
+:root.stone .settings-row {
+  gap: 10px;
+  padding-block: 10px;
+}
+:root.stone .settings-row > div > div > :first-child {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
+}
+:root.stone .settings-dialog .row-label {
+  font-size: 13px;
+}
+/* A switch sits on its title's line, not centred against the help. */
+:root.stone .settings-row > div:has(> div > [data-slot="switch"]) {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+:root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
+  flex-shrink: 0;
+  display: flex;
+  height: 20px;
+  align-items: center;
+}
+:root.stone .settings-row > div > div > :nth-child(2) {
+  font-size: 12px;
+}
+/* Keybindings: the search's own underline is its only line. */
+:root.stone .settings-section:has([role="searchbox"]) + .settings-section {
+  border-top: 0;
+  padding-top: 0;
+}
 
-  /* Fields and lists are underlined: --stroke at rest and on hover, the
-     focus color while typing or chosen with the keys. */
-  :root.stone
-    .settings-dialog
-    :is([data-slot="input"], [data-slot="select-trigger"]) {
-    padding-left: 0;
-    padding-right: 0;
-    border: 0;
-    border-bottom: 1px solid var(--stroke);
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  /* A field with its icon in front, like the file search. */
-  :root.stone .settings-dialog .relative > svg + [data-slot="input"] {
-    padding-left: 22px;
-  }
-  :root.stone .settings-dialog .relative > svg:has(+ [data-slot="input"]) {
-    left: 2px;
-  }
-  :root.stone .settings-dialog [data-slot="select-trigger"] {
-    font-size: 13px;
-  }
-  :root.stone .settings-dialog [data-slot="select-trigger"]:hover {
-    background: transparent;
-  }
-  :root.stone
-    .settings-dialog
-    :is([data-slot="input"]:focus, [data-slot="select-trigger"]:focus-visible) {
-    border-color: var(--stroke-focus);
-    box-shadow: none;
-  }
-  :root.stone .settings-dialog [data-slot="input"][aria-invalid="true"] {
-    border-color: var(--destructive);
-  }
-  /* The custom CSS keeps its box, in the same quiet line. */
-  :root.stone .settings-dialog [data-slot="textarea"] {
-    border-color: var(--stroke);
-    background: transparent;
-    box-shadow: none;
-  }
-  :root.stone .settings-dialog [data-slot="textarea"]:focus {
-    border-color: var(--stroke-focus);
-    box-shadow: none;
-  }
+/* Small uppercase labels over fields. */
+:root.stone .settings-dialog .field-label {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
 
-  /* Buttons: a hairline box or quiet text, filled only under the pointer. */
-  :root.stone .settings-dialog [data-slot="button"] {
-    font-size: 12.5px;
-    font-weight: 500;
-  }
-  :root.stone .settings-dialog [data-slot="button"][data-size="sm"] {
-    height: 28px;
-  }
-  :root.stone .settings-dialog [data-slot="button"][data-variant="outline"] {
-    border-color: var(--stroke);
-    background: transparent;
-    box-shadow: none;
-  }
-  :root.stone
-    .settings-dialog
-    [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]) {
-    color: var(--foreground);
-  }
-  :root.stone
-    .settings-dialog
-    [data-slot="button"]:is(
-      [data-variant="outline"],
-      [data-variant="ghost"]
-    ):not(:disabled):hover {
-    background: var(--toggle-hover);
-  }
-  :root.stone .settings-dialog [data-slot="button"][aria-expanded="true"] {
-    background: var(--toggle-on);
-  }
+/* Fields and lists are underlined: --stroke at rest and on hover, the
+   focus color while typing or chosen with the keys. */
+:root.stone
+  .settings-dialog
+  :is([data-slot="input"], [data-slot="select-trigger"]) {
+  padding-left: 0;
+  padding-right: 0;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* A field with its icon in front, like the file search. */
+:root.stone .settings-dialog .relative > svg + [data-slot="input"] {
+  padding-left: 22px;
+}
+:root.stone .settings-dialog .relative > svg:has(+ [data-slot="input"]) {
+  left: 2px;
+}
+:root.stone .settings-dialog [data-slot="select-trigger"] {
+  font-size: 13px;
+}
+:root.stone .settings-dialog [data-slot="select-trigger"]:hover {
+  background: transparent;
+}
+:root.stone
+  .settings-dialog
+  :is([data-slot="input"]:focus, [data-slot="select-trigger"]:focus-visible) {
+  border-color: var(--stroke-focus);
+  box-shadow: none;
+}
+:root.stone .settings-dialog [data-slot="input"][aria-invalid="true"] {
+  border-color: var(--destructive);
+}
+/* The custom CSS keeps its box, in the same quiet line. */
+:root.stone .settings-dialog [data-slot="textarea"] {
+  border-color: var(--stroke);
+  background: transparent;
+  box-shadow: none;
+}
+:root.stone .settings-dialog [data-slot="textarea"]:focus {
+  border-color: var(--stroke-focus);
+  box-shadow: none;
+}
 
-  /* Light, dark and system, and the themes: tiles on the dialog with a
-     hairline edge; the one chosen has the on fill and an ink edge. */
-  :root.stone .settings-tile {
-    gap: 7px;
-    padding: 6px 6px 8px;
-    border-color: var(--border);
-    background: transparent;
-    font-size: 12.5px;
-    font-weight: 400;
-  }
-  :root.stone .settings-tile:hover {
-    background: var(--toggle-hover);
-  }
-  :root.stone .settings-tile:has(> input:checked) {
-    border-color: var(--foreground);
-    background: var(--toggle-on);
-    box-shadow: none;
-  }
-  :root.stone .settings-tile svg {
-    color: var(--foreground);
-  }
-  /* The swatches: square, like every other corner. */
-  :root.stone .theme-preview .rounded-full {
-    border-radius: 1px;
-  }
-  :root.stone .settings-dialog input[type="color"] {
-    border-color: var(--stroke);
-  }
-  :root.stone .settings-dialog input[type="color"]::-webkit-color-swatch {
-    border: 0;
-    border-radius: 1px;
-  }
-  :root.stone .settings-dialog input[type="color"]::-moz-color-swatch {
-    border: 0;
-    border-radius: 1px;
-  }
+/* Buttons: a hairline box or quiet text, filled only under the pointer. */
+:root.stone .settings-dialog [data-slot="button"] {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+:root.stone .settings-dialog [data-slot="button"][data-size="sm"] {
+  height: 28px;
+}
+:root.stone .settings-dialog [data-slot="button"][data-variant="outline"] {
+  border-color: var(--stroke);
+  background: transparent;
+  box-shadow: none;
+}
+:root.stone
+  .settings-dialog
+  [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]) {
+  color: var(--foreground);
+}
+:root.stone
+  .settings-dialog
+  [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]):not(
+    :disabled
+  ):hover {
+  background: var(--toggle-hover);
+}
+:root.stone .settings-dialog [data-slot="button"][aria-expanded="true"] {
+  background: var(--toggle-on);
+}
 
-  /* The text preview: text on the dialog. */
-  :root.stone .writing-preview {
-    border-color: var(--border);
-    background: transparent;
-  }
+/* Light, dark and system, and the themes: tiles on the dialog with a
+   hairline edge; the one chosen has the on fill and an ink edge. */
+:root.stone .settings-tile {
+  gap: 7px;
+  padding: 6px 6px 8px;
+  border-color: var(--border);
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+:root.stone .settings-tile:hover {
+  background: var(--toggle-hover);
+}
+:root.stone .settings-tile:has(> input:checked) {
+  border-color: var(--foreground);
+  background: var(--toggle-on);
+  box-shadow: none;
+}
+:root.stone .settings-tile svg {
+  color: var(--foreground);
+}
+/* The swatches: square, like every other corner. */
+:root.stone .theme-preview .rounded-full {
+  border-radius: 1px;
+}
+:root.stone .settings-dialog input[type="color"] {
+  border-color: var(--stroke);
+}
+:root.stone .settings-dialog input[type="color"]::-webkit-color-swatch {
+  border: 0;
+  border-radius: 1px;
+}
+:root.stone .settings-dialog input[type="color"]::-moz-color-swatch {
+  border: 0;
+  border-radius: 1px;
+}
 
-  /* AI providers: each one a card with a hairline edge, its header over
-     its fields. */
-  :root.stone .provider-list {
-    display: grid;
-    gap: 8px;
-  }
-  :root.stone .provider-list > li {
-    padding: 4px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner);
-  }
-  :root.stone .provider-head {
-    padding-inline: 0;
-  }
-  :root.stone .provider-head .rounded-full {
-    border-radius: var(--corner);
-  }
-  :root.stone .provider-body {
-    padding: 4px 0 8px 32px;
-    gap: 14px;
-  }
-  /* The key's field, its eye and Connect on one line, as tall. */
-  :root.stone
-    .settings-dialog
-    .provider-body
-    :is([data-slot="input"], [data-slot="button"]) {
-    height: 32px;
-  }
-  :root.stone
-    .settings-dialog
-    .provider-body
-    [data-slot="button"][data-size="icon"] {
-    width: 32px;
-    border-color: transparent;
-    color: var(--muted-foreground);
-  }
-  :root.stone .provider-remove {
-    padding-top: 0;
-    border-top: 0;
-  }
-  /* Remove provider and Add provider: quiet text buttons, their words in
-     line with the fields. */
-  :root.stone
-    .settings-dialog
-    :is(.provider-remove, .provider-add)
-    button:not(:disabled) {
-    margin-left: -8px;
-    padding-inline: 8px;
-    border-color: transparent;
-    background: transparent;
-    box-shadow: none;
-    color: var(--muted-foreground);
-  }
-  :root.stone
-    .settings-dialog
-    :is(.provider-remove, .provider-add)
-    button:not(:disabled):hover {
-    background: var(--toggle-hover);
-  }
-  :root.stone .settings-dialog .provider-remove button:not(:disabled):hover {
-    color: var(--destructive);
-  }
-  :root.stone .settings-dialog .provider-add button:not(:disabled):hover {
-    color: var(--foreground);
-  }
-  :root.stone .provider-add {
-    padding: 4px 0 0;
-  }
+/* The text preview: text on the dialog. */
+:root.stone .writing-preview {
+  border-color: var(--border);
+  background: transparent;
+}
+
+/* AI providers: each one a card with a hairline edge, its header over
+   its fields. */
+:root.stone .provider-list {
+  display: grid;
+  gap: 8px;
+}
+:root.stone .provider-list > li {
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner);
+}
+:root.stone .provider-head {
+  padding-inline: 0;
+}
+:root.stone .provider-head .rounded-full {
+  border-radius: var(--corner);
+}
+:root.stone .provider-body {
+  padding: 4px 0 8px 32px;
+  gap: 14px;
+}
+/* The key's field, its eye and Connect on one line, as tall. */
+:root.stone
+  .settings-dialog
+  .provider-body
+  :is([data-slot="input"], [data-slot="button"]) {
+  height: 32px;
+}
+:root.stone
+  .settings-dialog
+  .provider-body
+  [data-slot="button"][data-size="icon"] {
+  width: 32px;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+:root.stone .provider-remove {
+  padding-top: 0;
+  border-top: 0;
+}
+/* Remove provider and Add provider: quiet text buttons, their words in
+   line with the fields. */
+:root.stone
+  .settings-dialog
+  :is(.provider-remove, .provider-add)
+  button:not(:disabled) {
+  margin-left: -8px;
+  padding-inline: 8px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+}
+:root.stone
+  .settings-dialog
+  :is(.provider-remove, .provider-add)
+  button:not(:disabled):hover {
+  background: var(--toggle-hover);
+}
+:root.stone .settings-dialog .provider-remove button:not(:disabled):hover {
+  color: var(--destructive);
+}
+:root.stone .settings-dialog .provider-add button:not(:disabled):hover {
+  color: var(--foreground);
+}
+:root.stone .provider-add {
+  padding: 4px 0 0;
 }
 
 /* At every width: the font samples in their boxes, and one style for the
@@ -341,7 +339,7 @@
 
 /* The sliders: a hairline track, ink up to a small square thumb. Windows'
    high contrast mode keeps the shadcn colors. */
-@media (min-width: 640px) and (forced-colors: none) {
+@media (forced-colors: none) {
   :root.stone .settings-dialog [data-slot="slider-track"] {
     height: 2px;
     border-radius: 0;

@@ -1,0 +1,410 @@
+/* The new look on phones, loaded only with the stone flag on (flagged.ts).
+   The rest of the new look applies at every width; this sizes it for
+   fingers. Every control is at least 44px to tap, while what shows it is
+   on, pressed or open stays the calm 32px tile inside that: the room
+   around the tile (padding, or a clear border) is part of the button but
+   takes no fill. (The fill rules set `background` whole, which would reset
+   the clip, hence !important.)
+   Unlayered, to beat the shadcn sizes, except where noted. */
+
+@media (max-width: 759px) {
+  /* The header: muted icons in 44px buttons. */
+  :root.stone .topbar {
+    gap: 0;
+    padding: 0 4px;
+  }
+  :root.stone .topbar-actions {
+    gap: 0;
+  }
+  :root.stone .topbar :is(.icon-button, .goals-trigger) {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box !important;
+    color: var(--muted-foreground);
+  }
+  :root.stone .topbar :is(.icon-button, .goals-trigger)[aria-expanded="true"] {
+    color: var(--foreground);
+  }
+  :root.stone .topbar .goals-trigger {
+    justify-content: center;
+  }
+  :root.stone .topbar .document-status {
+    margin: 0;
+  }
+  /* A target's meter, along the tile's foot. */
+  :root.stone .topbar .goals-trigger > .goals-meter {
+    left: 12px;
+    right: 12px;
+    bottom: 10px;
+  }
+
+  /* The formatting bar: the desktop's card, its buttons 44px tall and
+     wide. It still fits a 320px screen. */
+  :root.stone .formatbar {
+    --accent: var(--toggle-hover);
+    gap: 0;
+    min-height: 0;
+    padding: 0 4px;
+    border: 1px solid var(--line);
+    border-radius: var(--corner);
+    background: var(--popover);
+    box-shadow: var(--shadow-float);
+  }
+  :root.stone .formatbar [aria-pressed="true"] {
+    background: var(--toggle-on);
+  }
+  :root.stone
+    .formatbar
+    :is(.icon-button, .list-kinds, [data-slot="select-trigger"]),
+  :root.stone .formatbar > [data-slot="popover-trigger"] {
+    height: 44px;
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+    border-radius: var(--corner);
+    background-clip: padding-box !important;
+  }
+  :root.stone .formatbar > .icon-button {
+    width: 44px;
+    border-inline: 6px solid transparent;
+  }
+  /* The list button and its arrow: one 32px tile, as tall as the rest. */
+  :root.stone .formatbar .list-button .icon-button {
+    width: 34px;
+    padding-left: 10px;
+  }
+  :root.stone .formatbar .list-button .list-kinds {
+    width: 22px;
+    padding: 0 4px 0 0;
+  }
+  :root.stone
+    .formatbar
+    .list-button:is(
+      :hover,
+      :active,
+      :has(> [aria-pressed="true"], > [data-state="open"], > :focus-visible)
+    ) {
+    background: linear-gradient(var(--accent), var(--accent)) center / 100% 32px
+      no-repeat;
+  }
+  :root.stone .formatbar .list-button:has(> [aria-pressed="true"]) {
+    background: linear-gradient(var(--toggle-on), var(--toggle-on)) center /
+      100% 32px no-repeat;
+  }
+  :root.stone .formatbar .list-button [aria-pressed="true"] {
+    background: transparent;
+  }
+  :root.stone .format-letter {
+    font:
+      700 17px/1 Georgia,
+      "Times New Roman",
+      serif;
+  }
+  :root.stone .format-letter-I {
+    font-style: italic;
+    font-weight: 400;
+  }
+
+  /* The file list, a sheet over the writing: its own shadow and the
+     dialogs' shade beside it. */
+  :root.stone .sidebar {
+    box-shadow: 10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
+  }
+  :root.stone.dark .sidebar {
+    box-shadow: 10px 0 30px rgb(0 0 0 / 45%);
+  }
+  :root.stone .mobile-scrim {
+    background: color-mix(in srgb, var(--shade) 30%, transparent);
+  }
+  :root.stone.dark .mobile-scrim {
+    background: rgb(0 0 0 / 55%);
+  }
+  :root.stone
+    :is(.sidebar-heading, .tree-heading, .tree-row, .file-search)
+    .icon-button,
+  :root.stone .sidebar-footer .stats-trigger {
+    width: 44px;
+    height: 44px;
+    padding: 8px;
+    background-clip: content-box !important;
+  }
+  :root.stone .file-search {
+    min-height: 44px;
+  }
+  :root.stone .file-search .icon-button {
+    width: 32px;
+    height: 32px;
+  }
+  :root.stone .tree-heading {
+    margin: 4px 0 0;
+  }
+  :root.stone .tree-row {
+    min-height: 44px;
+  }
+  :root.stone .tree-row > .tree-name {
+    font-size: 15px;
+  }
+  :root.stone .tree-row > .folder-name,
+  :root.stone .tree-row > .tree-name[aria-current="page"] {
+    font-size: 15px;
+  }
+  :root.stone .sidebar-footer .sidebar-settings {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+/* Layered, to beat the file rows' own heights, which are layered and
+   !important. */
+@layer components {
+  @media (max-width: 759px) {
+    :root.stone .tree-row > .tree-name {
+      height: 44px !important;
+    }
+  }
+}
+
+@media (max-width: 759px) {
+  /* Menus: rows 44px tall in 15px text, and the text styles' buttons as
+     tall. */
+  :root.stone [aria-label="Text style"] > [data-slot="button"] {
+    height: 44px;
+  }
+  :root.stone [aria-label="Text style"] > [aria-pressed="true"] {
+    background: var(--toggle-on);
+  }
+  :root.stone
+    :is(
+      [data-slot="dropdown-menu-item"],
+      [data-slot="dropdown-menu-checkbox-item"],
+      [data-slot="dropdown-menu-radio-item"],
+      [data-slot="dropdown-menu-switch-item"],
+      [data-slot="dropdown-menu-sub-trigger"],
+      [data-slot="select-item"]
+    ) {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  :root.stone
+    :is(
+      [data-slot="dropdown-menu-item"],
+      [data-slot="dropdown-menu-checkbox-item"],
+      [data-slot="dropdown-menu-radio-item"],
+      [data-slot="dropdown-menu-switch-item"],
+      [data-slot="dropdown-menu-sub-trigger"]
+    )
+    svg:not([class*="size-"]) {
+    width: 16px;
+    height: 16px;
+  }
+  :root.stone [data-slot="dropdown-menu-label"] {
+    font-size: 13px;
+  }
+
+  /* Statistics and the word count's panel: buttons 44px to tap, and the
+     goal's field in 16px text, which phones don't zoom into. */
+  :root.stone .goals-action.goals-action {
+    height: 44px;
+    margin-block: -11px;
+    border-block: 11px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 13px;
+  }
+  :root.stone .goals-form [data-slot="input"] {
+    height: 44px;
+    font-size: 16px;
+  }
+  :root.stone .goals-form label,
+  :root.stone .goals-form .goals-optional {
+    font-size: 13px;
+  }
+  :root.stone .goals-actions [data-slot="button"] {
+    height: 44px;
+    border-block: 4px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+
+  /* The messages above the writing: cards inside the screen's edges. */
+  :root.stone .main > :is(.error-banner, .restore-banner) {
+    width: auto;
+    margin: 8px 12px;
+    padding: 0 0 0 14px;
+    transform: none;
+    font-size: 15px;
+  }
+  :root.stone
+    :is(.error-banner, .restore-banner)
+    [data-slot="alert-description"] {
+    padding-block: 12px;
+    font-size: 15px;
+  }
+  :root.stone
+    :is(.error-banner, .restore-banner)
+    > [data-slot="button"]:not(.icon-button) {
+    height: 44px;
+    padding: 0 10px;
+    font-size: 15px;
+    background-clip: content-box !important;
+  }
+  :root.stone :is(.error-banner, .restore-banner) > .icon-button {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+
+  /* The screen shown when the writing can't be opened: the sheet fills
+     the screen, its buttons one under another. */
+  :root.stone .recovery {
+    max-width: none;
+    min-height: 100dvh;
+    margin: 0;
+    padding: calc(40px + env(safe-area-inset-top, 0px)) 24px
+      calc(24px + env(safe-area-inset-bottom, 0px));
+    border-radius: 0;
+    box-shadow: none;
+    font-size: 15px;
+  }
+  :root.stone .recovery h1 {
+    font-size: 22px;
+  }
+  :root.stone .recovery > [data-slot="button"] {
+    display: flex;
+    height: 44px;
+    margin: 0 0 4px -12px;
+    padding: 0 12px;
+    font-size: 15px;
+  }
+  :root.stone .recovery > .recovery-retry {
+    margin: 0 0 12px;
+    padding: 0 16px;
+  }
+}
+
+@media (max-width: 639px) {
+  /* Dialogs: 15px text, its help in the muted 13px, and buttons 44px
+     tall. */
+  :root.stone [data-slot="dialog-content"]:not(.settings-dialog) {
+    font-size: 15px;
+  }
+  :root.stone
+    [data-slot="dialog-content"]:not(.settings-dialog)
+    [data-slot="dialog-title"] {
+    font-size: 17px;
+    line-height: 24px;
+  }
+  :root.stone
+    [data-slot="dialog-content"]:not(.settings-dialog)
+    [data-slot="dialog-description"],
+  :root.stone .dialog-panel :is(.panel-hint, .text-xs, legend),
+  :root.stone .dialog-panel [data-slot="label"] {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  :root.stone
+    [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog)
+    [data-slot="dialog-description"],
+  :root.stone .dialog-panel .panel-body {
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  :root.stone .dialog-panel [data-slot="label"]:has(+ p) {
+    font-size: 15px;
+  }
+  :root.stone .panel-footer {
+    padding: 4px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+  :root.stone
+    :is(.panel-footer, [data-slot="dialog-footer"])
+    [data-slot="button"] {
+    height: 44px;
+    padding: 0 16px;
+    border-block: 4px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone
+    :is(.panel-footer, [data-slot="dialog-footer"])
+    [data-slot="button"]:is([data-variant="ghost"], [data-variant="outline"]) {
+    padding: 0 12px;
+  }
+  :root.stone [data-slot="dialog-content"] > [data-slot="dialog-close"] {
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+  }
+
+  /* Settings: the sections across the top as toggles 44px tall, rows in
+     15px text with their help and values in the muted 13px, and buttons
+     44px tall. */
+  :root.stone .settings-nav {
+    box-shadow: none;
+    border-bottom: 1px solid var(--border);
+  }
+  :root.stone .settings-nav [data-slot="dialog-title"] {
+    font-size: 17px;
+  }
+  :root.stone .settings-nav [data-slot="tabs-trigger"] {
+    height: 44px;
+    padding: 0 10px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root.stone .settings-nav [data-slot="tabs-trigger"] svg {
+    width: 16px;
+    height: 16px;
+  }
+  :root.stone .settings-heading h3 {
+    font-size: 17px;
+  }
+  :root.stone .settings-heading p,
+  :root.stone .settings-row > div > div > :nth-child(2),
+  :root.stone .settings-dialog .settings-value {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  :root.stone .settings-row > div > div > :first-child,
+  :root.stone .settings-dialog .row-label,
+  :root.stone .settings-tile,
+  :root.stone .settings-dialog [data-slot="select-trigger"] {
+    font-size: 15px;
+  }
+  :root.stone .settings-row > div > div > :first-child {
+    line-height: 24px;
+  }
+  :root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
+    height: 24px;
+  }
+  :root.stone .settings-dialog [data-slot="select-trigger"] {
+    min-height: 44px;
+  }
+  :root.stone .settings-dialog [data-slot="button"],
+  :root.stone .settings-dialog [data-slot="button"][data-size="sm"] {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  :root.stone .settings-dialog .settings-nav [data-slot="button"] {
+    width: 44px;
+  }
+  :root.stone .settings-dialog .field-label {
+    font-size: 12px;
+  }
+  /* The slider and the switches are small to look at but 44px to tap. */
+  :root.stone .settings-dialog [data-slot="slider"] {
+    min-height: 44px;
+  }
+  :root.stone :is(.history-toggle, .settings-dialog) [data-slot="switch"] {
+    position: relative;
+  }
+  :root.stone
+    :is(.history-toggle, .settings-dialog)
+    [data-slot="switch"]::after {
+    content: "";
+    position: absolute;
+    inset: -14px -8px;
+  }
+}

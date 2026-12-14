@@ -1215,16 +1215,16 @@ test("in the new look, menus have square 28px rows, the toggle fill on the row c
   ).toHaveCSS("height", "28px");
   await page.keyboard.press("Escape");
 
-  // Phones keep today's taller rows.
+  // On phones the rows are 44px tall to tap, in 15px text, with the same
+  // fill on the row chosen.
   await page.setViewportSize({ width: 390, height: 800 });
   await button(page, "File menu").click();
-  const row = (await items.first().boundingBox())!;
-  expect(row.height).toBeGreaterThan(28);
-  // And today's light fill, the file list's, on the row chosen.
+  await expect(items.first()).toHaveCSS("height", "44px");
+  await expect(items.first()).toHaveCSS("font-size", "15px");
   await items.first().focus();
   await expect(items.first()).toHaveCSS(
     "background-color",
-    await colorOf(page, "var(--sidebar-row-hover)"),
+    await colorOf(page, "var(--toggle-hover)", content),
   );
 });
 
@@ -1286,7 +1286,21 @@ test("in the new look, the screen shown when the writing can't be opened is a sh
   }
   await expect(retry).toHaveCSS("height", "28px");
 
-  // Phones keep today's screen.
+  // On a phone the sheet fills the screen, and its buttons, one under
+  // another, are 44px tall to tap.
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(screen).toHaveCSS("box-shadow", "none");
+  await expect(screen).toHaveCSS(
+    "background-color",
+    await colorOf(page, "var(--paper)"),
+  );
+  const box = (await screen.boundingBox())!;
+  expect(box.width).toBe(390);
+  for (const each of await buttons.all())
+    await expect(each).toHaveCSS("height", "44px");
+  const [first, second] = [
+    (await buttons.nth(1).boundingBox())!,
+    (await buttons.nth(2).boundingBox())!,
+  ];
+  expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
 });
