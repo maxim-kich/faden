@@ -2,10 +2,10 @@
 
 ## Import
 
-**Import files…** in the **New file** dialog, or **Import folder…** in the
+**Import files** in the **New file** dialog, or **Import folder** in the
 **New folder** dialog, brings Markdown into your workspace: at the top level,
 or into the folder the dialog was opened for. In the desktop app, they are
-called **Open files…** and **Open folder…**.
+called **Open files** and **Open folder**.
 
 - Faden reads `.md`, `.markdown` and `.txt` files, up to 2 MB each, in UTF-8.
   Other files in the selection are skipped. A file over 2 MB, or one that
@@ -19,13 +19,13 @@ inside the file panel.
 
 In the desktop app, an opened file stays linked to the file on your
 computer. Your edits are saved in Faden as you type; **Save selected file**
-(Ctrl+S) writes them back to that file, and **Save as…** writes a new one. Faden never
+(Ctrl+S) writes them back to that file, and **Save as** writes a new one. Faden never
 writes to your files by itself, and refuses to save over a file that changed
 outside Faden.
 
 ## Export
 
-**Export…** in the File menu, or in a folder's **…** menu.
+**Export** in the File menu, or in a folder's **…** menu.
 
 **What to export:**
 

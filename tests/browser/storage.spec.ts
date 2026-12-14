@@ -83,17 +83,16 @@ test("Storage and backup shows at a glance: saved where and when, backed up, spa
   await page.locator(".tiptap").fill("A few words.");
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await openStorage(page);
-  await expect(row(page, "Saved")).toHaveText(
-    /^SavedIn this browser · just now$/,
-  );
-  // Backup comes first, then version history, then space.
+  await expect(row(page, "Saved")).toHaveText(/^Savedjust now$/);
+  // Backup comes first, then version history and space, then how long
+  // versions are kept.
   await expect(dialog(page).locator("[data-row]")).toHaveText([
     /^Saved/,
     /^Last backup/,
     /^Restore from backup/,
     /^Version history/,
-    /^Keep automatic versions/,
     /^Space used/,
+    /^Keep automatic versions/,
   ]);
   await expect(dialog(page).locator("section h3")).toHaveText([
     "Backup",
@@ -334,7 +333,7 @@ test("running out of space says so in plain words, in the app and in Storage and
   await page.getByRole("button", { name: "Retry save" }).click();
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await openStorage(page);
-  await expect(row(page, "Saved")).toContainText("In this browser · just now");
+  await expect(row(page, "Saved")).toContainText("just now");
 });
 
 test("a failed save of writing already stored leaves Saved in Storage and backup; a failed save of an edit still shows Not saved", async ({
@@ -376,7 +375,7 @@ test("a failed save of writing already stored leaves Saved in Storage and backup
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await openStorage(page);
   const saved = row(page, "Saved");
-  await expect(saved).toContainText("In this browser · just now");
+  await expect(saved).toContainText("just now");
   await expect(saved).not.toContainText("Not saved");
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toHaveCount(0);

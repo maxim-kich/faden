@@ -176,7 +176,7 @@ export async function backUp(page: Page) {
 
 /** Opens the New file dialog (New folder with `folder`) from the files
  *  panel, showing the files first when they are hidden, and returns its
- *  import button: Import files…, or Open files… in the desktop app. */
+ *  import button: Import files, or Open files in the desktop app. */
 export async function openImport(page: Page, folder = false, open = "Import") {
   const button = page.getByRole("button", {
     name: folder ? "New folder" : "New file",
@@ -188,7 +188,7 @@ export async function openImport(page: Page, folder = false, open = "Import") {
   if (!(await button.isVisible())) await show.click();
   await button.click();
   return page.getByRole("button", {
-    name: `${open} ${folder ? "folder" : "files"}…`,
+    name: `${open} ${folder ? "folder" : "files"}`,
     exact: true,
   });
 }
@@ -357,10 +357,64 @@ export async function holdSaveEnds(page: Page) {
   };
 }
 
+/** Marks the page as moved by keys, as Tab would (ui/keyboardRings.ts),
+ *  without moving the focus: focus rings show from then on. */
+export async function keysMode(page: Page) {
+  await page.evaluate(() =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" })),
+  );
+}
+
+/** The card at the desk's right edge that switches the writing's views
+ *  and modes. Phones have none: the File menu holds them. */
+export const viewsCard = (page: Page) =>
+  page.getByRole("complementary", { name: "Views" });
+
+/** Whether the page is as narrow as a phone's (App.tsx's 759px). */
+export const phoneWide = (page: Page) =>
+  (page.viewportSize()?.width ?? 1280) < 760;
+
+/** Clicks a view's button in the views card: "Version history", "Find",
+ *  "Markdown", "Formatting", "Typewriter mode", "Focus mode", "Comments"
+ *  or "Proofreading". Its name may go on with a shortcut. */
+export async function viewButton(page: Page, name: string) {
+  await viewsCard(page)
+    .getByRole("button", { name: new RegExp(`^${name}`) })
+    .click();
+}
+
+const VIEWS = [
+  "Version history",
+  "Find",
+  "Markdown",
+  "Formatting",
+  "Typewriter mode",
+  "Focus mode",
+];
+/** Whether `item`, a File menu item's name on phones, is a view the
+ *  views card switches on wider screens. */
+export const inViewsCard = (page: Page, item: string) =>
+  !phoneWide(page) && VIEWS.includes(item);
+
+/** Switches Typewriter mode: by the views card, or on a phone by its
+ *  switch in the File menu, closing the menu, which the switch leaves
+ *  open. */
+export async function switchTypewriter(page: Page) {
+  if (!phoneWide(page)) return viewButton(page, "Typewriter mode");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page
+    .getByRole("menuitemcheckbox", { name: "Typewriter mode", exact: true })
+    .click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
 /** Switches the open file between the visual editor and its Markdown
- *  source, by the switch in the File menu, and closes the menu, which the
- *  switch leaves open. */
+ *  source: by the views card, or on a phone by the switch in the File
+ *  menu, closing the menu, which the switch leaves open. */
 export async function switchSource(page: Page) {
+  if (!phoneWide(page)) return viewButton(page, "Markdown");
   // A click on the File menu while a menu still closes would be lost.
   await expect(page.getByRole("menu")).toHaveCount(0);
   await page.getByRole("button", { name: "File menu", exact: true }).click();

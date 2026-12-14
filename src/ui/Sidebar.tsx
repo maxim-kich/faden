@@ -18,19 +18,13 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
-import { flagOn } from "../flags";
 import { Tool } from "./Tool";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
-/** The new look: the search is a line of its own that Esc leaves, and the new file and
-    folder buttons sit beside a "Library" heading over the tree. */
-const stone = flagOn("stone");
-
-/** Whether an Esc belongs to the file search: in the new look, Esc in a
-    search with text only clears it, so the phone's file sheet stays open.
-    (Its own Esc is seen before the search's.) */
+/** Whether an Esc belongs to the file search: Esc in a search with text
+    only clears it, so the phone's file sheet stays open. (Its own Esc is
+    seen before the search's.) */
 export const searchTakesEscape = (event: Event, filter: string) =>
-  stone &&
   !!filter &&
   event.target instanceof Element &&
   event.target.matches(".file-search input");
@@ -74,10 +68,10 @@ export function Sidebar({
   const panel = useRef<HTMLElement>(null);
   // Where focus was before the search took it, for Esc to return it.
   const before = useRef<HTMLElement | null>(null);
-  // The new look: Esc clears the search and leaves it, back to where focus
-  // was, or to the open file's row, or the tree's first row.
+  // Esc clears the search and leaves it, back to where focus was, or to the
+  // open file's row, or the tree's first row.
   const leaveSearch = (event: KeyboardEvent) => {
-    if (!stone || event.key !== "Escape") return;
+    if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
     setFilter("");
@@ -141,20 +135,13 @@ export function Sidebar({
           <PanelLeft size={17} />
         </Tool>
       </header>
-      {stone ? (
-        <>
-          {search}
-          {!filter && (
-            <div className="tree-heading">
-              <span>Library</span>
-              {actions}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className={cn("file-controls", filter && "searching")}>
-          {search}
-          {!filter && <div className="file-actions">{actions}</div>}
+      {/* The search is a line of its own that Esc leaves, and the new file
+          and folder buttons sit beside a "Library" heading over the tree. */}
+      {search}
+      {!filter && (
+        <div className="tree-heading">
+          <span>Library</span>
+          {actions}
         </div>
       )}
       <ScrollArea className="file-tree min-h-0 flex-1">

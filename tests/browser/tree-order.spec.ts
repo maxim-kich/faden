@@ -235,35 +235,10 @@ test("replace in all files lists files in the tree's order", async ({
   ]);
 });
 
-test("tree rows start under the search icon and step in 15px a level", async ({
+test("the search is underlined and Esc leaves it, open folders have a turned chevron and a guide line, the open file's row is plain, and every hover is one fill", async ({
   page,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".tiptap")).toBeVisible();
-  await page.getByRole("button", { name: "New folder", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "Folder name", exact: true })
-    .fill("Part/Inner");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  const left = (selector: string) =>
-    page
-      .locator(selector)
-      .first()
-      .evaluate((el) => el.getBoundingClientRect().left);
-  const icon = (name: string) =>
-    left(
-      `.tree-row:has(.tree-name > span:text-is("${name}")) .tree-name > svg`,
-    );
-  const search = await left(".file-search svg");
-  expect(Math.abs((await icon("Part")) - search)).toBeLessThanOrEqual(1);
-  expect(Math.abs((await icon("Untitled")) - search)).toBeLessThanOrEqual(1);
-  expect(Math.abs((await icon("Inner")) - search - 15)).toBeLessThanOrEqual(1);
-});
-
-test("in the new look, the search is underlined and Esc leaves it, open folders have a turned chevron and a guide line, the open file's row is plain, and every hover is one fill", async ({
-  page,
-}) => {
-  await page.goto("/?flags=stone");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
   // The new file and folder buttons sit beside the "Library" heading.
@@ -383,8 +358,8 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
   expect(rail.guides.length).toBeGreaterThan(1);
   for (const guide of rail.guides)
     expect(guide).toEqual({ off: 0, color: rail.search });
-  // While the statistics are open, their button is on, with the new look's
-  // one toggle fill (a tint of the text), not the open row's tile.
+  // While the statistics are open, their button is on, with the one
+  // toggle fill (a tint of the text), not the open row's tile.
   const stats = page.locator(".stats-trigger");
   await stats.click();
   await expect(stats).toHaveAttribute("aria-expanded", "true");
@@ -403,11 +378,11 @@ test("in the new look, the search is underlined and Esc leaves it, open folders 
     .toBe(true);
 });
 
-test("in the new look on a phone, Esc in a search clears it and keeps the file sheet open; elsewhere, or with nothing to clear, Esc closes it", async ({
+test("on a phone, Esc in a search clears it and keeps the file sheet open; elsewhere, or with nothing to clear, Esc closes it", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await page.getByRole("button", { name: "Show files", exact: true }).click();
   const sheet = page.locator('[data-slot="sheet-content"]');
@@ -473,7 +448,7 @@ test("folders are named and renamed by name alone, and moved with Move", async (
     "New folder",
     "Rename",
     "Move",
-    "Export…",
+    "Export",
     "Move up",
     "Move down",
     "Delete",

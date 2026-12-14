@@ -10,6 +10,8 @@ import {
   settle,
   storedEntries,
   switchSource,
+  inViewsCard,
+  viewButton,
 } from "./helpers";
 
 const writing = (page: Page) =>
@@ -22,6 +24,7 @@ async function start(page: Page) {
   await expect(writing(page)).toBeVisible();
 }
 async function openFromFileMenu(page: Page, item: string) {
+  if (inViewsCard(page, item)) return viewButton(page, item);
   // A late editor focus change can close the menu as it opens (seen in
   // WebKit and Firefox). A closing menu stays in the page while it animates
   // out, so only an item in a menu that is still open counts.
@@ -42,7 +45,7 @@ async function openFromFileMenu(page: Page, item: string) {
   }).toPass({ timeout: 15000 });
 }
 async function saveVersion(page: Page, title: string, description = "") {
-  await panel(page).getByRole("button", { name: "Save version…" }).click();
+  await panel(page).getByRole("button", { name: "Save version" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill(title);
   if (description)
     await page
@@ -63,7 +66,7 @@ test("save a named version, preview it with changes, restore it and undo the res
   await openFromFileMenu(page, "Version history");
   await expect(panel(page)).toBeVisible();
   await expect(panel(page).getByText("Current version")).toBeVisible();
-  await panel(page).getByRole("button", { name: "Save version…" }).click();
+  await panel(page).getByRole("button", { name: "Save version" }).click();
   await expect(
     page.getByRole("textbox", { name: "Version title" }),
   ).toBeFocused();
@@ -157,7 +160,7 @@ test("save a named version, preview it with changes, restore it and undo the res
   ).toHaveCount(0);
 });
 
-test("rename and unname a version, collapse autosaves and duplicate a version as a new file", async ({
+test("rename a version, collapse autosaves and duplicate a version as a new file", async ({
   page,
 }) => {
   // Restore a backup made before named versions: revisions without ids.
@@ -217,7 +220,7 @@ test("rename and unname a version, collapse autosaves and duplicate a version as
     .last()
     .getByRole("button", { name: /^Version actions/ })
     .click();
-  await page.getByRole("menuitem", { name: "Name this version…" }).click();
+  await page.getByRole("menuitem", { name: "Name this version" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("Outline");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
@@ -226,7 +229,7 @@ test("rename and unname a version, collapse autosaves and duplicate a version as
   await panel(page)
     .getByRole("button", { name: "Version actions: Outline" })
     .click();
-  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("Plan");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(panel(page).getByText("Plan", { exact: true })).toBeVisible();
@@ -257,13 +260,6 @@ test("rename and unname a version, collapse autosaves and duplicate a version as
 
   await page.getByRole("button", { name: "Essay", exact: true }).click();
   await expect(writing(page)).toHaveText("Version four");
-  await panel(page)
-    .getByRole("button", { name: "Version actions: Plan" })
-    .click();
-  await page.getByRole("menuitem", { name: "Remove name" }).click();
-  await expect(
-    panel(page).getByRole("button", { name: "3 autosaved versions" }),
-  ).toBeVisible();
 });
 
 test("the panel docks at the bottom on a phone and the preview fits", async ({
@@ -343,9 +339,7 @@ const shortcutKeys =
     ? "Meta+Alt+Shift+KeyH"
     : "Control+Alt+Shift+KeyH";
 
-test("Esc closes only a menu, removing an old version's name asks first, and focus stays in place", async ({
-  page,
-}) => {
+test("Esc closes only a menu, and focus stays in place", async ({ page }) => {
   await start(page);
   const daysAgo = (days: number) =>
     new Date(Date.now() - days * 86_400_000).toISOString();
@@ -371,22 +365,8 @@ test("Esc closes only a menu, removing an old version's name asks first, and foc
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(panel(page)).toBeVisible();
 
-  await actions.click();
-  await page.getByRole("menuitem", { name: "Remove name" }).click();
-  await expect(panel(page)).toContainText("older than 30 days");
-  await expect(page.getByRole("button", { name: "Keep it" })).toBeFocused();
-  await page.getByRole("button", { name: "Keep it" }).click();
-  await expect(actions).toBeVisible();
-  await actions.click();
-  await page.getByRole("menuitem", { name: "Remove name" }).click();
-  await page.getByRole("button", { name: "Delete version" }).click();
-  await expect(panel(page).getByText("Old outline")).toHaveCount(0);
-  await expect(
-    panel(page).getByRole("heading", { name: "Version history" }),
-  ).toBeFocused();
-
   // Esc in the name form closes the form and returns to its button.
-  const save = panel(page).getByRole("button", { name: "Save version…" });
+  const save = panel(page).getByRole("button", { name: "Save version" });
   await save.click();
   await page.keyboard.press("Escape");
   await expect(panel(page)).toBeVisible();
@@ -430,7 +410,7 @@ test("Esc closes only a menu, removing an old version's name asks first, and foc
   await panel(page)
     .getByRole("button", { name: "Version actions: Second" })
     .click();
-  await page.getByRole("menuitem", { name: "Rename…" }).click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("Renamed");
   await page.keyboard.press("Enter");
   await expect(
@@ -470,23 +450,6 @@ test("leaving a preview returns to the same place in a long document", async ({
   await panel(page).getByRole("switch", { name: "Show changes" }).click();
   await expect(page.locator(".version-diff ins").first()).toBeInViewport();
   await page.getByRole("button", { name: /^Back to current/ }).click();
-  await expect
-    .poll(() => scroller.evaluate((el) => el.scrollTop))
-    .toBeGreaterThan(2400);
-
-  // Deleting the previewed version (an old one losing its name) also
-  // returns to the same place.
-  await panel(page)
-    .getByRole("button", { name: /^Ancient/ })
-    .click();
-  await panel(page)
-    .getByRole("button", { name: "Version actions: Ancient" })
-    .click();
-  await page.getByRole("menuitem", { name: "Remove name" }).click();
-  await page.getByRole("button", { name: "Delete version" }).click();
-  await expect(
-    page.getByRole("region", { name: "Version preview" }),
-  ).toBeHidden();
   await expect
     .poll(() => scroller.evaluate((el) => el.scrollTop))
     .toBeGreaterThan(2400);
@@ -1002,19 +965,14 @@ for (const { width, height } of [
       name: "Version actions: Old outline",
     });
 
-    await panel(page).getByRole("button", { name: "Save version…" }).click();
+    await panel(page).getByRole("button", { name: "Save version" }).click();
     await inside(["Cancel", "Save version"]);
     await panel(page).getByRole("button", { name: "Cancel" }).click();
 
     await actions.click();
-    await page.getByRole("menuitem", { name: "Rename…" }).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
     await inside(["Cancel", "Save"]);
     await panel(page).getByRole("button", { name: "Cancel" }).click();
-
-    await actions.click();
-    await page.getByRole("menuitem", { name: "Remove name" }).click();
-    await inside(["Keep it", "Delete version"]);
-    await panel(page).getByRole("button", { name: "Keep it" }).click();
 
     // While a version is open the panel is shorter; naming the current text
     // from there must still fit the form, without scrolling to its buttons.
@@ -1022,9 +980,7 @@ for (const { width, height } of [
     await expect(
       page.getByRole("region", { name: "Version preview" }),
     ).toBeVisible();
-    await panel(page)
-      .getByRole("button", { name: "Save current text as a version…" })
-      .click();
+    await panel(page).getByRole("button", { name: "Save version" }).click();
     const box = (await panel(page).boundingBox())!;
     for (const name of ["Cancel", "Save version"]) {
       const b = (await panel(page)
@@ -1202,7 +1158,7 @@ test("in focus mode, Esc in a menu or the version form closes only that", async 
   );
   await expect(focusMode(page)).toHaveCount(1);
 
-  await panel(page).getByRole("button", { name: "Save version…" }).click();
+  await panel(page).getByRole("button", { name: "Save version" }).click();
   await expect(
     page.getByRole("textbox", { name: "Version title" }),
   ).toBeFocused();
@@ -1258,13 +1214,13 @@ test("Export closed over a version preview focuses the preview", async ({
   await start(page);
   await writing(page).fill("First words.");
   await openFromFileMenu(page, "Version history");
-  await panel(page).getByRole("button", { name: "Save version…" }).click();
+  await panel(page).getByRole("button", { name: "Save version" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("First");
   await page.getByRole("button", { name: "Save version", exact: true }).click();
   await panel(page).getByRole("button", { name: /First/ }).first().click();
   const heading = page.locator(".version-banner-title");
   await expect(heading).toBeFocused();
-  await openFromFileMenu(page, "Export…");
+  await openFromFileMenu(page, "Export");
   const dialog = page.getByRole("dialog", { name: "Export" });
   await expect(dialog.locator(":focus")).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -1279,11 +1235,11 @@ test("Export closed over a version preview focuses the preview", async ({
   await expect(writing(page)).toHaveText("First words.");
 });
 
-test("in the new look, version history has a square switch, a quiet save button and a label over the list, and find's toggles share one fill", async ({
+test("version history has a square switch, a quiet save button and a label over the list, and find's toggles share one fill", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(writing(page)).toBeVisible();
   await page
     .getByRole("button", { name: /^Version history/ })
@@ -1384,20 +1340,11 @@ test("in the new look, version history has a square switch, a quiet save button 
   await expect(history.locator(".history-label")).toHaveCSS("display", "block");
 });
 
-test("without the new look, version history has no label over the list", async ({
-  page,
-}) => {
-  await start(page);
-  await openFromFileMenu(page, "Version history");
-  await expect(panel(page).getByText("Current version")).toBeVisible();
-  await expect(panel(page).locator(".history-label")).toHaveCount(0);
-});
-
-test("in the new look, a named version is edited, never unnamed; the preview banner lies on the sheet; and find rests while a version is shown", async ({
+test("a named version is edited, never unnamed; the preview banner lies on the sheet; and find rests while a version is shown", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await writing(page).fill("The first draft. The second line.");
   await page.keyboard.press("ControlOrMeta+f");
   const find = page.getByRole("form", { name: "Find and replace" });

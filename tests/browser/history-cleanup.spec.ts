@@ -134,9 +134,9 @@ test("version history by file, largest first; old versions go from one file, the
   ).toHaveText("7 days");
   // 25, 20, 15 and 10 days old: four automatic versions.
   const frees = confirm.locator('[data-row="Frees"]');
-  await expect(frees).toHaveText(/^Frees40 KB · 4 versions$/);
+  await expect(frees).toHaveText(/^Frees40 KB4 versions$/);
   await choose(page, "Older than", "1 day");
-  await expect(frees).toHaveText(/^Frees\d+ KB · 7 versions$/);
+  await expect(frees).toHaveText(/^Frees\d+ KB7 versions$/);
   await expect(confirm).toContainText(
     "Named versions and each file’s newest version stay. This can’t be undone.",
   );
@@ -171,14 +171,14 @@ test("version history by file, largest first; old versions go from one file, the
   ]);
 
   // Cancel changes nothing; then all files at once.
-  await page.getByRole("button", { name: "Clean up all files…" }).click();
+  await page.getByRole("button", { name: "Clean up all files" }).click();
   const all = page.getByRole("dialog", { name: "Remove old versions" });
   await expect(all).toContainText("All files");
   // Notes: 20 and 9 days old.
   await expect(all.locator('[data-row="Frees"]')).toContainText("2 versions");
   await all.getByRole("button", { name: "Cancel" }).click();
   await expect(all).toHaveCount(0);
-  await page.getByRole("button", { name: "Clean up all files…" }).click();
+  await page.getByRole("button", { name: "Clean up all files" }).click();
   await expect(all.locator('[data-row="Frees"]')).toContainText("2 versions");
   await all.getByRole("button", { name: "Remove" }).click();
   await expect(all).toHaveCount(0);

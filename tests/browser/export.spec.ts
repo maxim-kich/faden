@@ -54,7 +54,7 @@ async function importNovel(page: Page) {
 
 async function openExport(page: Page) {
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   return page.getByRole("dialog", { name: "Export" });
 }
 
@@ -117,7 +117,7 @@ test("a folder exports as one Word manuscript and one EPUB, in tree order", asyn
   await page
     .getByRole("button", { name: "Folder actions: Novel", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export" });
   await expect(dialog.getByText("2 files compiled into one")).toBeVisible();
   await expect(dialog.getByLabel("Title")).toHaveValue("Novel");
@@ -141,7 +141,7 @@ test("a folder exports as one Word manuscript and one EPUB, in tree order", asyn
   await page
     .getByRole("button", { name: "Folder actions: Novel", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   await expect(dialog.getByLabel("Author")).toHaveValue("Ada Writer");
   await dialog.getByText("EPUB", { exact: true }).click();
   await expect(
@@ -312,7 +312,7 @@ test("a compiled export follows the order the writer gave the chapters", async (
     await expect(page.getByText(`Storm moved to ${2 - i} of 3`)).toBeVisible();
   }
   const names = page.locator(
-    ".tree-row .tree-name:has(svg.lucide-file-text) > span",
+    ".tree-row .tree-name:has(svg.lucide-file) > span",
   );
   await expect(names).toHaveText([
     "Storm",
@@ -328,7 +328,7 @@ test("a compiled export follows the order the writer gave the chapters", async (
       exact: true,
     })
     .click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export" });
   await expect(dialog.getByText("3 files compiled into one")).toBeVisible();
   await expect(dialog.getByLabel("Title")).toHaveValue("The Lighthouse Keeper");
@@ -345,7 +345,7 @@ test("a compiled export follows the order the writer gave the chapters", async (
   expect(markdown).not.toContain("Keeper, sister.");
 });
 
-test("Markdown from Export… is the file exactly as kept, with its own name", async ({
+test("Markdown from Export is the file exactly as kept, with its own name", async ({
   page,
 }) => {
   await page.goto("/");
@@ -365,9 +365,9 @@ test("Markdown from Export… is the file exactly as kept, with its own name", a
     page.getByRole("textbox", { name: "Document title", exact: true }),
   ).toHaveValue("Draft-2.v2");
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  // In the browser the File menu has one way to export: Export….
+  // In the browser the File menu has one way to export: Export.
   await expect(page.getByRole("menuitem", { name: /Markdown/ })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export" });
   await dialog.getByText("Markdown", { exact: true }).click();
   // One file in Markdown needs no title or author.

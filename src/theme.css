@@ -37,13 +37,13 @@
   --font-sans: var(--font-interface);
   --font-serif: var(--font-writing);
   --font-mono: var(--font-source);
-  /* --corner, when set (the new look), squares every corner to it. */
+  /* --corner squares every corner to it. */
   --radius-xs: var(--corner, 0.125rem);
   --radius-sm: var(--corner, calc(var(--radius) - 4px));
   --radius-md: var(--corner, calc(var(--radius) - 2px));
   --radius-lg: var(--corner, var(--radius));
   --radius-xl: var(--corner, calc(var(--radius) + 4px));
-  /* Switches and slider thumbs: round, or square in the new look. */
+  /* Switches and slider thumbs: round, or square with --corner. */
   --radius-pill: var(--corner, calc(infinity * 1px));
   /* Tailwind's transition utilities (transition-colors and the like) take
      the motion tokens below unless a component asks for another duration. */
@@ -74,43 +74,43 @@
   --dialog-radius: var(--corner, calc(var(--radius) + 6px));
   /* Surface levels, from the desk up: the desk is --background, the file
      list recessed in it is --sidebar, the writing lies on --paper (its own
-     color only in the new look, set by applyAppearance.ts), menus and cards are --popover. */
-  --paper: var(--background);
-  --background: #fcfbf8;
-  --foreground: #292c28;
-  --card: #fcfbf8;
-  --card-foreground: #292c28;
-  --popover: #fffefb;
-  --popover-foreground: #292c28;
-  --primary: #42694a;
+     color, set by applyAppearance.ts), menus and cards are --popover. */
+  --paper: #fefdfa;
+  --background: #ebe9e4;
+  --foreground: #1f1e1b;
+  --card: #ebe9e4;
+  --card-foreground: #1f1e1b;
+  --popover: #f6f4f0;
+  --popover-foreground: #1f1e1b;
+  --primary: #1f1e1b;
   --primary-foreground: #ffffff;
-  --primary-hover: #3a5c41;
-  --accent-visible: #42694a;
+  --primary-hover: #1b1a18;
+  --accent-visible: #1f1e1b;
   --accent-visible-foreground: #ffffff;
-  --destructive-hover: #9e3a30;
-  --secondary: #f1f1eb;
-  --secondary-foreground: #292c28;
-  --muted: #f1f1eb;
-  --muted-foreground: #58615a;
-  --accent: #ebeee5;
-  --accent-foreground: #292c28;
-  --destructive: #b44236;
+  --destructive-hover: #963329;
+  --secondary: #dfddd9;
+  --secondary-foreground: #1f1e1b;
+  --muted: #dfddd9;
+  --muted-foreground: #57534b;
+  --accent: #e6e3de;
+  --accent-foreground: #1f1e1b;
+  --destructive: #ab3a2f;
   --destructive-foreground: #ffffff;
-  --border: #e7e6e0;
-  --input: #8a958c;
-  --ring: #6f8973;
+  --border: #d3cfc6;
+  --input: #88857e;
+  --ring: #1f1e1b;
   /* Faden's own roles. applyAppearance.ts overrides all of these from the
      chosen theme; these defaults match the Faden light theme. */
-  --link: #42694a;
-  --sidebar: #f3f3ee;
-  --sidebar-foreground: #292c28;
-  --sidebar-row-hover: #ebede5;
-  --sidebar-row-selected: #e3e8dc;
-  --code-background: #f0f1e9;
-  --selection: #bbccbe;
-  --search-match: #dce5ce;
-  --search-match-foreground: #292c28;
-  --error-surface: #f8eee7;
+  --link: #1f1e1b;
+  --sidebar: #e3e0da;
+  --sidebar-foreground: #1f1e1b;
+  --sidebar-row-hover: #d8d4cd;
+  --sidebar-row-selected: #fffefb;
+  --code-background: #e6e3dd;
+  --selection: #bebcb8;
+  --search-match: #bdbcb9;
+  --search-match-foreground: #1f1f1f;
+  --error-surface: #e7dcd6;
   --font-writing:
     Literata, Georgia, "Iowan Old Style", "Times New Roman", serif;
   --font-interface:
@@ -140,48 +140,49 @@
 /* Before the app has loaded, for someone who uses dark mode
    (public/first-paint.js sets the class): the Faden dark palette. */
 .dark {
-  --background: #1b1d1a;
-  --foreground: #e1ebe3;
-  --card: #1b1d1a;
-  --card-foreground: #e1ebe3;
-  --popover: #252a26;
-  --popover-foreground: #e1ebe3;
-  --primary: #8fbf98;
+  --paper: #272624;
+  --background: #191816;
+  --foreground: #eceae5;
+  --card: #191816;
+  --card-foreground: #eceae5;
+  --popover: #2b2a26;
+  --popover-foreground: #eceae5;
+  --primary: #eceae5;
   --primary-foreground: #171717;
-  --primary-hover: #9cc7a4;
-  --accent-visible: #8fbf98;
+  --primary-hover: #eeede8;
+  --accent-visible: #eceae5;
   --accent-visible-foreground: #171717;
   --destructive-hover: #f48f81;
-  --secondary: #202521;
-  --secondary-foreground: #e1ebe3;
-  --muted: #202521;
-  --muted-foreground: #9aa69c;
-  --accent: #29362b;
-  --accent-foreground: #e1ebe3;
+  --secondary: #201f1d;
+  --secondary-foreground: #eceae5;
+  --muted: #201f1d;
+  --muted-foreground: #bcb8ae;
+  --accent: #3a3732;
+  --accent-foreground: #eceae5;
   --destructive: #f28070;
   --destructive-foreground: #171717;
-  --border: #323a33;
-  --input: #5f6a61;
-  --ring: #8fbf98;
-  --link: #8fbf98;
-  --sidebar: #1e241f;
-  --sidebar-foreground: #e1ebe3;
-  --sidebar-row-hover: #272e28;
-  --sidebar-row-selected: #2a392d;
-  --code-background: #232724;
-  --selection: #445646;
-  --search-match: #3a5740;
-  --search-match-foreground: #e9f2ea;
-  --error-surface: #392b26;
+  --border: #36342f;
+  --input: #656462;
+  --ring: #eceae5;
+  --link: #eceae5;
+  --sidebar: #1e1d1a;
+  --sidebar-foreground: #eceae5;
+  --sidebar-row-hover: #2a2926;
+  --sidebar-row-selected: #272622;
+  --code-background: #222120;
+  --selection: #64605a;
+  --search-match: #4b4a47;
+  --search-match-foreground: #e8e8e7;
+  --error-surface: #372723;
   color-scheme: dark;
 }
 
-/* The new look ("stone" flag; main.tsx sets the class): square corners, a
-   white sheet on the desk, and soft shadows that say which surface lies on
-   which. The colors are the Stone theme's, in appearance.ts. */
-:root.stone {
+/* Square corners, a white sheet on the desk, and soft shadows that say
+   which surface lies on which. The colors are the themes', in
+   appearance.ts. */
+:root {
   --corner: 2px;
-  /* What the light shadows are made of: Stone's warm brown, or the theme's
+  /* What the light shadows are made of: the Faden theme's warm brown, or the theme's
      own shade (applyAppearance.ts), so a cool theme gets no brown shadows. */
   --shade: var(--shadow-tint, rgb(40 32 18));
   --shadow-sheet:
@@ -220,7 +221,7 @@
   --sheet-gap: 8px;
   --sheet-top: calc(var(--header-height) + var(--sheet-gap));
 }
-:root.stone.dark {
+:root.dark {
   --shadow-sheet:
     0 1px 1px rgb(0 0 0 / 30%), 0 3px 8px rgb(0 0 0 / 30%),
     0 22px 44px -14px rgb(0 0 0 / 60%);
@@ -236,7 +237,7 @@
 
 /* Tailwind's plain `rounded` is a fixed 4px, not a theme step. */
 @layer utilities {
-  :root.stone .rounded {
+  :root .rounded {
     border-radius: var(--corner);
   }
 }
@@ -249,7 +250,6 @@
     @apply bg-background text-foreground;
   }
   ::selection {
-    background: var(--selection);
     color: var(--foreground);
   }
   button:not(:disabled),

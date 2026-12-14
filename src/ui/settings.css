@@ -1,12 +1,11 @@
-/* The new look in Settings, loaded only with the stone flag on
-   (flagged.ts). Its switches are in controls.css, shared with version
-   history. Unlayered, to beat the shadcn fills, rings and boxes. Phones
-   have their own sizes, in phone.css. */
+/* Settings. Its switches are in controls.css, shared with version
+   history. Unlayered, to beat the shadcn fills, rings and boxes. Phones'
+   sizes are at the end. Loaded with Settings (SettingsDialog.tsx). */
 
 /* The popovers' surface: the card color, a hairline edge, square
    corners and one soft shadow. Hover fills --toggle-hover; on, pressed
    and selected --toggle-on. */
-:root.stone .settings-dialog {
+:root .settings-dialog {
   --accent: var(--toggle-hover);
   --accent-foreground: var(--foreground);
   border-color: var(--border);
@@ -17,15 +16,15 @@
 }
 
 /* The sections, down the side: the file list's tray and rows. */
-:root.stone .settings-nav {
+:root .settings-nav {
   border-right-width: 0;
   box-shadow: var(--shadow-tray);
 }
-:root.stone .settings-nav [data-slot="dialog-title"] {
+:root .settings-nav [data-slot="dialog-title"] {
   font-size: 15px;
   font-weight: 600;
 }
-:root.stone .settings-nav [data-slot="tabs-trigger"] {
+:root .settings-nav [data-slot="tabs-trigger"] {
   height: 29px;
   gap: 9px;
   padding: 0 8px;
@@ -36,15 +35,15 @@
   font-weight: 400;
   box-shadow: none;
 }
-:root.stone .settings-nav [data-slot="tabs-trigger"] svg {
+:root .settings-nav [data-slot="tabs-trigger"] svg {
   width: 15px;
   height: 15px;
 }
-:root.stone .settings-nav [data-slot="tabs-trigger"]:hover {
+:root .settings-nav [data-slot="tabs-trigger"]:hover {
   background: var(--toggle-hover);
   color: var(--sidebar-foreground);
 }
-:root.stone .settings-nav [data-slot="tabs-trigger"][data-state="active"] {
+:root .settings-nav [data-slot="tabs-trigger"][data-state="active"] {
   background: var(--toggle-on);
   color: var(--sidebar-foreground);
   font-weight: 500;
@@ -52,78 +51,78 @@
 }
 
 /* Sections lie on the dialog, not on cards, with a line between them. */
-:root.stone .settings-dialog [data-slot="tabs-content"] .gap-8 {
+:root .settings-dialog [data-slot="tabs-content"] .gap-8 {
   gap: 16px;
 }
-:root.stone .settings-section {
+:root .settings-section {
   gap: 6px;
   padding-top: 16px;
   border-top: 1px solid var(--border);
 }
-:root.stone [data-slot="tabs-content"] > .settings-section:first-child,
-:root.stone
+:root [data-slot="tabs-content"] > .settings-section:first-child,
+:root
   [data-slot="tabs-content"]
   > :first-child
   > .settings-section:first-child {
   padding-top: 0;
   border-top: 0;
 }
-:root.stone .settings-heading {
+:root .settings-heading {
   padding-inline: 0;
 }
-:root.stone .settings-heading h3 {
+:root .settings-heading h3 {
   font-size: 14px;
   font-weight: 600;
 }
-:root.stone .settings-heading p {
+:root .settings-heading p {
   font-size: 12.5px;
 }
-:root.stone .settings-card {
+:root .settings-card {
   border: 0;
   border-radius: 0;
   background: transparent;
 }
-:root.stone .settings-card > * {
+:root .settings-card > * {
   padding-inline: 0;
   border-bottom-width: 0;
 }
 
 /* Rows: 13px titles, their help in the muted 12px under them. */
-:root.stone .settings-row {
+:root .settings-row {
   gap: 10px;
   padding-block: 10px;
 }
-:root.stone .settings-row > div > div > :first-child {
+:root .settings-row > div > div > :first-child {
   font-size: 13px;
   font-weight: 400;
   line-height: 20px;
 }
-:root.stone .settings-dialog .row-label {
+:root .settings-dialog .row-label {
   font-size: 13px;
 }
 /* A switch sits on its title's line, not centred against the help. */
-:root.stone .settings-row > div:has(> div > [data-slot="switch"]) {
+:root .settings-row > div:has(> div > [data-slot="switch"]) {
   flex-direction: row;
   justify-content: space-between;
   align-items: flex-start;
 }
-:root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
+:root .settings-row > div > div:has(> [data-slot="switch"]) {
   flex-shrink: 0;
   display: flex;
   height: 20px;
   align-items: center;
 }
-:root.stone .settings-row > div > div > :nth-child(2) {
+:root .settings-row > div > div > :nth-child(2) {
   font-size: 12px;
 }
 /* Keybindings: the search's own underline is its only line. */
-:root.stone .settings-section:has([role="searchbox"]) + .settings-section {
+:root .settings-section:has([role="searchbox"]) + .settings-section {
   border-top: 0;
   padding-top: 0;
 }
 
 /* Small uppercase labels over fields. */
-:root.stone .settings-dialog .field-label {
+:root .settings-dialog .field-label {
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.06em;
@@ -133,9 +132,7 @@
 
 /* Fields and lists are underlined: --stroke at rest and on hover, the
    focus color while typing or chosen with the keys. */
-:root.stone
-  .settings-dialog
-  :is([data-slot="input"], [data-slot="select-trigger"]) {
+:root .settings-dialog :is([data-slot="input"], [data-slot="select-trigger"]) {
   padding-left: 0;
   padding-right: 0;
   border: 0;
@@ -145,70 +142,70 @@
   box-shadow: none;
 }
 /* A field with its icon in front, like the file search. */
-:root.stone .settings-dialog .relative > svg + [data-slot="input"] {
+:root .settings-dialog .relative > svg + [data-slot="input"] {
   padding-left: 22px;
 }
-:root.stone .settings-dialog .relative > svg:has(+ [data-slot="input"]) {
+:root .settings-dialog .relative > svg:has(+ [data-slot="input"]) {
   left: 2px;
 }
-:root.stone .settings-dialog [data-slot="select-trigger"] {
+:root .settings-dialog [data-slot="select-trigger"] {
   font-size: 13px;
 }
-:root.stone .settings-dialog [data-slot="select-trigger"]:hover {
+:root .settings-dialog [data-slot="select-trigger"]:hover {
   background: transparent;
 }
-:root.stone
+:root
   .settings-dialog
   :is([data-slot="input"]:focus, [data-slot="select-trigger"]:focus-visible) {
   border-color: var(--stroke-focus);
   box-shadow: none;
 }
-:root.stone .settings-dialog [data-slot="input"][aria-invalid="true"] {
+:root .settings-dialog [data-slot="input"][aria-invalid="true"] {
   border-color: var(--destructive);
 }
 /* The custom CSS keeps its box, in the same quiet line. */
-:root.stone .settings-dialog [data-slot="textarea"] {
+:root .settings-dialog [data-slot="textarea"] {
   border-color: var(--stroke);
   background: transparent;
   box-shadow: none;
 }
-:root.stone .settings-dialog [data-slot="textarea"]:focus {
+:root .settings-dialog [data-slot="textarea"]:focus {
   border-color: var(--stroke-focus);
   box-shadow: none;
 }
 
 /* Buttons: a hairline box or quiet text, filled only under the pointer. */
-:root.stone .settings-dialog [data-slot="button"] {
+:root .settings-dialog [data-slot="button"] {
   font-size: 12.5px;
   font-weight: 500;
 }
-:root.stone .settings-dialog [data-slot="button"][data-size="sm"] {
+:root .settings-dialog [data-slot="button"][data-size="sm"] {
   height: 28px;
 }
-:root.stone .settings-dialog [data-slot="button"][data-variant="outline"] {
+:root .settings-dialog [data-slot="button"][data-variant="outline"] {
   border-color: var(--stroke);
   background: transparent;
   box-shadow: none;
 }
-:root.stone
+:root
   .settings-dialog
   [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]) {
   color: var(--foreground);
 }
-:root.stone
+:root
   .settings-dialog
   [data-slot="button"]:is([data-variant="outline"], [data-variant="ghost"]):not(
     :disabled
   ):hover {
   background: var(--toggle-hover);
 }
-:root.stone .settings-dialog [data-slot="button"][aria-expanded="true"] {
+:root .settings-dialog [data-slot="button"][aria-expanded="true"] {
   background: var(--toggle-on);
 }
 
 /* Light, dark and system, and the themes: tiles on the dialog with a
    hairline edge; the one chosen has the on fill and an ink edge. */
-:root.stone .settings-tile {
+:root .settings-tile {
   gap: 7px;
   padding: 6px 6px 8px;
   border-color: var(--border);
@@ -216,82 +213,79 @@
   font-size: 12.5px;
   font-weight: 400;
 }
-:root.stone .settings-tile:hover {
+:root .settings-tile:hover {
   background: var(--toggle-hover);
 }
-:root.stone .settings-tile:has(> input:checked) {
+:root .settings-tile:has(> input:checked) {
   border-color: var(--foreground);
   background: var(--toggle-on);
   box-shadow: none;
 }
-:root.stone .settings-tile svg {
+:root .settings-tile svg {
   color: var(--foreground);
 }
 /* The swatches: square, like every other corner. */
-:root.stone .theme-preview .rounded-full {
+:root .theme-preview .rounded-full {
   border-radius: 1px;
 }
-:root.stone .settings-dialog input[type="color"] {
+:root .settings-dialog input[type="color"] {
   border-color: var(--stroke);
 }
-:root.stone .settings-dialog input[type="color"]::-webkit-color-swatch {
+:root .settings-dialog input[type="color"]::-webkit-color-swatch {
   border: 0;
   border-radius: 1px;
 }
-:root.stone .settings-dialog input[type="color"]::-moz-color-swatch {
+:root .settings-dialog input[type="color"]::-moz-color-swatch {
   border: 0;
   border-radius: 1px;
 }
 
 /* The text preview: text on the dialog. */
-:root.stone .writing-preview {
+:root .writing-preview {
   border-color: var(--border);
   background: transparent;
 }
 
 /* AI providers: each one a card with a hairline edge, its header over
    its fields. */
-:root.stone .provider-list {
+:root .provider-list {
   display: grid;
   gap: 8px;
 }
-:root.stone .provider-list > li {
+:root .provider-list > li {
   padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: var(--corner);
 }
-:root.stone .provider-head {
+:root .provider-head {
   padding-inline: 0;
 }
-:root.stone .provider-head .rounded-full {
+:root .provider-head .rounded-full {
   border-radius: var(--corner);
 }
-:root.stone .provider-body {
+:root .provider-body {
   padding: 4px 0 8px 32px;
   gap: 14px;
 }
 /* The key's field, its eye and Connect on one line, as tall. */
-:root.stone
+:root
   .settings-dialog
   .provider-body
   :is([data-slot="input"], [data-slot="button"]) {
   height: 32px;
 }
-:root.stone
-  .settings-dialog
-  .provider-body
-  [data-slot="button"][data-size="icon"] {
+:root .settings-dialog .provider-body [data-slot="button"][data-size="icon"] {
   width: 32px;
   border-color: transparent;
   color: var(--muted-foreground);
 }
-:root.stone .provider-remove {
+:root .provider-remove {
   padding-top: 0;
   border-top: 0;
 }
 /* Remove provider and Add provider: quiet text buttons, their words in
    line with the fields. */
-:root.stone
+:root
   .settings-dialog
   :is(.provider-remove, .provider-add)
   button:not(:disabled) {
@@ -302,53 +296,53 @@
   box-shadow: none;
   color: var(--muted-foreground);
 }
-:root.stone
+:root
   .settings-dialog
   :is(.provider-remove, .provider-add)
   button:not(:disabled):hover {
   background: var(--toggle-hover);
 }
-:root.stone .settings-dialog .provider-remove button:not(:disabled):hover {
+:root .settings-dialog .provider-remove button:not(:disabled):hover {
   color: var(--destructive);
 }
-:root.stone .settings-dialog .provider-add button:not(:disabled):hover {
+:root .settings-dialog .provider-add button:not(:disabled):hover {
   color: var(--foreground);
 }
-:root.stone .provider-add {
+:root .provider-add {
   padding: 4px 0 0;
 }
 
 /* At every width: the font samples in their boxes, and one style for the
    values on the right of a row, the version's: small and muted. */
 /* The font samples read as examples. */
-:root.stone .font-sample {
+:root .font-sample {
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--corner);
   background: var(--muted);
   color: var(--foreground);
 }
-:root.stone .settings-dialog .settings-value {
+:root .settings-dialog .settings-value {
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
 }
-:root.stone .settings-dialog .settings-value:not(.text-destructive) {
+:root .settings-dialog .settings-value:not(.text-destructive) {
   color: var(--muted-foreground);
 }
 
 /* The sliders: a hairline track, ink up to a small square thumb. Windows'
    high contrast mode keeps the shadcn colors. */
 @media (forced-colors: none) {
-  :root.stone .settings-dialog [data-slot="slider-track"] {
+  :root .settings-dialog [data-slot="slider-track"] {
     height: 2px;
     border-radius: 0;
     background: var(--stroke);
   }
-  :root.stone .settings-dialog [data-slot="slider-range"] {
+  :root .settings-dialog [data-slot="slider-range"] {
     background: var(--foreground);
   }
-  :root.stone .settings-dialog [data-slot="slider-thumb"] {
+  :root .settings-dialog [data-slot="slider-thumb"] {
     width: 12px;
     height: 12px;
     border: 1.5px solid var(--foreground);
@@ -356,7 +350,94 @@
     background: var(--popover);
     box-shadow: none;
   }
-  :root.stone .settings-dialog [data-slot="slider-thumb"]:hover {
+  :root .settings-dialog [data-slot="slider-thumb"]:hover {
     box-shadow: 0 0 0 4px var(--toggle-hover);
+  }
+}
+
+@media (max-width: 639px) {
+  /* Settings: the sections across the top as toggles 44px tall, rows in
+     15px text with their help and values in the muted 13px, and buttons
+     44px tall. */
+  :root .settings-nav {
+    box-shadow: none;
+    border-bottom: 1px solid var(--border);
+  }
+  :root .settings-nav [data-slot="dialog-title"] {
+    font-size: 17px;
+  }
+  :root .settings-nav [data-slot="tabs-trigger"] {
+    height: 44px;
+    padding: 0 10px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root .settings-nav [data-slot="tabs-trigger"] svg {
+    width: 16px;
+    height: 16px;
+  }
+  :root .settings-heading h3 {
+    font-size: 17px;
+  }
+  :root .settings-heading p,
+  :root
+    .settings-row
+    > div
+    > div
+    > :nth-child(2):not(input, textarea, select, [data-slot="select-trigger"]),
+  :root .settings-dialog .settings-value {
+    font-size: 13px;
+    line-height: 18px;
+  }
+  :root
+    .settings-row
+    > div
+    > div
+    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]),
+  :root .settings-dialog .row-label,
+  :root .settings-tile,
+  :root .settings-dialog [data-slot="select-trigger"] {
+    font-size: 15px;
+  }
+  :root
+    .settings-row
+    > div
+    > div
+    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]) {
+    line-height: 24px;
+  }
+  :root .settings-row > div > div:has(> [data-slot="switch"]) {
+    height: 24px;
+  }
+  :root .settings-dialog [data-slot="select-trigger"] {
+    min-height: 44px;
+  }
+  :root .settings-dialog [data-slot="button"],
+  :root .settings-dialog [data-slot="button"][data-size="sm"] {
+    min-height: 44px;
+    font-size: 15px;
+  }
+  :root .settings-nav [data-slot="dialog-close"] {
+    width: 44px;
+    height: 44px;
+  }
+  :root .settings-dialog .field-label {
+    font-size: 12px;
+  }
+  /* The slider and the switches are small to look at but 44px to tap. */
+  :root .settings-dialog [data-slot="slider"] {
+    min-height: 44px;
+  }
+}
+
+/* The Writing settings preview follows the editor's text size, which phones
+   show a little smaller. */
+.writing-preview {
+  font-size: var(--writing-size);
+}
+@media (max-width: 759px) {
+  .writing-preview {
+    font-size: calc(var(--writing-size) * 0.9);
   }
 }

@@ -170,7 +170,7 @@ async function boot() {
       minHeight: 600,
       title: "Faden",
       icon: path.join(here, "../assets/icon.png"),
-      backgroundColor: dark ? "#1b1d1a" : "#fcfbf8",
+      backgroundColor: dark ? "#191816" : "#ebe9e4",
       webPreferences: {
         preload: path.join(here, "preload.cjs"),
         nodeIntegration: false,

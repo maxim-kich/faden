@@ -16,7 +16,6 @@ import {
 } from "./appearance";
 import { isDark, parseColor } from "./color";
 import { dimmedText } from "./focusSettings";
-import { flagOn } from "./flags";
 
 // Named before the rename to Faden and kept on purpose: a writer's custom
 // CSS can target them. Never rename them; tests/kept-names.test.js pins them.
@@ -69,20 +68,16 @@ export function applyAppearance(
   { remember = false } = {},
 ) {
   const palette = activePalette(settings, scheme);
-  // The new look puts the writing on a sheet of its own color.
-  const sheet = flagOn("stone") ? [sheetColor(palette)] : [];
+  // The writing sits on a sheet of its own color.
+  const sheet = sheetColor(palette);
   const variables: Record<string, string> = {
     ...paletteVariables(palette),
-    ...(sheet.length
-      ? {
-          "--paper": sheet[0],
-          "--shadow-tint": shadowTint(palette),
-          "--comment-ink": commentInk(palette),
-        }
-      : {}),
+    "--paper": sheet,
+    "--shadow-tint": shadowTint(palette),
+    "--comment-ink": commentInk(palette),
     // Writing outside the focus, readable on the page, code and table headers.
     "--text-dimmed": dimmedText(palette.text, [
-      ...sheet,
+      sheet,
       palette.canvas,
       palette.codeBackground,
       palette.surfaceRaised,

@@ -10,14 +10,14 @@ const button = (page: Page, name: string) =>
 
 async function closeFiles(page: Page) {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
   await button(page, "Hide files").click();
   await expect(filesStrip(page)).toBeVisible();
 }
 
-test("in the new look, closed panels leave strips of buttons that open them", async ({
+test("closed panels leave strips of buttons that open them", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -86,7 +86,7 @@ test("in the new look, closed panels leave strips of buttons that open them", as
       "--sidebar-row-selected",
       true,
     ],
-    // A view that is on takes the new look's one toggle fill, not the
+    // A view that is on takes the one toggle fill, not the
     // open file's raised tile.
     [right.getByRole("button", { name: "Formatting" }), "--toggle-on", false],
   ] as const) {
@@ -172,7 +172,7 @@ test("in the new look, closed panels leave strips of buttons that open them", as
   await expect(page.getByRole("dialog", { name: "Settings" })).toHaveCount(0);
 });
 
-test("in the new look, the views card switches version history, find, Markdown and formatting, and stays put", async ({
+test("the views card switches version history, find, Markdown and formatting, and stays put", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -263,30 +263,7 @@ test("in the new look, the views card switches version history, find, Markdown a
   await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
 });
 
-test("without the new look, a closed file list leaves no strips", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/");
-  await expect(page.locator(".tiptap")).toBeVisible();
-  await followDialogs(page);
-  await button(page, "Hide files").click();
-  await expect(page.locator(".panel-strip")).toHaveCount(0);
-  await button(page, "Show files").click();
-  await expect(button(page, "Hide files")).toBeVisible();
-  // The File menu keeps the views.
-  await button(page, "File menu").click();
-  for (const name of ["Find", "Version history"])
-    await expect(
-      page.getByRole("menuitem", { name, exact: true }),
-    ).toBeVisible();
-  for (const name of ["Formatting", "Markdown"])
-    await expect(
-      page.getByRole("menuitemcheckbox", { name, exact: true }),
-    ).toBeVisible();
-});
-
-test("in the new look, the open file's button shows the file tree on hover, opens a file from it, and shows a row in a closed folder", async ({
+test("the open file's button shows the file tree on hover, opens a file from it, and shows a row in a closed folder", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -392,7 +369,7 @@ test("in the new look, the open file's button shows the file tree on hover, open
   await expect(title).toHaveValue("Untitled note");
 });
 
-test("in the new look, the file list glides closed and open, and stays put with reduced motion", async ({
+test("the file list glides closed and open, and stays put with reduced motion", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -425,7 +402,7 @@ test("in the new look, the file list glides closed and open, and stays put with 
   expect(await moved()).toEqual([]);
 });
 
-test("in the new look, the writing's scrollbar runs beside the sheet, and the desk around it still scrolls the writing", async ({
+test("the writing's scrollbar runs beside the sheet, and the desk around it still scrolls the writing", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -464,11 +441,11 @@ test("in the new look, the writing's scrollbar runs beside the sheet, and the de
   }
 });
 
-test("in the new look, the section marks are faint, and the current one full ink", async ({
+test("the section marks are faint, and the current one full ink", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("## One\nA note.\n## Two\nAnother.");
@@ -493,11 +470,11 @@ test("in the new look, the section marks are faint, and the current one full ink
   await expect.poll(look).toEqual(["faint", "ink"]);
 });
 
-test("in the new look, comment cards in the margin keep their room, and the writing doesn't pan", async ({
+test("comment cards in the margin keep their room, and the writing doesn't pan", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 2000, height: 900 });
-  await page.goto("/?flags=stone,comments");
+  await page.goto("/?flags=comments");
   const writing = page.locator(".tiptap");
   await writing.click();
   await page.keyboard.press("ControlOrMeta+a");
@@ -531,11 +508,11 @@ test("in the new look, comment cards in the margin keep their room, and the writ
     .toEqual({ aligned: 0, panned: 0, fits: true });
 });
 
-test("in the new look, the right-hand panels widen to leave the same desk either side of the sheet, and lie as low as the card", async ({
+test("the right-hand panels widen to leave the same desk either side of the sheet, and lie as low as the card", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1728, height: 1000 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   const card = viewsCard(page);
   await card.getByRole("button", { name: "Version history" }).click();
@@ -572,11 +549,11 @@ test("in the new look, the right-hand panels widen to leave the same desk either
     .toEqual({ even: true, wider: true, stacked: 12, oneShadow: 1 });
 });
 
-test("in the new look, a long file tree scrolls inside its flyout, which keeps clear of the window's edge", async ({
+test("a long file tree scrolls inside its flyout, which keeps clear of the window's edge", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 520 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
   await page
@@ -659,7 +636,7 @@ test("in the new look, a long file tree scrolls inside its flyout, which keeps c
   expect(await listTop()).toBeLessThan(end);
 });
 
-test("in the new look, one tooltip at a time, none over a strip's menu, and none left behind", async ({
+test("one tooltip at a time, none over a strip's menu, and none left behind", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -719,11 +696,11 @@ test("in the new look, one tooltip at a time, none over a strip's menu, and none
   await expect(tips).toHaveCount(0);
 });
 
-test("in the new look's dark mode, floating surfaces cast plain dark shadows", async ({
+test("in dark mode, floating surfaces cast plain dark shadows", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
   await page.keyboard.press("ControlOrMeta+,");
@@ -879,7 +856,7 @@ const pressQuickly = (page: Page, names: string[]) =>
 
 const rest = { opacity: "1", translate: "none", visible: "visible" };
 
-test("in the new look, version history and find come in from the card's side, glide as they stack, and settle in place after quick presses", async ({
+test("version history and find come in from the card's side, glide as they stack, and settle in place after quick presses", async ({
   page,
 }) => {
   const moves = await recordMoves(page);
@@ -973,7 +950,7 @@ test("in the new look, version history and find come in from the card's side, gl
   ).toHaveAttribute("aria-pressed", "false");
 });
 
-test("in the new look with reduced motion, version history and find come and go without moving", async ({
+test("with reduced motion, version history and find come and go without moving", async ({
   page,
 }) => {
   const moves = await recordMoves(page);
@@ -1008,7 +985,7 @@ test("in the new look with reduced motion, version history and find come and go 
   ).toBe(0);
 });
 
-test("in the new look, find shown again just after closing, with motion now reduced, is fully shown", async ({
+test("find shown again just after closing, with motion now reduced, is fully shown", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -1059,7 +1036,7 @@ test("in the new look, find shown again just after closing, with motion now redu
   });
 });
 
-test("in the new look, version history and find show tooltips on icon buttons only, and none on close buttons", async ({
+test("version history and find show tooltips on icon buttons only, and none on close buttons", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -1147,11 +1124,11 @@ const colorOf = (page: Page, value: string, inside = "body") =>
     [value, inside],
   );
 
-test("in the new look, menus have square 28px rows, the toggle fill on the row chosen with the keys, hairline dividers, a calm red Delete and no trailing dots", async ({
+test("menus have square 28px rows, the toggle fill on the row chosen with the keys, hairline dividers, a calm red Delete and no trailing dots", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await followDialogs(page);
   // Opened and moved through with the keys.
@@ -1228,11 +1205,11 @@ test("in the new look, menus have square 28px rows, the toggle fill on the row c
   );
 });
 
-test("in the new look, the screen shown when the writing can't be opened is a sheet with one ink button and quiet text buttons", async ({
+test("the screen shown when the writing can't be opened is a sheet with one ink button and quiet text buttons", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   // Saved by a newer version: it can't be opened.
   await page.evaluate(

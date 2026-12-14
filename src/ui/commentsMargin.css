@@ -1,0 +1,432 @@
+/* Comments, loaded with them (Comments.tsx). Unlayered, to beat
+   comments.css and commentHighlight.css. The marks in the text change at
+   every width; phones' sheets and cards are at the end. */
+
+/* A commented passage: a warm marker over the words with a line under
+   them, not the theme's accent, so it never reads as selected text. Its
+   colour, --comment-ink, is worked out for each theme (commentInk in
+   appearance.ts) so the open thread's passage, at 28% times 1.6, keeps
+   its words at 4.5:1; the line carries it without colour too. */
+:root .comment-anchor {
+  border-radius: 1px;
+  background: color-mix(
+    in srgb,
+    var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 1.6),
+    transparent
+  );
+  box-shadow: inset 0 -1.5px
+    color-mix(
+      in srgb,
+      var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 3),
+      transparent
+    );
+}
+
+/* The comment buttons beside a selection: square tiles at the views
+   card's height. */
+:root :is(.comment-add, .comment-open) {
+  border-radius: var(--corner);
+  box-shadow: var(--shadow-float);
+}
+:root .comment-add:is(:hover, :focus-visible) {
+  border-color: var(--stroke);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--popover));
+}
+
+/* The open thread takes the sheet's colour: on a phone, its whole sheet.
+   In dark, where the sheet is close to the panels' colour, a lifted tint
+   of the text. */
+:root {
+  --card-on: var(--paper);
+}
+:root.dark {
+  --card-on: color-mix(in srgb, var(--foreground) 7%, var(--popover));
+}
+
+@media (min-width: 760px) {
+  /* Comments: one type scale with the panels, 13px text and 11.5px
+     names, times and notes. Hover fills --toggle-hover. */
+  :root :is(.comment-card, .comments-panel) {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+  }
+  /* The open thread's card lies on the desk just past the sheet's edge,
+     at the views card's height, with a hairline edge in dark too. */
+  :root .comment-margin {
+    left: calc(100% + 16px);
+  }
+  :root .comment-margin > .comment-card.active {
+    margin: 0;
+  }
+  :root .comment-card {
+    padding: 12px 14px;
+    border-radius: var(--corner);
+  }
+  /* The open thread's card, beside the sheet or in the list, takes the
+     sheet's colour (--card-on, above) and floats a little, with no
+     outline. */
+  :root .comment-card.active {
+    border-color: transparent;
+    background: var(--card-on);
+    box-shadow: var(--shadow-float);
+  }
+  /* The initial in a small square tile, in the quiet fill. */
+  :root .comment-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--corner);
+    background: var(--toggle-on);
+    font-size: 10.5px;
+    font-weight: 500;
+  }
+  :root .comment-message {
+    grid-template-columns: 20px minmax(0, 1fr);
+  }
+  :root .comment-card > .comment-body {
+    margin-left: 28px;
+  }
+  :root .comment-author {
+    font-size: 12px;
+    font-weight: 500;
+  }
+  :root .comment-byline > time,
+  :root .comment-meta {
+    font-size: 11.5px;
+  }
+  :root .comment-message.first .comment-text {
+    font-size: 13px;
+  }
+  /* The quoted passage: its marker's colour as a thin line beside it. */
+  :root .comment-quote {
+    padding-left: 10px;
+    border-left: 2px solid
+      color-mix(in srgb, var(--comment-ink) 70%, transparent);
+  }
+  /* Resolved, the passage deleted: plain muted words, not pills. */
+  :root .comment-tag {
+    margin-right: 6px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 11.5px;
+  }
+
+  /* ✓ and ⋯ lie flat on the card, without a box around them. */
+  :root .comment-toolbar {
+    padding: 0;
+    border: 0;
+    border-radius: var(--corner);
+    background: var(--popover);
+    box-shadow: none;
+  }
+  :root .comments-list .comment-card:not(.active):hover .comment-toolbar {
+    background: color-mix(in srgb, var(--foreground) 6%, var(--popover));
+  }
+  :root .comment-act {
+    width: 24px;
+    height: 24px;
+    border-radius: var(--corner);
+  }
+  :root .comment-act:is(:hover, [data-state="open"]) {
+    background: var(--toggle-hover);
+  }
+
+  /* The note and reply fields are underlined, like every field:
+     --stroke at rest, the focus colour while typing. */
+  :root .comment-form textarea {
+    min-height: 30px;
+    padding: 5px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    font-size: 13px;
+    /* It grows with its text (CommentsUI.tsx): no grip on the line. */
+    resize: none;
+  }
+  :root .comment-form textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root .comment-form textarea:not(.min-h-9) {
+    min-height: 52px;
+  }
+  :root .comment-form.compact textarea {
+    min-height: 30px;
+    padding-inline: 0;
+    border-radius: 0;
+  }
+  :root .comment-form textarea::placeholder {
+    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  }
+  :root .comment-card > .comment-body > .comment-form.compact {
+    margin-top: 6px;
+  }
+  :root .comment-form {
+    gap: 8px;
+  }
+  /* Comment and Reply the ink button, Cancel a quiet text button, all
+     28px tall like the panels' buttons. One that can't be used yet lies
+     flat in the quiet fill with muted text. */
+  :root :is(.comment-form-actions, .comment-confirm) [data-slot="button"] {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  :root .comment-form-actions [data-slot="button"]:disabled {
+    opacity: 1;
+    background: var(--toggle-on);
+    color: var(--muted-foreground);
+  }
+  :root :is(.comment-form-actions, .comment-confirm) [data-variant="ghost"] {
+    padding: 0 8px;
+  }
+  :root .comment-form-actions [data-variant="ghost"] {
+    color: var(--muted-foreground);
+  }
+  :root
+    :is(.comment-form-actions, .comment-confirm)
+    [data-variant="ghost"]:hover {
+    background: var(--toggle-hover);
+  }
+  :root .comment-form-actions [data-variant="ghost"]:hover {
+    color: var(--foreground);
+  }
+
+  /* The list: where version history lies, level with the sheet and the
+     views card, as wide as history, and the sheet makes room the same
+     way. Its header and Show resolved are version history's (panels.css). */
+  :root .app:has(> .views-card) .main {
+    & .comments-panel {
+      top: var(--sheet-top);
+      right: 4px;
+      width: var(--panel);
+      max-height: calc(100% - var(--sheet-top) - 16px);
+      box-shadow: var(--shadow-float);
+    }
+    &:has(> .document-find:not(.leaving)) .comments-panel {
+      top: calc(var(--sheet-top) + 12px + var(--find-bar-height, 0px));
+      max-height: calc(
+        100% - var(--sheet-top) - 28px - var(--find-bar-height, 0px)
+      );
+    }
+    &:has(> .comments-panel:not(.leaving)) {
+      --history-area: calc(100cqw - var(--panel) - 4px);
+      & :is(.formatbar, .focus-notice) {
+        transform: translateX(
+          calc(-50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px)))
+        );
+      }
+    }
+  }
+  :root .comments-open {
+    margin-left: 6px;
+    font-size: 11.5px;
+  }
+  :root .comments-list {
+    gap: 2px;
+    padding: 4px 8px 12px;
+  }
+  /* Closed threads lie flat on the panel, with no edge or shadow. */
+  :root .comments-list .comment-card:not(.active):hover {
+    background: var(--toggle-hover);
+  }
+  /* While a thread is open the others step back: their words in the muted
+     colour (still readable, and a click opens them), and full colour
+     again under the pointer. The open one is the card above. */
+  :root
+    .comments-list:has(.comment-card.active)
+    .comment-card:not(.active):not(:hover):not(:focus-within)
+    :is(.comment-text, .comment-author) {
+    color: var(--muted-foreground);
+  }
+  :root
+    .comments-list:has(.comment-card.active)
+    .comment-card:not(.active):not(:hover):not(:focus-within)
+    :is(.comment-avatar, .comment-quote) {
+    opacity: 0.6;
+  }
+  :root .comments-list .comment-card.active {
+    border-color: transparent;
+    background: var(--card-on);
+  }
+  :root .comments-empty {
+    padding: 4px 16px 14px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 759px) {
+  /* Comments: the thread and the list fill the screen (comments.css).
+     The open thread lies on the sheet's colour, its passage marked as in
+     the text with a thin line beside it, and its fields are underlined. */
+  :root .comment-sheet {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    box-shadow: -10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
+  }
+  :root.dark .comment-sheet {
+    box-shadow: -10px 0 30px rgb(0 0 0 / 45%);
+  }
+  :root .comment-sheet-thread,
+  :root .comment-sheet-thread .comment-bar {
+    background: var(--card-on);
+  }
+  :root .comment-sheet-back,
+  :root .comment-sheet-end {
+    color: var(--foreground);
+  }
+  :root .comment-sheet-title h2 {
+    font-size: 17px;
+    font-weight: 500;
+  }
+  :root :is(.comment-sheet-back, .comment-sheet-nav, .comment-sheet-end):active,
+  :root .comment-sheet .comment-act:active {
+    background: var(--toggle-hover);
+  }
+  :root .comment-context {
+    margin: 0 0 20px;
+    padding: 2px 0 0 12px;
+    border-left: 2px solid
+      color-mix(in srgb, var(--comment-ink, #e3a23b) 70%, transparent);
+    border-radius: 0;
+    background: transparent;
+  }
+  :root .comment-context.orphaned {
+    padding-bottom: 2px;
+  }
+  /* As strong as the open thread's passage in the text. */
+  :root .comment-context mark {
+    --comment-mark: 28%;
+    border-radius: 1px;
+    background: color-mix(
+      in srgb,
+      var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 1.6),
+      transparent
+    );
+    box-shadow: inset 0 -1.5px
+      color-mix(
+        in srgb,
+        var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 3),
+        transparent
+      );
+  }
+  :root .comment-context-show {
+    min-height: 44px;
+    color: var(--muted-foreground);
+  }
+  :root .comment-sheet .comment-avatar {
+    border-radius: var(--corner);
+    background: var(--toggle-on);
+    color: var(--foreground);
+    font-weight: 500;
+  }
+  :root .comment-sheet .comment-author {
+    font-weight: 500;
+  }
+  /* Resolved, the passage deleted: plain muted words, not pills. */
+  :root .comment-sheet .comment-tag {
+    margin-right: 6px;
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-size: 13px;
+  }
+  :root .comment-sheet .comment-toolbar {
+    top: -10px;
+    right: -10px;
+  }
+  :root .comment-sheet .comment-act {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--corner);
+  }
+  /* Editing a message: the desktop's underlined field and buttons, at
+     touch size. */
+  :root .comment-sheet .comment-form textarea {
+    min-height: 44px;
+    padding: 10px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  :root .comment-sheet .comment-form textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root
+    .comment-sheet
+    :is(.comment-form-actions, .comment-confirm)
+    [data-slot="button"] {
+    height: 44px;
+    min-height: 0;
+    padding: 0 14px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+    font-weight: 500;
+  }
+  :root .comment-sheet .comment-form-actions [data-variant="ghost"] {
+    padding: 0 10px;
+    color: var(--muted-foreground);
+  }
+  :root .comment-sheet .comment-form-actions [data-slot="button"]:disabled,
+  :root .comment-send:disabled {
+    opacity: 1;
+    background: var(--toggle-on);
+    color: var(--muted-foreground);
+  }
+  /* The composer at the foot: an underlined field and a square ink send
+     button. */
+  :root .comment-bar {
+    align-items: flex-end;
+  }
+  :root .comment-bar textarea {
+    min-height: 44px;
+    padding: 11px 0;
+    border: 0;
+    border-bottom: 1px solid var(--stroke);
+    border-radius: 0;
+    background: transparent;
+  }
+  :root .comment-bar textarea:focus {
+    border-color: var(--stroke-focus);
+    box-shadow: none;
+  }
+  :root .comment-bar textarea::placeholder {
+    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+  }
+  :root .comment-send {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--corner);
+  }
+  /* The list: rows on hairlines, each passage's line in its marker's
+     colour, resolved ones in the muted colour. */
+  :root .comment-sheet-toggle {
+    font-size: 15px;
+  }
+  :root .comment-row:active {
+    background: var(--toggle-hover);
+  }
+  :root .comment-row-quote {
+    border-left-color: color-mix(
+      in srgb,
+      var(--comment-ink, #e3a23b) 70%,
+      transparent
+    );
+  }
+  :root .comment-row-text b {
+    font-weight: 500;
+  }
+  :root .comment-row-meta {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+    font-size: 13px;
+  }
+}

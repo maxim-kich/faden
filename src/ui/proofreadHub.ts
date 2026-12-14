@@ -120,7 +120,7 @@ export const loadFailed = () => failed;
 export const proofreadFollows = (docId: string) =>
   !!screen?.followsTyping(docId);
 
-/** In the new look, whether proofreading's panel shows (its notes and
+/** Whether proofreading's panel shows (its notes and
  *  review, where version history lies). A proofread started shows it;
  *  version history, find and the comments list put it away, and it puts
  *  them away (App.tsx). Its button in the views card toggles it. */

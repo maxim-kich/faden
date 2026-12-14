@@ -55,7 +55,6 @@ import {
 } from "@/components/ui/select";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
-import { flagOn } from "../flags";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 /** Whether a custom theme differs from an untouched copy of a built-in. */
@@ -486,11 +485,7 @@ function CustomThemeEditor({
               aria-label="Copy colors from"
               data-start-from
             >
-              <SelectValue
-                placeholder={
-                  flagOn("stone") ? "Copy colors from" : "Copy colors from…"
-                }
-              />
+              <SelectValue placeholder="Copy colors from" />
             </SelectTrigger>
             <SelectContent
               onCloseAutoFocus={(event) => {
@@ -691,7 +686,7 @@ export function AppearanceSettingsPanel({
               data-import
               onClick={() => importInput.current?.click()}
             >
-              <Upload /> {flagOn("stone") ? "Import" : "Import…"}
+              <Upload /> Import
             </Button>
             <Button
               variant="ghost"
@@ -1040,7 +1035,7 @@ export function AppearanceSettingsPanel({
                 data-reset
                 onClick={() => setConfirmReset(true)}
               >
-                <RotateCcw /> {flagOn("stone") ? "Reset" : "Reset…"}
+                <RotateCcw /> Reset
               </Button>
             )
           }

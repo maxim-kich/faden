@@ -1,0 +1,582 @@
+/* Version history and a version shown in place of the text, loaded with
+   them (HistoryPanel.tsx). Where the panel sits beside find is in
+   strips.css. The rules come in the order they had among the app's
+   styles: the panel's own first, then the look's, then phones'. */
+@layer components {
+  @media (min-width: 760px) {
+    /* The right column starts a little below the top bar; version history
+       starts there too, and moves down by the find panel's height (measured
+       by FindBar) when both are open. */
+    .main .history-panel {
+      top: 76px;
+      max-height: calc(100% - 96px);
+    }
+    .main.history-open:has(> .document-find:not(.leaving)) .history-panel {
+      top: calc(84px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 104px - var(--find-bar-height, 0px));
+    }
+    .focus-mode
+      .main.history-open:has(> .document-find:not(.leaving))
+      .history-panel {
+      top: calc(68px + var(--find-bar-height, 0px));
+      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
+    }
+  }
+  .history-panel {
+    position: absolute;
+    top: 64px;
+    right: 16px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    width: 300px;
+    max-height: calc(100% - 84px);
+    /* Only the list shrinks to make room; when even that isn't enough (a
+       form on a short screen), the panel scrolls instead of letting the
+       form's buttons hang out of the box. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: var(--corner, 12px);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-lift, 0 1px 2px #2832220d, 0 12px 40px #28322224);
+    font-size: 13px;
+    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
+  }
+  .history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .history-header h2 {
+    font-weight: 600;
+    outline: none;
+  }
+  /* In a Scroll: the file whose versions these are, below the heading. */
+  .history-file {
+    display: block;
+    font-weight: 400;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .history-form {
+    display: grid;
+    gap: 10px;
+    border-radius: var(--corner, 8px);
+  }
+  .history-form input,
+  .history-form textarea {
+    background: var(--popover);
+  }
+  .history-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .history-toggle label {
+    font-weight: 400;
+    color: var(--muted-foreground);
+  }
+  .history-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    list-style: none;
+  }
+  .history-list ol {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .history-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    border-radius: var(--corner, 7px);
+    transition: background-color var(--motion-fast) var(--motion-ease);
+  }
+  .history-row:hover {
+    background: var(--muted);
+  }
+  /* A rail marks where each version sits on the timeline. */
+  .history-row::before,
+  .history-group-trigger::before {
+    content: "";
+    position: absolute;
+    left: 13px;
+    top: 15px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted-foreground);
+    opacity: 0.5;
+  }
+  .history-row-main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+    text-align: left;
+    border-radius: var(--corner, 7px);
+  }
+  .history-row-title {
+    overflow-wrap: anywhere;
+    color: var(--muted-foreground);
+  }
+  .history-row.named .history-row-title,
+  .history-row.current .history-row-title {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+  .history-row-meta,
+  .history-row-description {
+    font-size: 12px;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  .history-row-description {
+    color: var(--foreground);
+    opacity: 0.85;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    overflow: hidden;
+  }
+  .history-notice:empty {
+    display: none;
+  }
+  .history-notice {
+    padding: 7px 10px;
+    border-radius: var(--corner, 7px);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+    color: var(--foreground);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .history-row-menu {
+    margin: 4px 2px 0 0;
+    opacity: 0;
+    color: var(--muted-foreground);
+    transition: opacity var(--motion-fast) var(--motion-ease);
+  }
+  .history-row:hover .history-row-menu,
+  .history-row:focus-within .history-row-menu,
+  .history-row-menu[data-state="open"] {
+    opacity: 1;
+  }
+  .history-group {
+    position: relative;
+  }
+  .history-group-trigger {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    padding: 7px 4px 7px 28px;
+    border-radius: var(--corner, 7px);
+    color: var(--muted-foreground);
+    transition:
+      background-color var(--motion-fast) var(--motion-ease),
+      color var(--motion-fast) var(--motion-ease);
+  }
+  .history-group-trigger::before {
+    display: none;
+  }
+  .history-group-trigger:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  .history-row-main:focus-visible,
+  .history-group-trigger:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+  .history-empty {
+    color: var(--muted-foreground);
+    line-height: 1.5;
+  }
+
+  .version-banner {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: calc(100% - 24px);
+    max-width: 760px;
+    margin: 8px auto 0;
+    padding: 6px 6px 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--corner, 10px);
+    background: var(--secondary);
+    color: var(--secondary-foreground);
+    font-size: 13px;
+  }
+  .version-banner-title {
+    flex: 1 1 160px;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    outline: none;
+  }
+  .version-banner-title > span {
+    color: var(--muted-foreground);
+  }
+  .version-banner-title > strong {
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .version-banner-actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+  }
+  .version-document {
+    padding-top: 36px;
+  }
+  .version-document .tiptap {
+    outline: none;
+  }
+  /* Changes are shown in the Markdown itself, so in a code face. */
+  .version-diff {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    margin: 0;
+    font: 15px/1.75 var(--font-source);
+  }
+  .version-diff ins,
+  .version-legend ins {
+    border-radius: 2px;
+    /* Theme colors whose contrast Settings checks: the hover fill under the
+       text (and the error banner below), and an underline that stands out
+       from the page, which forced colors keep too. */
+    background: var(--accent);
+    text-decoration: underline 2px var(--accent-visible);
+    text-underline-offset: 3px;
+    text-decoration-skip-ink: none;
+  }
+  .version-diff del,
+  .version-legend del {
+    border-radius: 2px;
+    color: var(--destructive);
+    background: var(--error-surface);
+    text-decoration-thickness: 1px;
+  }
+  .version-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 16px;
+    margin: 0 0 20px;
+    font-size: 12px;
+  }
+  .version-legend > span {
+    color: var(--muted-foreground);
+  }
+  .version-legend ins,
+  .version-legend del {
+    padding: 1px 5px;
+    text-decoration: none;
+  }
+  @media (min-width: 760px) {
+    /* Below the exit button, as find is. */
+    .focus-mode .history-panel {
+      top: 60px;
+      max-height: calc(100% - 80px);
+    }
+    /* The preview banner centres in the same space. */
+    .history-open .version-banner {
+      --banner-width: min(760px, var(--history-area) - 24px);
+      transform: none;
+      max-width: none;
+      width: var(--banner-width);
+      margin-left: calc((var(--history-area) - var(--banner-width)) / 2);
+    }
+    /* The scroll area is centred on the sheet already. */
+    :root .history-open .version-banner {
+      margin-inline: calc((100% - var(--banner-width)) / 2);
+    }
+  }
+  @media (max-width: 759px) {
+    /* On phones the panel docks at the bottom, above the formatting bar. */
+    .history-panel {
+      --side-from: 0 24px;
+      top: auto;
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+      width: auto;
+      max-height: min(60dvh, calc(100% - 80px));
+    }
+    /* While a version is open, the panel gives the text most of the screen,
+       and the text can scroll out from under it. */
+    .history-panel.previewing {
+      max-height: 36dvh;
+    }
+    /* Naming a version needs the panel's usual room, preview or not. */
+    .history-panel.previewing:has(.history-form) {
+      max-height: min(60dvh, calc(100% - 80px));
+    }
+    .history-row-menu {
+      opacity: 1;
+    }
+    .version-banner {
+      width: calc(100% - 16px);
+      margin: 6px 8px 0;
+      padding: 4px 4px 4px 10px;
+      gap: 4px;
+    }
+    /* In focus mode the banner spans the screen, so it keeps below the exit
+       button, even while the text scrolls. */
+    .focus-mode .version-banner {
+      top: 60px;
+      margin-top: 60px;
+    }
+    .version-document {
+      padding-top: 24px;
+    }
+  }
+  @media (hover: none) {
+    .history-row-menu {
+      opacity: 1;
+    }
+  }
+}
+
+/* Version history. */
+:root .history-header {
+  height: 44px;
+  padding: 2px 10px 0 16px;
+}
+:root .history-header h2 {
+  font-size: 14px;
+}
+:root .history-file {
+  font-size: 11.5px;
+}
+:root .history-toggle {
+  height: 32px;
+  padding: 0 16px;
+  border-bottom: 0;
+}
+:root .history-toggle label {
+  font-size: 13px;
+}
+:root .history-notice {
+  margin: 4px 16px 8px;
+}
+/* Save version: a quiet text button, not a bordered box. */
+:root .history-save {
+  padding: 6px 10px 0;
+}
+:root .history-save [data-slot="button"] {
+  width: auto;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 500;
+}
+:root .history-save [data-slot="button"]:hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+/* The form to name a version lies on the panel, not on a tile. */
+:root .history-form {
+  margin: 6px 0 4px;
+  padding: 6px 16px;
+  background: transparent;
+}
+:root .history-form label,
+:root .history-form-hint {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+:root .history-form [data-slot="input"],
+:root .history-form [data-slot="textarea"] {
+  font-size: 13px;
+}
+:root .history-label {
+  margin: 14px 16px 2px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+}
+:root .history-list {
+  padding: 0 8px 12px;
+}
+:root .history-row.selected {
+  background: var(--toggle-on);
+}
+:root .history-row.nested::before {
+  left: 27px;
+}
+:root .history-row.selected::before {
+  background: var(--foreground);
+  opacity: 1;
+}
+:root .history-row-main {
+  padding: 7px 4px 7px 28px;
+}
+:root .history-row.nested .history-row-main {
+  padding-left: 44px;
+}
+:root :is(.history-row.named, .history-row.current) .history-row-title {
+  font-weight: 500;
+}
+:root .history-group-trigger {
+  padding-left: 24px;
+  font-size: 11.5px;
+}
+:root .history-empty {
+  padding: 4px 16px 14px;
+  font-size: 11.5px;
+}
+@media (min-width: 760px) {
+  /* The version preview's banner: a card as wide as the sheet and in line
+     with it, with quiet text buttons and Restore the one that stands out. */
+  :root .main .document-scroll .version-banner {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    width: var(--sheet);
+    max-width: none;
+    margin: var(--sheet-gap) 0 0;
+    margin-inline: calc((100% - var(--sheet)) / 2);
+    transform: none;
+    padding: 6px 6px 6px 16px;
+    border-color: var(--border);
+    border-radius: var(--corner);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+  }
+  :root .version-banner [data-variant="ghost"] {
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  :root .version-banner [data-variant="ghost"]:hover {
+    color: var(--foreground);
+  }
+}
+@media (max-width: 759px) {
+  /* Version history's words in 13px. */
+  :root :is(.history-file, .history-row-meta, .history-row-description),
+  :root :is(.history-group-trigger, .history-empty, .history-notice),
+  :root :is(.history-form label, .history-form-hint) {
+    font-size: 13px;
+  }
+  :root .history-row::before,
+  :root :is(.history-row.named, .history-row.current)::before {
+    top: 18px;
+  }
+  /* Version history: the desktop's panel (panels.css) as a sheet at the
+     foot of the screen, in 15px text with its dates and labels in the
+     muted 13px, and every row and button 44px to tap. */
+  :root .history-panel {
+    left: 12px;
+    right: 12px;
+    box-shadow: var(--shadow-float);
+    font-size: 15px;
+  }
+  :root .history-header {
+    height: auto;
+    min-height: 52px;
+    padding: 4px 4px 4px 16px;
+  }
+  :root .history-header h2 {
+    font-size: 17px;
+  }
+  :root .history-header > [data-slot="button"],
+  :root .history-row-menu {
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root .history-toggle {
+    height: 44px;
+  }
+  :root .history-toggle label {
+    font-size: 15px;
+  }
+  /* Save version: a quiet text button, its fill 32px tall. */
+  :root .history-save {
+    padding: 0 4px;
+  }
+  :root .history-save [data-slot="button"],
+  :root .history-form [data-slot="button"] {
+    height: 44px;
+    padding: 0 12px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root .history-save [data-slot="button"]:active {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root .history-form :is([data-slot="input"], [data-slot="textarea"]) {
+    font-size: 16px;
+  }
+  :root .history-form [data-slot="input"] {
+    height: 44px;
+  }
+  :root .history-label {
+    margin: 12px 16px 4px;
+    font-size: 12px;
+  }
+  :root .history-list {
+    padding: 0 4px 8px;
+  }
+  :root .history-row-main {
+    min-height: 44px;
+    padding: 10px 4px 10px 28px;
+  }
+  :root .history-group-trigger {
+    min-height: 44px;
+  }
+
+  /* A version shown in place of the text: its banner is a card inside the
+     screen's edges, with quiet text buttons, Restore in ink, and every
+     button 44px to tap. */
+  :root .main .document-scroll .version-banner {
+    --accent: var(--toggle-hover);
+    --accent-foreground: var(--foreground);
+    width: auto;
+    margin: 8px 12px 0;
+    padding: 0 0 0 14px;
+    border-color: var(--border);
+    border-radius: var(--corner);
+    background: var(--popover);
+    color: var(--popover-foreground);
+    box-shadow: var(--shadow-float);
+    font-size: 15px;
+  }
+  :root .version-banner [data-slot="button"] {
+    height: 44px;
+    padding: 0 10px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root .version-banner [data-variant="ghost"] {
+    color: var(--muted-foreground);
+    font-weight: 500;
+  }
+  :root .version-banner [data-size^="icon"] {
+    width: 44px;
+    padding: 0;
+    border-inline: 6px solid transparent;
+  }
+}

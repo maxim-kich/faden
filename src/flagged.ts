@@ -12,9 +12,6 @@ import { flagOn } from "./flags";
  */
 export const flagged: {
   comments?: typeof import("./Comments");
-  /** The new look's strips and views card, with their styles and the
-   *  new look's popover, dialog and message styles. */
-  strips?: typeof import("./ui/PanelStrips");
 } = {};
 
 /** Loads them. Null when there is nothing to wait for. */
@@ -23,10 +20,6 @@ export function loadFlagged(): Promise<void> | null {
     flagOn("comments") &&
       import("./Comments").then((part) => {
         flagged.comments = part;
-      }),
-    flagOn("stone") &&
-      import("./ui/PanelStrips").then((part) => {
-        flagged.strips = part;
       }),
   ].filter((part) => !!part);
   if (!parts.length) return null;

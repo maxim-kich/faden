@@ -76,7 +76,7 @@ export function ProofreadTool({
 }
 
 /**
- * The new look's Proofreading button in the views card: shows or puts away
+ * The Proofreading button in the views card: shows or puts away
  * proofreading's panel while the file has notes or suggestions there, and
  * otherwise proofreads the whole page, as the formatting bar's button
  * does. Absent while AI proofreading is off and nothing waits.

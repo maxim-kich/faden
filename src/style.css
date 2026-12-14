@@ -73,13 +73,12 @@
     flex-direction: column;
     padding: 0 11px;
   }
-  /* The new look: the file list is set into the desk. */
-  :root.stone .sidebar {
+  /* The file list is set into the desk. */
+  :root .sidebar {
     border-right-color: transparent;
     box-shadow: var(--shadow-tray);
   }
   .sidebar-heading {
-    height: 68px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -106,31 +105,13 @@
     background: var(--accent);
     color: var(--foreground);
   }
-  .file-controls {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0 1px 15px;
-  }
-  .file-actions {
-    display: flex;
-    flex-shrink: 0;
-  }
   .file-search {
     display: flex;
-    flex: 1;
     min-width: 0;
     align-items: center;
     gap: 8px;
-    background: var(--sidebar-row-hover);
-    border: 1px solid transparent;
-    border-radius: var(--corner, 6px);
-    padding: 7px 9px;
     color: var(--muted-foreground);
     transition: border-color var(--motion-fast) var(--motion-ease);
-  }
-  .file-search:focus-within {
-    border-color: var(--ring);
   }
   .file-search input {
     min-width: 0;
@@ -161,9 +142,7 @@
     display: flex;
     align-items: center;
     gap: 0;
-    min-height: 35px;
     border-radius: var(--corner, 5px);
-    margin: 1px 0;
     padding-right: 2px;
     font-size: 13px;
     transition: background-color var(--motion-fast) var(--motion-ease);
@@ -180,7 +159,6 @@
   .tree-row.drop-after::after {
     content: "";
     position: absolute;
-    left: var(--drop-indent, 8px);
     right: 6px;
     height: 2px;
     border-radius: 1px;
@@ -213,7 +191,6 @@
     }
   }
   .tree-row.selected {
-    background: var(--sidebar-row-selected);
     color: var(--sidebar-foreground);
   }
   /* With Scrolls, the chevron alone opens and closes a folder here. */
@@ -264,22 +241,22 @@
   .tree-row > .icon-button:focus-visible {
     opacity: 1;
   }
-  /* The new look's file list: a header as tall as the writing's, a search
+  /* The file list: a header as tall as the writing's, a search
      that is only underlined, a "Library" heading with the new file and folder
      buttons, and a quiet tree on a chevron rail: every row keeps a chevron
      column, files too, each level steps in by that column, and the guide
      line down an open folder runs through its chevron's centre. The open
      file lies on a plain raised row. The closed list's flyout shows the
      same tree (strip-tree). */
-  :root.stone :is(.sidebar, .strip-tree) {
+  :root :is(.sidebar, .strip-tree) {
     --tree-base: 4px;
     --tree-step: 16px;
     --tree-chev: 16px;
   }
-  :root.stone .sidebar-heading {
+  :root .sidebar-heading {
     height: var(--header-height);
   }
-  :root.stone .file-search {
+  :root .file-search {
     flex: none;
     margin: 0 0 8px;
     padding: 7px 0 7px var(--tree-base);
@@ -288,10 +265,10 @@
     border-bottom: 1px solid var(--stroke);
     border-radius: 0;
   }
-  :root.stone .file-search:focus-within {
+  :root .file-search:focus-within {
     border-color: var(--stroke-focus);
   }
-  :root.stone .tree-heading {
+  :root .tree-heading {
     display: flex;
     align-items: center;
     margin: 6px 0 4px;
@@ -301,40 +278,40 @@
     letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  :root.stone .tree-heading > span {
+  :root .tree-heading > span {
     flex: 1;
   }
-  :root.stone .tree-heading > .icon-button {
+  :root .tree-heading > .icon-button {
     width: 28px;
     height: 28px;
   }
   /* Above the writing area, which glides under it as the file list opens
      (panelMotion.ts). The closed panels' strips are in ui/strips.css. */
-  :root.stone .app > .sidebar {
+  :root .app > .sidebar {
     position: relative;
     z-index: 7;
   }
-  :root.stone .tree-row {
+  :root .tree-row {
     min-height: 30px;
     margin: 0;
     /* Beats the 15px steps set on each row. */
     padding-left: calc(var(--depth, 0) * var(--tree-step)) !important;
   }
-  :root.stone .tree-row.drop-before::before,
-  :root.stone .tree-row.drop-after::after {
+  :root .tree-row.drop-before::before,
+  :root .tree-row.drop-after::after {
     left: calc(var(--tree-base) + var(--depth, 0) * var(--tree-step));
   }
-  :root.stone .tree-row.selected {
+  :root .tree-row.selected {
     background: var(--sidebar-row-selected);
     box-shadow: var(--shadow-row);
   }
   /* A drop on the open row still shows its outline. */
-  :root.stone .tree-row.selected.drop-target {
+  :root .tree-row.selected.drop-target {
     box-shadow:
       inset 0 0 0 1px var(--ring),
       var(--shadow-row);
   }
-  :root.stone .tree-row > .tree-name {
+  :root .tree-row > .tree-name {
     /* Beat the button's own gap, height and padding, as above. */
     gap: 0 !important;
     height: 30px !important;
@@ -342,35 +319,35 @@
     padding-left: var(--tree-base) !important;
     color: var(--muted-foreground);
   }
-  :root.stone .tree-row > .folder-name,
-  :root.stone .tree-row > .tree-name[aria-current="page"] {
+  :root .tree-row > .folder-name,
+  :root .tree-row > .tree-name[aria-current="page"] {
     font-size: 13px;
     color: var(--sidebar-foreground);
   }
   /* The chevron column: a folder's chevron centred in it, a file's empty. */
-  :root.stone .tree-row > .tree-name:not(.folder-name)::before {
+  :root .tree-row > .tree-name:not(.folder-name)::before {
     content: "";
     width: var(--tree-chev);
     flex: none;
   }
-  :root.stone .tree-name svg.tree-turn {
+  :root .tree-name svg.tree-turn {
     margin-inline: calc((var(--tree-chev) - 12px) / 2);
     color: var(--muted-foreground);
     stroke-width: 2.5;
     transition: rotate var(--motion-fast) var(--motion-ease);
   }
-  :root.stone .tree-name[aria-expanded="true"] .tree-turn {
+  :root .tree-name[aria-expanded="true"] .tree-turn {
     rotate: 90deg;
   }
   /* The icon, 2px after the chevron column and 6px before the name. */
-  :root.stone .tree-name > svg:not(.tree-turn) {
+  :root .tree-name > svg:not(.tree-turn) {
     margin: 0 6px 0 2px;
     stroke-width: 1.75;
   }
-  :root.stone .tree-folder > [data-slot="collapsible-content"] {
+  :root .tree-folder > [data-slot="collapsible-content"] {
     position: relative;
   }
-  :root.stone .tree-folder > [data-slot="collapsible-content"]::before {
+  :root .tree-folder > [data-slot="collapsible-content"]::before {
     content: "";
     position: absolute;
     top: 0;
@@ -400,7 +377,6 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0 23px;
     border-bottom: 1px solid var(--line);
     gap: 15px;
   }
@@ -415,7 +391,6 @@
     display: inline-grid;
     min-width: 0;
     max-width: 100%;
-    margin-left: -7px;
   }
   .title-field::after,
   .document-title {
@@ -438,8 +413,6 @@
   .document-title {
     width: 100%;
     min-width: 0;
-    border-radius: var(--corner, 6px);
-    background: none;
     color: var(--foreground);
     text-overflow: ellipsis;
     outline: 0;
@@ -451,35 +424,27 @@
      halo, instead of a second outline around the border. */
   .document-title:focus-visible {
     outline: 0;
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 50%, transparent);
   }
-  .document-title:hover {
-    background: var(--muted);
-  }
-  .document-title:focus {
-    border-color: var(--ring);
-    background: transparent;
-  }
-  /* The new look: the title is edited in place, with no box. An underline
+  /* The title is edited in place, with no box. An underline
      shows on hover and while editing; the text stays where it was. */
-  :root.stone .title-field {
+  :root .title-field {
     margin-left: 0;
   }
-  :root.stone .title-field::after,
-  :root.stone .document-title {
+  :root .title-field::after,
+  :root .document-title {
     padding-left: 0;
     border-width: 0 0 1px;
     border-radius: 0;
   }
-  :root.stone .document-title {
+  :root .document-title {
     padding-right: 0;
     background: none;
     box-shadow: none;
   }
-  :root.stone .document-title:hover {
+  :root .document-title:hover {
     border-color: var(--stroke);
   }
-  :root.stone .document-title:focus {
+  :root .document-title:focus {
     border-color: var(--stroke-focus);
   }
   .document-status {
@@ -514,18 +479,9 @@
     align-self: center;
     justify-content: flex-start;
     flex: 0 0 auto;
-    gap: 3px;
     width: max-content;
     max-width: calc(100% - 32px);
-    min-height: 44px;
     margin: 0;
-    padding: 6px 9px;
-    border: 1px solid var(--line);
-    border-radius: var(--corner, 12px);
-    background: var(--surface);
-    box-shadow:
-      0 4px 14px color-mix(in srgb, var(--foreground) 5%, transparent),
-      0 1px 3px color-mix(in srgb, var(--foreground) 3%, transparent);
     overflow-x: auto;
     scrollbar-width: thin;
   }
@@ -579,8 +535,8 @@
     padding: 60px var(--document-gutter) 140px;
     margin: 0 auto;
   }
-  /* The new look: the writing lies on a sheet of paper on the desk. */
-  :root.stone .document {
+  /* The writing lies on a sheet of paper on the desk. */
+  :root .document {
     background: var(--paper);
     box-shadow: var(--shadow-sheet);
     border-radius: var(--corner);
@@ -594,11 +550,11 @@
      fades the text scrolling under it. Both scrollbar gutters are
      reserved, so the sheet centres under the header. */
   @media (min-width: 760px) {
-    :root.stone .main {
+    :root .main {
       --area: var(--history-area, 100cqw);
       /* Where that would leave the text under 360px (a narrow window with
          a panel open), the desk and margins give way first, down to 12px
-         each, as the text column does without the new look. */
+         each. */
       --text: min(
         var(--writing-width),
         max(var(--area) - 208px, min(360px, var(--area) - 48px))
@@ -611,7 +567,7 @@
       );
       --sheet: calc(var(--text) + 2 * var(--pad));
     }
-    :root.stone .topbar {
+    :root .topbar {
       position: relative;
       z-index: 6;
       height: var(--header-height);
@@ -623,7 +579,7 @@
       transform: translateX(calc(var(--area) / 2 - 50cqw));
       transition: transform var(--motion-base) var(--motion-ease);
     }
-    :root.stone .topbar::after {
+    :root .topbar::after {
       content: "";
       position: absolute;
       inset: 100% -16px auto;
@@ -638,11 +594,11 @@
        writing area; the desk right of it hands the wheel on (deskWheel.ts).
        Comment cards in the margin, past the sheet's edge, keep the whole
        width, as before. */
-    :root.stone .document-scroll {
+    :root .document-scroll {
       scrollbar-gutter: stable both-edges;
       overflow-x: hidden;
     }
-    :root.stone .document-scroll:not(:has(.comment-card)) {
+    :root .document-scroll:not(:has(.comment-card)) {
       /* 16px, or less where the desk beside the sheet is narrower. */
       --rest: calc(
         100cqw - var(--area) / 2 - var(--sheet) / 2 -
@@ -652,15 +608,15 @@
       padding-left: calc(var(--rest) - 100cqw + var(--area));
     }
     /* Centred in the scroll area by the padding above, not moved aside. */
-    :root.stone .main.main .document-scroll:not(:has(.comment-card)) > * {
+    :root .main.main .document-scroll:not(:has(.comment-card)) > * {
       transform: none;
     }
-    :root.stone .document-scroll::after {
+    :root .document-scroll::after {
       content: "";
       display: block;
       height: 24px;
     }
-    :root.stone .main .document-scroll .document {
+    :root .main .document-scroll .document {
       max-width: var(--sheet);
       /* Its full width even where a scrollbar's gutter narrows the area. */
       width: var(--sheet);
@@ -674,16 +630,16 @@
        the window's bottom, 40px high), and the sheet ends 24px above the
        window's bottom. With the bar hidden, a margin like the sides'.
        Typewriter mode keeps its own room. */
-    :root.stone:not(.margin-typewriter) .main .document-scroll .document {
+    :root:not(.margin-typewriter) .main .document-scroll .document {
       padding-bottom: var(--pad);
     }
-    :root.stone:not(.margin-typewriter)
+    :root:not(.margin-typewriter)
       .main:has(> .formatbar)
       .document-scroll
       .document {
       padding-bottom: calc(46px + 40px + 24px - 24px);
     }
-    :root.stone .main .document .tiptap > :last-child {
+    :root .main .document .tiptap > :last-child {
       margin-bottom: 0;
     }
   }
@@ -901,7 +857,6 @@
   .recovery h1 {
     font-family: Georgia, serif;
     color: var(--foreground);
-    font-size: 25px;
     font-weight: 400;
   }
   .recovery button {
@@ -976,21 +931,12 @@
       bottom: 0;
       z-index: 50;
       width: min(285px, 85vw);
-      box-shadow: 12px 0 60px color-mix(in srgb, #000 12%, transparent);
     }
     .mobile-scrim {
       display: block;
       position: fixed;
       inset: 0;
-      background: color-mix(in srgb, #000 27%, transparent);
       z-index: 45;
-    }
-    .topbar {
-      padding: 0 12px;
-      gap: 8px;
-    }
-    .topbar-actions {
-      gap: 2px;
     }
     .document-location {
       gap: 5px;
@@ -1008,9 +954,6 @@
     .formatbar {
       max-width: calc(100% - 24px);
       margin: 0;
-      padding: 5px 6px;
-      min-height: 42px;
-      gap: 0;
     }
     .formatbar .icon-button {
       width: 29px;
@@ -1064,15 +1007,10 @@
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--search-match-foreground) 35%, transparent);
   }
-  .document-find:focus-within {
-    border-color: var(--ring);
-  }
   .document-find .find-row {
     display: flex;
     align-items: center;
-    gap: 2px;
     min-width: 0;
-    padding: 3px 4px 3px 8px;
   }
   .find-replace,
   .find-options {
@@ -1117,7 +1055,6 @@
   }
   .document-find .find-actions {
     justify-content: flex-end;
-    padding-top: 0;
   }
   .find-actions button {
     height: 26px;
@@ -1153,23 +1090,6 @@
        top, 36px tall, then the usual 8px gap), so the button stays in view. */
     .focus-mode .main > .document-find {
       top: 60px;
-    }
-    /* The right column starts a little below the top bar; version history
-       starts there too, and moves down by the find panel's height (measured
-       by FindBar) when both are open. */
-    .main .history-panel {
-      top: 76px;
-      max-height: calc(100% - 96px);
-    }
-    .main.history-open:has(> .document-find:not(.leaving)) .history-panel {
-      top: calc(84px + var(--find-bar-height, 0px));
-      max-height: calc(100% - 104px - var(--find-bar-height, 0px));
-    }
-    .focus-mode
-      .main.history-open:has(> .document-find:not(.leaving))
-      .history-panel {
-      top: calc(68px + var(--find-bar-height, 0px));
-      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
     }
   }
   @media (max-width: 759px) {
@@ -1233,43 +1153,6 @@
   }
 }
 
-/* Unlayered on purpose, to beat the toolbar buttons' sizes and colours. The
-   list button and the arrow that opens its kinds are two buttons that look
-   like one toggle: every state, pressed (the caret is in a list), hovered,
-   held down, open or focused, shades the whole pair, as Bold's does. */
-.list-button:is(
-  :hover,
-  :active,
-  :has(> [aria-pressed="true"], > [data-state="open"])
-),
-.list-button:has(> :focus-visible) {
-  background: var(--accent);
-}
-/* One keyboard ring around the pair, inside the bar, whichever part has the
-   focus. */
-.list-button:has(> :focus-visible) {
-  outline: 2px solid var(--ring);
-}
-.list-button > :focus-visible {
-  outline: none;
-}
-.formatbar .list-button .icon-button {
-  width: 23px;
-  padding: 0 0 0 7px;
-  justify-content: flex-start;
-}
-/* The chevron sits centred in its part, a few pixels from the icon. */
-.formatbar .list-button .list-kinds {
-  width: 14px;
-  padding: 0;
-}
-/* On phones the arrow is wider to tap. */
-@media (max-width: 759px) {
-  .formatbar .list-button .list-kinds {
-    width: 18px;
-  }
-}
-
 /* Unlayered on purpose: these narrow-screen overrides must beat the shadcn
    size utilities on the toolbar buttons. */
 @media (max-width: 759px) {
@@ -1283,12 +1166,12 @@
   }
 }
 
-/* The new look's formatting bar: a card on the sheet, like the views card,
-   with the new look's toggle fills. Phones keep today's bar. Unlayered on
+/* The formatting bar: a card on the sheet, like the views card, with the
+   toggle fills. Phones keep their own bar. Unlayered on
    purpose, to beat the shadcn sizes and fills on its buttons. Its own
    --accent is the hover fill, so the buttons' ghost hover follows. */
 @media (min-width: 760px) {
-  :root.stone .formatbar {
+  :root .formatbar {
     --accent: var(--toggle-hover);
     gap: 1px;
     min-height: 0;
@@ -1298,38 +1181,38 @@
     background: var(--popover);
     box-shadow: var(--shadow-float);
   }
-  :root.stone .formatbar [aria-pressed="true"] {
+  :root .formatbar [aria-pressed="true"] {
     background: var(--toggle-on);
   }
-  :root.stone .formatbar :is(.icon-button, [data-slot="select-trigger"]) {
+  :root .formatbar :is(.icon-button, [data-slot="select-trigger"]) {
     height: 28px;
     border-radius: var(--corner);
   }
-  :root.stone .formatbar > .icon-button,
-  :root.stone .list-kind-buttons > .icon-button {
+  :root .formatbar > .icon-button,
+  :root .list-kind-buttons > .icon-button {
     width: 28px;
   }
-  :root.stone .list-kind-buttons {
+  :root .list-kind-buttons {
     gap: 1px;
   }
   /* Undo and Redo, close together as a pair. */
-  :root.stone .header-history {
+  :root .header-history {
     display: flex;
     gap: 2px;
   }
-  :root.stone .header-history > .icon-button {
+  :root .header-history > .icon-button {
     width: 28px;
   }
-  :root.stone .formatbar [data-slot="select-trigger"]:hover {
+  :root .formatbar [data-slot="select-trigger"]:hover {
     background: var(--accent);
   }
-  :root.stone .format-letter {
+  :root .format-letter {
     font:
       700 15px/1 Georgia,
       "Times New Roman",
       serif;
   }
-  :root.stone .format-letter-I {
+  :root .format-letter-I {
     font-style: italic;
     font-weight: 400;
   }
@@ -1345,20 +1228,20 @@
 .tree-name:hover {
   background: transparent;
 }
-/* The new look: one hover fill across the file list and its footer. Here,
+/* One hover fill across the file list and its footer. Here,
    unlayered, it beats the ghost buttons' own hover. A row's own buttons
    keep none: the row carries it. */
-:root.stone .sidebar-heading .icon-button:hover,
-:root.stone .tree-heading .icon-button:hover,
-:root.stone .file-search .icon-button:hover,
-:root.stone .sidebar-footer .stats-trigger:hover,
-:root.stone .sidebar-footer .sidebar-settings:hover {
+:root .sidebar-heading .icon-button:hover,
+:root .tree-heading .icon-button:hover,
+:root .file-search .icon-button:hover,
+:root .sidebar-footer .stats-trigger:hover,
+:root .sidebar-footer .sidebar-settings:hover {
   background: var(--sidebar-row-hover);
 }
-/* While its statistics are open, the button is on, like every toggle in
-   the new look (--toggle-on). (Its data-state is the tooltip's, so
+/* While its statistics are open, the button is on, like every toggle
+   (--toggle-on). (Its data-state is the tooltip's, so
    aria-expanded says.) */
-:root.stone .sidebar-footer .stats-trigger[aria-expanded="true"] {
+:root .sidebar-footer .stats-trigger[aria-expanded="true"] {
   background: var(--toggle-on);
 }
 @media (max-width: 759px) {
@@ -1428,11 +1311,11 @@
   transform: none;
   background: var(--foreground);
 }
-/* The new look: the marks are fainter, and the current one full ink. */
-:root.stone .section-mark > span {
+/* The marks are faint, and the current one full ink. */
+:root .section-mark > span {
   background: color-mix(in srgb, var(--muted-foreground) 45%, transparent);
 }
-:root.stone .section-mark:is([aria-current], :hover, :focus-visible) > span {
+:root .section-mark:is([aria-current], :hover, :focus-visible) > span {
   background: var(--foreground);
 }
 @media (max-width: 759px) {
@@ -1444,336 +1327,15 @@
 /* Version history: a floating panel over the writing area, and a read-only
    preview with a banner. Colors come from the theme tokens. */
 @layer components {
-  .history-panel {
-    position: absolute;
-    top: 64px;
-    right: 16px;
-    z-index: 30;
-    display: flex;
-    flex-direction: column;
-    width: 300px;
-    max-height: calc(100% - 84px);
-    /* Only the list shrinks to make room; when even that isn't enough (a
-       form on a short screen), the panel scrolls instead of letting the
-       form's buttons hang out of the box. */
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    border: 1px solid var(--border);
-    border-radius: var(--corner, 12px);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-lift, 0 1px 2px #2832220d, 0 12px 40px #28322224);
-    font-size: 13px;
-    animation: side-in var(--motion-slow) var(--motion-ease-even) both;
-  }
-  .history-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 10px 8px 6px 14px;
-  }
-  .history-header h2 {
-    font-size: 13px;
-    font-weight: 600;
-    outline: none;
-  }
-  /* In a Scroll: the file whose versions these are, below the heading. */
-  .history-file {
-    display: block;
-    font-weight: 400;
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-  }
-  .history-save {
-    padding: 10px 12px 2px;
-  }
-  .history-form {
-    display: grid;
-    gap: 10px;
-    margin: 10px 8px 4px;
-    padding: 10px;
-    border-radius: var(--corner, 8px);
-    background: var(--muted);
-  }
-  .history-form input,
-  .history-form textarea {
-    background: var(--popover);
-  }
-  .history-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 14px 10px;
-    border-bottom: 1px solid var(--border);
-  }
-  .history-toggle label {
-    font-size: 12px;
-    font-weight: 400;
-    color: var(--muted-foreground);
-  }
-  .history-list {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    margin: 0;
-    padding: 4px 6px 10px;
-    list-style: none;
-  }
-  .history-list ol {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-  .history-row {
-    position: relative;
-    display: flex;
-    align-items: flex-start;
-    border-radius: var(--corner, 7px);
-    transition: background-color var(--motion-fast) var(--motion-ease);
-  }
-  .history-row:hover {
-    background: var(--muted);
-  }
-  .history-row.selected {
-    background: var(--accent);
-  }
-  /* A rail marks where each version sits on the timeline. */
-  .history-row::before,
-  .history-group-trigger::before {
-    content: "";
-    position: absolute;
-    left: 13px;
-    top: 15px;
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--muted-foreground);
-    opacity: 0.5;
-  }
-  .history-row.named::before,
-  .history-row.current::before {
-    width: 9px;
-    height: 9px;
-    left: 12px;
-    top: 14px;
-    background: var(--primary);
-    opacity: 1;
-  }
-  .history-row.nested::before {
-    left: 29px;
-    width: 5px;
-    height: 5px;
-    top: 16px;
-  }
-  .history-row-main {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    gap: 1px;
-    padding: 8px 4px 8px 32px;
-    text-align: left;
-    border-radius: var(--corner, 7px);
-  }
-  .history-row.nested .history-row-main {
-    padding-left: 44px;
-  }
-  .history-row-title {
-    overflow-wrap: anywhere;
-    color: var(--muted-foreground);
-  }
-  .history-row.named .history-row-title,
-  .history-row.current .history-row-title {
-    font-weight: 600;
-    color: var(--foreground);
-  }
-  .history-row-meta,
-  .history-row-description {
-    font-size: 12px;
-    color: var(--muted-foreground);
-    overflow-wrap: anywhere;
-  }
-  .history-row-description {
-    color: var(--foreground);
-    opacity: 0.85;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    overflow: hidden;
-  }
-  .history-notice:empty {
-    display: none;
-  }
-  .history-notice {
-    margin: 0 12px 8px;
-    padding: 7px 10px;
-    border-radius: var(--corner, 7px);
-    background: color-mix(in srgb, var(--primary) 10%, transparent);
-    color: var(--foreground);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .history-form-hint {
-    font-size: 12px;
-    color: var(--muted-foreground);
-  }
-  .history-confirm {
-    display: grid;
-    gap: 8px;
-    margin: 4px 2px;
-    padding: 10px;
-    border-radius: var(--corner, 8px);
-    background: color-mix(in srgb, var(--destructive) 8%, transparent);
-    font-size: 12px;
-    line-height: 1.45;
-  }
-  .history-row-menu {
-    margin: 4px 2px 0 0;
-    opacity: 0;
-    color: var(--muted-foreground);
-    transition: opacity var(--motion-fast) var(--motion-ease);
-  }
-  .history-row:hover .history-row-menu,
-  .history-row:focus-within .history-row-menu,
-  .history-row-menu[data-state="open"] {
-    opacity: 1;
-  }
-  .history-group {
-    position: relative;
-  }
-  .history-group-trigger {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    padding: 7px 4px 7px 28px;
-    border-radius: var(--corner, 7px);
-    font-size: 12px;
-    color: var(--muted-foreground);
-    transition:
-      background-color var(--motion-fast) var(--motion-ease),
-      color var(--motion-fast) var(--motion-ease);
-  }
-  .history-group-trigger::before {
-    display: none;
-  }
-  .history-group-trigger:hover {
-    background: var(--muted);
-    color: var(--foreground);
-  }
-  .history-row-main:focus-visible,
-  .history-group-trigger:focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: -2px;
-  }
-  .history-empty {
-    padding: 4px 14px 14px;
-    color: var(--muted-foreground);
-    font-size: 12px;
-    line-height: 1.5;
-  }
-
-  .version-banner {
-    position: sticky;
-    top: 0;
-    z-index: 10;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: calc(100% - 24px);
-    max-width: 760px;
-    margin: 8px auto 0;
-    padding: 6px 6px 6px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner, 10px);
-    background: var(--secondary);
-    color: var(--secondary-foreground);
-    font-size: 13px;
-  }
-  .version-banner-title {
-    flex: 1 1 160px;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    outline: none;
-  }
-  .version-banner-title > span {
-    color: var(--muted-foreground);
-  }
-  .version-banner-title > strong {
-    color: var(--foreground);
-    font-weight: 600;
-  }
-  .version-banner-actions {
-    display: flex;
-    flex-shrink: 0;
-    align-items: center;
-    gap: 4px;
-  }
-  .version-document {
-    padding-top: 36px;
-  }
-  .version-document .tiptap {
-    outline: none;
-  }
-  /* Changes are shown in the Markdown itself, so in a code face. */
-  .version-diff {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    margin: 0;
-    font: 15px/1.75 var(--font-source);
-  }
   /* A replaced word reads as two words, not one run-together one. */
   .version-diff del + ins,
   .version-diff ins + del {
     margin-left: 3px;
   }
-  .version-diff ins,
-  .version-legend ins {
-    border-radius: 2px;
-    /* Theme colors whose contrast Settings checks: the hover fill under the
-       text (and the error banner below), and an underline that stands out
-       from the page, which forced colors keep too. */
-    background: var(--accent);
-    text-decoration: underline 2px var(--accent-visible);
-    text-underline-offset: 3px;
-    text-decoration-skip-ink: none;
-  }
-  .version-diff del,
-  .version-legend del {
-    border-radius: 2px;
-    color: var(--destructive);
-    background: var(--error-surface);
-    text-decoration-thickness: 1px;
-  }
-  .version-legend {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 16px;
-    margin: 0 0 20px;
-    font-size: 12px;
-  }
-  .version-legend > span {
-    color: var(--muted-foreground);
-  }
-  .version-legend ins,
-  .version-legend del {
-    padding: 1px 5px;
-    text-decoration: none;
-  }
 
   /* On wider screens the writing makes room for the panel instead of
      sliding under it. */
   @media (min-width: 760px) {
-    /* Below the exit button, as find is. */
-    .focus-mode .history-panel {
-      top: 60px;
-      max-height: calc(100% - 80px);
-    }
     /* The text and the formatting bar centre between the sidebar (or the
        window edge) and the right-hand column (version history, find, or
        both), which takes the right 316px: a fixed 158px slide, as a
@@ -1788,16 +1350,6 @@
     .main:has(> .document-find:not(.leaving)) .document-scroll > * {
       transform: translateX(-158px);
     }
-    .history-open .document,
-    .main:has(> .document-find:not(.leaving)) .document {
-      padding-inline: calc(
-        (
-            min(100cqw, var(--writing-width) + 2 * var(--document-gutter)) -
-              min(var(--writing-width), var(--history-area) - 48px)
-          ) /
-          2
-      );
-    }
     .history-open :is(.formatbar, .focus-notice),
     .main:has(> .document-find:not(.leaving)) :is(.formatbar, .focus-notice) {
       /* Never past the left edge on a narrow window. */
@@ -1805,39 +1357,8 @@
         calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
       );
     }
-    /* The preview banner centres in the same space. */
-    .history-open .version-banner {
-      --banner-width: min(760px, var(--history-area) - 24px);
-      transform: none;
-      max-width: none;
-      width: var(--banner-width);
-      margin-left: calc((var(--history-area) - var(--banner-width)) / 2);
-    }
-    /* The new look's scroll area is centred on the sheet already. */
-    :root.stone .history-open .version-banner {
-      margin-inline: calc((100% - var(--banner-width)) / 2);
-    }
   }
   @media (max-width: 759px) {
-    /* On phones the panel docks at the bottom, above the formatting bar. */
-    .history-panel {
-      --side-from: 0 24px;
-      top: auto;
-      left: 8px;
-      right: 8px;
-      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-      width: auto;
-      max-height: min(60dvh, calc(100% - 80px));
-    }
-    /* While a version is open, the panel gives the text most of the screen,
-       and the text can scroll out from under it. */
-    .history-panel.previewing {
-      max-height: 36dvh;
-    }
-    /* Naming a version needs the panel's usual room, preview or not. */
-    .history-panel.previewing:has(.history-form) {
-      max-height: min(60dvh, calc(100% - 80px));
-    }
     .history-open .document {
       padding-bottom: 62dvh;
     }
@@ -1848,29 +1369,6 @@
       transition:
         transform var(--motion-base) var(--motion-ease),
         padding-bottom var(--motion-base) var(--motion-ease);
-    }
-    .history-row-menu {
-      opacity: 1;
-    }
-    .version-banner {
-      width: calc(100% - 16px);
-      margin: 6px 8px 0;
-      padding: 4px 4px 4px 10px;
-      gap: 4px;
-    }
-    /* In focus mode the banner spans the screen, so it keeps below the exit
-       button, even while the text scrolls. */
-    .focus-mode .version-banner {
-      top: 60px;
-      margin-top: 60px;
-    }
-    .version-document {
-      padding-top: 24px;
-    }
-  }
-  @media (hover: none) {
-    .history-row-menu {
-      opacity: 1;
     }
   }
 }
@@ -1905,17 +1403,6 @@
   .tiptap .selectedCell * {
     background: transparent;
     color: HighlightText;
-  }
-}
-
-/* The Writing settings preview follows the editor's text size, which phones
-   show a little smaller. */
-.writing-preview {
-  font-size: var(--writing-size);
-}
-@media (max-width: 759px) {
-  .writing-preview {
-    font-size: calc(var(--writing-size) * 0.9);
   }
 }
 
@@ -2003,7 +1490,6 @@
   [data-slot="sheet-content"] > .sidebar {
     position: static;
     width: 100%;
-    box-shadow: none;
   }
 }
 
@@ -2141,9 +1627,6 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  padding: 8px var(--panel-inset);
-  border-top: 1px solid var(--border);
 }
 .panel-close {
   display: none;

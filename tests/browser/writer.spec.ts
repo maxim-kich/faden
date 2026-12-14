@@ -27,7 +27,7 @@ async function exportMarkdown(page: Page) {
   // Rarely in Firefox, a late editor focus change closes the menu while it is
   // still animating open. Reopen it instead of failing on the detached item.
   await expect(async () => {
-    const item = page.getByRole("menuitem", { name: "Export…" });
+    const item = page.getByRole("menuitem", { name: "Export" });
     if (!(await item.isVisible()))
       await page
         .getByRole("button", { name: "File menu", exact: true })

@@ -1,0 +1,401 @@
+/* Proofreading, loaded with it (proofread.css). Unlayered, to beat
+   proofread.css. Phones' notes and card are at the end. */
+
+/* A proofread's suggestion, at its place in the text, as square as the
+   sheet. */
+:root .proofread-mark {
+  border-radius: var(--corner);
+}
+
+/* The proofread buttons beside a selection: square tiles at the views
+   card's height. */
+:root :is(.proofread-add, .proofread-tab),
+:root .proofread-layer.compact .proofread-item.round {
+  border-radius: var(--corner);
+  box-shadow: var(--shadow-float);
+}
+:root .proofread-add:not([aria-disabled="true"]):is(:hover, :focus-visible),
+:root .proofread-tab:is(:hover, :focus-visible) {
+  border-color: var(--stroke);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--popover));
+}
+
+/* A file with a finished proofread: a small square in the file list, as
+   version history marks a version. */
+:root .tree-proofread.finished::before {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+
+/* Proofreading. The notes and the review card float beside the sheet
+   like the comment card, with one type scale: 13px text, 11.5px notes,
+   11px kinds. (Where they lie is below; phones' sizes are at the end.) */
+:root :is(.proofread-item, .proofread-pop) {
+  --accent: var(--toggle-hover);
+  --accent-foreground: var(--foreground);
+  border-color: var(--border);
+  border-radius: var(--corner);
+  font-size: 13px;
+}
+:root .proofread-item {
+  box-shadow: var(--shadow-float);
+}
+:root .proofread-item.failed {
+  box-shadow:
+    inset 2px 0 0 var(--destructive),
+    var(--shadow-float);
+}
+:root .proofread-text > small,
+:root :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
+  font-size: 11.5px;
+}
+:root :is(.proofread-icon, .proofread-decide-icon) {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--corner);
+}
+:root
+  :is(.proofread-icon, .proofread-decide-icon):not(
+    [aria-disabled="true"]
+  ):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root .proofread-bar {
+  background: var(--toggle-on);
+}
+
+/* The review card: the count as a plain title, rows with the panels'
+   fills, the current one in the hover fill with its words larger. */
+:root .proofread-review-head {
+  min-height: 40px;
+  padding: 6px 8px 4px 14px;
+}
+:root .proofread-review-count {
+  font-weight: 500;
+}
+:root .proofread-review-notes {
+  padding: 0 14px 6px;
+}
+:root .proofread-review-list {
+  padding: 0 8px 8px;
+}
+:root :is(.proofread-row, .proofread-row-main) {
+  border-radius: var(--corner);
+}
+:root .proofread-row-main {
+  min-height: 28px;
+}
+:root .proofread-row-main:hover,
+:root .proofread-row.marked .proofread-row-main {
+  background: var(--toggle-hover);
+}
+:root .proofread-row.current {
+  padding: 10px 8px 10px 10px;
+  background: var(--toggle-hover);
+}
+:root .proofread-row.current.marked {
+  box-shadow: inset 0 0 0 1px var(--stroke);
+}
+:root .proofread-row.current .proofread-row-main:hover {
+  background: none;
+}
+:root .proofread-row.current .proofread-word {
+  font-size: 14px;
+}
+/* Each kind as a small square, as version history marks a version. */
+:root .proofread-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+}
+:root .proofread-decide {
+  top: 6px;
+  right: 6px;
+}
+
+/* The foot: Accept all the ink button and Reject all a quiet text
+   button beside it, 28px tall, on a hairline. */
+:root .proofread-review-foot {
+  gap: 8px;
+  padding: 10px 14px 12px;
+}
+:root .proofread-review-frow {
+  gap: 4px;
+}
+:root .proofread-review-foot [data-slot="button"] {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+:root .proofread-review-foot [data-variant="ghost"] {
+  padding: 0 8px;
+  color: var(--muted-foreground);
+}
+:root .proofread-review-foot [data-variant="ghost"]:hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root .proofread-review-fnote {
+  padding: 0;
+  font-size: 11.5px;
+}
+
+/* At a suggestion: its kind, then Accept as the ink button and Reject
+   as a quiet text button, as in the card. */
+:root .proofread-pop {
+  padding: 10px 12px;
+  box-shadow: var(--shadow-pop);
+}
+:root .proofread-pop > p {
+  margin-bottom: 8px;
+}
+:root .proofread-pop strong {
+  font-weight: 500;
+}
+:root .proofread-action {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--corner);
+  font-size: 13px;
+  font-weight: 500;
+}
+:root .proofread-action:not(.primary) {
+  padding: 0 8px;
+  color: var(--muted-foreground);
+}
+:root .proofread-action:not(.primary):not([aria-disabled="true"]):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root .proofread-action.primary:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--popover));
+}
+:root .proofread-action[aria-disabled="true"] {
+  border: 0;
+}
+
+@media (min-width: 760px) {
+  /* The notes and the review lie in a panel where version history and
+     the comments list do (proofreadScreen.tsx reads --proofread-panel),
+     one under another, the review's list scrolling inside it. */
+  :root .main {
+    --proofread-panel: on;
+  }
+  :root .proofread-panel {
+    position: absolute;
+    top: 76px;
+    right: 16px;
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 300px;
+    max-height: calc(100% - 96px);
+    pointer-events: none;
+  }
+  :root .proofread-panel:empty {
+    display: none;
+  }
+  :root .focus-mode .main .proofread-panel {
+    top: 60px;
+    max-height: calc(100% - 80px);
+  }
+  :root .proofread-panel > .proofread-item {
+    position: relative;
+    left: auto;
+    top: auto;
+    flex: none;
+    width: auto;
+    pointer-events: auto;
+    transition: none;
+  }
+  /* Folded to its tab (focus mode), at the panel's right. */
+  :root .proofread-item.review.folded {
+    border: 0;
+    box-shadow: none;
+  }
+  :root .proofread-panel > .proofread-item.review.folded {
+    align-self: flex-end;
+  }
+  :root .proofread-panel > .proofread-item.review {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+  :root .app:has(> .views-card) .main {
+    & .proofread-panel {
+      top: var(--sheet-top);
+      right: 4px;
+      width: var(--panel);
+      max-height: calc(100% - var(--sheet-top) - 16px);
+    }
+    &:has(> .proofread-panel > .proofread-item:not(.folded)) {
+      --history-area: calc(100cqw - var(--panel) - 4px);
+      & :is(.formatbar, .focus-notice) {
+        transform: translateX(
+          calc(-50% - min(var(--panel) / 2 + 2px, max(0px, 50cqw - 50% - 12px)))
+        );
+      }
+    }
+  }
+  /* Without the views card (focus mode) the writing makes room as it does
+     for the comments list. */
+  :root .main:has(> .proofread-panel > .proofread-item:not(.folded)) {
+    --history-area: calc(100cqw - 316px);
+    /* Comment cards step aside until the panel closes (their passages
+       stay marked), and the scroll area ends beside the sheet as it does
+       with no card, so the sheet makes room the usual way. */
+    & .comment-margin {
+      display: none;
+    }
+    & .document-scroll {
+      --rest: calc(
+        100cqw - var(--area) / 2 - var(--sheet) / 2 -
+          min(16px, var(--area) / 2 - var(--sheet) / 2)
+      );
+      margin-right: var(--rest);
+      padding-left: calc(var(--rest) - 100cqw + var(--area));
+    }
+    & .document-scroll > * {
+      transform: none;
+    }
+  }
+  /* While a proofread runs, the panel shows its progress; the text lies on
+     the sheet as it is, with no shaded box over it. */
+  :root .main:has(> .proofread-panel) .proofread-overlay {
+    background: none;
+    animation: none;
+  }
+}
+
+@media (max-width: 759px) {
+  /* Proofreading at the text's edge: the desktop's notes and card
+     (above) in 15px text, its kinds and notes in the muted 13px, and
+     every button 44px to tap. */
+  :root :is(.proofread-item, .proofread-pop) {
+    font-size: 15px;
+  }
+  :root .proofread-text > small,
+  :root .proofread-kindline,
+  :root .proofread-review-fnote,
+  :root :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
+    font-size: 13px;
+  }
+  /* A note's ×: 44px to tap, its fill 32px, while the note stays as low
+     as its text. */
+  :root .proofread-item:not(.review):not(.round) .proofread-icon {
+    width: 44px;
+    height: 44px;
+    margin: -9px -6px -9px 0;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  /* Undo, History, Try again and Why, links in a note's or the card's
+     words: they look as they do, but are 44px tall to tap. The note
+     leaves room above and below its words for that. */
+  :root :is(.proofread-link, .proofread-review-whybutton) {
+    position: relative;
+  }
+  :root :is(.proofread-link, .proofread-review-whybutton)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: -6px;
+    right: -6px;
+    height: 44px;
+    translate: 0 -50%;
+  }
+  :root .proofread-item:not(.review):not(.round) {
+    padding-block: 9px 12px;
+  }
+  :root .proofread-item:not(.review):not(.round) > .proofread-text {
+    padding-top: 2px;
+  }
+  :root .proofread-item.round > button,
+  :root .proofread-add.phone {
+    width: 44px;
+    height: 44px;
+  }
+  :root .proofread-add.phone {
+    border-radius: var(--corner);
+  }
+  :root .proofread-add.phone.beside {
+    right: 52px;
+  }
+  :root .proofread-add[aria-disabled="true"] {
+    box-shadow: none;
+  }
+  /* Accept and Reject, at a suggestion and in the card: the ink button
+     and a quiet text button, 44px to tap with a 32px fill. */
+  :root .proofread-action,
+  :root .proofread-review-foot [data-slot="button"] {
+    height: 44px;
+    padding: 0 14px;
+    border-block: 6px solid transparent;
+    background-clip: padding-box !important;
+    font-size: 15px;
+  }
+  :root .proofread-action:not(.primary),
+  :root .proofread-review-foot [data-variant="ghost"] {
+    padding: 0 10px;
+  }
+  :root .proofread-action:not(.primary):not([aria-disabled="true"]):active,
+  :root .proofread-review-foot [data-variant="ghost"]:active {
+    background: var(--toggle-hover);
+    color: var(--foreground);
+  }
+  :root .proofread-pop {
+    padding: 8px 8px 4px 12px;
+  }
+  :root .proofread-pop > p {
+    margin-bottom: 0;
+  }
+  :root .proofread-review-head {
+    min-height: 48px;
+    padding: 2px 2px 2px 14px;
+  }
+  :root .proofread-item.review .proofread-icon,
+  :root .proofread-decide-icon {
+    width: 44px;
+    height: 44px;
+    padding: 6px;
+    background-clip: content-box !important;
+  }
+  :root .proofread-decide {
+    top: 0;
+    right: 0;
+    gap: 0;
+  }
+  :root .proofread-kindline {
+    margin-right: 88px;
+  }
+  :root .proofread-review-list {
+    padding: 0 4px 8px;
+  }
+  :root .proofread-row-main {
+    min-height: 44px;
+  }
+  :root .proofread-row.current {
+    padding: 12px 8px 12px 10px;
+  }
+  :root .proofread-row.current .proofread-word {
+    font-size: 16px;
+  }
+  :root .proofread-review-foot {
+    gap: 4px;
+    padding: 4px 8px;
+  }
+  :root .proofread-review-fnote {
+    padding: 4px 6px 0;
+  }
+  :root .proofread-tab {
+    height: 44px;
+    padding: 0 14px 0 12px;
+    font-size: 15px;
+  }
+}

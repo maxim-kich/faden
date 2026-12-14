@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "./test";
-import { keys, waitForSave, replaceKeys, switchSource } from "./helpers";
+import {
+  keys,
+  waitForSave,
+  replaceKeys,
+  switchSource,
+  switchTypewriter,
+} from "./helpers";
 
 async function start(page: Page) {
   await page.goto("/");
@@ -712,8 +718,8 @@ test("on a phone, typing stays centred and the file sheet still opens", async ({
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await importFile(page, "Long.md", paragraphs(30));
-  // No keyboard on a phone: the top bar's button.
-  await page.getByRole("button", { name: /^Typewriter mode/ }).click();
+  // No keyboard on a phone: the File menu's switch.
+  await switchTypewriter(page);
   await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
   await page.locator(".tiptap p").nth(10).click();
   await page.keyboard.type("A word or two.");

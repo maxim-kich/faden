@@ -11,6 +11,7 @@ import {
   followDialogs,
   holdSaveEnds,
   keys,
+  keysMode,
   savedWorkspace,
   settle,
   waitForSave,
@@ -149,12 +150,12 @@ test("dark mode and a built-in theme apply live and survive a reload", async ({
 }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await start(page);
-  expect(await cssVar(page, "--background")).toBe("#fcfbf8");
+  expect(await cssVar(page, "--background")).toBe("#ebe9e4");
   const dialog = await openSettings(page);
   await dialog.getByRole("radio", { name: "Dark" }).check();
   await expect(page.locator("html")).toHaveClass(/dark/);
   const darkBackground = await cssVar(page, "--background");
-  expect(darkBackground).not.toBe("#fcfbf8");
+  expect(darkBackground).not.toBe("#ebe9e4");
   await dialog.getByRole("radio", { name: "Ocean" }).check();
   await expect.poll(() => cssVar(page, "--primary")).toBe("#70b9ee");
   await page.keyboard.press("Escape");
@@ -176,14 +177,12 @@ test("dark mode and a built-in theme apply live and survive a reload", async ({
   await expect(page.locator("html")).toHaveClass(/dark/);
 });
 
-test("in the new look, the default theme is still called Faden", async ({
-  page,
-}) => {
+test("the default theme is still called Faden", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   const dialog = await openSettings(page);
-  // The new look's colors, under the name and saved id it always had.
+  // The theme's colors, under the name and saved id it always had.
   await expect(dialog.getByRole("radio", { name: "Faden" })).toBeChecked();
   await expect(dialog.getByRole("radio", { name: /Stone/ })).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Customize" })).toBeVisible();
@@ -389,7 +388,7 @@ test("backups carry appearance, and old backups without it still restore", async
   });
   await restoreDownload;
   await expect(page.locator(".tiptap")).toHaveText("Old writing.");
-  await expect.poll(() => cssVar(page, "--primary")).toBe("#42694a");
+  await expect.poll(() => cssVar(page, "--primary")).toBe("#1f1e1b");
   await expect(page.locator(".writing-editor")).toHaveCSS("font-size", "24px");
 
   // A backup with a damaged theme restores the writing with default colors.
@@ -405,7 +404,7 @@ test("backups carry appearance, and old backups without it still restore", async
   });
   await second;
   await expect(page.locator(".tiptap")).toHaveText("Damaged theme writing.");
-  await expect.poll(() => cssVar(page, "--primary")).toBe("#42694a");
+  await expect.poll(() => cssVar(page, "--primary")).toBe("#1f1e1b");
 });
 
 test("settings fit a phone screen in dark mode", async ({ page, baseURL }) => {
@@ -424,11 +423,28 @@ test("settings fit a phone screen in dark mode", async ({ page, baseURL }) => {
     "About",
   ]) {
     await dialog.getByRole("tab", { name: tab }).click();
+    // Nothing drawn reaches past the panel: no element and no line of
+    // text. (A switch's larger tap area, an empty ::after, may.)
     const overflow = await page.evaluate(() => {
       const panel = document.querySelector(
         '[role="tabpanel"][data-state="active"]',
       )!;
-      return panel.scrollWidth - panel.clientWidth;
+      const edge = panel.getBoundingClientRect().left + panel.clientWidth;
+      let right = 0;
+      for (const el of panel.querySelectorAll("*"))
+        if (!el.matches(".sr-only, .sr-only *"))
+          right = Math.max(right, el.getBoundingClientRect().right);
+      const text = document.createTreeWalker(panel, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node; (node = text.nextNode());) {
+        const parent = node.parentElement!;
+        if (parent.closest(".sr-only")) continue;
+        // Text cut short by its box ends there.
+        if (getComputedStyle(parent).overflowX !== "visible") continue;
+        range.selectNodeContents(node);
+        right = Math.max(right, range.getBoundingClientRect().right);
+      }
+      return Math.round(right - edge);
     });
     expect(overflow, tab).toBeLessThanOrEqual(0);
   }
@@ -453,7 +469,6 @@ test("About shows the web app's version, the one the page names, and the license
 
   // Faden's license and the third-party notices, shown in place: the
   // offline worker would answer an address of their own with the app.
-  await expect(dialog.getByText("under the MIT license")).toBeVisible();
   // An answer that isn't the licenses, such as the app's page for a missing
   // file, counts as not loaded.
   await page.route("**/licenses*.txt", (route) =>
@@ -462,14 +477,14 @@ test("About shows the web app's version, the one the page names, and the license
       body: "<!doctype html><title>Faden</title>",
     }),
   );
-  const show = dialog.getByRole("button", { name: "Show licenses" });
+  const show = dialog.getByRole("button", { name: "Licenses", exact: true });
   await expect(show).toHaveAttribute("aria-expanded", "false");
   await show.click();
   const text = dialog.getByRole("region", { name: "Licenses" });
   await expect(text).toHaveText(
     "The licenses couldn’t be loaded here. You can read them online: https://github.com/maxim-kich/faden/blob/main/THIRD_PARTY_NOTICES.md",
   );
-  const hide = dialog.getByRole("button", { name: "Hide licenses" });
+  const hide = show;
   await expect(hide).toHaveAttribute("aria-expanded", "true");
   await hide.click();
   await expect(text).toHaveCount(0);
@@ -496,8 +511,7 @@ test("About links to the source code, opened in a new tab", async ({
   );
   await start(page);
   const dialog = await openSettings(page, "About");
-  await expect(dialog.getByText("Source code", { exact: true })).toBeVisible();
-  const link = dialog.getByRole("link", { name: "Open on GitHub" });
+  const link = dialog.getByRole("link", { name: "Source code", exact: true });
   await expect(link).toHaveAttribute(
     "href",
     "https://github.com/maxim-kich/faden",
@@ -732,7 +746,7 @@ test("replacing a worked-on custom theme from Start from asks, and focus returns
   ).toHaveValue("#7253b9");
 
   // Reset asks with Cancel focused; holding Enter doesn't reset.
-  const reset = dialog.getByRole("button", { name: "Reset…" });
+  const reset = dialog.getByRole("button", { name: "Reset" });
   await reset.focus();
   await page.keyboard.down("Enter");
   await page.keyboard.down("Enter");
@@ -744,9 +758,9 @@ test("replacing a worked-on custom theme from Start from asks, and focus returns
   const cancel = dialog.getByRole("button", { name: "Cancel" });
   if (await cancel.isVisible()) await cancel.click();
   await dialog.getByRole("radio", { name: "Dark" }).check();
-  await dialog.getByRole("button", { name: "Reset…" }).click();
+  await dialog.getByRole("button", { name: "Reset" }).click();
   await dialog.getByRole("button", { name: "Reset", exact: true }).click();
-  await expect(dialog.getByRole("button", { name: "Reset…" })).toBeFocused();
+  await expect(dialog.getByRole("button", { name: "Reset" })).toBeFocused();
   await expect(dialog.getByRole("radio", { name: "Faden" })).toBeChecked();
   await expect(dialog.getByRole("radio", { name: "Light" })).toBeChecked();
 });
@@ -764,7 +778,7 @@ test("on a phone, Settings opened from the file sheet closes the sheet", async (
   await expect(dialog).toBeVisible();
   await expect(files).toBeHidden();
   await dialog.getByRole("tab", { name: "Storage and backup" }).click();
-  await dialog.getByRole("button", { name: "Restore…" }).click();
+  await dialog.getByRole("button", { name: "Restore" }).click();
   await expect(dialog).toBeHidden();
   await expect(files).toBeHidden();
 });
@@ -895,7 +909,8 @@ test("highlighted delete actions in menus show a visible outline", async ({
   await start(page);
   await expect(page.locator("html")).toHaveClass(/dark/);
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  const item = page.getByRole("menuitem", { name: "Delete file…" });
+  const item = page.getByRole("menuitem", { name: "Delete file" });
+  await keysMode(page);
   await item.focus();
   await expect(item).toHaveCSS("outline-style", "solid");
   await expect(item).toHaveCSS("outline-width", "1px");
@@ -939,6 +954,7 @@ test("icon buttons show a solid focus outline from the keyboard", async ({
 }) => {
   await start(page);
   const gear = page.getByRole("button", { name: "Settings" });
+  await keysMode(page);
   await gear.focus();
   await expect(gear).toHaveCSS("outline-style", "solid");
   await expect(gear).toHaveCSS("outline-width", "2px");
@@ -997,6 +1013,7 @@ test("in forced colors, tiles and switches still show their state", async ({
   );
   const toggle = dialog.getByRole("switch", { name: "Apply custom CSS" });
   // Unchecked, the track is the system canvas; keyboard focus is Highlight.
+  await keysMode(page);
   await toggle.focus();
   await expect(toggle).toHaveCSS("outline-style", "solid");
   const colors = await toggle.evaluate((e) => ({
@@ -1203,6 +1220,7 @@ test("in forced colors, section marks and color tabs stay visible", async ({
   expect(colors.mark).not.toBe(colors.canvas);
   // Firefox doesn't treat focus() after a click as :focus-visible.
   if (browserName === "chromium") {
+    await keysMode(page);
     await mark.focus();
     await expect(mark).toHaveCSS("outline-style", "solid");
   }
@@ -1354,10 +1372,9 @@ test("the active section is marked and each section opens at its top", async ({
     name: "Appearance",
     selected: true,
   });
-  await expect(active).toHaveCSS("font-weight", "600");
-  expect(await active.evaluate((e) => getComputedStyle(e).boxShadow)).toMatch(
-    /inset/,
-  );
+  // Filled, in the panels' medium weight.
+  await expect(active).toHaveCSS("font-weight", "500");
+  await expect(active).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   const scroller = dialog.locator("[data-settings-scroll]");
   await expect(
     dialog.getByRole("heading", { name: "Custom CSS" }),
@@ -1923,10 +1940,10 @@ test("text selection in Settings fields uses the theme's selection color", async
   const colors = await dialog
     .getByRole("textbox", { name: "Name" })
     .evaluate((e) => {
+      // The page's own selection, as the writing shows it.
       const probe = document.createElement("span");
-      probe.style.background = "var(--selection)";
       document.body.append(probe);
-      const expected = getComputedStyle(probe).backgroundColor;
+      const expected = getComputedStyle(probe, "::selection").backgroundColor;
       probe.remove();
       return {
         actual: getComputedStyle(e, "::selection").backgroundColor,
@@ -2070,7 +2087,7 @@ test("added text in a version comparison is underlined in a color that shows", a
   await writing.fill("The first draft.");
   const panel = page.getByRole("dialog", { name: "Version history" });
   await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
-  await panel.getByRole("button", { name: "Save version…" }).click();
+  await panel.getByRole("button", { name: "Save version" }).click();
   await page.getByRole("textbox", { name: "Version title" }).fill("Draft");
   await page.getByRole("button", { name: "Save version", exact: true }).click();
   await writing.fill("The second draft.");
@@ -2508,11 +2525,11 @@ test("a restore shows an Undo restore banner next to its notices, until closed o
   await expect(restoredBanner(page)).toHaveCount(0);
 });
 
-test("with the stone flag on, dialogs share Settings' shell with quiet buttons and a calm red Delete, and the messages are cards as wide as the sheet with a × without a tooltip", async ({
+test("dialogs share Settings' shell with quiet buttons and a calm red Delete, and the messages are cards as wide as the sheet with a × without a tooltip", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await page.locator(".tiptap").fill("Before.");
 
@@ -2626,23 +2643,6 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
     .locator('.panel-footer [data-slot="button"]')
     .all())
     await expect(each).toHaveCSS("height", "44px");
-});
-
-test("with the stone flag off, the restore message's × keeps its tooltip and its button its box", async ({
-  page,
-}) => {
-  await start(page);
-  await page.locator(".tiptap").fill("Before.");
-  const backup = JSON.parse(await backUp(page));
-  await page
-    .locator('input[accept=".json"]')
-    .setInputFiles(withText(backup, "Restored writing."));
-  await expect(restoredBanner(page)).toBeVisible();
-  await expect(
-    restoredBanner(page).getByRole("button", { name: "Undo restore" }),
-  ).toHaveCSS("border-top-width", "1px");
-  await page.getByRole("button", { name: "Dismiss restore message" }).hover();
-  await expect(page.getByRole("tooltip")).toHaveText("Dismiss restore message");
 });
 
 test("Undo restore brings back the previous writing and keeps the restored one", async ({
@@ -3084,10 +3084,10 @@ test("a restore whose save failed in one tab doesn't count when another tab's re
   ]);
 });
 
-test("with the stone flag on, Settings has square controls, underlined fields and quiet fills", async ({
+test("Settings has square controls, underlined fields and quiet fills", async ({
   page,
 }) => {
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   const dialog = await openSettings(page);
   await expect(dialog).toHaveCSS("border-radius", "2px");
@@ -3146,10 +3146,10 @@ test("with the stone flag on, Settings has square controls, underlined fields an
   await expect(search).toHaveCSS("padding-left", "22px");
 });
 
-test("with the stone flag on, Settings keeps versions under space used, puts switches on their title's line and shows providers and links plainly", async ({
+test("Settings keeps versions under space used, puts switches on their title's line and shows providers and links plainly", async ({
   page,
 }) => {
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   const top = async (text: string) =>
     (await dialog.getByText(text, { exact: true }).boundingBox())!.y;

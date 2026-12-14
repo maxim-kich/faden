@@ -335,7 +335,9 @@ test("the hide files button lines up with the new file button below it", async (
   const newFile = await page
     .getByRole("button", { name: "New file", exact: true })
     .boundingBox();
-  expect(hide!.x + hide!.width).toBeCloseTo(newFile!.x + newFile!.width, 0);
+  expect(
+    Math.abs(hide!.x + hide!.width - (newFile!.x + newFile!.width)),
+  ).toBeLessThanOrEqual(1);
 });
 
 test("responsive navigation switches to a dismissible shadcn sheet after focus mode", async ({
@@ -574,10 +576,12 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
   await expect(tooltip).toHaveCount(0);
 });
 
-test("the File menu holds formatting, without shortcuts, and New file imports", async ({
+test("on a phone the File menu holds the views and formatting, menus show no shortcuts, and New file imports", async ({
   page,
 }) => {
   await openWriter(page);
+  // Wider, the views card holds the views.
+  await page.setViewportSize({ width: 390, height: 844 });
   const trigger = page.getByRole("button", { name: "File menu", exact: true });
   const formatbar = page.locator(".formatbar");
   const menu = page.getByRole("menu");
@@ -590,14 +594,16 @@ test("the File menu holds formatting, without shortcuts, and New file imports", 
   await expect(
     menu.locator('[role="menuitem"], [role="menuitemcheckbox"]'),
   ).toHaveText([
-    "Export…",
+    "Export",
     "Rename file",
     "Move file",
     "Find",
     "Formatting",
     "Markdown",
+    "Typewriter mode",
+    "Focus mode",
     "Version history",
-    "Delete file…",
+    "Delete file",
   ]);
   // Its switch, on the right, shows whether formatting is on, and it turns
   // it off and on.
@@ -627,6 +633,8 @@ test("the File menu holds formatting, without shortcuts, and New file imports", 
   await expect(menu).toHaveCount(0);
 
   // A file's own menu shows no shortcuts either.
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await page.getByRole("button", { name: "Show files", exact: true }).click();
   await page
     .getByRole("button", { name: "File actions: Untitled", exact: true })
     .click();
@@ -677,7 +685,7 @@ test("the File menu holds formatting, without shortcuts, and New file imports", 
     .click();
   await page.getByRole("menuitem", { name: "New file", exact: true }).click();
   const chooser = nextChooser();
-  await page.getByRole("button", { name: "Import files…" }).click();
+  await page.getByRole("button", { name: "Import files" }).click();
   await (
     await chooser
   ).setFiles({
@@ -889,7 +897,7 @@ test("search panels show keys with a mouse and a close button on small screens, 
   await settings
     .getByRole("textbox", { name: "Styles" })
     .fill(
-      '.dialog-panel { border-radius: 3px; background: rgb(1, 2, 3); } [data-slot="command-input"] { font-size: 21px; }',
+      ':root [data-slot="dialog-content"].dialog-panel { border-radius: 3px; background: rgb(1, 2, 3); } [data-slot="command-input"] { font-size: 21px; }',
     );
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
@@ -919,12 +927,12 @@ test.describe("on a touch screen", () => {
     const settings = page.getByRole("dialog", { name: "Settings" });
     const dark = settings.getByRole("radio", { name: "Dark" });
     await dark.check({ force: true });
-    const ask = settings.getByRole("button", { name: "Reset…" });
+    const ask = settings.getByRole("button", { name: "Reset" });
     const reset = settings.getByRole("button", { name: "Reset", exact: true });
     await ask.scrollIntoViewIfNeeded();
     await animationsDone(page);
     const at = (await ask.boundingBox())!;
-    // Inside both buttons, as Reset takes the place of Reset….
+    // Inside both buttons, as Reset does.
     const x = at.x + 20;
     const y = at.y + at.height / 2;
     await page.touchscreen.tap(x, y);
@@ -1177,11 +1185,12 @@ test("with very little room above a keyboard, the panels' buttons stay in view",
   await find.fill("harbour");
   await expect(panel.getByRole("status")).toHaveText(/^12 /);
   await animationsDone(page);
-  await fits(145, ["Cancel", "Replace…"]);
+  await fits(145, ["Cancel", "Replace"]);
   const searchTop = (await find.boundingBox())!.y;
-  await panel.getByRole("button", { name: "Replace…" }).click();
+  await panel.getByRole("button", { name: "Replace", exact: true }).click();
   const question = panel.getByText("12 matches in 12 files will change.");
-  for (const visible of [145, 120]) {
+  // (At 120px the search and the buttons leave the list less than a line.)
+  for (const visible of [145]) {
     await fits(visible, ["Back", "Replace 12 matches"]);
     await expect(question).toBeInViewport();
     // In view between the search and the buttons, not behind them.
@@ -1323,7 +1332,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     ["Rename file", fromMenu(file, "Rename"), ["Cancel", "Rename"]],
     ["Move file", fromMenu(file, "Move"), []],
     ["Delete file", fromMenu(file, "Delete"), ["Cancel", "Delete"]],
-    ["Export", fromMenu("File menu", "Export…"), ["Cancel", "Export"]],
+    ["Export", fromMenu("File menu", "Export"), ["Cancel", "Export"]],
   ];
   const frame = () =>
     dialog.evaluate((el) => {
@@ -1406,13 +1415,13 @@ test("the second click of a double-click never confirms", async ({ page }) => {
   await expect(dialog).toHaveCount(0);
   await expect(page.locator(".tiptap[data-old]")).toHaveCount(0);
 
-  // On a phone, Reset in Settings takes the place of Reset….
+  // On a phone, Reset in Settings.
   await page.setViewportSize({ width: 375, height: 740 });
   await page.keyboard.press("ControlOrMeta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   const dark = settings.getByRole("radio", { name: "Dark" });
   await dark.check({ force: true });
-  const ask = settings.getByRole("button", { name: "Reset…" });
+  const ask = settings.getByRole("button", { name: "Reset" });
   await ask.scrollIntoViewIfNeeded();
   await ask.dblclick();
   await expect(

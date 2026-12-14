@@ -110,7 +110,7 @@ const fadeIn = (el: Element) =>
   el.animate([{ opacity: 0 }, { opacity: 1 }], MOTION);
 
 /**
- * The new look: a side panel opening or closing glides instead of jumping.
+ * A side panel opening or closing glides instead of jumping.
  * The file tray slides and narrows (or widens), what is in it fades in,
  * and the header and sheet glide to their new centre, as they do when
  * version history or find opens beside the sheet. Only transforms and

@@ -67,9 +67,9 @@ import {
   startReview,
 } from "./proofreadReview";
 import { cn } from "@/lib/utils";
-import { flagOn } from "../flags";
 import { createLucideIcon } from "lucide-react";
 import "./proofread.css";
+import "./proofreadMargin.css";
 
 /** Every document's proofreads: one engine for the app. Approve or Auto
  *  is read from Settings → AI when an answer arrives. Waiting suggestions
@@ -1202,8 +1202,8 @@ export function ProofreadLayer({
     wide: boolean;
     /** The items' left edge, from the text's right edge. */
     left: number;
-    /** In the new look the items lie in a panel where version history
-     *  does, not beside their text (margin.css sets --proofread-panel). */
+    /** Whether the items lie in a panel where version history
+     *  does, not beside their text (proofreadMargin.css sets --proofread-panel). */
     panel: boolean;
     at: Record<string, Place | null>;
   }>({ wide: true, left: ITEM_LEFT, panel: false, at: {} });
@@ -1413,7 +1413,7 @@ export function ProofreadLayer({
           attributeFilter: ["class"],
         });
       margin = now;
-      // In the new look's panel the cards step aside instead.
+      // In proofreading's panel the cards step aside instead.
       commentCardOpen(
         !places.panel && !!now?.querySelector(".comment-card:not(.leaving)"),
       );
@@ -1504,7 +1504,7 @@ export function ProofreadLayer({
  *  Once it goes, the editor's Undo and History still take the edits back. */
 export const NOTE_SECONDS = 6;
 export const UNDO_NOTE_SECONDS = 10;
-/** The new look's "no slips" note, which says less, goes sooner. */
+/** The "no slips" note, which says less, goes sooner. */
 export const CLEAN_NOTE_SECONDS = 2.5;
 /** How long a note takes to go, in milliseconds (the proofreading
  *  styles' `.proofread-item.leaving`). */
@@ -1560,9 +1560,7 @@ export function goesByItself(n: ProofreadNotice, canUndo: boolean) {
     !n.dropped;
   if (!outcome) return 0;
   if (n.count === 0)
-    return n.kind === "clean" && flagOn("stone")
-      ? CLEAN_NOTE_SECONDS
-      : NOTE_SECONDS;
+    return n.kind === "clean" ? CLEAN_NOTE_SECONDS : NOTE_SECONDS;
   return canUndo ? UNDO_NOTE_SECONDS : 0;
 }
 
@@ -1640,7 +1638,7 @@ function Item({
   entry: Entry;
   itemRef: (el: HTMLDivElement | null) => void;
   compact: boolean;
-  /** In the new look's panel: "Hide for now" puts the panel away. */
+  /** In proofreading's panel: "Hide for now" puts the panel away. */
   panel: boolean;
   opened: boolean;
   open: (on: boolean) => void;

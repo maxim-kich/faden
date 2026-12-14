@@ -850,7 +850,7 @@ export function ReviewCard({
 }: {
   job: ProofreadJob;
   itemRef: (el: HTMLDivElement | null) => void;
-  /** In the new look's panel, which "Hide for now" puts away while the
+  /** In proofreading's panel, which "Hide for now" puts away while the
    *  views card is there to bring it back, rather than folding to a tab. */
   panel?: boolean;
 }) {

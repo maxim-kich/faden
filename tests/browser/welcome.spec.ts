@@ -16,15 +16,15 @@ const files = (page: Page) =>
   page.locator("nav[aria-label=Documents] .tree-name > span");
 const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const LIGHT = "rgb(252, 251, 248)";
-const DARK = "rgb(27, 29, 26)";
+const LIGHT = "rgb(235, 233, 228)";
+const DARK = "rgb(25, 24, 22)";
 
 /** The saved workspace, as it is stored. */
 const saved = savedWorkspace;
 
 async function deleteFile(page: Page) {
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Delete file…" }).click();
+  await page.getByRole("menuitem", { name: "Delete file" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Delete", exact: true })
@@ -55,7 +55,7 @@ test("a first visit opens the welcome document in light, and it never comes back
   expect(await background(page)).toBe(LIGHT);
   await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
     "content",
-    "#fcfbf8",
+    "#ebe9e4",
   );
   // The sections it names are the ones Settings has.
   const named = await writing.locator("li strong").allTextContents();
@@ -197,11 +197,11 @@ test("the page is first painted light, or dark for someone who uses dark", async
     const manifest = JSON.parse(
       await readFile(`${built}/manifest.webmanifest`, "utf8"),
     );
-    expect(manifest.theme_color).toBe("#fcfbf8");
-    expect(manifest.background_color).toBe("#fcfbf8");
+    expect(manifest.theme_color).toBe("#ebe9e4");
+    expect(manifest.background_color).toBe("#ebe9e4");
     await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute(
       "content",
-      "#fcfbf8",
+      "#ebe9e4",
     );
   } finally {
     server.closeAllConnections();

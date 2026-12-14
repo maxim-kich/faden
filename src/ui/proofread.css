@@ -63,9 +63,6 @@
   }
   .tree-proofread.finished::before {
     content: "";
-    width: 7px;
-    height: 7px;
-    border-radius: 999px;
     background: var(--primary);
   }
   /* The row's menu button takes the place on hover. */
@@ -110,7 +107,6 @@
     border-radius: var(--corner, 10px);
     background: var(--popover);
     color: var(--foreground);
-    box-shadow: var(--shadow-lift, 0 2px 8px #28322214);
     font-family: var(--font-interface);
     font-size: 12.5px;
     line-height: 1.4;
@@ -167,7 +163,6 @@
     right: 0;
     bottom: 0;
     height: 2px;
-    background: color-mix(in srgb, var(--primary) 15%, transparent);
   }
   .proofread-bar > span {
     display: block;
@@ -178,11 +173,6 @@
   .proofread-bar.waiting > span {
     width: 30%;
     animation: proofread-wait 1.6s ease-in-out infinite alternate;
-  }
-  .proofread-item.failed {
-    box-shadow:
-      inset 3px 0 0 var(--destructive),
-      var(--shadow-lift, 0 2px 8px #28322214);
   }
   .proofread-text {
     flex: 1;
@@ -205,13 +195,8 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 26px;
-    padding: 0 8px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner, 6px);
     background: transparent;
     color: var(--foreground);
-    font-size: 12px;
     white-space: nowrap;
   }
   .proofread-action.primary {
@@ -259,12 +244,10 @@
     left: auto;
     right: 2px;
     width: min(260px, calc(100% - 2 * var(--document-gutter)));
-    box-shadow: var(--shadow-lift, 0 3px 12px #2832221f);
   }
   .proofread-layer.compact .proofread-item.round {
     width: auto;
     padding: 0;
-    border-radius: 999px;
   }
   .proofread-item.round > button {
     display: inline-flex;
@@ -305,9 +288,6 @@
   /* The whole suggestion: the current one with a line below it, the one
      pointed at (in the card or the text) filled and haloed in the focus
      colour, so it stands out from the rest. */
-  .proofread-mark {
-    border-radius: var(--corner, 3px);
-  }
   .proofread-mark.current,
   .proofread-ins.current {
     box-shadow: 0 2px 0 var(--ring);
@@ -359,12 +339,10 @@
     z-index: 6;
     width: max-content;
     max-width: min(300px, calc(100% - 8px));
-    padding: 8px 10px;
     border: 1px solid var(--border);
     border-radius: var(--corner, 10px);
     background: var(--popover);
     color: var(--popover-foreground);
-    box-shadow: var(--shadow-lift, 0 4px 14px #2832221f);
     font-family: var(--font-interface);
     font-size: 12.5px;
     line-height: 1.4;
@@ -376,7 +354,6 @@
   }
   .proofread-pop strong {
     margin-right: 3px;
-    font-weight: 600;
   }
 
   /* The review card beside the text: a column whose head and foot stay,
@@ -408,11 +385,9 @@
     flex-shrink: 0;
     align-items: center;
     gap: 2px;
-    padding: 5px 4px 5px 12px;
   }
   .proofread-review-count {
     flex: 1;
-    font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
   .proofread-review-sep {
@@ -425,13 +400,11 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    padding: 0 12px 4px;
   }
   .proofread-review-list {
     flex: 1 1 auto;
     min-height: 0;
     margin: 0;
-    padding: 2px 4px 6px;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -445,14 +418,9 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    min-height: 26px;
     padding: 3px 6px 3px 8px;
     border-radius: var(--corner, 6px);
     text-align: left;
-  }
-  .proofread-row-main:hover,
-  .proofread-row.marked .proofread-row-main {
-    background: color-mix(in srgb, var(--foreground) 5%, transparent);
   }
   .proofread-row:not(.current) .proofread-row-main .proofread-word {
     flex: 1;
@@ -490,9 +458,6 @@
   .proofread-dot {
     display: inline-block;
     flex-shrink: 0;
-    width: 7px;
-    height: 7px;
-    border-radius: 999px;
     background: var(--kc, var(--muted-foreground));
   }
   .k-spelling {
@@ -526,22 +491,12 @@
     align-items: stretch;
     gap: 3px;
     margin: 2px 0;
-    padding: 8px 8px 8px 10px;
-    background: var(--accent);
-  }
-  .proofread-row.current.marked {
-    box-shadow: inset 0 0 0 1px var(--ring);
   }
   .proofread-row.current .proofread-row-main {
-    min-height: 0;
     padding: 0;
-  }
-  .proofread-row.current .proofread-row-main:hover {
-    background: none;
   }
   .proofread-row.current .proofread-word {
     overflow-wrap: anywhere;
-    font-size: 13.5px;
   }
   .proofread-kindline {
     order: -1;
@@ -562,8 +517,6 @@
   /* Accept and Reject: icons at the row's top right, as a comment card's. */
   .proofread-decide {
     position: absolute;
-    top: 4px;
-    right: 4px;
     display: flex;
     gap: 2px;
   }
@@ -608,23 +561,18 @@
     display: flex;
     flex-shrink: 0;
     flex-direction: column;
-    gap: 6px;
-    padding: 8px;
     border-top: 1px solid var(--border);
     background: var(--popover);
   }
   .proofread-review-frow {
     display: flex;
-    gap: 6px;
   }
   .proofread-review-fnote {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 2px 6px;
-    padding: 0 2px;
     color: var(--muted-foreground);
-    font-size: 12px;
   }
   .proofread-link {
     color: var(--link);
@@ -694,7 +642,6 @@
     padding: 0;
     border: 0;
     background: none;
-    box-shadow: none;
     overflow: visible;
   }
   .proofread-tab {
@@ -727,17 +674,9 @@
   }
   /* Room for a finger. */
   @media (pointer: coarse) {
-    .proofread-pop .proofread-action,
-    .proofread-item.review .proofread-action {
-      height: 36px;
-      padding: 0 12px;
-    }
     .proofread-item.review .proofread-icon {
       width: 36px;
       height: 36px;
-    }
-    .proofread-row-main {
-      min-height: 36px;
     }
   }
 

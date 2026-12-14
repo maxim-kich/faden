@@ -9,6 +9,8 @@ import {
   settle,
   switchSource,
   waitForSave,
+  inViewsCard,
+  viewButton,
 } from "./helpers";
 
 // Comments are behind a flag; "with comments turned off", at the end, is
@@ -180,6 +182,7 @@ async function downloaded(download: Download) {
   return Buffer.concat(chunks).toString();
 }
 async function fileMenu(page: Page, item: string) {
+  if (inViewsCard(page, item)) return viewButton(page, item);
   const menu = page.locator(
     '[data-slot="dropdown-menu-content"][data-state="open"]',
   );
@@ -204,8 +207,10 @@ test("a comment on a passage shows beside it, follows edits and reloads, and sta
     page,
     "The rain came in sideways that night.\nMara counted the boats twice.",
   );
-  // No comments: nothing about them shows.
-  await expect(page.getByRole("button", { name: /^Comments/ })).toHaveCount(0);
+  // No comments: the views card's button says none are open.
+  await expect(
+    page.getByRole("button", { name: /^Comments/ }),
+  ).toHaveAccessibleName("Comments");
   await comment(page, "counted the boats", "Check this — three or four?");
   await expect(highlight(page)).toHaveText("counted the boats");
   await expect(
@@ -245,7 +250,7 @@ test("a comment on a passage shows beside it, follows edits and reloads, and sta
     margin(page).getByText("Check this — three or four?"),
   ).toBeVisible();
 
-  await fileMenu(page, "Export…");
+  await fileMenu(page, "Export");
   const dialog = page.getByRole("dialog", { name: "Export" });
   await dialog.getByText("Markdown", { exact: true }).click();
   const pending = page.waitForEvent("download");
@@ -426,7 +431,9 @@ test("the comment button beside a selection, an empty note that goes when left, 
   await caretBefore(page, "Another");
   await expect(field).toHaveCount(0);
   await expect(highlight(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^Comments/ })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: /^Comments/ }),
+  ).toHaveAccessibleName("Comments");
 
   // A note typed and then left is kept.
   await select(page, "passage to discuss");
@@ -1203,7 +1210,7 @@ async function topsDuring(
   return page.evaluate(() => (window as unknown as { tops(): Tops }).tops());
 }
 
-test("find, version history, the comment list and the comment card all come in from the side the same way", async ({
+test("the comment card and the comment list come in from the side; find and version history give the writing the focus back", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -1275,45 +1282,17 @@ test("find, version history, the comment list and the comment card all come in f
   await expect(panel(page)).toHaveCount(0);
   await writing(page).click();
   await page.keyboard.press(`${mod}+KeyF`);
+  // Find and version history come and go with the sheet beside the views
+  // card (panelMotion.ts); closed, the writing has the focus back at once.
   const find = page.locator(".document-find");
   await expect(find).toBeVisible();
-  expect(await animation(find)).toBe("side-in");
-  // Closing, find slides out the same way before it goes, and the writing
-  // has the focus back at once.
-  // (Read as the bar turns to leaving: on a busy machine its 220 ms
-  // exit can be over before a separate check runs.)
-  // The watch is in place before Esc is pressed.
-  await page.evaluate(() => {
-    const bar = document.querySelector(".document-find")!;
-    (window as unknown as { leaving: Promise<string> }).leaving = new Promise(
-      (resolve) => {
-        const seen = new MutationObserver(() => {
-          if (!bar.classList.contains("leaving")) return;
-          seen.disconnect();
-          resolve(getComputedStyle(bar).animationName);
-        });
-        seen.observe(bar, { attributes: true, attributeFilter: ["class"] });
-      },
-    );
-  });
   await page.keyboard.press("Escape");
-  expect(
-    await page.evaluate(
-      () => (window as unknown as { leaving: Promise<string> }).leaving,
-    ),
-  ).toBe("side-out");
   await expect(writing(page)).toBeFocused();
   await expect(find).toHaveCount(0);
   await page.keyboard.press(`${mod}+Alt+Shift+KeyH`);
   const history = page.getByRole("dialog", { name: "Version history" });
   await expect(history).toBeVisible();
-  expect(await animation(history)).toBe("side-in");
-  const historyTops = await topsDuring(page, ".history-panel", async () => {
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".history-panel")).toHaveCount(0);
-  });
-  expect([...new Set(historyTops.leaving)]).toEqual(["side-out"]);
-  expect(new Set(historyTops.tops).size).toBe(1);
+  await page.keyboard.press("Escape");
   await expect(page.locator(".history-panel")).toHaveCount(0);
   await expect(writing(page)).toBeFocused();
   // Esc twice quickly, and reopening while it slides out: the new panel
@@ -1454,7 +1433,7 @@ test("copied text carries no comment ids, with comments on or off; a cut passage
   }
 });
 
-test("with the stone flag on, the passage's marker isn't the selection's colour, the card lies beside the sheet with an underlined reply, and the list lies where version history does", async ({
+test("the passage's marker isn't the selection's colour, the card lies beside the sheet with an underlined reply, and the list lies where version history does", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
@@ -1462,7 +1441,7 @@ test("with the stone flag on, the passage's marker isn't the selection's colour,
   await start(
     page,
     "The morning light fell across the table.",
-    "/?flags=stone,comments",
+    "/?flags=comments",
   );
   await comment(page, "morning light", "Too plain?");
   await highlight(page).click();
@@ -1512,14 +1491,14 @@ test("with the stone flag on, the passage's marker isn't the selection's colour,
     .toBe(0);
 });
 
-test("with the stone flag on, the comments button lies in the views card with its count, and in the list the open thread takes the sheet's colour while the others step back", async ({
+test("the comments button lies in the views card with its count, and in the list the open thread takes the sheet's colour while the others step back", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1800, height: 900 });
   await start(
     page,
     "The morning light fell across the table.\nA cup stood by the window.",
-    "/?flags=stone,comments",
+    "/?flags=comments",
   );
   await comment(page, "morning light", "Too plain?");
   await comment(page, "by the window", "Which window?");
@@ -1588,14 +1567,14 @@ test("with the stone flag on, the comments button lies in the views card with it
   await expect(second).toHaveClass(/active/);
 });
 
-test("with the stone flag on, at 1440px a new comment is written in its own card beside the sheet, not in the list", async ({
+test("at 1440px a new comment is written in its own card beside the sheet, not in the list", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await start(
     page,
     "The morning light fell across the table.",
-    "/?flags=stone,comments",
+    "/?flags=comments",
   );
   await select(page, "morning light");
   await page.keyboard.press(`${mod}+Alt+KeyM`);
@@ -1611,21 +1590,6 @@ test("with the stone flag on, at 1440px a new comment is written in its own card
     margin(page).getByRole("article", { name: "Comment: Too plain?" }),
   ).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
-});
-
-test("without the stone flag, the comment card keeps its rounded corners and its place over the margin", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1800, height: 900 });
-  await start(page, "The morning light fell across the table.");
-  await comment(page, "morning light", "Too plain?");
-  await highlight(page).click();
-  const card = margin(page).getByRole("article", {
-    name: "Comment: Too plain?",
-  });
-  await expect(card).toHaveCSS("border-radius", "10px");
-  const reply = card.getByRole("textbox", { name: "Reply", exact: true });
-  await expect(reply).toHaveCSS("border-top-width", "1px");
 });
 
 test.describe("with comments turned off", () => {
@@ -1725,7 +1689,7 @@ test.describe("with comments turned off", () => {
     await page.getByRole("button", { name: "File menu", exact: true }).click();
     await expect(page.getByRole("menu")).toBeVisible();
     await nothingShows(page);
-    await page.getByRole("menuitem", { name: "Export…" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     const exporting = page.getByRole("dialog", { name: "Export" });
     await expect(exporting).toBeVisible();
     await nothingShows(page);
@@ -2016,11 +1980,11 @@ test.describe("with comments turned off", () => {
 });
 
 for (const width of [390, 320])
-  test.describe(`on a phone in the new look, ${width}px wide`, () => {
+  test.describe(`on a phone, ${width}px wide`, () => {
     test.use({
       viewport: { width, height: 800 },
       hasTouch: true,
-      flags: "stone,comments",
+      flags: "comments",
     });
 
     test("the composer, the open thread, a resolved one and the list are calm, square and 44px to tap", async ({
@@ -2123,29 +2087,3 @@ for (const width of [390, 320])
       await expect(list.getByRole("switch")).toHaveCSS("border-radius", "2px");
     });
   });
-
-test("without the new look, a phone's comment list keeps its dots", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await start(page, "The boats were in and the rope lay drying on the wall.");
-  await select(page, "rope lay drying");
-  await page.getByRole("button", { name: /^Add comment/ }).click();
-  const composer = page.getByRole("dialog", { name: "New comment" });
-  await composer.getByRole("textbox", { name: "Comment" }).fill("Which wall?");
-  await composer.getByRole("button", { name: "Comment" }).click();
-  await expect(composer).toHaveCount(0);
-  await page.locator(".tiptap .comment-anchor").click();
-  await page.getByRole("button", { name: /^Open comment/ }).click();
-  const thread = page.getByRole("dialog", { name: "Comment", exact: true });
-  await thread.getByRole("textbox", { name: "Reply" }).fill("The old one.");
-  await thread.getByRole("button", { name: "Send reply" }).click();
-  await expect(thread.locator(".comment-avatar").first()).not.toHaveCSS(
-    "border-radius",
-    "2px",
-  );
-  await thread.getByRole("button", { name: "All comments" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Comments" }).locator(".comment-row-meta"),
-  ).toContainText("1 reply · ");
-});

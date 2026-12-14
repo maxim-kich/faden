@@ -16,7 +16,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { flagOn } from "../flags";
 import { formatBinding } from "../keybindings";
 import { mac } from "../platform";
 import { Tool } from "./Tool";
@@ -29,7 +28,7 @@ const styleName = (level: number) =>
 /** Its short label, as the closed picker shows it. */
 const styleShort = (level: number) => (level ? `H${level}` : "Aa");
 
-/** The new look draws Bold and Italic as serif letters, outside phones. */
+/** Bold and Italic are drawn as serif letters, outside phones. */
 const letterIcon = (letter: "B" | "I") =>
   function Letter(_: { size?: number }) {
     return (
@@ -78,12 +77,12 @@ export function FormatBar({
   openLinkDialog: () => void;
   /** The AI proofread button, after Undo and Redo. */
   proofread?: ReactNode;
-  /** Whether Undo and Redo sit here; the new look puts them in the header. */
+  /** Whether Undo and Redo sit here; away from a phone they are in the header. */
   history?: boolean;
 }) {
   const stylePicked = useRef(false);
-  const letters = flagOn("stone") && !phone;
-  // The new look names the text style list in a tooltip, like the bar's
+  const letters = !phone;
+  // The text style list is named in a tooltip, like the bar's
   // other buttons; it stays closed while the list is open.
   const [styleOpen, setStyleOpen] = useState(false);
   const [styleTip, setStyleTip] = useState(false);
@@ -177,7 +176,7 @@ export function FormatBar({
           </SelectContent>
         </Select>
       )}
-      {/* The new look divides the text style from the inline formatting. */}
+      {/* A line divides the text style from the inline formatting. */}
       {letters && (
         <Separator
           orientation="vertical"
@@ -199,8 +198,6 @@ export function FormatBar({
         },
       ].map(markTool)}
       <ListButton
-        separate={letters}
-        folded={flagOn("stone") && phone}
         phone={phone}
         disabled={!ready}
         current={usingSource ? null : (format?.list ?? null)}
@@ -212,9 +209,6 @@ export function FormatBar({
             : list === "orderedList"
               ? editor?.chain().focus().toggleOrderedList().run()
               : editor?.chain().focus().toggleBulletList().run()
-        }
-        focusWriting={() =>
-          usingSource ? source?.focus() : editor?.commands.focus()
         }
       />
       {markTool({
@@ -258,7 +252,7 @@ export function FormatBar({
   );
 }
 
-/** Undo and Redo, in the formatting bar or, in the new look, the header.
+/** Undo and Redo, in the formatting bar or the header.
     With `keys`, their tooltips show their shortcuts. */
 export function HistoryTools({
   ready,

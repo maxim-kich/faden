@@ -7,6 +7,9 @@ import {
   replaceKeys,
   settle,
   tabReachesButtons,
+  inViewsCard,
+  viewButton,
+  viewsCard,
 } from "./helpers";
 
 async function start(page: Page) {
@@ -60,6 +63,8 @@ async function downloaded(download: Download) {
   return Buffer.concat(chunks).toString();
 }
 async function fromFileMenu(page: Page, item: RegExp) {
+  const name = item.source.replace(/^\^|\$$/g, "");
+  if (inViewsCard(page, name)) return viewButton(page, name);
   const menu = page.locator(
     '[data-slot="dropdown-menu-content"][data-state="open"]',
   );
@@ -75,7 +80,7 @@ async function fromFileMenu(page: Page, item: RegExp) {
   }).toPass({ timeout: 15000 });
 }
 async function exportMarkdown(page: Page) {
-  await fromFileMenu(page, /^Export…/);
+  await fromFileMenu(page, /^Export/);
   const dialog = page.getByRole("dialog", { name: "Export" });
   await dialog.getByText("Markdown", { exact: true }).click();
   const pending = page.waitForEvent("download");
@@ -211,7 +216,7 @@ test("replace in all files: review, untick, confirm, then undo a file from its h
   await expect(dialog.getByRole("status")).toHaveText(
     "2 of 3 matches in 2 files chosen",
   );
-  await dialog.getByRole("button", { name: "Replace…" }).click();
+  await dialog.getByRole("button", { name: "Replace", exact: true }).click();
   const confirm = dialog.getByRole("alert");
   await expect(confirm).toContainText("2 matches in 2 files will change.");
   await expect(confirm).toContainText("version history");
@@ -254,7 +259,7 @@ test("replacing in all files keeps keyboard focus on a safe button, and a double
   page,
 }) => {
   // A phone on its side: the panel is at its full height, so the final
-  // button takes the place of Replace….
+  // button takes the place of Replace.
   await page.setViewportSize({ width: 740, height: 375 });
   await start(page);
   await page
@@ -281,9 +286,9 @@ test("replacing in all files keeps keyboard focus on a safe button, and a double
   await expect(dialog.getByRole("status")).toHaveText("12 matches in 12 files");
   await animationsDone(page);
 
-  // A double-click on Replace… asks, and nothing more.
-  const at = (await button("Replace…").boundingBox())!;
-  await button("Replace…").dblclick();
+  // A double-click on Replace asks, and nothing more.
+  const at = (await button("Replace").boundingBox())!;
+  await button("Replace").dblclick();
   await expect(button("Replace 12 matches")).toBeVisible();
   const now = (await button("Replace 12 matches").boundingBox())!;
   const x = at.x + at.width / 2;
@@ -297,15 +302,15 @@ test("replacing in all files keeps keyboard focus on a safe button, and a double
 
   // Back, and to the question again, by keyboard alone.
   await page.keyboard.press("Enter");
-  await expect(button("Replace…")).toBeFocused();
+  await expect(button("Replace")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(button("Back")).toBeFocused();
   // Typing a new replacement withdraws the question without moving focus.
   await replacement.fill("Maria");
-  await expect(button("Replace…")).toBeVisible();
+  await expect(button("Replace")).toBeVisible();
   await expect(replacement).toBeFocused();
 
-  await button("Replace…").press("Enter");
+  await button("Replace").press("Enter");
   await expect(button("Back")).toBeFocused();
   // Tab reaches the final button next, not the search.
   if (tabReachesButtons(page)) {
@@ -333,7 +338,7 @@ for (const [view, text] of [
       await expect(page.locator(".cm-content")).toBeVisible();
     const toggle = bar(page).getByRole("button", { name: /^Replace \(/ });
     const inAllFiles = bar(page).getByRole("button", {
-      name: "In all files…",
+      name: "In all files",
     });
     await fromFileMenu(page, /^Find$/);
     await expect(find(page)).toBeFocused();
@@ -358,21 +363,16 @@ for (const [view, text] of [
     await expect(replaceWith(page)).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(bar(page)).toHaveCount(0);
-    // Its own shortcut still shows Replace at once. Find, from the menu or
-    // its shortcut, is only Find even then, and keeps what was typed.
-    for (const openFind of [
-      () => fromFileMenu(page, /^Find$/),
-      () => page.keyboard.press("ControlOrMeta+f"),
-    ]) {
-      await page.keyboard.press(await replaceKeys(page));
-      await expect(replaceWith(page)).toBeVisible();
-      await replaceWith(page).fill("Mira");
-      await openFind();
-      await expect(replaceWith(page)).toHaveCount(0);
-      await expect(find(page)).toBeFocused();
-      await expect(find(page)).toHaveValue("Anna");
-    }
-    // "In all files…" takes the search along.
+    // Its own shortcut still shows Replace at once. Find's shortcut is only
+    // Find even then, and keeps what was typed.
+    await page.keyboard.press(await replaceKeys(page));
+    await expect(replaceWith(page)).toBeVisible();
+    await replaceWith(page).fill("Mira");
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(replaceWith(page)).toHaveCount(0);
+    await expect(find(page)).toBeFocused();
+    await expect(find(page)).toHaveValue("Anna");
+    // "In all files" takes the search along.
     await page.keyboard.press(await replaceKeys(page));
     await expect(replaceWith(page)).toHaveValue("Mira");
     await inAllFiles.click();
@@ -446,13 +446,13 @@ for (const { name, title, open } of [
     title: "Replace in all files",
     open: async (page: Page) => {
       await page.keyboard.press(await replaceKeys(page));
-      await bar(page).getByRole("button", { name: "In all files…" }).click();
+      await bar(page).getByRole("button", { name: "In all files" }).click();
     },
   },
   {
     name: "Export",
     title: "Export",
-    open: (page: Page) => fromFileMenu(page, /^Export…/),
+    open: (page: Page) => fromFileMenu(page, /^Export/),
   },
 ])
   test(`closing ${name} focuses the text at once, and never takes the focus back later`, async ({
@@ -498,7 +498,7 @@ test("closed over Export, Replace in all files gives the focus back to Export", 
 }) => {
   await start(page);
   await page.locator(".tiptap").fill("Draft");
-  await fromFileMenu(page, /^Export…/);
+  await fromFileMenu(page, /^Export/);
   const exporting = page.getByRole("dialog", { name: "Export" });
   const author = exporting.getByRole("textbox", { name: "Author" });
   await author.click();
@@ -638,9 +638,11 @@ test("Enter on a button that closes a panel adds nothing to the text", async ({
   await expect(page.locator(".tiptap p")).toHaveText(["Draft"]);
 });
 
-test("chosen in the File menu on a busy page, Find keeps the focus", async ({
+test("on a phone, chosen in the File menu on a busy page, Find keeps the focus", async ({
   page,
 }) => {
+  // Wider, the views card holds Find.
+  await page.setViewportSize({ width: 390, height: 844 });
   await start(page);
   await upload(page, "Find.md", "one and one.\n");
   await page.keyboard.press("ControlOrMeta+f");
@@ -788,7 +790,7 @@ for (const [kind, markdown] of [
   ["visual editor", "Anna met Bo.\n"],
   ["source view", "Anna met [[Bo]].\n"],
 ] as const)
-  test(`previewing an old version closes find, so nothing in the current text changes (${kind})`, async ({
+  test(`previewing an old version rests find, so nothing in the current text changes (${kind})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -815,11 +817,12 @@ for (const [kind, markdown] of [
     await history.getByRole("button", { name: /^Original/ }).click();
     const preview = page.getByRole("region", { name: "Version preview" });
     await expect(preview).toBeVisible();
-    await expect(bar(page)).toHaveCount(0);
-    // Find and replace stay closed while the version is shown.
+    // Find stays in view but rests while the version is shown, also when
+    // asked for again.
+    await expect(bar(page)).toHaveClass(/paused/);
     await page.keyboard.press(await replaceKeys(page));
     await page.keyboard.press("ControlOrMeta+f");
-    await expect(bar(page)).toHaveCount(0);
+    await expect(bar(page)).toHaveClass(/paused/);
 
     await preview.getByRole("button", { name: "Back to current" }).click();
     await expect(preview).toHaveCount(0);
@@ -838,12 +841,13 @@ test("find is a panel in the right column: close at the top right, arrows by the
     Promise.all(el.getAnimations().map((a) => a.finished)),
   );
   const panel = (await bar(page).boundingBox())!;
-  // The right column, where version history sits.
-  expect(Math.round(panel.x + panel.width)).toBe(1280 - 16);
+  // The right column, where version history sits, beside the views card.
+  const card = (await viewsCard(page).boundingBox())!;
+  expect(Math.round(card.x - (panel.x + panel.width))).toBe(4);
   expect(Math.round(panel.width)).toBe(300);
   // A little room between the top bar and the column.
   const topbar = (await page.locator(".topbar").boundingBox())!;
-  expect(panel.y - (topbar.y + topbar.height)).toBeGreaterThanOrEqual(16);
+  expect(panel.y - (topbar.y + topbar.height)).toBeGreaterThanOrEqual(8);
   // Up and down arrows step through the matches.
   await expect(
     bar(page)
@@ -1005,11 +1009,11 @@ for (const scheme of ["light", "dark"] as const)
     }
   });
 
-test("with the stone flag on, Replace in all files underlines its Replace field in line with the search, and its toggles take find's colors", async ({
+test("Replace in all files underlines its Replace field in line with the search, and its toggles take find's colors", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
 
   // Find's Match case, turned on: the colors to match.

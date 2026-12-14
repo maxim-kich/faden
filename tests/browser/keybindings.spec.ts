@@ -82,8 +82,8 @@ test("a recorded shortcut saves, works at once and after a reload, and shows in 
   await page.keyboard.press("Escape");
   await expect(findBar(page)).toHaveCount(0);
   await page.getByRole("button", { name: "File menu" }).click();
-  await expect(page.getByRole("menuitem", { name: /^Find/ })).toHaveText(
-    "Find",
+  await expect(page.getByRole("menuitem", { name: /^Export/ })).toHaveText(
+    "Export",
   );
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menu")).toHaveCount(0);

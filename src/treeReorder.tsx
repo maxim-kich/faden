@@ -170,7 +170,7 @@ export function useTreeReorder({
         // lines the top level up with the search icon.
         paddingLeft: depth * 15,
         "--drop-indent": `${11 + depth * 15}px`,
-        // The new look sets its own steps from this (style.css).
+        // The tree sets its steps from this (style.css).
         "--depth": depth,
       } as CSSProperties,
       draggable: true,

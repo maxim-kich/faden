@@ -5,7 +5,6 @@
  * it searches the Scroll's editor: only the files' text, never their names,
  * and the Scroll saves each file a replacement changed on its own.
  */
-import { flagOn } from "./flags";
 import {
   forwardRef,
   useEffect,
@@ -55,8 +54,6 @@ let remembered: ReplaceOptions = {
 };
 
 /** Matches beyond this many are found and replaced but not marked. */
-/** The new look (stone flag). */
-const stone = flagOn("stone");
 const MARK_LIMIT = 5000;
 const marksKey = new PluginKey<DecorationSet>("findMarks");
 const marksPlugin = () =>
@@ -548,10 +545,10 @@ export default function FindBar({
             <ChevronDown size={15} />
           </FindTool>
         </div>
-        {/* The new look's close buttons need no tooltip. */}
+        {/* A close button needs no tooltip. */}
         <FindTool
           title="Close find"
-          bare={stone}
+          bare
           className="find-close"
           onClick={onClose}
         >
@@ -585,7 +582,7 @@ export default function FindBar({
               className="find-in-files"
               onClick={() => onReplaceInFiles(options)}
             >
-              {flagOn("stone") ? "In all files" : "In all files…"}
+              In all files
             </Button>
             <Button
               type="button"
@@ -610,56 +607,23 @@ export default function FindBar({
       )}
       <div className="find-row find-options">
         <FindToggles options={options} onChange={update} />
-        {/* The new look gives text buttons no tooltip. */}
-        {stone ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="find-show-replace"
-            aria-label={
-              showReplace
-                ? "Hide replace"
-                : withShortcut("Replace", replaceKeys)
-            }
-            aria-expanded={showReplace}
-            onClick={() => {
-              setShowReplace((v) => !v);
-              if (!showReplace) setTimeout(() => replaceInput.current?.focus());
-            }}
-          >
-            {showReplace ? "Hide replace" : "Replace"}
-          </Button>
-        ) : (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="find-show-replace"
-                aria-label={
-                  showReplace
-                    ? "Hide replace"
-                    : withShortcut("Replace", replaceKeys)
-                }
-                aria-expanded={showReplace}
-                onClick={() => {
-                  setShowReplace((v) => !v);
-                  if (!showReplace)
-                    setTimeout(() => replaceInput.current?.focus());
-                }}
-              >
-                {showReplace ? "Hide replace" : "Replace"}
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent>
-              {showReplace
-                ? "Hide replace"
-                : withShortcut("Replace", replaceKeys)}
-            </TooltipContent>
-          </Tooltip>
-        )}
+        {/* A text button needs no tooltip. */}
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="find-show-replace"
+          aria-label={
+            showReplace ? "Hide replace" : withShortcut("Replace", replaceKeys)
+          }
+          aria-expanded={showReplace}
+          onClick={() => {
+            setShowReplace((v) => !v);
+            if (!showReplace) setTimeout(() => replaceInput.current?.focus());
+          }}
+        >
+          {showReplace ? "Hide replace" : "Replace"}
+        </Button>
       </div>
     </form>
   );

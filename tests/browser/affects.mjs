@@ -336,45 +336,25 @@ export default [
   // its names, buttons and those three found every spec but lazy-parts,
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
-  // The closed panels' strips and the new look's controls, only with the
-  // stone flag on: the spec that tests them and the ones that test the new
-  // look.
+  // The closed panels' strips and what moves the panels and the desk: the
+  // spec that tests them and the ones that open those panels.
   [
-    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|strips\.css|controls\.css|keyboardRings\.ts)$/,
+    /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|keyboardRings\.ts)$/,
     specs("history offline panel-strips tree-order writing-surface"),
   ],
-  // The new look inside version history and find, only with the stone
-  // flag on: the specs that open those panels and the new look's spec.
-  [/^src\/ui\/panels\.css$/, specs("history replace writing-surface")],
-  // The new look in Settings, only with the stone flag on: the specs that
-  // open Settings and the new look's spec.
+  // The look's surfaces, loaded on every page.
+  [/^src\/ui\/(strips|controls|panels|dialogs|margin|phone)\.css$/, ALL],
+  // Settings' look, loaded with Settings: the specs that open Settings.
   [
     /^src\/ui\/settings\.css$/,
     specs("ai-settings settings ui-components writing-surface"),
   ],
-  // The new look in writing statistics and the word count's panel, only
-  // with the stone flag on: the spec that opens them and the new look's
-  // spec.
-  [/^src\/ui\/stats\.css$/, specs("goals writing-surface")],
-  // The new look in the dialogs and the messages above the writing, only
-  // with the stone flag on: the specs that open them and the new look's
-  // spec.
-  [
-    /^src\/ui\/dialogs\.css$/,
-    specs(
-      "ai-settings export history-cleanup offline replace retry-save settings ui-components writer writing-surface",
-    ),
-  ],
-  // The new look in comments and proofreading, only with the stone flag
-  // on: the specs that show them and the new look's spec.
-  [/^src\/ui\/margin\.css$/, specs("comments proofread writing-surface")],
-  // The new look's sizes on phones, only with the stone flag on: the spec
-  // that tests them, and the specs of what it sizes (menus, the recovery
-  // screen, Settings, the dialogs and messages, statistics).
-  [
-    /^src\/ui\/phone\.css$/,
-    specs("goals panel-strips phone-bars settings writing-surface"),
-  ],
+  // Version history's look, loaded with its panel.
+  [/^src\/ui\/history\.css$/, [...HISTORY, "phone-bars", "writing-surface"]],
+  // The comments' look at the text's edge, loaded with comments.
+  [/^src\/ui\/commentsMargin\.css$/, specs("comments phone-bars proofread")],
+  // Proofreading's look at the text's edge, loaded with proofreading.
+  [/^src\/ui\/proofreadMargin\.css$/, specs("proofread comments phone-bars")],
   // Spec files that mention the formatting bar's class name or label, its
   // buttons ("Bold", "Numbered list", "Quote", "Undo", the link button),
   // the text style picker
@@ -421,6 +401,12 @@ export default [
   [/^src\/useWritingFocus\.tsx$/, [...FOCUS, ...CORE]],
   [/^src\/workspace\.ts$/, ALL],
   [/^src\/WritingGoals\.tsx$/, [...GOALS, ...CORE]],
+  // The panels the word count and statistics open, and their look, loaded
+  // with them: the specs that open them.
+  [
+    /^src\/GoalsPanels\.tsx$|^src\/goalsPanels\.css$|^src\/ui\/stats\.css$/,
+    [...GOALS, "phone-bars", "writing-surface"],
+  ],
   // The newest workspace and the hook App.tsx holds it with: every change
   // to the writing passes through it and is counted for goals; opening and
   // switching files, export and replace read it. It saves the writing too:

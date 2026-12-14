@@ -32,6 +32,7 @@ import { roomForBar } from "./phoneBars";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import "./commentHighlight.css";
+import "./ui/commentsMargin.css";
 
 /**
  * Comments on passages: highlights in the text, cards in the margin beside
@@ -612,7 +613,7 @@ export function useComments({
       const article = el.querySelector<HTMLElement>("article.document");
       if (!article) return;
       const width = parseFloat(getComputedStyle(article).maxWidth) || 0;
-      // The new look narrows the scroll area to the sheet while no card
+      // The scroll area narrows to the sheet while no card
       // shows; the width counted is the one a card would get.
       const right = parseFloat(getComputedStyle(el).marginRight) || 0;
       const free = el.clientWidth + right - width;
