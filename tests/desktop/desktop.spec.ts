@@ -1202,10 +1202,12 @@ test("restoring a version of a file on disk waits for an explicit save", async (
     const page = await selectFile(app, file);
     const writing = page.getByRole("textbox", { name: "Document text" });
     await expect(writing).toHaveText("First words.");
-    await page.getByRole("button", { name: "File menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Version history/ }).click();
+    await page
+      .getByRole("complementary", { name: "Views" })
+      .getByRole("button", { name: /^Version history/ })
+      .click();
     const panel = page.getByRole("dialog", { name: "Version history" });
-    await panel.getByRole("button", { name: "Save version…" }).click();
+    await panel.getByRole("button", { name: "Save version" }).click();
     await page.getByRole("textbox", { name: "Version title" }).fill("Opening");
     await page
       .getByRole("button", { name: "Save version", exact: true })
@@ -1246,9 +1248,9 @@ test("restoring a version of a file on disk waits for an explicit save", async (
       reopened.getByRole("textbox", { name: "Document text" }),
     ).toHaveText("First words.");
     await reopened
-      .getByRole("button", { name: "File menu", exact: true })
+      .getByRole("complementary", { name: "Views" })
+      .getByRole("button", { name: /^Version history/ })
       .click();
-    await reopened.getByRole("menuitem", { name: /^Version history/ }).click();
     const history = reopened.getByRole("dialog", { name: "Version history" });
     await expect(
       history.getByRole("button", { name: /^Opening/ }),
@@ -1320,8 +1322,10 @@ test("writing saved in workspace.json moves once to the app's storage, and the f
       ["Essay", ["Essay kept"]],
       ["Notes", ["Notes then"]],
     ]);
-    await page.getByRole("button", { name: "File menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Version history/ }).click();
+    await page
+      .getByRole("complementary", { name: "Views" })
+      .getByRole("button", { name: /^Version history/ })
+      .click();
     const panel = page.getByRole("dialog", { name: "Version history" });
     await expect(panel.getByRole("button", { name: /^Kept/ })).toBeVisible();
     await page.getByRole("button", { name: "Notes", exact: true }).click();
@@ -2000,7 +2004,7 @@ test("exports save through the save dialog: Word as a file, PDF printed by Chrom
       await page
         .getByRole("button", { name: "File menu", exact: true })
         .click();
-      await page.getByRole("menuitem", { name: "Export…" }).click();
+      await page.getByRole("menuitem", { name: "Export" }).click();
       const exporting = page.getByRole("dialog", { name: "Export" });
       await exporting.getByText(format, { exact: true }).click();
       await exporting
@@ -2293,7 +2297,7 @@ test("the desktop app registers no service worker and offers no install", async 
       0,
     );
     // The licenses come from the app's own files, as on the web.
-    await dialog.getByRole("button", { name: "Show licenses" }).click();
+    await dialog.getByRole("button", { name: "Licenses", exact: true }).click();
     const licenses = dialog.getByRole("region", { name: "Licenses" });
     await expect(licenses).toContainText("Third-party notices");
     await expect(licenses).toContainText("LICENSE.electron.txt");
@@ -2426,7 +2430,7 @@ test("a new install starts with its own welcome document in light, and later sta
 
     // Once deleted, it stays away.
     await page.getByRole("button", { name: "File menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Delete file…" }).click();
+    await page.getByRole("menuitem", { name: "Delete file" }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Delete", exact: true })
