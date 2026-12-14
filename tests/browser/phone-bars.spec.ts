@@ -797,6 +797,37 @@ for (const width of [390, 320])
       await expect(dialog).toHaveCount(0);
     });
 
+    test("typewriter and focus mode are rows in the File menu, not buttons in the header", async ({
+      page,
+    }) => {
+      await open(page);
+      for (const name of [/^Typewriter mode/, /^Focus mode/])
+        await expect(topbar(page).getByRole("button", { name })).toHaveCount(0);
+      await page.getByRole("button", { name: "File menu" }).click();
+      const typewriter = page.getByRole("menuitemcheckbox", {
+        name: "Typewriter mode",
+      });
+      const focus = page.getByRole("menuitemcheckbox", { name: "Focus mode" });
+      for (const row of [typewriter, focus]) {
+        await expect(row).toHaveCSS("height", "44px");
+        await expect(row).toHaveCSS("font-size", "15px");
+        await expect(row).toHaveAttribute("aria-checked", "false");
+      }
+      // The switch keeps the menu open, so it shows the new state.
+      await typewriter.click();
+      await expect(typewriter).toHaveAttribute("aria-checked", "true");
+      await expect(page.locator("html")).toHaveClass(/typewriter/);
+      await typewriter.click();
+      await expect(page.locator("html")).not.toHaveClass(/typewriter/);
+      // Focus mode closes the menu and hides the header.
+      await focus.click();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      await expect(
+        page.getByRole("button", { name: /^Exit focus/ }),
+      ).toBeVisible();
+      await expect(topbar(page)).toHaveCount(0);
+    });
+
     test("version history, its banner and find are 44px to tap, in 15px text with 16px fields", async ({
       page,
     }) => {
@@ -927,6 +958,13 @@ test("without the new look, phones keep today's header and formatting bar", asyn
 }) => {
   await page.setViewportSize(UPRIGHT);
   await open(page);
+  for (const name of [/^Typewriter mode/, /^Focus mode/])
+    await expect(topbar(page).getByRole("button", { name })).toBeVisible();
+  await page.getByRole("button", { name: "File menu" }).click();
+  await expect(
+    page.getByRole("menuitemcheckbox", { name: /mode$/ }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
   for (const button of await topbar(page).getByRole("button").all())
     expect((await button.boundingBox())!.height).toBeLessThanOrEqual(32);
   await writing(page).locator("p").first().click();
