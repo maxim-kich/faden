@@ -2519,7 +2519,7 @@ test("with the stone flag on, dialogs share Settings' shell with quiet buttons a
   // A delete: the shell, a 15px title, Cancel quiet text, Delete red words
   // on a tint, all 28px tall, with no line over them.
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Delete file…" }).click();
+  await page.getByRole("menuitem", { name: "Delete file" }).click();
   const dialog = page.getByRole("dialog", { name: "Delete file" });
   await expect(dialog).toHaveCSS("border-radius", "2px");
   await expect(dialog).not.toHaveCSS("box-shadow", "none");
