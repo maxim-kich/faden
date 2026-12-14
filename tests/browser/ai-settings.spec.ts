@@ -1,7 +1,20 @@
 import { test, expect, type Locator, type Page, type Route } from "./test";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { backUp, savedWorkspace, storedEntries, waitForSave } from "./helpers";
+import {
+  backUp,
+  savedWorkspace,
+  storedEntries,
+  viewsCard,
+  waitForSave,
+} from "./helpers";
+
+/** Proofreading's button: the views card's, or on a phone the formatting
+ *  bar's. */
+const pageButton = (page: Page) =>
+  page
+    .getByRole("button", { name: "Proofread the page" })
+    .or(viewsCard(page).getByRole("button", { name: "Proofreading" }));
 
 // A made-up key: OpenRouter is never asked for real. Each test answers its
 // requests itself.
@@ -245,7 +258,7 @@ test("AI proofreading is off at first: no proofread button, and Settings → AI 
   page,
 }) => {
   await start(page);
-  const proofread = page.getByRole("button", { name: "Proofread the page" });
+  const proofread = pageButton(page);
   const selection = page.getByRole("button", {
     name: "Proofread the selection",
   });
@@ -387,9 +400,7 @@ test("a choice of the switch this device refuses to save says so, and counts unt
     "This choice isn’t saved: this browser didn’t let Faden save it. It counts until Faden closes.",
   );
   await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("button", { name: "Proofread the page" }),
-  ).toBeVisible();
+  await expect(pageButton(page)).toBeVisible();
 });
 
 test("a device with AI set up before the switch came keeps it on", async ({
@@ -402,9 +413,7 @@ test("a device with AI set up before the switch came keeps it on", async ({
     }
   });
   await start(page);
-  await expect(
-    page.getByRole("button", { name: "Proofread the page" }),
-  ).toBeVisible();
+  await expect(pageButton(page)).toBeVisible();
 });
 
 test("a key is saved encrypted once it is typed, never half-typed, and never in plain text in storage", async ({
@@ -1192,7 +1201,7 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
 
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await pageButton(page).click();
   await expect(editor).toHaveText("I read the letter.");
   const proofreads = service.asked.filter((r) =>
     r.path.endsWith("/chat/completions"),
@@ -1206,8 +1215,13 @@ test("a proofread with an OpenAI-compatible provider steps down to the reply for
         .map((r) => r.body.response_format?.type),
     )
     .toEqual(["json_schema", "json_object"]);
+  // The first one's note dismissed, the views card's button starts the next.
+  await page
+    .locator(".proofread-item:not(.leaving)")
+    .getByRole("button", { name: "Dismiss" })
+    .click();
   await editor.fill("I saw teh cat.");
-  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await pageButton(page).click();
   await expect(editor).toHaveText("I saw the cat.");
   await expect
     .poll(() =>
@@ -1280,7 +1294,7 @@ test("when the first provider fails, the next one takes over: the note says whic
   const { first, proofreads } = await twoProviders(page);
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await pageButton(page).click();
   await expect(editor).toHaveText("I read the letter.");
   // First was asked to proofread once, then never again; Second finished
   // it.
@@ -1318,7 +1332,7 @@ test("while a proofread goes on with the next provider, its running note says wh
   );
   const editor = page.locator(".tiptap");
   await editor.fill("I read teh letter.");
-  await page.getByRole("button", { name: "Proofread the page" }).click();
+  await pageButton(page).click();
   await expect(page.locator(".proofread-item.running")).toContainText(
     "Proofreading with Second",
   );
@@ -1479,7 +1493,7 @@ test("the key is never in the writing, a backup or an export", async ({
   expect(backup).not.toContain("gemma-4");
 
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   const exporting = page.getByRole("dialog", { name: "Export" });
   await exporting.getByText("HTML", { exact: true }).click();
   const pending = page.waitForEvent("download");

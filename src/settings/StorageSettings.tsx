@@ -39,7 +39,6 @@ import {
   useStorageStatus,
   type SpaceUsed,
 } from "../storage/storageStatus";
-import { flagOn } from "../flags";
 import { SettingsSection } from "./SettingsLayout";
 
 /** A backup older than this, or none, earns a reminder. */
@@ -117,7 +116,6 @@ export function StorageSection({
     (n, d) => n + historySize(d.revisions),
     0,
   );
-  const stone = flagOn("stone");
   return (
     <SettingsSection title="Storage">
       <HistoryRow
@@ -126,16 +124,14 @@ export function StorageSection({
         open={filesOpen}
         onToggle={() => setFilesOpen((v) => !v)}
       />
-      {!stone && <KeepVersionsRow history={history} />}
       {!desktop && (
         <SpaceRow
           historyBytes={historyBytes}
           onRemoveOldVersions={() => setFilesOpen(true)}
         />
       )}
-      {/* The new look keeps how long versions stay under the space they
-          take. */}
-      {stone && <KeepVersionsRow history={history} />}
+      {/* How long versions stay sits under the space they take. */}
+      <KeepVersionsRow history={history} />
       {!desktop && <ProtectedRow />}
     </SettingsSection>
   );
@@ -351,7 +347,7 @@ function HistoryFiles({ history }: { history: HistoryCleanup }) {
                 aria-label={`Clean up “${path(doc)}”`}
                 onClick={() => setCleaning(doc)}
               >
-                {flagOn("stone") ? "Clean up" : "Clean up…"}
+                Clean up
               </Button>
             </span>
           </li>
@@ -367,7 +363,7 @@ function HistoryFiles({ history }: { history: HistoryCleanup }) {
         )}
         {files.length > 1 && (
           <Button variant="ghost" size="xs" onClick={() => setCleaning("all")}>
-            {flagOn("stone") ? "Clean up all files" : "Clean up all files…"}
+            Clean up all files
           </Button>
         )}
       </div>
@@ -504,13 +500,11 @@ function CleanupDialog({
               <span className="text-muted-foreground tabular-nums">
                 {!removed ? (
                   "Nothing to remove"
-                ) : flagOn("stone") ? (
+                ) : (
                   <span className="flex flex-col items-end">
                     <span>{formatBytes(freed)}</span>
                     <span>{plural(removed, "version")}</span>
                   </span>
-                ) : (
-                  `${formatBytes(freed)} · ${plural(removed, "version")}`
                 )}
               </span>
             </div>
@@ -610,10 +604,10 @@ function ProtectedRow() {
 }
 
 /** About → App, in the browser: whether it works offline, and Install. */
-export function AppSection({ title = "App" }: { title?: string }) {
+export function AppSection() {
   const offline = useOffline();
   return (
-    <SettingsSection title={title}>
+    <SettingsSection title="PWA App">
       <Row
         label="Works offline"
         value={
@@ -660,7 +654,6 @@ export function BackupSection({
   const now = useNow();
   const stale = !backedUpAt || now - backedUpAt > BACKUP_REMINDER;
   const where = desktop ? "On this computer" : "In this browser";
-  const stone = flagOn("stone");
   return (
     <SettingsSection title="Backup">
       {saveError ? (
@@ -671,18 +664,15 @@ export function BackupSection({
           value={
             !savedAt ? (
               where
-            ) : stone && !desktop ? (
-              // The new look says only when: the browser is where it
-              // always is.
+            ) : !desktop ? (
+              // Only when: the browser is where it always is.
               formatAgo(savedAt, now)
-            ) : stone ? (
-              // The new look stacks the two, with no dot between them.
+            ) : (
+              // The two stacked, with no dot between them.
               <span className="flex flex-col items-end">
                 <span>{where}</span>
                 <span>{formatAgo(savedAt, now)}</span>
               </span>
-            ) : (
-              `${where} · ${formatAgo(savedAt, now)}`
             )
           }
         />
@@ -717,7 +707,7 @@ export function BackupSection({
         label="Restore from backup"
         value={
           <Button variant="outline" size="sm" onClick={onRestore}>
-            {flagOn("stone") ? "Restore" : "Restore…"}
+            Restore
           </Button>
         }
       />
@@ -740,7 +730,6 @@ function RestoreCopies({
   onDownload: (copy: RestoreCopyInfo) => void;
   onRestore: (copy: RestoreCopyInfo) => void;
 }) {
-  const stone = flagOn("stone");
   const [copies, setCopies] = useState<RestoreCopyInfo[] | Error | null>(null);
   useEffect(() => {
     // Reread whenever copies change (a restore's copy is listed once its
@@ -783,25 +772,17 @@ function RestoreCopies({
             <li
               key={copy.id}
               className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1"
-              // The new look gives text buttons no tooltip: the files'
-              // names show over the date only.
-              title={stone ? undefined : copy.titles.join(", ")}
             >
-              {stone ? (
-                // The new look keeps the date and the count apart, with no
-                // dot between them.
-                <span
-                  className="flex gap-3 text-xs text-muted-foreground tabular-nums"
-                  title={copy.titles.join(", ")}
-                >
-                  <span>{when}</span>
-                  <span>{files}</span>
-                </span>
-              ) : (
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {when} · {files}
-                </span>
-              )}
+              {/* Text buttons get no tooltip: the files' names show over
+                  the date only. The date and the count stand apart, with no
+                  dot between them. */}
+              <span
+                className="flex gap-3 text-xs text-muted-foreground tabular-nums"
+                title={copy.titles.join(", ")}
+              >
+                <span>{when}</span>
+                <span>{files}</span>
+              </span>
               <span className="flex gap-1">
                 <Button
                   variant="ghost"

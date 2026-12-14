@@ -4,7 +4,7 @@ import { useEffect, type RefObject } from "react";
 const LINE = 16;
 
 /**
- * The new look: the writing's scroll area ends just right of the sheet, so
+ * The writing's scroll area ends just right of the sheet, so
  * its scrollbar runs beside it. The bare desk right of it isn't part of the
  * scroll area, so a wheel or trackpad there is handed on to the writing,
  * which scrolls as if the pointer were over it. And the writing never

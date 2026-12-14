@@ -180,10 +180,10 @@ test("at phone width, statistics open from the file sheet and the document panel
   await expect(statsPanel(page)).toContainText("0 of 300 words");
 });
 
-test("with the stone flag on, statistics show large numbers with muted words, a square progress line and bars on a hairline", async ({
+test("statistics show large numbers with muted words, a square progress line and bars on a hairline", async ({
   page,
 }) => {
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(writing(page)).toBeVisible();
   await writing(page).click();
   await page.keyboard.type("One two three");
@@ -287,26 +287,12 @@ test("with the stone flag on, statistics show large numbers with muted words, a 
     .not.toBe(muted);
 });
 
-test("statistics split a count into number and word only with the stone flag on, on phones too", async ({
+test("on phones, statistics fit the screen and split a count into a large number and a muted word", async ({
   page,
 }) => {
-  // Flag off: each count is one piece of text, with no muted word.
-  await page.goto("/");
-  await expect(writing(page)).toBeVisible();
-  await statsButton(page).click();
-  const session = statsPanel(page).locator(".goals-figure").first();
-  await expect(session).toHaveText("0 words");
-  await expect(session.locator("span")).toHaveCount(0);
-  await closePanel(page, statsPanel(page));
-  await wordCount(page).click();
-  await expect(docPanel(page).locator(".goals-figure-large span")).toHaveCount(
-    0,
-  );
-  await closePanel(page, docPanel(page));
-
-  // Flag on at phone width: the panel fits, in the new look's type.
+  // The panel fits, in the look's type.
   await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await expect(writing(page)).toBeVisible();
   await page.getByRole("button", { name: "Show files" }).click();
   await statsButton(page).click();

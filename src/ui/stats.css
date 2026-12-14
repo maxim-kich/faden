@@ -1,36 +1,35 @@
-/* The new look in writing statistics and the word count's panel
-   (WritingGoals.tsx), loaded only with the stone flag on (flagged.ts).
-   Unlayered, to beat goals.css. Phones have their own sizes, in
-   phone.css. */
+/* Writing statistics and the word count's panel (GoalsPanels.tsx), loaded
+   with them. Unlayered, to beat goalsPanels.css's base rules; phones have
+   their own sizes at that file's end. */
 
 /* The popovers' surface (controls.css), with the panels' type: 13px
    text, 11px labels, and one large figure per section. */
-:root.stone .goals-panel {
+:root .goals-panel {
   --accent: var(--toggle-hover);
   --accent-foreground: var(--foreground);
   padding: 14px 16px 12px;
 }
-:root.stone .goals-sections > section + section {
+:root .goals-sections > section + section {
   margin-top: 12px;
   padding-top: 12px;
 }
 
 /* Section titles as in version history: small, spaced capitals. */
-:root.stone .goals-sections h3 {
+:root .goals-sections h3 {
   margin: 0 0 4px;
   font-size: 11px;
   font-weight: 400;
   letter-spacing: 0.06em;
 }
-:root.stone .goals-heading {
+:root .goals-heading {
   min-height: 22px;
   margin-bottom: 2px;
 }
-:root.stone .goals-sections .goals-heading h3 {
+:root .goals-sections .goals-heading h3 {
   margin: 0;
 }
 /* The one small action: a quiet text button in the muted color. */
-:root.stone .goals-action.goals-action {
+:root .goals-action.goals-action {
   height: 22px;
   margin-right: -6px;
   padding: 0 6px;
@@ -38,13 +37,13 @@
   font-weight: 500;
   color: var(--muted-foreground);
 }
-:root.stone .goals-action.goals-action:hover {
+:root .goals-action.goals-action:hover {
   background: var(--toggle-hover);
   color: var(--foreground);
 }
 
 /* Each number large and plain, what it counts muted beside it. */
-:root.stone :is(.goals-figure, .goals-figure-large) {
+:root :is(.goals-figure, .goals-figure-large) {
   margin: 0;
   font-size: 24px;
   font-weight: 500;
@@ -53,128 +52,128 @@
   /* A little less room before the muted word. */
   word-spacing: -0.04em;
 }
-:root.stone .goals-figure > span {
+:root .goals-figure > span {
   font-size: 13px;
   font-weight: 400;
   letter-spacing: 0;
   word-spacing: normal;
 }
 /* The streak, under the days' title: a line, not a second big number. */
-:root.stone section[aria-labelledby="goals-history"] .goals-figure {
+:root section[aria-labelledby="goals-history"] .goals-figure {
   margin-bottom: 2px;
   font-size: 13px;
   letter-spacing: 0;
   word-spacing: normal;
 }
-:root.stone :is(.goals-note, .goals-figure-large + .goals-note) {
+:root :is(.goals-note, .goals-figure-large + .goals-note) {
   margin-top: 4px;
   font-size: 12px;
 }
 
 /* Progress: a square line on a quiet track, read at a glance. It fills
    in the accent, faintly until the goal is met, then solid. */
-:root.stone .goals-sections .goals-meter {
+:root .goals-sections .goals-meter {
   height: 4px;
   margin-top: 8px;
   border-radius: 1px;
   background: var(--toggle-on);
 }
-:root.stone .goals-sections .goals-meter > span {
+:root .goals-sections .goals-meter > span {
   border-radius: 0;
   background: color-mix(in srgb, var(--primary) 60%, transparent);
 }
-:root.stone .goals-sections .goals-meter[data-met] > span {
+:root .goals-sections .goals-meter[data-met] > span {
   background: var(--primary);
 }
 
 /* Fourteen days: bars standing on a hairline, without boxes behind
    them; days that met the goal in the accent. */
-:root.stone .goals-history {
+:root .goals-history {
   gap: 4px;
   height: 56px;
   margin: 10px 0 4px;
   border-bottom: 1px solid var(--border);
 }
-:root.stone .goals-history > li:not(.goals-goal-line) {
+:root .goals-history > li:not(.goals-goal-line) {
   border-radius: 0;
   background: transparent;
 }
-:root.stone .goals-history > li > span:first-child {
+:root .goals-history > li > span:first-child {
   border-radius: 1px 1px 0 0;
   background: color-mix(in srgb, var(--foreground) 22%, transparent);
 }
-:root.stone .goals-history > li[data-met] > span:first-child {
+:root .goals-history > li[data-met] > span:first-child {
   background: var(--primary);
 }
 /* Today: a short ink mark on the line under its bar. */
-:root.stone .goals-history > li[data-today] {
+:root .goals-history > li[data-today] {
   box-shadow: 0 1px 0 var(--foreground);
 }
-:root.stone .goals-goal-line {
+:root .goals-goal-line {
   border-top-color: color-mix(
     in srgb,
     var(--muted-foreground) 45%,
     transparent
   );
 }
-:root.stone .goals-axis {
+:root .goals-axis {
   font-size: 11px;
 }
 
 /* The forms: plain muted labels as in the version form, the same in
    both; the fields' underline is in controls.css. */
-:root.stone .goals-form {
+:root .goals-form {
   gap: 2px;
   margin-top: 4px;
 }
-:root.stone .goals-form label,
-:root.stone .goals-form .goals-optional {
+:root .goals-form label,
+:root .goals-form .goals-optional {
   font-size: 11.5px;
   font-weight: 400;
   line-height: 16px;
   color: var(--muted-foreground);
 }
-:root.stone .goals-form label {
+:root .goals-form label {
   gap: 4px;
 }
 /* A field's label stands clear of the line above it. */
-:root.stone .goals-form [data-slot="input"] + label {
+:root .goals-form [data-slot="input"] + label {
   margin-top: 14px;
 }
-:root.stone .goals-form [data-slot="input"] {
+:root .goals-form [data-slot="input"] {
   height: 30px;
   font-size: 13px;
 }
-:root.stone .goals-form [data-slot="input"]::placeholder {
+:root .goals-form [data-slot="input"]::placeholder {
   color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
 }
 
 /* Save the ink button, Cancel and Remove quiet text buttons, all 28px
    tall like the panels' buttons. Save that can't be used yet lies flat
    in the quiet fill with muted text, not as a faded ink block. */
-:root.stone .goals-actions {
+:root .goals-actions {
   gap: 4px;
   margin-top: 12px;
 }
-:root.stone .goals-actions [data-slot="button"] {
+:root .goals-actions [data-slot="button"] {
   height: 28px;
   padding: 0 10px;
   font-size: 13px;
   font-weight: 500;
 }
-:root.stone .goals-actions [data-slot="button"]:disabled {
+:root .goals-actions [data-slot="button"]:disabled {
   opacity: 1;
   background: var(--toggle-on);
   color: var(--muted-foreground);
 }
-:root.stone .goals-actions [data-variant="ghost"] {
+:root .goals-actions [data-variant="ghost"] {
   padding: 0 8px;
   color: var(--muted-foreground);
 }
-:root.stone .goals-actions [data-variant="ghost"]:hover {
+:root .goals-actions [data-variant="ghost"]:hover {
   background: var(--toggle-hover);
   color: var(--foreground);
 }
-:root.stone .goals-actions .goals-push {
+:root .goals-actions .goals-push {
   margin-right: -8px;
 }

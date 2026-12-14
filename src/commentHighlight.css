@@ -7,18 +7,6 @@
     --comment-mark-open: 13%;
     --comment-mark-active: 28%;
     --comment-mark: var(--comment-mark-open);
-    background: color-mix(
-      in srgb,
-      var(--primary) var(--comment-mark),
-      transparent
-    );
-    box-shadow: inset 0 -1.5px
-      color-mix(
-        in srgb,
-        var(--primary) calc(var(--comment-mark) * 3),
-        transparent
-      );
-    border-radius: 2px;
     transition:
       background-color var(--motion-base) var(--motion-ease),
       box-shadow var(--motion-base) var(--motion-ease);

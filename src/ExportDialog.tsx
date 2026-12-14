@@ -30,19 +30,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
-import { flagOn } from "./flags";
 
-/** A choice and how many files it holds. The new look sets the count
- *  apart in the muted color, without a dot between them. */
-const counted = (name: string, count: string) =>
-  flagOn("stone") ? (
-    <>
-      {name}
-      <span className="ml-2 text-muted-foreground">{count}</span>
-    </>
-  ) : (
-    `${name} · ${count}`
-  );
+/** A choice and how many files it holds: the count stands apart in the
+ *  muted color. */
+const counted = (name: string, count: string) => (
+  <>
+    {name}
+    <span className="ml-2 text-muted-foreground">{count}</span>
+  </>
+);
 
 const CHOICES: { format: ExportFormat; label: string; detail: string }[] = [
   { format: "docx", label: "Word", detail: ".docx" },

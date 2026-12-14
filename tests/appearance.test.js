@@ -118,7 +118,7 @@ test("a switch that is on stands out, with a readable thumb", () => {
       );
     assert.ok(color.contrast(P(vars["--accent-visible-foreground"]), on) >= 3);
   }
-  // Faden keeps shadcn's look: an "on" switch is its accent green.
+  // An "on" switch is the Faden theme's accent.
   const margin = variantPalette(BUILT_IN_THEMES[0].light);
   assert.equal(paletteVariables(margin)["--accent-visible"], margin.accent);
 });
@@ -138,7 +138,7 @@ test("an accent close to the canvas still gives readable links, focus and button
     );
 });
 
-test("with the stone flag on, Delete in a dialog and the error message's buttons read at 4.5:1 at rest and under the pointer in every theme", () => {
+test("Delete in a dialog and the error message's buttons read at 4.5:1 at rest and under the pointer in every theme", () => {
   // The rules for the red buttons, as dialogs.css writes them.
   const css = readFileSync(
     new URL("../src/ui/dialogs.css", import.meta.url),
@@ -210,16 +210,16 @@ test("a mid-tone canvas is nudged to a readable light or dark canvas", () => {
   assert.equal(plain.palette.accent, "#42694a");
 });
 
-test("the Faden light theme keeps the original colors", () => {
+test("the Faden light theme keeps its hand-picked colors", () => {
   const palette = variantPalette(BUILT_IN_THEMES[0].light);
-  assert.equal(palette.canvas, "#fcfbf8");
-  assert.equal(palette.text, "#292c28");
-  assert.equal(palette.accent, "#42694a");
-  assert.equal(palette.sidebar, "#f3f3ee");
+  assert.equal(palette.canvas, "#ebe9e4");
+  assert.equal(palette.text, "#1f1e1b");
+  assert.equal(palette.accent, "#1f1e1b");
+  assert.equal(palette.sidebar, "#e3e0da");
   const vars = paletteVariables(palette);
-  assert.equal(vars["--background"], "#fcfbf8");
-  assert.equal(vars["--primary"], "#42694a");
-  assert.equal(vars["--sidebar"], "#f3f3ee");
+  assert.equal(vars["--background"], "#ebe9e4");
+  assert.equal(vars["--primary"], "#1f1e1b");
+  assert.equal(vars["--sidebar"], "#e3e0da");
 });
 
 test("overrides replace single roles for one appearance only", () => {
@@ -453,7 +453,7 @@ test("a custom theme copied from a built-in follows its canvas and accent", () =
   assert.deepEqual(custom.dark.colors, {});
   assert.equal(custom.light.accent, BUILT_IN_THEMES[0].light.accent);
   const palette = variantPalette({ ...custom.light, accent: "#aa2266" });
-  assert.notEqual(palette.link, BUILT_IN_THEMES[0].light.colors.link);
+  assert.notEqual(palette.link, variantPalette(BUILT_IN_THEMES[0].light).link);
 });
 
 test("T3 Code themes without seeds use the appearance defaults", () => {
@@ -678,28 +678,24 @@ test("imported T3 Code colors that break a contrast check are dropped", () => {
   assert.equal(own.theme.dark.colors.input, "#151515");
 });
 
-// Near the end of this file: adoptStoneLook changes the built-in list for
-// the tests after it.
-test("the new look's Stone theme is readable, and takes the Faden theme's place", () => {
-  const { STONE_THEME, adoptStoneLook } = appearance;
+test("the Faden theme is readable warm greys", () => {
+  const FADEN = BUILT_IN_THEMES[0];
   for (const scheme of ["light", "dark"]) {
-    const failing = contrastReport(variantPalette(STONE_THEME[scheme])).filter(
+    const failing = contrastReport(variantPalette(FADEN[scheme])).filter(
       (c) => !c.pass,
     );
-    assert.deepEqual(failing, [], `stone ${scheme}`);
+    assert.deepEqual(failing, [], `faden ${scheme}`);
   }
   // Warm greys: nothing leans toward green (oklch hue 100 to 175).
   for (const scheme of ["light", "dark"])
-    for (const [role, value] of Object.entries(
-      variantPalette(STONE_THEME[scheme]),
-    )) {
+    for (const [role, value] of Object.entries(variantPalette(FADEN[scheme]))) {
       const { C, h } = color.rgbToOklch(color.parseColor(value));
       assert.ok(C < 0.004 || h < 100 || h > 175, `${scheme} ${role} ${value}`);
     }
   // And nothing the screen is given from them: hover fills and the like.
   for (const scheme of ["light", "dark"])
     for (const [name, value] of Object.entries(
-      paletteVariables(variantPalette(STONE_THEME[scheme])),
+      paletteVariables(variantPalette(FADEN[scheme])),
     )) {
       const rgb = color.parseColor(value);
       if (!rgb) continue;
@@ -707,20 +703,13 @@ test("the new look's Stone theme is readable, and takes the Faden theme's place"
       assert.ok(C < 0.004 || h < 100 || h > 175, `${scheme} ${name} ${value}`);
     }
   // The file list's hover is no more yellow-green than the file list.
-  const light = variantPalette(STONE_THEME.light);
+  const light = variantPalette(FADEN.light);
   const hue = (value) => color.rgbToOklch(color.parseColor(value)).h;
   assert.ok(hue(light.sidebarRowHover) <= hue(light.sidebar) + 2);
-  const count = BUILT_IN_THEMES.length;
-  assert.equal(BUILT_IN_THEMES[0].label, "Faden");
-  adoptStoneLook();
-  adoptStoneLook();
-  assert.equal(BUILT_IN_THEMES.length, count);
-  assert.equal(BUILT_IN_THEMES[0], STONE_THEME);
-  // Named Faden, as the theme it replaces: it is Faden's own theme.
   assert.equal(BUILT_IN_THEMES[0].label, "Faden");
   assert.equal(BUILT_IN_THEMES.filter((t) => t.label === "Faden").length, 1);
   assert.ok(!BUILT_IN_THEMES.some((t) => t.label === "Stone"));
-  // The saved id stays, so a writer on the default theme gets Stone.
+  // The saved id stays, so a writer on the default theme keeps it.
   assert.equal(defaultAppearance().theme, "margin");
   assert.equal(sanitizeAppearance({ theme: "margin" }).theme, "margin");
   assert.equal(
@@ -729,8 +718,9 @@ test("the new look's Stone theme is readable, and takes the Faden theme's place"
   );
 });
 
-test("the new look's sheet keeps text and links readable", () => {
-  const { sheetColor, STONE_THEME } = appearance;
+test("the sheet keeps text and links readable", () => {
+  const { sheetColor } = appearance;
+  const FADEN = BUILT_IN_THEMES[0];
   const samples = [
     ["#000000", "#0000ff"],
     ["#191816", "#eceae5"],
@@ -746,20 +736,19 @@ test("the new look's sheet keeps text and links readable", () => {
         `${canvas} ${accent} ${role}`,
       );
   }
-  assert.equal(sheetColor(variantPalette(STONE_THEME.dark)), "#272624");
-  assert.notEqual(sheetColor(variantPalette(STONE_THEME.light)), "#ebe9e4");
+  assert.equal(sheetColor(variantPalette(FADEN.dark)), "#272624");
+  assert.notEqual(sheetColor(variantPalette(FADEN.light)), "#ebe9e4");
 });
 
-test("in the new look, every theme's sheet and shadows take the theme's own hue", () => {
-  const { sheetColor, shadowTint, STONE_THEME } = appearance;
+test("every theme's sheet and shadows take the theme's own hue", () => {
+  const { sheetColor, shadowTint } = appearance;
+  const FADEN = BUILT_IN_THEMES[0];
   const oklch = (value) => color.rgbToOklch(color.parseColor(value));
-  // Stone keeps the colors it was drawn with.
-  assert.equal(sheetColor(variantPalette(STONE_THEME.light)), "#fefdfa");
-  assert.equal(shadowTint(variantPalette(STONE_THEME.light)), "#282012");
+  // Faden keeps the colors it was drawn with.
+  assert.equal(sheetColor(variantPalette(FADEN.light)), "#fefdfa");
+  assert.equal(shadowTint(variantPalette(FADEN.light)), "#282012");
   const variants = [
     ...BUILT_IN_THEMES.flatMap((t) => [t.light, t.dark]),
-    STONE_THEME.light,
-    STONE_THEME.dark,
     // Custom pages: pure white, black, cool, pink, green, mid grey.
     { canvas: "#ffffff", accent: "#ffff00" },
     { canvas: "#000000", accent: "#0000ff" },
@@ -795,7 +784,7 @@ test("in the new look, every theme's sheet and shadows take the theme's own hue"
   }
 });
 
-test("the new look's shadows are warm or neutral, never green", () => {
+test("the shadows are warm or neutral, never green", () => {
   const theme = readFileSync(
     new URL("../src/theme.css", import.meta.url),
     "utf8",
@@ -815,14 +804,14 @@ test("the new look's shadows are warm or neutral, never green", () => {
     return C >= 0.004 && h >= 100 && h <= 175;
   };
   // The look's own shadow tokens.
-  const stone = [...theme.matchAll(/:root\.stone(?:\.dark)? \{([^}]*)\}/g)]
+  const tokens = [...theme.matchAll(/:root(?:\.dark)? \{([^}]*)\}/g)]
     .map((m) => m[1])
     .join("\n");
-  assert.ok(stone.includes("--shadow-float"));
+  assert.ok(tokens.includes("--shadow-float"));
   // A shadow may take its color from another of the look's variables, as
   // --shade: read that variable's own colors in its place.
   const declared = new Map(
-    [...stone.matchAll(/(--[\w-]+):([^;]*);/g)].map((m) => [m[1], m[2]]),
+    [...tokens.matchAll(/(--[\w-]+):([^;]*);/g)].map((m) => [m[1], m[2]]),
   );
   const resolved = (value, depth = 0) =>
     value.replace(/var\(\s*(--[\w-]+)\s*\)/g, (whole, name) =>
@@ -831,7 +820,7 @@ test("the new look's shadows are warm or neutral, never green", () => {
         : whole,
     );
   assert.ok(resolved("var(--shade)").includes("rgb("));
-  for (const [, name, value] of stone.matchAll(/(--shadow-[\w-]+):([^;]*);/g))
+  for (const [, name, value] of tokens.matchAll(/(--shadow-[\w-]+):([^;]*);/g))
     for (const rgb of colors(resolved(value)))
       assert.ok(!green(rgb), `${name} ${JSON.stringify(rgb)}`);
   // The theme's own shade, set from appearance.ts, is checked by the test
@@ -839,7 +828,7 @@ test("the new look's shadows are warm or neutral, never green", () => {
   // Elsewhere a shadow either takes a token the look sets (its fallback is
   // the old look's) or names no green of its own.
   const set = new Set(
-    [...stone.matchAll(/(--shadow-[\w-]+):/g)].map((m) => m[1]),
+    [...tokens.matchAll(/(--shadow-[\w-]+):/g)].map((m) => m[1]),
   );
   const files = (dir) =>
     readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -865,23 +854,20 @@ test("the new look's shadows are warm or neutral, never green", () => {
   }
 });
 
-test("in the new look, the open thread's passage keeps its words at 4.5:1 in every theme, and its marker is never green", () => {
-  const { commentInk, sheetColor, STONE_THEME, COMMENT_MARK_ACTIVE } =
-    appearance;
+test("the open thread's passage keeps its words at 4.5:1 in every theme, and its marker is never green", () => {
+  const { commentInk, sheetColor, COMMENT_MARK_ACTIVE } = appearance;
   // The share of the marker the CSS paints: the open thread's strength
-  // (commentHighlight.css) times the new look's factor (margin.css).
+  // (commentHighlight.css) times the margin's factor (commentsMargin.css).
   const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
   const active = +read("../src/commentHighlight.css").match(
     /--comment-mark-active:\s*([\d.]+)%/,
   )[1];
-  const factor = +read("../src/ui/margin.css").match(
+  const factor = +read("../src/ui/commentsMargin.css").match(
     /var\(--comment-ink[^)]*\)\s*calc\(var\(--comment-mark\)\s*\*\s*([\d.]+)\)/,
   )[1];
   assert.ok(Math.abs(COMMENT_MARK_ACTIVE - (active / 100) * factor) < 1e-9);
   const variants = [
     ...BUILT_IN_THEMES.flatMap((t) => [t.light, t.dark]),
-    STONE_THEME.light,
-    STONE_THEME.dark,
     // Custom pages: pure white, black, cool, pink, green, mid grey.
     { canvas: "#ffffff", accent: "#ffff00" },
     { canvas: "#000000", accent: "#0000ff" },

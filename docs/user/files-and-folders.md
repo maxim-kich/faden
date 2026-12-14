@@ -38,18 +38,21 @@ See [Links between files](links.md).
 - **Replace in all files** (Ctrl+Shift+H) shows every change before you make
   it. Each changed file keeps its earlier text in version history.
 
-**Hide files** hides the file panel; **Show files** brings it back.
+**Hide files** hides the file panel and leaves a narrow strip of buttons at
+the window's left edge; **Show files** there brings it back.
 
 ## Writing
 
-- The visual editor shows formatting as you type. The **Markdown** switch
-  in the file menu (⋯, top right) shows the Markdown text instead, for
-  anything the visual editor can't show. Each file remembers its own view
-  on this device. The **Formatting** switch there shows or hides the
-  formatting bar.
+- The visual editor shows formatting as you type. The views card at the
+  window's right edge switches what you see: **Version history**, **Find**,
+  **Markdown**, which shows the Markdown text instead, for anything the
+  visual editor can't show, and **Formatting**, which shows or hides the
+  formatting bar. Each file remembers its own view on this device. On a
+  phone, these are in the file menu (⋯, top right).
 - **Focus mode** (Ctrl+Shift+F), **Typewriter** (Ctrl+Shift+L), which keeps
   the line you are writing in the middle of the screen, and **Full screen**
-  (Ctrl+Shift+Enter).
+  (Ctrl+Shift+Enter). The first two are in the views card too, or on a
+  phone in the file menu.
 - Click the word count for the file's reading time and a word target with an
   optional deadline. The statistics button shows the words you wrote today, a
   daily goal and the last 14 days.

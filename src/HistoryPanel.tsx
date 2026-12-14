@@ -43,11 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { flagOn } from "./flags";
-
-/** The new look: every named version keeps its name, and buttons carry no
-    trailing "…". */
-const stone = flagOn("stone");
+import "./ui/history.css";
 
 export {
   findVersion,
@@ -147,7 +143,6 @@ export default function HistoryPanel({
   onPreview,
   onClose,
   onRevisions,
-  settle,
   onRestore,
   onDuplicate,
   leaving,
@@ -164,20 +159,12 @@ export default function HistoryPanel({
   onPreview: (id: string | null) => void;
   onClose: () => void;
   onRevisions: (revisions: Revision[]) => void;
-  /** The versions that would be kept, after every limit, if stored now. */
-  settle: (revisions: Revision[]) => Revision[];
   onRestore: (v: Version) => void;
   onDuplicate: (v: Version) => void;
   /** Closed, and sliding out: nothing in it can be used any more. */
   leaving?: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  // A version whose name removal would delete it, awaiting confirmation,
-  // and why: its age, or a full history.
-  const [confirming, setConfirming] = useState<{
-    id: string;
-    reason: "age" | "space";
-  } | null>(null);
   const [expanded, setExpanded] = useState<string[]>([]);
   const panel = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -192,7 +179,6 @@ export default function HistoryPanel({
   useEffect(() => {
     if (shownDoc.current !== doc.id) {
       setEditing(null);
-      setConfirming(null);
     }
     shownDoc.current = doc.id;
   }, [doc.id]);
@@ -219,22 +205,6 @@ export default function HistoryPanel({
       )?.focus(),
     );
   }
-  function removeName(id: string) {
-    const next = renameVersion(revisions, id, "");
-    onRevisions(next);
-    setConfirming(null);
-    if (next.some((r) => r.id === id)) {
-      // It joins the autosaves around it; keep it in view.
-      const key = groupVersions(next).find(
-        (i) => i.kind === "auto" && i.revisions.some((r) => r.id === id),
-      );
-      if (key?.kind === "auto" && key.revisions.length > 1) {
-        const k = key.revisions[0].id;
-        setExpanded((old) => (old.includes(k) ? old : [...old, k]));
-      }
-      focusRow(id);
-    } else requestAnimationFrame(() => heading.current?.focus());
-  }
   const original = findVersion(doc, ORIGINAL_ID);
   const previewing = !!previewId;
 
@@ -258,42 +228,6 @@ export default function HistoryPanel({
               focusRow(v.id);
             }}
           />
-        </li>
-      );
-    if (confirming?.id === v.id)
-      return (
-        <li
-          key={v.id}
-          className="history-confirm"
-          role="group"
-          aria-label={`Remove name: ${title}`}
-        >
-          <p>
-            {confirming.reason === "age"
-              ? "This version is older than 30 days. Without a name it is deleted."
-              : "Version history is full. Without a name this version is deleted to make room."}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              autoFocus
-              onClick={() => {
-                setConfirming(null);
-                focusRow(v.id);
-              }}
-            >
-              Keep it
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              data-confirm
-              onClick={() => removeName(v.id)}
-            >
-              Delete version
-            </Button>
-          </div>
         </li>
       );
     const same = v.markdown === doc.markdown;
@@ -337,40 +271,16 @@ export default function HistoryPanel({
           )}
         </button>
         <DropdownMenu modal={false}>
-          {stone ? (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <DropdownMenuTrigger asChild>{actions}</DropdownMenuTrigger>
-              </TooltipTrigger>
-              <TooltipContent>Version actions</TooltipContent>
-            </Tooltip>
-          ) : (
-            <DropdownMenuTrigger asChild>{actions}</DropdownMenuTrigger>
-          )}
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>{actions}</DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>Version actions</TooltipContent>
+          </Tooltip>
           <DropdownMenuContent align="end" side="bottom">
             {!v.original && (
               <DropdownMenuItem onSelect={() => setEditing(v.id)}>
-                {v.name
-                  ? stone
-                    ? "Edit"
-                    : "Rename…"
-                  : stone
-                    ? "Name this version"
-                    : "Name this version…"}
-              </DropdownMenuItem>
-            )}
-            {v.name && !stone && (
-              <DropdownMenuItem
-                onSelect={() => {
-                  const unnamed = renameVersion(revisions, v.id, "");
-                  if (!unnamed.some((r) => r.id === v.id))
-                    setConfirming({ id: v.id, reason: "age" });
-                  else if (!settle(unnamed).some((r) => r.id === v.id))
-                    setConfirming({ id: v.id, reason: "space" });
-                  else removeName(v.id);
-                }}
-              >
-                Remove name
+                {v.name ? "Edit" : "Name this version"}
               </DropdownMenuItem>
             )}
             {!v.original && <DropdownMenuSeparator />}
@@ -465,21 +375,15 @@ export default function HistoryPanel({
             onClick={() => setEditing("new")}
           >
             <Plus size={14} />
-            {stone
-              ? "Save version"
-              : previewing
-                ? "Save current text as a version…"
-                : "Save version…"}
+            Save version
           </Button>
         </div>
       )}
-      {/* The new look names the list above it; the list's own label
-          already says so to screen readers. */}
-      {stone && (
-        <p className="history-label" aria-hidden="true">
-          Versions
-        </p>
-      )}
+      {/* The list is named above it; its own label already says so to
+          screen readers. */}
+      <p className="history-label" aria-hidden="true">
+        Versions
+      </p>
       <ol className="history-list" aria-label="Versions, newest first">
         <li className={cn("history-row current", !previewId && "selected")}>
           <button
@@ -638,28 +542,15 @@ export function VersionPreview({
           <Button
             variant="ghost"
             size="sm"
-            title={stone ? undefined : "Open this version as a new file"}
             onClick={() => onDuplicate(version)}
           >
             Duplicate
           </Button>
-          <Button
-            size="sm"
-            disabled={same}
-            title={same && !stone ? "Same as the current text" : undefined}
-            onClick={() => onRestore(version)}
-          >
+          <Button size="sm" disabled={same} onClick={() => onRestore(version)}>
             Restore
           </Button>
-          {/* The new look's close buttons need no tooltip. */}
-          {stone ? (
-            back
-          ) : (
-            <Tooltip>
-              <TooltipTrigger asChild>{back}</TooltipTrigger>
-              <TooltipContent>Back to current (Esc)</TooltipContent>
-            </Tooltip>
-          )}
+          {/* A close button needs no tooltip. */}
+          {back}
         </div>
       </div>
       <article

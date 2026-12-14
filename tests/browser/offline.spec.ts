@@ -18,7 +18,7 @@ import type { Server } from "node:http";
 import { startServer } from "../../server/index.js";
 import { writeServiceWorker } from "../../pwa/vite-plugin";
 import { built, ensureBuilt, root } from "./built";
-import { keys, switchSource } from "./helpers";
+import { keys, switchSource, viewButton } from "./helpers";
 import { NEWEST_WAIT, TAKE_OVER_WAIT } from "../../src/platform/newestUpdate";
 
 let dist = "";
@@ -172,7 +172,7 @@ test("after one visit the app opens and edits with no network", async ({
   await expect(page.locator(".tiptap .comment-anchor")).not.toHaveCount(0);
 
   await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Export…" }).click();
+  await page.getByRole("menuitem", { name: "Export" }).click();
   const exporting = page.getByRole("dialog", { name: "Export" });
   await expect(exporting).toBeVisible();
   await page.keyboard.press("Escape");
@@ -193,8 +193,7 @@ test("after one visit the app opens and edits with no network", async ({
   await page.keyboard.press("Escape");
   await expect(find).toHaveCount(0);
 
-  await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Version history/ }).click();
+  await viewButton(page, "Version history");
   const history = page.getByRole("dialog", { name: "Version history" });
   await expect(history.getByText("Current version")).toBeVisible();
   await history.getByRole("button", { name: "Close version history" }).click();
@@ -223,7 +222,9 @@ test("the licenses load only when asked, from this build's own file, and say whe
     await page.keyboard.press("ControlOrMeta+,");
     const settings = page.getByRole("dialog", { name: "Settings" });
     await settings.getByRole("tab", { name: "About" }).click();
-    await settings.getByRole("button", { name: "Show licenses" }).click();
+    await settings
+      .getByRole("button", { name: "Licenses", exact: true })
+      .click();
     return settings.getByRole("region", { name: "Licenses" });
   };
 
@@ -240,9 +241,9 @@ test("the licenses load only when asked, from this build's own file, and say whe
   // Online again, the next press loads them, from the build's own file.
   await context.setOffline(false);
   server = await startServer({ port, dist });
-  await page.getByRole("button", { name: "Hide licenses" }).click();
+  await page.getByRole("button", { name: "Licenses", exact: true }).click();
   await expect(licenses).toHaveCount(0);
-  await page.getByRole("button", { name: "Show licenses" }).click();
+  await page.getByRole("button", { name: "Licenses", exact: true }).click();
   await expect(licenses).toContainText("Third-party notices");
   expect(asked.at(-1)).toMatch(/\/assets\/licenses-[^/]+\.txt$/);
 });
@@ -318,11 +319,11 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
-test("in the new look on a wide window, the update shows as the file panel's button or, closed, above Settings in its strip, never as a note", async ({
+test("on a wide window, the update shows as the file panel's button or, closed, above Settings in its strip, never as a note", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await firstVisit(page, "/?flags=stone");
+  await firstVisit(page, "/");
   await deploy(page);
   const notice = page.locator(".update-notice");
   // With the file list open, its own button.
@@ -363,7 +364,7 @@ test("in the new look on a wide window, the update shows as the file panel's but
   await expect(notice).toHaveCSS("border-radius", "999px");
 });
 
-test("with the file panel out of view the update shows as a notice instead, clear of the formatting bar on phones", async ({
+test("on a phone, with the file panel closed, the update shows as a notice clear of the formatting bar", async ({
   page,
 }) => {
   await firstVisit(page);
@@ -371,19 +372,6 @@ test("with the file panel out of view the update shows as a notice instead, clea
   const notice = page.locator(".update-notice");
   await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
   await expect(notice).toHaveCount(0);
-
-  await page.getByRole("button", { name: "Hide files" }).click();
-  await expect(notice).toContainText("Update available");
-  await expect(updateButton(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "Show files" }).click();
-  await expect(updateButton(page)).toBeVisible();
-  await expect(notice).toHaveCount(0);
-
-  await page.getByRole("button", { name: /^Focus mode/ }).click();
-  await expect(notice).toBeVisible();
-  await expect(updateButton(page)).toHaveCount(0);
-  await page.getByRole("button", { name: /^Exit focus/ }).click();
-  await expect(updateButton(page)).toBeVisible();
 
   // On a phone the file panel is closed: the notice sits above the
   // formatting bar, not over it.
@@ -415,7 +403,7 @@ test("with the file panel out of view the update shows as a notice instead, clea
   await expect(notice).toHaveCount(0);
 });
 
-test("an update started from the file panel carries over to the notice when the panel is hidden", async ({
+test("an update started from the file panel carries over to the notice when the window narrows to a phone's", async ({
   page,
 }) => {
   test.setTimeout(60000);
@@ -449,7 +437,8 @@ test("an update started from the file panel carries over to the notice when the 
   await expect(page.locator(".save-indicator")).not.toHaveText("Saved");
 
   await updateButton(page).click();
-  await page.getByRole("button", { name: "Hide files" }).click();
+  // On a phone, where the file panel closes, the notice takes over.
+  await page.setViewportSize({ width: 390, height: 844 });
   // The same attempt, still under way: Reload can't start a second one.
   const notice = page.locator(".update-notice");
   await expect(
@@ -735,8 +724,9 @@ test("Reload moves to the new version even if the browser offers it a moment lat
   await page.evaluate(() =>
     navigator.serviceWorker.getRegistration().then((r) => r!.update()),
   );
-  // The floating notice, with the file panel hidden, works the same way.
-  await page.getByRole("button", { name: "Hide files" }).click();
+  // A phone's floating notice, with the file panel closed, works the same
+  // way.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page
     .locator(".update-notice")
     .getByRole("button", { name: "Reload" })
@@ -965,8 +955,8 @@ test("while Update checks for the newest version, every control says so, readabl
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 
-  // So does the notice, with the file panel hidden.
-  await page.getByRole("button", { name: "Hide files" }).click();
+  // So does a phone's notice, with the file panel closed.
+  await page.setViewportSize({ width: 390, height: 844 });
   const notice = page.locator(".update-notice");
   await expect(notice).toContainText("Update available");
   // Its own status is only its text: progress is announced once.

@@ -6,14 +6,7 @@
     flex: none;
     margin: 0 var(--panel-inset);
     align-items: center;
-    gap: 6px;
-    padding: 0 6px 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--corner, 7px);
     color: var(--muted-foreground);
-  }
-  .project-replace-field:focus-within {
-    border-color: var(--ring);
   }
   .project-replace-field input {
     color: var(--foreground);
@@ -183,4 +176,42 @@
       max-height: none;
     }
   }
+}
+
+/* Replace in all files: the Replace field lines up with the search
+   above it, its icon under the search's and its words under the
+   search's, on an underline instead of a box, as replace in find. */
+:root .project-replace-field {
+  gap: 12px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--stroke);
+  border-radius: 0;
+}
+:root .project-replace-field:focus-within {
+  border-color: var(--stroke-focus);
+}
+:root .project-replace-field > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+:root .project-replace-field [data-slot="input"] {
+  height: 100%;
+  padding: 0;
+  font-size: 16px;
+}
+/* Its option toggles in find's colors: muted at rest, the toggle fills
+   under the pointer and when on. */
+:root .project-replace .icon-button {
+  color: var(--muted-foreground);
+}
+:root .project-replace .icon-button:not(:disabled):hover {
+  background: var(--toggle-hover);
+  color: var(--foreground);
+}
+:root .project-replace .icon-button[aria-pressed="true"] {
+  background: var(--toggle-on);
+  color: var(--foreground);
 }

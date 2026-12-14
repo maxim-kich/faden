@@ -56,7 +56,7 @@ import { AiSettingsSection } from "./AiSettings";
 import { AppSection, BackupSection, StorageSection } from "./StorageSettings";
 import { SettingsUpdateButton, type UpdateProps } from "../offline/OfflineUi";
 import { loadLicenses } from "../platform/licenses";
-import { flagOn } from "../flags";
+import "../ui/settings.css";
 
 // The web app's version, set by vite.config.ts from git
 // (scripts/web-version.mjs). The desktop app has its own, in package.json.
@@ -571,11 +571,7 @@ function FontSettings({
         description="Menus, the file list and dialogs."
         choice={appearance.interfaceFont}
         fallback="sans"
-        sample={
-          flagOn("stone")
-            ? "Open Settings to change how Faden looks."
-            : "Files · Search · New file · Settings"
-        }
+        sample="Open Settings to change how Faden looks."
         onChange={(interfaceFont, continuous) =>
           update((a) => ({ ...a, interfaceFont }), continuous)
         }
@@ -768,7 +764,6 @@ function AboutSettings({
   desktop: boolean;
   newVersion?: UpdateProps;
 }) {
-  const stone = flagOn("stone");
   return (
     <div className="grid grid-cols-1 gap-8">
       <SettingsSection title="About Faden">
@@ -783,10 +778,9 @@ function AboutSettings({
               )}
               <span className="settings-value text-xs tabular-nums text-muted-foreground">
                 Version {desktop ? desktopVersion : webVersion}
-                {desktop && !stone && " · Desktop"}
               </span>
-              {/* The new look puts it under the number, with no dot. */}
-              {desktop && stone && (
+              {/* Under the number, with no dot. */}
+              {desktop && (
                 <span className="settings-value text-xs text-muted-foreground">
                   Desktop
                 </span>
@@ -794,27 +788,10 @@ function AboutSettings({
             </div>
           }
         />
-        {!stone && (
-          <SettingsRow
-            title="Source code"
-            description="Faden’s code is on GitHub, where you can read it, report a problem or suggest a change."
-            control={
-              // A new tab on the web; the desktop app hands the address to the
-              // system browser (setWindowOpenHandler in desktop/main.js).
-              <Button variant="outline" size="sm" asChild>
-                <a href={SOURCE_CODE} target="_blank" rel="noopener noreferrer">
-                  Open on GitHub
-                </a>
-              </Button>
-            }
-          />
-        )}
-        {!stone && <LicensesRow />}
       </SettingsSection>
-      {!desktop && <AppSection title={stone ? "PWA App" : "App"} />}
-      {/* The new look: the source code and licenses as two plain links
-          under a line. */}
-      {stone && <AboutLinks />}
+      {!desktop && <AppSection />}
+      {/* The source code and licenses as two plain links under a line. */}
+      <AboutLinks />
     </div>
   );
 }
@@ -868,33 +845,6 @@ function LicensesText({ id, text }: { id: string; text: string }) {
   );
 }
 
-function LicensesRow() {
-  const [open, setOpen] = useState(false);
-  const text = useLicenses(open);
-  const id = useId();
-  return (
-    <SettingsRow
-      title="Licenses"
-      description="Faden is open source, under the MIT license. It includes software from other projects, each under its own license."
-      control={
-        <Button
-          variant="outline"
-          size="sm"
-          aria-expanded={open}
-          aria-controls={id}
-          onClick={() => setOpen((was) => !was)}
-        >
-          {open ? "Hide licenses" : "Show licenses"}
-        </Button>
-      }
-    >
-      {open && <LicensesText id={id} text={text} />}
-    </SettingsRow>
-  );
-}
-
-/** The new look's About: the source code and the licenses as two plain
-    links under a line, without the words about them. */
 function AboutLinks() {
   const [open, setOpen] = useState(false);
   const text = useLicenses(open);

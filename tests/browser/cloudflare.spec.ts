@@ -266,7 +266,7 @@ test("Cloudflare serves the app with its headers, keeps /api/* free, and works o
   await page.locator(".tiptap").click();
   const openExport = async () => {
     await page.getByRole("button", { name: "File menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Export…" }).click();
+    await page.getByRole("menuitem", { name: "Export" }).click();
     return page.getByRole("dialog", { name: "Export" });
   };
   let exporting = await openExport();

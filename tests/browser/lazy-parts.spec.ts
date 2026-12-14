@@ -1,11 +1,12 @@
 import { test, expect } from "./test";
 
-// The Markdown source view is loaded on demand. Opening the File menu, where
-// its switch is, starts loading it, so switching shows the source at once,
-// never a loading notice.
-test("the source view loads on demand and opens without a loading flash", async ({
+// The Markdown source view is loaded on demand. On a phone, opening the File
+// menu, where its switch is, starts loading it, so switching shows the source
+// at once, never a loading notice.
+test("on a phone the source view loads on demand and opens without a loading flash", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   const writing = page.getByRole("textbox", { name: "Document text" });
   await expect(writing).toBeVisible();

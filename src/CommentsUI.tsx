@@ -44,13 +44,11 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { followVisibleArea } from "./visibleArea";
-import { flagOn } from "./flags";
 import "./comments.css";
 
-/** Between the pieces of a list row's line. The new look has no dots: its
- *  pieces stand apart (phone.css), and the space keeps them apart for
- *  screen readers. */
-const dot = flagOn("stone") ? " " : " · ";
+/** Between the pieces of a list row's line: they stand apart (commentsMargin.css),
+ *  and the space keeps them apart for screen readers. */
+const dot = " ";
 
 /**
  * The cards, margin and panel. Loaded on first use (Comments.tsx), so
@@ -1233,7 +1231,7 @@ function PhoneList({
                     <span className="comment-row-text">
                       <b>{comment.author}</b> {comment.text}
                     </span>
-                    {/* The new look parts them with space, not dots. */}
+                    {/* Parted with space, not dots. */}
                     <span className="comment-row-meta">
                       {n > 0 && (
                         <span>

@@ -77,7 +77,6 @@ import {
   autosaveRevisions,
   cleanUpHistory,
   forkHistory,
-  limitHistory,
   recordRevision,
   restoreVersion,
   setVersionRetention,
@@ -181,6 +180,7 @@ import {
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { usePanelMotion } from "./ui/panelMotion";
+import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
 import { useDeskWheel } from "./ui/deskWheel";
 import {
   ProofreadSelectionButton,
@@ -277,6 +277,18 @@ const waitForSaves = () =>
   new Promise<"slow">((resolve) =>
     setTimeout(resolve, SAVE_WAIT, "slow" as const),
   );
+/** A banner's room above the writing: its height, unrounded, and the gaps
+ *  around it. */
+function room(banner: HTMLElement | null) {
+  if (!banner) return 0;
+  const { marginTop, marginBottom } = getComputedStyle(banner);
+  return (
+    banner.getBoundingClientRect().height +
+    parseFloat(marginTop) +
+    parseFloat(marginBottom)
+  );
+}
+
 export default function App() {
   const [workspace, setWorkspace, latest, session] = useSession(
     saveWorkspace,
@@ -812,23 +824,13 @@ export default function App() {
   const ready = showingSource ? !!source : !!writing;
   const phone = usePhone();
   const app = useRef<HTMLDivElement>(null);
-  // The new look (stone flag): closed panels leave a strip of buttons on
-  // the desk, and a card switches the views. Loaded with the flag.
-  const Strips = flagged.strips;
-  const strips = !!Strips;
-  // The new look: panels opening and closing glide.
-  usePanelMotion(
-    app,
-    [sidebar, historyOpen, findVisible],
-    strips && !focus && !mobile,
-  );
-  useDeskWheel(app, documentScroll, strips && !mobile && !!workspace && !!doc);
-  /** The new look: version history, find, Markdown and formatting are
-   *  switched in a card at the desk's right edge. */
-  const viewsCard = strips && !mobile;
-  /** The new look on a phone: typewriter and focus mode are rows in the
-   *  File menu, not buttons in the header. */
-  const modesInMenu = strips && mobile;
+  // Panels opening and closing glide.
+  usePanelMotion(app, [sidebar, historyOpen, findVisible], !focus && !mobile);
+  useDeskWheel(app, documentScroll, !mobile && !!workspace && !!doc);
+  /** Version history, find, Markdown and formatting are switched in a card
+   *  at the desk's right edge; on a phone they are in the File menu, with
+   *  typewriter and focus mode. */
+  const viewsCard = !mobile;
   // With the card, Undo and Redo move from the formatting bar to the header.
   const headerHistory = viewsCard;
   const caret = useRef<Parameters<typeof followPhoneBars>[2]>(() => null);
@@ -853,9 +855,7 @@ export default function App() {
   const keepTextStill = useCallback(() => {
     const scroller = documentScroll.current;
     const last = banners.current;
-    const height =
-      (errorBanner.current?.offsetHeight ?? 0) +
-      (restoreBanner.current?.offsetHeight ?? 0);
+    const height = room(errorBanner.current) + room(restoreBanner.current);
     let by = height - last.height;
     const same = scroller === last.scroller;
     last.height = height;
@@ -923,16 +923,6 @@ export default function App() {
   }, [format?.link]);
   const patch = (id: string, update: (d: WritingDoc) => WritingDoc) =>
     setWorkspace((w) => (w ? patchDoc(w, id, update) : w));
-  /** The versions a document would keep if given `revisions` now. */
-  const settleRevisions = (id: string, revisions: Revision[]) =>
-    latest.current
-      ? limitHistory({
-          ...latest.current,
-          docs: latest.current.docs.map((d) =>
-            d.id === id ? { ...d, revisions } : d,
-          ),
-        }).docs.find((d) => d.id === id)?.revisions || []
-      : revisions;
   useEffect(() => {
     setTitleDraft(doc?.title || "");
   }, [doc?.id, doc?.title]);
@@ -1449,9 +1439,9 @@ export default function App() {
     setProjectReplace({ query: "", replacement: "", ...options });
   }
   const preview = historyDoc && findVersion(historyDoc, previewId);
-  // The new look: while a version is shown, find stays in view but rests,
-  // at any width, so it can never change the hidden text.
-  const findPaused = strips && !!preview;
+  // While a version is shown, find stays in view but rests, at any width,
+  // so it can never change the hidden text.
+  const findPaused = !!preview;
   // Find and version history slide out before they go (useLeaving.ts).
   const findLeaving = useLeaving(findVisible ? true : null);
   const historyLeaving = useLeaving(historyOpen ? historyRound : null);
@@ -1520,7 +1510,7 @@ export default function App() {
     editor,
     doc?.id,
   ]);
-  // The new look's right-hand panels take turns: proofreading's panel puts
+  // Away from a phone the right-hand panels take turns: proofreading's panel puts
   // version history, find and the comments list away, and each of them
   // puts it away.
   const proofreadShown = useProofreadPanelShown();
@@ -1534,7 +1524,7 @@ export default function App() {
     setFindVisible(false);
     if (comments?.panelOpen) comments.setPanelOpen(false);
   }, [proofreadShown]);
-  // Also when the window widens into the new look with another panel
+  // Also when the window widens past a phone's with another panel
   // already open: that one stays.
   const otherPanel = historyOpen || findVisible || !!comments?.panelOpen;
   useEffect(() => {
@@ -2341,8 +2331,8 @@ export default function App() {
         onChange={restoreBackup}
       />
       {!focus && sidebar && !mobile && sidebarContent}
-      {strips && !focus && !sidebar && !mobile && (
-        <Strips.FilesStrip
+      {!focus && !sidebar && !mobile && (
+        <FilesStrip
           file={scroll ? folderName(scroll) : doc.title || "Untitled"}
           showFiles={() => showFiles('[aria-label="Hide files"]')}
           searchFiles={() => showFiles('[aria-label="Search files"]')}
@@ -2415,7 +2405,7 @@ export default function App() {
         {!focus && (
           <header className="topbar">
             <div className="document-location">
-              {!sidebar && !(strips && !mobile) && (
+              {!sidebar && mobile && (
                 <Tool title="Show files" onClick={() => setSidebar(true)}>
                   <PanelLeft size={18} />
                 </Tool>
@@ -2515,28 +2505,6 @@ export default function App() {
                   />
                 </span>
               )}
-              {/* In the new look, these two are in the views card, or on a
-                  phone in the File menu. */}
-              {!viewsCard && !modesInMenu && (
-                <Tool
-                  title={titled("Typewriter mode", "typewriter")}
-                  active={writingFocus.settings.typewriter}
-                  onClick={writingFocus.toggleTypewriter}
-                >
-                  <AlignVerticalSpaceAround size={17} />
-                </Tool>
-              )}
-              {!viewsCard && !modesInMenu && (
-                <Tool
-                  title={titled("Focus mode", "focusMode")}
-                  onClick={() => {
-                    setFocus(true);
-                    setMenu(null);
-                  }}
-                >
-                  <Focus size={17} />
-                </Tool>
-              )}
               <WriterMenu
                 open={menu === "app"}
                 onOpenChange={(open) => {
@@ -2568,7 +2536,7 @@ export default function App() {
                       setMenu(null);
                     }}
                   >
-                    {strips ? "Save as" : "Save as…"}
+                    Save as
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem
@@ -2582,7 +2550,7 @@ export default function App() {
                     setMenu(null);
                   }}
                 >
-                  {strips ? "Export" : "Export…"}
+                  Export
                 </DropdownMenuItem>
                 {!scroll && (
                   <DropdownMenuItem
@@ -2612,7 +2580,7 @@ export default function App() {
                     Move file
                   </DropdownMenuItem>
                 )}
-                {/* In the new look these live in the views card. */}
+                {/* Away from a phone these live in the views card. */}
                 {!viewsCard && (
                   <>
                     <DropdownMenuSeparator />
@@ -2646,25 +2614,21 @@ export default function App() {
                         Markdown
                       </DropdownMenuSwitchItem>
                     )}
-                    {modesInMenu && (
-                      <>
-                        <DropdownMenuSwitchItem
-                          checked={writingFocus.settings.typewriter}
-                          onCheckedChange={writingFocus.toggleTypewriter}
-                        >
-                          Typewriter mode
-                        </DropdownMenuSwitchItem>
-                        <DropdownMenuSwitchItem
-                          checked={focus}
-                          onCheckedChange={(on) => {
-                            setFocus(on);
-                            setMenu(null);
-                          }}
-                        >
-                          Focus mode
-                        </DropdownMenuSwitchItem>
-                      </>
-                    )}
+                    <DropdownMenuSwitchItem
+                      checked={writingFocus.settings.typewriter}
+                      onCheckedChange={writingFocus.toggleTypewriter}
+                    >
+                      Typewriter mode
+                    </DropdownMenuSwitchItem>
+                    <DropdownMenuSwitchItem
+                      checked={focus}
+                      onCheckedChange={(on) => {
+                        setFocus(on);
+                        setMenu(null);
+                      }}
+                    >
+                      Focus mode
+                    </DropdownMenuSwitchItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
                       disabled={!historyDoc}
@@ -2687,7 +2651,7 @@ export default function App() {
                       setMenu(null);
                     }}
                   >
-                    {strips ? "Delete file" : "Delete file…"}
+                    Delete file
                   </DropdownMenuItem>
                 )}
               </WriterMenu>
@@ -2747,7 +2711,7 @@ export default function App() {
             openLinkDialog={openLinkDialog}
             history={!headerHistory}
             proofread={
-              // The new look's views card has Proofreading instead.
+              // The views card has Proofreading instead.
               !scroll &&
               !(viewsCard && !focus) && (
                 <ProofreadTool docId={doc.id} markdown={doc.markdown} />
@@ -2768,8 +2732,7 @@ export default function App() {
             onClose={closeFind}
             paused={findPaused}
             onReplaceInFiles={(options) => {
-              // The new look keeps find open behind the dialog.
-              if (!strips) closeFind();
+              // Find stays open behind the dialog.
               openProjectReplace(options);
             }}
           />
@@ -2971,7 +2934,6 @@ export default function App() {
             onRevisions={(revisions) =>
               patch(historyDoc.id, (d) => ({ ...d, revisions }))
             }
-            settle={(revisions) => settleRevisions(historyDoc.id, revisions)}
             onRestore={restore}
             onDuplicate={duplicateVersion}
           />
@@ -2995,7 +2957,7 @@ export default function App() {
         )}
       </main>
       {viewsCard && !focus && (
-        <Strips.ViewsCard
+        <ViewsCard
           views={[
             {
               title: "Version history",
@@ -3278,10 +3240,7 @@ export default function App() {
                           ).current?.click();
                       }}
                     >
-                      {`${desktop ? "Open" : "Import"} ${namesFolder ? "folder" : "files"}${
-                        // The new look puts no "…" on buttons.
-                        strips ? "" : "…"
-                      }`}
+                      {`${desktop ? "Open" : "Import"} ${namesFolder ? "folder" : "files"}`}
                     </Button>
                   )}
                   <Button
@@ -3410,9 +3369,8 @@ export default function App() {
         </Suspense>
       )}
       {/* The file panel has its own update button while it's in view, and
-          in the new look the closed file list's strip has one: no note
-          there. */}
-      {!(sidebar && !focus) && !(strips && !mobile) && (
+          the closed file list's strip has one: no note there. */}
+      {!(sidebar && !focus) && mobile && (
         <UpdateNotice {...updateProps} bar={!focus && toolbar && !preview} />
       )}
     </div>

@@ -8,20 +8,21 @@ import "./style.css";
 import "./phoneBars.css";
 import App from "./App";
 import { loadFlagged } from "./flagged";
-import { flagOn } from "./flags";
-import { adoptStoneLook } from "./appearance";
 import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { guardConfirmButtons } from "./confirmGuard";
 import { markKeyboardMoves } from "./ui/keyboardRings";
 import { startOfflineSupport } from "./offline/offline";
 import { UpdateStatus } from "./offline/OfflineUi";
-// The new look, while it is built: its theme and its surfaces.
-if (flagOn("stone")) {
-  adoptStoneLook();
-  document.documentElement.classList.add("stone");
-  markKeyboardMoves();
-}
+// The look's surfaces: after every other stylesheet the first render loads,
+// so where they are unlayered and as specific, they win.
+import "./ui/strips.css";
+import "./ui/controls.css";
+import "./ui/panels.css";
+import "./ui/dialogs.css";
+import "./ui/margin.css";
+import "./ui/phone.css";
+markKeyboardMoves();
 // Paint the last used theme before the workspace loads.
 applyBootAppearance();
 startOfflineSupport();
@@ -29,12 +30,9 @@ guardConfirmButtons();
 const render = () =>
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
-      {/* In the new look a tooltip closes as soon as the pointer leaves
-          its button, never kept open by moving onto it. */}
-      <TooltipProvider
-        delayDuration={400}
-        disableHoverableContent={flagOn("stone")}
-      >
+      {/* A tooltip closes as soon as the pointer leaves its button, never
+          kept open by moving onto it. */}
+      <TooltipProvider delayDuration={400} disableHoverableContent>
         <App />
         <UpdateStatus />
       </TooltipProvider>

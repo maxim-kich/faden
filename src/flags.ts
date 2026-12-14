@@ -30,8 +30,6 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
-  /** The new look (the redesign), as it is built panel by panel. */
-  stone: false,
 };
 
 export type Flag = keyof typeof defaults;

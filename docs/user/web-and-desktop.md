@@ -44,5 +44,5 @@ over the old one; your writing stays in the data folder.
 
 The web app and the desktop app don't share writing, and neither syncs
 between devices. To move your writing, make a backup in one (Settings →
-Storage and backup → **Back up**) and restore it in the other (**Restore…**).
+Storage and backup → **Back up**) and restore it in the other (**Restore**).
 See [Where your writing is stored](storage-and-backups.md).

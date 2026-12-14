@@ -1,6 +1,5 @@
-/* The new look on phones, loaded only with the stone flag on (flagged.ts).
-   The rest of the new look applies at every width; this sizes it for
-   fingers. Every control is at least 44px to tap, while what shows it is
+/* Faden's look on phones. The rest of it applies at every width; this
+   sizes it for fingers. Every control is at least 44px to tap, while what shows it is
    on, pressed or open stays the calm 32px tile inside that: the room
    around the tile (padding, or a clear border) is part of the button but
    takes no fill. (The fill rules set `background` whole, which would reset
@@ -9,31 +8,31 @@
 
 @media (max-width: 759px) {
   /* The header: muted icons in 44px buttons. */
-  :root.stone .topbar {
+  :root .topbar {
     gap: 0;
     padding: 0 4px;
   }
-  :root.stone .topbar-actions {
+  :root .topbar-actions {
     gap: 0;
   }
-  :root.stone .topbar :is(.icon-button, .goals-trigger) {
+  :root .topbar :is(.icon-button, .goals-trigger) {
     width: 44px;
     height: 44px;
     padding: 6px;
     background-clip: content-box !important;
     color: var(--muted-foreground);
   }
-  :root.stone .topbar :is(.icon-button, .goals-trigger)[aria-expanded="true"] {
+  :root .topbar :is(.icon-button, .goals-trigger)[aria-expanded="true"] {
     color: var(--foreground);
   }
-  :root.stone .topbar .goals-trigger {
+  :root .topbar .goals-trigger {
     justify-content: center;
   }
-  :root.stone .topbar .document-status {
+  :root .topbar .document-status {
     margin: 0;
   }
   /* A target's meter, along the tile's foot. */
-  :root.stone .topbar .goals-trigger > .goals-meter {
+  :root .topbar .goals-trigger > .goals-meter {
     left: 12px;
     right: 12px;
     bottom: 10px;
@@ -41,7 +40,7 @@
 
   /* The formatting bar: the desktop's card, its buttons 44px tall and
      wide. It still fits a 320px screen. */
-  :root.stone .formatbar {
+  :root .formatbar {
     --accent: var(--toggle-hover);
     gap: 0;
     min-height: 0;
@@ -51,83 +50,81 @@
     background: var(--popover);
     box-shadow: var(--shadow-float);
   }
-  :root.stone .formatbar [aria-pressed="true"] {
+  :root .formatbar [aria-pressed="true"] {
     background: var(--toggle-on);
   }
-  :root.stone
-    .formatbar
-    :is(.icon-button, .list-kinds, [data-slot="select-trigger"]),
-  :root.stone .formatbar > [data-slot="popover-trigger"] {
+  :root .formatbar :is(.icon-button, [data-slot="select-trigger"]),
+  :root .formatbar > [data-slot="popover-trigger"] {
     height: 44px;
     border-top: 6px solid transparent;
     border-bottom: 6px solid transparent;
     border-radius: var(--corner);
     background-clip: padding-box !important;
   }
-  :root.stone .formatbar > .icon-button {
+  :root .formatbar > .icon-button {
     width: 44px;
     border-inline: 6px solid transparent;
   }
   /* Lists: one button, on while the caret is in a list, that opens the
      kinds (ListButton.tsx). Two 44px buttons wouldn't fit a 320px screen. */
-  :root.stone .formatbar > .icon-button[data-on] {
+  :root .formatbar > .icon-button[data-on] {
     background: var(--toggle-on);
   }
-  :root.stone .format-letter {
+  :root .format-letter {
     font:
       700 17px/1 Georgia,
       "Times New Roman",
       serif;
   }
-  :root.stone .format-letter-I {
+  :root .format-letter-I {
     font-style: italic;
     font-weight: 400;
   }
 
   /* The file list, a sheet over the writing: its own shadow and the
      dialogs' shade beside it. */
-  :root.stone .sidebar {
+  :root .sidebar {
     box-shadow: 10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
   }
-  :root.stone.dark .sidebar {
+  :root.dark .sidebar {
     box-shadow: 10px 0 30px rgb(0 0 0 / 45%);
   }
-  :root.stone .mobile-scrim {
+  :root .mobile-scrim {
     background: color-mix(in srgb, var(--shade) 30%, transparent);
   }
-  :root.stone.dark .mobile-scrim {
+  :root.dark .mobile-scrim {
     background: rgb(0 0 0 / 55%);
   }
-  :root.stone
+  :root
     :is(.sidebar-heading, .tree-heading, .tree-row, .file-search)
     .icon-button,
-  :root.stone .sidebar-footer .stats-trigger {
+  :root .sidebar-footer .stats-trigger {
     width: 44px;
     height: 44px;
     padding: 8px;
     background-clip: content-box !important;
   }
-  :root.stone .file-search {
+  :root .file-search {
     min-height: 44px;
   }
-  :root.stone .file-search .icon-button {
+  :root .file-search .icon-button {
     width: 32px;
     height: 32px;
   }
-  :root.stone .tree-heading {
+  :root .tree-heading {
     margin: 4px 0 0;
   }
-  :root.stone .tree-row {
+  :root .tree-row {
     min-height: 44px;
   }
-  :root.stone .tree-row > .tree-name {
+  :root .tree-row > .tree-name {
     font-size: 15px;
   }
-  :root.stone .tree-row > .folder-name,
-  :root.stone .tree-row > .tree-name[aria-current="page"] {
+  :root .tree-row > .folder-name,
+  :root .tree-row > .tree-name[aria-current="page"] {
     font-size: 15px;
   }
-  :root.stone .sidebar-footer .sidebar-settings {
+  :root .sidebar-footer .sidebar-settings {
     min-height: 44px;
     font-size: 15px;
   }
@@ -136,7 +133,7 @@
    !important. */
 @layer components {
   @media (max-width: 759px) {
-    :root.stone .tree-row > .tree-name {
+    :root .tree-row > .tree-name {
       height: 44px !important;
     }
   }
@@ -145,22 +142,22 @@
 @media (max-width: 759px) {
   /* Menus: rows 44px tall in 15px text, and the text styles' buttons as
      tall. */
-  :root.stone
+  :root
     :is([aria-label="Text style"], [aria-label="Lists"])
     > [data-slot="button"] {
     height: 44px;
     min-width: 44px;
   }
-  :root.stone
+  :root
     :is([aria-label="Text style"], [aria-label="Lists"])
     > [aria-pressed="true"] {
     background: var(--toggle-on);
   }
 
   /* Every field takes 16px text, which phones don't zoom into, whatever
-     the new look's type sets around it (hence !important). The title
+     the type set around it (hence !important). The title
      keeps its own size. */
-  :root.stone
+  :root
     :is(
       input:not(
         [type="checkbox"],
@@ -175,7 +172,7 @@
     ) {
     font-size: 16px !important;
   }
-  :root.stone
+  :root
     :is(
       [data-slot="dropdown-menu-item"],
       [data-slot="dropdown-menu-checkbox-item"],
@@ -187,7 +184,7 @@
     min-height: 44px;
     font-size: 15px;
   }
-  :root.stone
+  :root
     :is(
       [data-slot="dropdown-menu-item"],
       [data-slot="dropdown-menu-checkbox-item"],
@@ -199,49 +196,23 @@
     width: 16px;
     height: 16px;
   }
-  :root.stone [data-slot="dropdown-menu-label"] {
+  :root [data-slot="dropdown-menu-label"] {
     font-size: 13px;
-  }
-
-  /* Statistics and the word count's panel: buttons 44px to tap, and the
-     goal's field in 16px text, which phones don't zoom into. */
-  :root.stone .goals-action.goals-action {
-    height: 44px;
-    margin-block: -11px;
-    border-block: 11px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 13px;
-  }
-  :root.stone .goals-form [data-slot="input"] {
-    height: 44px;
-    font-size: 16px;
-  }
-  :root.stone .goals-form label,
-  :root.stone .goals-form .goals-optional {
-    font-size: 13px;
-  }
-  :root.stone .goals-actions [data-slot="button"] {
-    height: 44px;
-    border-block: 4px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
   }
 
   /* The messages above the writing: cards inside the screen's edges. */
-  :root.stone .main > :is(.error-banner, .restore-banner) {
+  :root .main > :is(.error-banner, .restore-banner) {
     width: auto;
     margin: 8px 12px;
     padding: 0 0 0 14px;
     transform: none;
     font-size: 15px;
   }
-  :root.stone
-    :is(.error-banner, .restore-banner)
-    [data-slot="alert-description"] {
+  :root :is(.error-banner, .restore-banner) [data-slot="alert-description"] {
     padding-block: 12px;
     font-size: 15px;
   }
-  :root.stone
+  :root
     :is(.error-banner, .restore-banner)
     > [data-slot="button"]:not(.icon-button) {
     height: 44px;
@@ -249,7 +220,7 @@
     font-size: 15px;
     background-clip: content-box !important;
   }
-  :root.stone :is(.error-banner, .restore-banner) > .icon-button {
+  :root :is(.error-banner, .restore-banner) > .icon-button {
     width: 44px;
     height: 44px;
     padding: 6px;
@@ -258,7 +229,7 @@
 
   /* The screen shown when the writing can't be opened: the sheet fills
      the screen, its buttons one under another. */
-  :root.stone .recovery {
+  :root .recovery {
     max-width: none;
     min-height: 100dvh;
     margin: 0;
@@ -268,17 +239,17 @@
     box-shadow: none;
     font-size: 15px;
   }
-  :root.stone .recovery h1 {
+  :root .recovery h1 {
     font-size: 22px;
   }
-  :root.stone .recovery > [data-slot="button"] {
+  :root .recovery > [data-slot="button"] {
     display: flex;
     height: 44px;
     margin: 0 0 4px -12px;
     padding: 0 12px;
     font-size: 15px;
   }
-  :root.stone .recovery > .recovery-retry {
+  :root .recovery > .recovery-retry {
     margin: 0 0 12px;
     padding: 0 16px;
   }
@@ -287,51 +258,49 @@
 @media (max-width: 639px) {
   /* Dialogs: 15px text, its help in the muted 13px, and buttons 44px
      tall. */
-  :root.stone [data-slot="dialog-content"]:not(.settings-dialog) {
+  :root [data-slot="dialog-content"]:not(.settings-dialog) {
     font-size: 15px;
   }
-  :root.stone
+  :root
     [data-slot="dialog-content"]:not(.settings-dialog)
     [data-slot="dialog-title"] {
     font-size: 17px;
     line-height: 24px;
   }
-  :root.stone
+  :root
     [data-slot="dialog-content"]:not(.settings-dialog)
     [data-slot="dialog-description"],
-  :root.stone .dialog-panel :is(.panel-hint, .text-xs, legend),
-  :root.stone .dialog-panel [data-slot="label"] {
+  :root .dialog-panel :is(.panel-hint, .text-xs, legend),
+  :root .dialog-panel [data-slot="label"] {
     font-size: 13px;
     line-height: 18px;
   }
-  :root.stone
+  :root
     [data-slot="dialog-content"]:not(.dialog-panel, .settings-dialog)
     [data-slot="dialog-description"],
-  :root.stone .dialog-panel .panel-body {
+  :root .dialog-panel .panel-body {
     font-size: 15px;
     line-height: 1.5;
   }
-  :root.stone .dialog-panel [data-slot="label"]:has(+ p) {
+  :root .dialog-panel [data-slot="label"]:has(+ p) {
     font-size: 15px;
   }
-  :root.stone .panel-footer {
+  :root .panel-footer {
     padding: 4px 12px calc(12px + env(safe-area-inset-bottom, 0px));
   }
-  :root.stone
-    :is(.panel-footer, [data-slot="dialog-footer"])
-    [data-slot="button"] {
+  :root :is(.panel-footer, [data-slot="dialog-footer"]) [data-slot="button"] {
     height: 44px;
     padding: 0 16px;
     border-block: 4px solid transparent;
     background-clip: padding-box !important;
     font-size: 15px;
   }
-  :root.stone
+  :root
     :is(.panel-footer, [data-slot="dialog-footer"])
     [data-slot="button"]:is([data-variant="ghost"], [data-variant="outline"]) {
     padding: 0 12px;
   }
-  :root.stone [data-slot="dialog-content"] > [data-slot="dialog-close"] {
+  :root [data-slot="dialog-content"] > [data-slot="dialog-close"] {
     top: 8px;
     right: 8px;
     display: grid;
@@ -340,85 +309,12 @@
     height: 44px;
   }
 
-  /* Settings: the sections across the top as toggles 44px tall, rows in
-     15px text with their help and values in the muted 13px, and buttons
-     44px tall. */
-  :root.stone .settings-nav {
-    box-shadow: none;
-    border-bottom: 1px solid var(--border);
-  }
-  :root.stone .settings-nav [data-slot="dialog-title"] {
-    font-size: 17px;
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"] {
-    height: 44px;
-    padding: 0 10px;
-    border-block: 6px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
-  }
-  :root.stone .settings-nav [data-slot="tabs-trigger"] svg {
-    width: 16px;
-    height: 16px;
-  }
-  :root.stone .settings-heading h3 {
-    font-size: 17px;
-  }
-  :root.stone .settings-heading p,
-  :root.stone
-    .settings-row
-    > div
-    > div
-    > :nth-child(2):not(input, textarea, select, [data-slot="select-trigger"]),
-  :root.stone .settings-dialog .settings-value {
-    font-size: 13px;
-    line-height: 18px;
-  }
-  :root.stone
-    .settings-row
-    > div
-    > div
-    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]),
-  :root.stone .settings-dialog .row-label,
-  :root.stone .settings-tile,
-  :root.stone .settings-dialog [data-slot="select-trigger"] {
-    font-size: 15px;
-  }
-  :root.stone
-    .settings-row
-    > div
-    > div
-    > :first-child:not(input, textarea, select, [data-slot="select-trigger"]) {
-    line-height: 24px;
-  }
-  :root.stone .settings-row > div > div:has(> [data-slot="switch"]) {
-    height: 24px;
-  }
-  :root.stone .settings-dialog [data-slot="select-trigger"] {
-    min-height: 44px;
-  }
-  :root.stone .settings-dialog [data-slot="button"],
-  :root.stone .settings-dialog [data-slot="button"][data-size="sm"] {
-    min-height: 44px;
-    font-size: 15px;
-  }
-  :root.stone .settings-nav [data-slot="dialog-close"] {
-    width: 44px;
-    height: 44px;
-  }
-  :root.stone .settings-dialog .field-label {
-    font-size: 12px;
-  }
-  /* The slider and the switches are small to look at but 44px to tap. */
-  :root.stone .settings-dialog [data-slot="slider"] {
-    min-height: 44px;
-  }
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"] {
     position: relative;
   }
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"]::after {
     content: "";
@@ -428,151 +324,41 @@
 }
 
 @media (max-width: 759px) {
-  /* Version history: the desktop's panel (panels.css) as a sheet at the
-     foot of the screen, in 15px text with its dates and labels in the
-     muted 13px, and every row and button 44px to tap. */
-  :root.stone .history-panel {
-    left: 12px;
-    right: 12px;
-    box-shadow: var(--shadow-float);
-    font-size: 15px;
-  }
-  :root.stone .history-header {
-    height: auto;
-    min-height: 52px;
-    padding: 4px 4px 4px 16px;
-  }
-  :root.stone .history-header h2 {
-    font-size: 17px;
-  }
-  :root.stone :is(.history-file, .history-row-meta, .history-row-description),
-  :root.stone :is(.history-group-trigger, .history-empty, .history-notice),
-  :root.stone :is(.history-form label, .history-form-hint, .history-confirm) {
-    font-size: 13px;
-  }
-  :root.stone .history-header > [data-slot="button"],
-  :root.stone .history-row-menu {
-    width: 44px;
-    height: 44px;
-    margin: 0;
-    padding: 6px;
-    background-clip: content-box !important;
-  }
-  :root.stone .history-toggle {
-    height: 44px;
-  }
-  :root.stone .history-toggle label {
-    font-size: 15px;
-  }
-  /* Save version: a quiet text button, its fill 32px tall. */
-  :root.stone .history-save {
-    padding: 0 4px;
-  }
-  :root.stone .history-save [data-slot="button"],
-  :root.stone .history-form [data-slot="button"] {
-    height: 44px;
-    padding: 0 12px;
-    border-block: 6px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
-  }
-  :root.stone .history-save [data-slot="button"]:active {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .history-form :is([data-slot="input"], [data-slot="textarea"]) {
-    font-size: 16px;
-  }
-  :root.stone .history-form [data-slot="input"] {
-    height: 44px;
-  }
-  :root.stone .history-label {
-    margin: 12px 16px 4px;
-    font-size: 12px;
-  }
-  :root.stone .history-list {
-    padding: 0 4px 8px;
-  }
-  :root.stone .history-row-main {
-    min-height: 44px;
-    padding: 10px 4px 10px 28px;
-  }
-  :root.stone .history-row::before,
-  :root.stone :is(.history-row.named, .history-row.current)::before {
-    top: 18px;
-  }
-  :root.stone .history-group-trigger {
-    min-height: 44px;
-  }
-
-  /* A version shown in place of the text: its banner is a card inside the
-     screen's edges, with quiet text buttons, Restore in ink, and every
-     button 44px to tap. */
-  :root.stone .main .document-scroll .version-banner {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    width: auto;
-    margin: 8px 12px 0;
-    padding: 0 0 0 14px;
-    border-color: var(--border);
-    border-radius: var(--corner);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-float);
-    font-size: 15px;
-  }
-  :root.stone .version-banner [data-slot="button"] {
-    height: 44px;
-    padding: 0 10px;
-    border-block: 6px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
-  }
-  :root.stone .version-banner [data-variant="ghost"] {
-    color: var(--muted-foreground);
-    font-weight: 500;
-  }
-  :root.stone .version-banner [data-size^="icon"] {
-    width: 44px;
-    padding: 0;
-    border-inline: 6px solid transparent;
-  }
-
   /* Find and replace, at the top of the writing: the desktop's panel with
      fields in 16px text, which phones don't zoom into, and every button
      44px to tap. */
-  :root.stone .document-find {
+  :root .document-find {
     font-size: 15px;
   }
-  :root.stone .document-find .find-row {
+  :root .document-find .find-row {
     padding: 0 4px 0 12px;
   }
-  :root.stone
+  :root
     :is(.document-find, .document-find .find-replace)
     > .find-row:first-child {
     margin: 0 4px 0 12px;
     padding: 0;
   }
-  :root.stone .document-find [data-slot="input"] {
+  :root .document-find [data-slot="input"] {
     height: 44px;
     font-size: 16px;
   }
-  :root.stone .find-status {
+  :root .find-status {
     font-size: 13px;
   }
-  :root.stone .document-find .icon-button {
+  :root .document-find .icon-button {
     width: 44px;
     height: 44px;
     padding: 6px;
     background-clip: content-box !important;
   }
-  :root.stone .document-find .find-close {
+  :root .document-find .find-close {
     margin-left: 0;
   }
-  :root.stone .document-find :is(.find-actions, .find-options) {
+  :root .document-find :is(.find-actions, .find-options) {
     padding: 0 4px;
   }
-  :root.stone
+  :root
     .document-find
     :is(.find-actions, .find-options)
     button:not(.icon-button) {
@@ -582,313 +368,11 @@
     background-clip: padding-box !important;
     font-size: 15px;
   }
-  :root.stone
+  :root
     .document-find
     :is(.find-actions, .find-options)
     button:not(.icon-button):not(:disabled):active {
     background: var(--toggle-hover);
     color: var(--foreground);
-  }
-
-  /* Comments: the thread and the list fill the screen (comments.css).
-     The open thread lies on the sheet's colour, its passage marked as in
-     the text with a thin line beside it, and its fields are underlined. */
-  :root.stone .comment-sheet {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    box-shadow: -10px 0 30px color-mix(in srgb, var(--shade) 12%, transparent);
-  }
-  :root.stone.dark .comment-sheet {
-    box-shadow: -10px 0 30px rgb(0 0 0 / 45%);
-  }
-  :root.stone .comment-sheet-thread,
-  :root.stone .comment-sheet-thread .comment-bar {
-    background: var(--card-on);
-  }
-  :root.stone .comment-sheet-back,
-  :root.stone .comment-sheet-end {
-    color: var(--foreground);
-  }
-  :root.stone .comment-sheet-title h2 {
-    font-size: 17px;
-    font-weight: 500;
-  }
-  :root.stone
-    :is(.comment-sheet-back, .comment-sheet-nav, .comment-sheet-end):active,
-  :root.stone .comment-sheet .comment-act:active {
-    background: var(--toggle-hover);
-  }
-  :root.stone .comment-context {
-    margin: 0 0 20px;
-    padding: 2px 0 0 12px;
-    border-left: 2px solid
-      color-mix(in srgb, var(--comment-ink, #e3a23b) 70%, transparent);
-    border-radius: 0;
-    background: transparent;
-  }
-  :root.stone .comment-context.orphaned {
-    padding-bottom: 2px;
-  }
-  /* As strong as the open thread's passage in the text. */
-  :root.stone .comment-context mark {
-    --comment-mark: 28%;
-    border-radius: 1px;
-    background: color-mix(
-      in srgb,
-      var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 1.6),
-      transparent
-    );
-    box-shadow: inset 0 -1.5px
-      color-mix(
-        in srgb,
-        var(--comment-ink, #e3a23b) calc(var(--comment-mark) * 3),
-        transparent
-      );
-  }
-  :root.stone .comment-context-show {
-    min-height: 44px;
-    color: var(--muted-foreground);
-  }
-  :root.stone .comment-sheet .comment-avatar {
-    border-radius: var(--corner);
-    background: var(--toggle-on);
-    color: var(--foreground);
-    font-weight: 500;
-  }
-  :root.stone .comment-sheet .comment-author {
-    font-weight: 500;
-  }
-  /* Resolved, the passage deleted: plain muted words, not pills. */
-  :root.stone .comment-sheet .comment-tag {
-    margin-right: 6px;
-    padding: 0;
-    border-radius: 0;
-    background: none;
-    font-size: 13px;
-  }
-  :root.stone .comment-sheet .comment-toolbar {
-    top: -10px;
-    right: -10px;
-  }
-  :root.stone .comment-sheet .comment-act {
-    width: 44px;
-    height: 44px;
-    border-radius: var(--corner);
-  }
-  /* Editing a message: the desktop's underlined field and buttons, at
-     touch size. */
-  :root.stone .comment-sheet .comment-form textarea {
-    min-height: 44px;
-    padding: 10px 0;
-    border: 0;
-    border-bottom: 1px solid var(--stroke);
-    border-radius: 0;
-    background: transparent;
-    box-shadow: none;
-  }
-  :root.stone .comment-sheet .comment-form textarea:focus {
-    border-color: var(--stroke-focus);
-    box-shadow: none;
-  }
-  :root.stone
-    .comment-sheet
-    :is(.comment-form-actions, .comment-confirm)
-    [data-slot="button"] {
-    height: 44px;
-    min-height: 0;
-    padding: 0 14px;
-    border-block: 6px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
-    font-weight: 500;
-  }
-  :root.stone .comment-sheet .comment-form-actions [data-variant="ghost"] {
-    padding: 0 10px;
-    color: var(--muted-foreground);
-  }
-  :root.stone
-    .comment-sheet
-    .comment-form-actions
-    [data-slot="button"]:disabled,
-  :root.stone .comment-send:disabled {
-    opacity: 1;
-    background: var(--toggle-on);
-    color: var(--muted-foreground);
-  }
-  /* The composer at the foot: an underlined field and a square ink send
-     button. */
-  :root.stone .comment-bar {
-    align-items: flex-end;
-  }
-  :root.stone .comment-bar textarea {
-    min-height: 44px;
-    padding: 11px 0;
-    border: 0;
-    border-bottom: 1px solid var(--stroke);
-    border-radius: 0;
-    background: transparent;
-  }
-  :root.stone .comment-bar textarea:focus {
-    border-color: var(--stroke-focus);
-    box-shadow: none;
-  }
-  :root.stone .comment-bar textarea::placeholder {
-    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
-  }
-  :root.stone .comment-send {
-    width: 44px;
-    height: 44px;
-    border-radius: var(--corner);
-  }
-  /* The list: rows on hairlines, each passage's line in its marker's
-     colour, resolved ones in the muted colour. */
-  :root.stone .comment-sheet-toggle {
-    font-size: 15px;
-  }
-  :root.stone .comment-row:active {
-    background: var(--toggle-hover);
-  }
-  :root.stone .comment-row-quote {
-    border-left-color: color-mix(
-      in srgb,
-      var(--comment-ink, #e3a23b) 70%,
-      transparent
-    );
-  }
-  :root.stone .comment-row-text b {
-    font-weight: 500;
-  }
-  :root.stone .comment-row-meta {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 10px;
-    font-size: 13px;
-  }
-
-  /* Proofreading at the text's edge: the desktop's notes and card
-     (margin.css) in 15px text, its kinds and notes in the muted 13px, and
-     every button 44px to tap. */
-  :root.stone :is(.proofread-item, .proofread-pop) {
-    font-size: 15px;
-  }
-  :root.stone .proofread-text > small,
-  :root.stone .proofread-kindline,
-  :root.stone .proofread-review-fnote,
-  :root.stone
-    :is(.proofread-review-note, .proofread-review-why, .proofread-srcnote) {
-    font-size: 13px;
-  }
-  /* A note's ×: 44px to tap, its fill 32px, while the note stays as low
-     as its text. */
-  :root.stone .proofread-item:not(.review):not(.round) .proofread-icon {
-    width: 44px;
-    height: 44px;
-    margin: -9px -6px -9px 0;
-    padding: 6px;
-    background-clip: content-box !important;
-  }
-  /* Undo, History, Try again and Why, links in a note's or the card's
-     words: they look as they do, but are 44px tall to tap. The note
-     leaves room above and below its words for that. */
-  :root.stone :is(.proofread-link, .proofread-review-whybutton) {
-    position: relative;
-  }
-  :root.stone :is(.proofread-link, .proofread-review-whybutton)::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: -6px;
-    right: -6px;
-    height: 44px;
-    translate: 0 -50%;
-  }
-  :root.stone .proofread-item:not(.review):not(.round) {
-    padding-block: 9px 12px;
-  }
-  :root.stone .proofread-item:not(.review):not(.round) > .proofread-text {
-    padding-top: 2px;
-  }
-  :root.stone .proofread-item.round > button,
-  :root.stone .proofread-add.phone {
-    width: 44px;
-    height: 44px;
-  }
-  :root.stone .proofread-add.phone {
-    border-radius: var(--corner);
-  }
-  :root.stone .proofread-add.phone.beside {
-    right: 52px;
-  }
-  :root.stone .proofread-add[aria-disabled="true"] {
-    box-shadow: none;
-  }
-  /* Accept and Reject, at a suggestion and in the card: the ink button
-     and a quiet text button, 44px to tap with a 32px fill. */
-  :root.stone .proofread-action,
-  :root.stone .proofread-review-foot [data-slot="button"] {
-    height: 44px;
-    padding: 0 14px;
-    border-block: 6px solid transparent;
-    background-clip: padding-box !important;
-    font-size: 15px;
-  }
-  :root.stone .proofread-action:not(.primary),
-  :root.stone .proofread-review-foot [data-variant="ghost"] {
-    padding: 0 10px;
-  }
-  :root.stone
-    .proofread-action:not(.primary):not([aria-disabled="true"]):active,
-  :root.stone .proofread-review-foot [data-variant="ghost"]:active {
-    background: var(--toggle-hover);
-    color: var(--foreground);
-  }
-  :root.stone .proofread-pop {
-    padding: 8px 8px 4px 12px;
-  }
-  :root.stone .proofread-pop > p {
-    margin-bottom: 0;
-  }
-  :root.stone .proofread-review-head {
-    min-height: 48px;
-    padding: 2px 2px 2px 14px;
-  }
-  :root.stone .proofread-item.review .proofread-icon,
-  :root.stone .proofread-decide-icon {
-    width: 44px;
-    height: 44px;
-    padding: 6px;
-    background-clip: content-box !important;
-  }
-  :root.stone .proofread-decide {
-    top: 0;
-    right: 0;
-    gap: 0;
-  }
-  :root.stone .proofread-kindline {
-    margin-right: 88px;
-  }
-  :root.stone .proofread-review-list {
-    padding: 0 4px 8px;
-  }
-  :root.stone .proofread-row-main {
-    min-height: 44px;
-  }
-  :root.stone .proofread-row.current {
-    padding: 12px 8px 12px 10px;
-  }
-  :root.stone .proofread-row.current .proofread-word {
-    font-size: 16px;
-  }
-  :root.stone .proofread-review-foot {
-    gap: 4px;
-    padding: 4px 8px;
-  }
-  :root.stone .proofread-review-fnote {
-    padding: 4px 6px 0;
-  }
-  :root.stone .proofread-tab {
-    height: 44px;
-    padding: 0 14px 0 12px;
-    font-size: 15px;
   }
 }

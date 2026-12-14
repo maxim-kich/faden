@@ -1,95 +1,24 @@
-/* The new look inside version history and find, loaded only with the
-   stone flag on (flagged.ts). Where they sit, how wide they are and their
+/* Inside version history and find. Where they sit, how wide they are and their
    shadow are in strips.css; their fields' underline in controls.css; their
    sizes on phones in phone.css. Unlayered, to beat the shadcn button and
    switch utilities. */
 /* One type scale: 13px text, 14px headings, 11.5px dates, 11px labels.
    Hover fills --toggle-hover; on, pressed and selected --toggle-on. */
-:root.stone :is(.history-panel, .document-find) {
+:root :is(.history-panel, .document-find) {
   --accent: var(--toggle-hover);
   --accent-foreground: var(--foreground);
   font-size: 13px;
 }
-
-/* Version history. */
-:root.stone .history-header {
-  height: 44px;
-  padding: 2px 10px 0 16px;
-}
-:root.stone .history-header h2 {
-  font-size: 14px;
-}
-:root.stone .history-file {
-  font-size: 11.5px;
-}
-:root.stone .history-toggle {
-  height: 32px;
-  padding: 0 16px;
-  border-bottom: 0;
-}
-:root.stone .history-toggle label {
-  font-size: 13px;
-}
-:root.stone .history-notice {
-  margin: 4px 16px 8px;
-}
-/* Save version: a quiet text button, not a bordered box. */
-:root.stone .history-save {
-  padding: 6px 10px 0;
-}
-:root.stone .history-save [data-slot="button"] {
-  width: auto;
-  height: 28px;
-  padding: 0 6px;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted-foreground);
-  font-size: 13px;
-  font-weight: 500;
-}
-:root.stone .history-save [data-slot="button"]:hover {
-  background: var(--toggle-hover);
-  color: var(--foreground);
-}
-/* The form to name a version lies on the panel, not on a tile. */
-:root.stone .history-form {
-  margin: 6px 0 4px;
-  padding: 6px 16px;
-  background: transparent;
-}
-:root.stone .history-form label,
-:root.stone .history-form-hint {
-  font-size: 11.5px;
-  color: var(--muted-foreground);
-}
-:root.stone .history-form [data-slot="input"],
-:root.stone .history-form [data-slot="textarea"] {
-  font-size: 13px;
-}
-:root.stone .history-label {
-  margin: 14px 16px 2px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted-foreground);
-}
-:root.stone .history-list {
-  padding: 0 8px 12px;
-}
 /* Each version: a small square marker, its title and a faint date. The
    one shown has the on fill and an ink marker. */
-:root.stone :is(.history-row, .history-group-trigger) {
+:root :is(.history-row, .history-group-trigger) {
   border-radius: var(--corner);
 }
-:root.stone :is(.history-row, .history-group-trigger):hover {
+:root :is(.history-row, .history-group-trigger):hover {
   background: var(--toggle-hover);
 }
-:root.stone .history-row.selected {
-  background: var(--toggle-on);
-}
-:root.stone .history-row::before,
-:root.stone :is(.history-row.named, .history-row.current)::before {
+:root .history-row::before,
+:root :is(.history-row.named, .history-row.current)::before {
   left: 11px;
   top: 14px;
   width: 6px;
@@ -98,91 +27,67 @@
   background: var(--muted-foreground);
   opacity: 0.7;
 }
-:root.stone .history-row.nested::before {
-  left: 27px;
-}
-:root.stone .history-row.selected::before {
-  background: var(--foreground);
-  opacity: 1;
-}
-:root.stone .history-row-main {
-  padding: 7px 4px 7px 28px;
-}
-:root.stone .history-row.nested .history-row-main {
-  padding-left: 44px;
-}
-:root.stone :is(.history-row.named, .history-row.current) .history-row-title {
-  font-weight: 500;
-}
-:root.stone :is(.history-row-meta, .history-row-description) {
-  font-size: 11.5px;
-}
-:root.stone .history-group-trigger {
-  padding-left: 24px;
-  font-size: 11.5px;
-}
-:root.stone .history-empty {
-  padding: 4px 16px 14px;
+:root :is(.history-row-meta, .history-row-description) {
   font-size: 11.5px;
 }
 
 /* Find and replace. */
-:root.stone .document-find .find-row {
+:root .document-find .find-row {
   gap: 4px;
   padding: 6px 10px 6px 16px;
 }
-:root.stone .document-find :is(.find-replace, .find-options) {
+:root .document-find :is(.find-replace, .find-options) {
   border-top: 0;
 }
-:root.stone .document-find .find-row:first-child {
+:root .document-find .find-row:first-child {
   padding-top: 8px;
 }
 /* The buttons' text and icons line up with the fields above. */
-:root.stone .document-find :is(.find-actions, .find-options) {
+:root .document-find :is(.find-actions, .find-options) {
   padding: 2px 10px 8px 8px;
 }
-:root.stone .document-find .find-actions {
+:root .document-find .find-actions {
   padding-top: 0;
   padding-bottom: 2px;
 }
-:root.stone .document-find [data-slot="input"] {
+:root .document-find [data-slot="input"] {
   font-size: 13px;
 }
 /* Each field's line runs the full row, under the count and the arrows
    too; the field itself has none. */
-:root.stone
+:root
   :is(.document-find, .document-find .find-replace)
   > .find-row:first-child {
   margin: 0 10px 0 16px;
   padding-inline: 0;
   border-bottom: 1px solid var(--stroke);
 }
-:root.stone
+:root
   :is(.document-find, .document-find .find-replace)
   > .find-row:first-child:focus-within {
   border-color: var(--stroke-focus);
 }
-:root.stone .document-find .find-row [data-slot="input"] {
+:root .document-find .find-row [data-slot="input"] {
   border-bottom: 0;
 }
-:root.stone .find-status {
+:root .find-status {
   font-size: 11.5px;
 }
 /* The option toggles share the header's toggle style. */
-:root.stone .document-find .icon-button {
+:root .document-find .icon-button {
   color: var(--muted-foreground);
 }
-:root.stone .document-find .icon-button:not(:disabled):hover {
+:root .document-find .icon-button:not(:disabled):hover {
   background: var(--toggle-hover);
   color: var(--foreground);
 }
-:root.stone .document-find .icon-button[aria-pressed="true"] {
+:root .document-find .icon-button[aria-pressed="true"] {
   background: var(--toggle-on);
   color: var(--foreground);
 }
 /* Replace, Replace all, In all files and Hide replace: quiet text
    buttons. */
-:root.stone
+:root
   .document-find
   :is(.find-actions, .find-options)
   button:not(.icon-button) {
@@ -192,7 +97,7 @@
   font-weight: 500;
   color: var(--muted-foreground);
 }
-:root.stone
+:root
   .document-find
   :is(.find-actions, .find-options)
   button:not(.icon-button):not(:disabled):hover {
@@ -203,43 +108,18 @@
 @media (min-width: 760px) {
   /* Find in the views card, resting while a version is shown: dimmed, and
      no hover fill; its tooltip says why. */
-  :root.stone .views-card .icon-button[aria-disabled="true"] {
+  :root .views-card .icon-button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
   }
-  :root.stone
+  :root
     .views-card
     .icon-button[aria-disabled="true"]:not(.panel-strip-on):hover {
     background: transparent;
   }
-
-  /* The version preview's banner: a card as wide as the sheet and in line
-     with it, with quiet text buttons and Restore the one that stands out. */
-  :root.stone .main .document-scroll .version-banner {
-    --accent: var(--toggle-hover);
-    --accent-foreground: var(--foreground);
-    width: var(--sheet);
-    max-width: none;
-    margin: var(--sheet-gap) 0 0;
-    margin-inline: calc((100% - var(--sheet)) / 2);
-    transform: none;
-    padding: 6px 6px 6px 16px;
-    border-color: var(--border);
-    border-radius: var(--corner);
-    background: var(--popover);
-    color: var(--popover-foreground);
-    box-shadow: var(--shadow-float);
-  }
-  :root.stone .version-banner [data-variant="ghost"] {
-    color: var(--muted-foreground);
-    font-weight: 500;
-  }
-  :root.stone .version-banner [data-variant="ghost"]:hover {
-    color: var(--foreground);
-  }
 }
 
 /* While a version is shown, find stays in view but rests, at any width. */
-:root.stone .document-find.paused {
+:root .document-find.paused {
   opacity: 0.5;
 }

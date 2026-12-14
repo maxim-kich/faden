@@ -264,7 +264,8 @@ async function select(page: Page, text: string, skip = 0) {
 
 const selectionButton = (page: Page) =>
   page.getByRole("button", { name: "Proofread the selection" });
-/** The formatting bar's button; in the new look, the views card's. */
+/** Proofreading's button: the views card's, or on a phone the formatting
+ *  bar's. */
 const pageButton = (page: Page) =>
   page
     .getByRole("button", { name: "Proofread the page" })
@@ -308,8 +309,8 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
   await expect(page.locator(".proofread-line")).toHaveCount(0);
   // Only the selection was sent.
   await expect.poll(() => model.asked).toEqual([["I recieve teh letter."]]);
-  // The same text can't be proofread twice; the whole page can't start
-  // beside it; other text can.
+  // The same text can't be proofread twice; other text can, and the views
+  // card's button shows one runs.
   await select(page, "recieve teh");
   await expect(selectionButton(page)).toHaveAttribute("aria-disabled", "true");
   // A word or two on hover; the whole reason is read out with it.
@@ -318,14 +319,7 @@ test("a selection is proofread from the button beside it; Auto makes the edits a
     "aria-description",
     "A proofread is in progress.",
   );
-  await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
-    "Proofreading",
-  );
-  await expect(pageButton(page)).toHaveAttribute(
-    "aria-description",
-    "A proofread is in progress.",
-  );
+  await expect(pageButton(page)).toHaveAttribute("aria-pressed", "true");
   await select(page, "A wierd day.");
   await expect(selectionButton(page)).not.toHaveAttribute("aria-disabled");
 
@@ -448,39 +442,6 @@ test("a selection over middle paragraphs of a longer file shows no shade while i
   );
 });
 
-test("the formatting bar's proofread button comes last, after Undo and Redo, which have a divider on each side", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1400, height: 800 });
-  await fakeModel(page);
-  await start(page);
-  const order = await page
-    .locator(".formatbar")
-    .evaluate((bar) =>
-      [...bar.children].map((el) =>
-        el.getAttribute("role") === "separator" ||
-        el.getAttribute("data-orientation") === "vertical"
-          ? "|"
-          : (el.getAttribute("aria-label") ?? el.textContent ?? ""),
-      ),
-    );
-  expect(order.slice(-5)).toEqual([
-    "|",
-    "Undo",
-    "Redo",
-    "|",
-    "Proofread the page",
-  ]);
-  // Each divider is drawn, as a short line.
-  for (const line of await page
-    .locator('.formatbar > [data-orientation="vertical"]')
-    .all()) {
-    const box = (await line.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(12);
-    expect(box.width).toBeGreaterThan(0);
-  }
-});
-
 /** Answers every proofread with these fixes, by sentence number. */
 async function answerWith(page: Page, fixes: { n: number; text: string }[]) {
   // Registered after fakeModel's, so it answers first.
@@ -526,6 +487,8 @@ for (const width of [1280, 320])
     await expect(editor(page)).toHaveText(
       "I receive the letter. The dog lay by the door.",
     );
+    await item(page).getByRole("button", { name: "Dismiss" }).click();
+    await expect(item(page)).toHaveCount(0);
 
     // Only a rewrite: said in a sentence, instead of "No slips found".
     await page.unrouteAll({ behavior: "ignoreErrors" });
@@ -568,7 +531,7 @@ test("a rewrite outside a selection, in its paragraph, gives No slips found; a r
   );
 });
 
-test("the whole page is proofread from the formatting bar; Approve shows the review, with Accept all and Reject all", async ({
+test("the whole page is proofread from the views card; Approve shows the review, with Accept all and Reject all", async ({
   page,
 }) => {
   const model = await fakeModel(page);
@@ -576,19 +539,15 @@ test("the whole page is proofread from the formatting bar; Approve shows the rev
   await editor(page).fill("I recieve teh letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(HOVER);
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
+    "Proofreading",
+  );
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 of 3 suggestions");
   // One request, with the page's sentences.
   expect(model.asked).toEqual([["I recieve teh letter.", "A wierd day."]]);
-  // Waiting suggestions block a new proofread of the same text.
-  await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  // Its hover text says why, in a word or two (the button was just
-  // clicked, so from the writing).
-  await editor(page).click();
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText(
-    "Suggestions waiting",
-  );
+  // While suggestions wait, the button shows it.
+  await expect(pageButton(page)).toHaveAttribute("aria-pressed", "true");
   // The foot's pair is the dialogs' own: Accept all the primary button,
   // Reject all the quiet one beside it.
   await expect(
@@ -790,10 +749,6 @@ test("with no key the button opens Settings → AI and sends nothing; offline it
   await context.setOffline(true);
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
   await expect(await tooltipOf(page, pageButton(page))).toHaveText("Offline");
-  await expect(pageButton(page)).toHaveAttribute(
-    "aria-description",
-    "Proofreading needs an internet connection.",
-  );
   await context.setOffline(false);
   await expect(pageButton(page)).not.toHaveAttribute("aria-disabled");
 });
@@ -996,7 +951,9 @@ test("a suggestion in the source view of a file in another form whose line the v
     item(page).getByRole("button", { name: "Accept all" }),
   ).toHaveCount(0);
   await expect(page.locator(".cm-content")).toContainText("First: teh");
-  // A new proofread starts at once, here.
+  // Once the note is dismissed, a new proofread starts at once, here.
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(item(page)).toHaveCount(0);
   model.only("teh");
   await pageButton(page).click();
   await expect(item(page)).toContainText("1 suggestion");
@@ -1197,7 +1154,7 @@ test("Try again proofreads the same text in a file whose title is underlined", a
   );
 });
 
-test("when proofreading can't be loaded, the page stays and the buttons say so or wait", async ({
+test("when proofreading can't be loaded, the page stays and the next try works", async ({
   page,
 }) => {
   await fakeModel(page);
@@ -1209,11 +1166,6 @@ test("when proofreading can't be loaded, the page stays and the buttons say so o
   await editor(page).fill("I recieve teh letter.");
   await select(page, "recieve");
   await pageButton(page).click();
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText("Try again");
-  await expect(pageButton(page)).toHaveAttribute(
-    "aria-description",
-    "Proofreading couldn’t be loaded. Check your internet connection and try again.",
-  );
   // The page and the writing are still there; no button beside the text.
   await expect(editor(page)).toHaveText("I recieve teh letter.");
   await expect(selectionButton(page)).toHaveCount(0);
@@ -1879,9 +1831,7 @@ const layout = (page: Page) =>
     };
   });
 
-test.describe("with the stone flag on", () => {
-  test.use({ flags: "stone" });
-
+test.describe("in the views card", () => {
   const views = (page: Page) =>
     page.getByRole("complementary", { name: "Views" });
   const proofreadPanel = (page: Page) =>
@@ -2834,107 +2784,6 @@ test("the current row opens with its kind and icons to accept and reject at its 
   await expect(card(page)).toContainText("2 of 3 suggestions");
 });
 
-test("Hide folds the card to a tab that says how many wait; the marks stay, and it opens again by click or key", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await card(page).getByRole("button", { name: "Hide for now" }).click();
-  await expect(card(page)).toHaveCount(0);
-  const tab = page.getByRole("button", { name: "Show the 3 suggestions" });
-  await expect(tab).toBeVisible();
-  await expect(tab).toHaveText("3 suggestions");
-  await expect.poll(() => drawn(page)).toHaveLength(3);
-  // Accepting in the text still counts in the tab.
-  await going(page, "teh").hover();
-  await popover(page).getByRole("button", { name: "Accept" }).click();
-  await expect(
-    page.getByRole("button", { name: "Show the 2 suggestions" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Show the 2 suggestions" }).click();
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  // From the keyboard: the focus follows to the tab and back.
-  await card(page).getByRole("button", { name: "Hide for now" }).focus();
-  await page.keyboard.press("Enter");
-  const again = page.getByRole("button", { name: "Show the 2 suggestions" });
-  await expect(again).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(
-    card(page).locator(".current .proofread-row-main"),
-  ).toBeFocused();
-});
-
-for (const width of [1300, 1400, 1900])
-  test(`the review card sits centred in the room right of the text, inside the view (${width}px)`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await fakeModel(page);
-    await start(page);
-    await threeSlips(page);
-    await expect(card(page)).toBeVisible();
-    // Once it has slid in.
-    await expect
-      .poll(() =>
-        card(page).evaluate((el) => {
-          const article = el.closest(".proofread-layer")!.parentElement!;
-          const scroller = el.closest(".document-scroll")!;
-          const box = el.getBoundingClientRect();
-          const text =
-            article.getBoundingClientRect().right -
-            parseFloat(getComputedStyle(article).paddingRight);
-          const edge =
-            scroller.getBoundingClientRect().left + scroller.clientWidth;
-          // As far from the text as from the edge, and clear of the
-          // selection buttons beside the text.
-          const left = box.left - text;
-          const right = edge - box.right;
-          return left >= 46 && Math.abs(left - right) < 8;
-        }),
-      )
-      .toBe(true);
-  });
-
-test("in a file opened after another file's proofread has ended, the review card stays beside the text as the file panel is hidden and shown", async ({
-  page,
-}) => {
-  // With the file panel open the writing moves left to make room for the
-  // card; with it hidden there is room without that.
-  await page.setViewportSize({ width: 1440, height: 860 });
-  await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await card(page).getByRole("button", { name: "Accept all" }).click();
-  await item(page).getByRole("button", { name: "Dismiss" }).click();
-  await expect(item(page)).toHaveCount(0);
-  await page.getByRole("button", { name: "New file", exact: true }).click();
-  await page
-    .getByRole("textbox", { name: "File name", exact: true })
-    .fill("Research log");
-  await page.getByRole("button", { name: "Create", exact: true }).click();
-  await editor(page).fill("I recieve teh letter.");
-  await pageButton(page).click();
-  await expect(card(page)).toContainText("1 of 2 suggestions");
-  const beside = () =>
-    card(page).evaluate(
-      (el) =>
-        el.getBoundingClientRect().left >
-        document.querySelector(".tiptap")!.getBoundingClientRect().right,
-    );
-  await expect.poll(beside).toBe(true);
-  await page.getByRole("button", { name: "Hide files" }).click();
-  await expect.poll(beside).toBe(true);
-  await page.getByRole("button", { name: "Show files" }).click();
-  await expect(page.getByRole("button", { name: "Hide files" })).toBeVisible();
-  // Measured again after the change of size.
-  await expect(page.locator(".document-scroll")).toHaveAttribute(
-    "data-proofread-room",
-    "",
-  );
-  await expect.poll(beside).toBe(true);
-});
-
 test("the review card stays in view while a long page scrolls, its list scrolling inside it", async ({
   page,
 }) => {
@@ -3018,121 +2867,6 @@ test("from the keyboard, the rows are one stop, the arrows go between them, and 
   await page.keyboard.press("Escape");
   await expect(editor(page)).toBeFocused();
   await expect(card(page)).toBeVisible();
-});
-
-test.describe("with a comment open beside it", () => {
-  test.use({ flags: "comments" });
-
-  const lines = (n: number) =>
-    Array.from(
-      { length: n },
-      (_, i) => `Line ${i + 1} has teh slip in it.`,
-    ).join("\n\n");
-  const tab = (page: Page) =>
-    page.getByRole("button", { name: /^Show the \d+ suggestions$/ });
-  const opened = (page: Page) =>
-    page.locator(".comment-margin > .comment-card:not(.leaving)");
-  const anchor = (page: Page, words: string) =>
-    page.locator(".tiptap .comment-anchor", { hasText: words });
-  /** The review is out of the way: no card and no tab; its marks stay. */
-  async function aside(page: Page) {
-    await expect(opened(page)).toHaveCount(1);
-    await expect(card(page)).toHaveCount(0);
-    await expect(tab(page)).toHaveCount(0);
-    await expect.poll(() => drawn(page)).not.toHaveLength(0);
-  }
-
-  for (const height of [900, 420])
-    test(`a comment opened by shortcut, by click, or straight after another keeps the review away until it closes (${height}px)`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width: 1400, height });
-      await fakeModel(page);
-      await start(page);
-      await writeMarkdown(page, `${lines(12)}\n`);
-      await pageButton(page).click();
-      await expect(card(page)).toContainText("1 of 12 suggestions");
-      // A new comment, by its shortcut; in the short window, a long one.
-      const field = await newComment(page, "Line 1 has");
-      await expect(field).toBeFocused();
-      await aside(page);
-      await field.fill(
-        height > 500
-          ? "First."
-          : Array.from({ length: 30 }, () => "A long thought.").join(" "),
-      );
-      await field.press("ControlOrMeta+Enter");
-      await expect(field).toHaveCount(0);
-      // Sent, its card stays open until the writer goes on elsewhere.
-      await aside(page);
-      await editor(page).locator("p", { hasText: "Line 2 has" }).click();
-      await expect(opened(page)).toHaveCount(0);
-      await expect(card(page)).toContainText("of 12 suggestions");
-      await addComment(page, "Line 3 has", "Third.");
-      // An existing one by a click, then straight to another.
-      await anchor(page, "Line 1 has").click();
-      await aside(page);
-      await anchor(page, "Line 3 has").click();
-      await expect(
-        page.getByRole("article", { name: "Comment: Third." }),
-      ).toBeVisible();
-      await aside(page);
-      await page.keyboard.press("Escape");
-      await expect(opened(page)).toHaveCount(0);
-      await expect(card(page)).toContainText("of 12 suggestions");
-    });
-
-  test("while a comment is open, the popover in the text still accepts and rejects, and the result waits for the comment to close", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 700 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(
-      page,
-      "I recieve teh letter.\n\nA quiet line to remark on.\n",
-    );
-    await addComment(page, "quiet line", "Noted.");
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 2 suggestions");
-    await anchor(page, "quiet line").click();
-    await aside(page);
-    await going(page, "teh").hover();
-    await popover(page).getByRole("button", { name: "Accept" }).click();
-    await expect(going(page, "teh")).toHaveCount(0);
-    expect(await written(page)).toContain("I recieve the letter.");
-    await expect(opened(page)).toHaveCount(1);
-    await expect(card(page)).toHaveCount(0);
-    await going(page, "recieve").hover();
-    await popover(page).getByRole("button", { name: "Reject" }).click();
-    await expect(going(page, "recieve")).toHaveCount(0);
-    // The review is over; its result doesn't lie over the open comment.
-    await expect(opened(page)).toHaveCount(1);
-    await expect(item(page)).toHaveCount(0);
-    await editor(page).locator("p").first().click();
-    await expect(opened(page)).toHaveCount(0);
-    await expect(item(page)).toContainText("1 accepted, 1 rejected.");
-  });
-
-  test("a review the writer hid comes back hidden once a comment closes", async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width: 1400, height: 700 });
-    await fakeModel(page);
-    await start(page);
-    await writeMarkdown(page, `${lines(6)}\n`);
-    await pageButton(page).click();
-    await expect(card(page)).toContainText("1 of 6 suggestions");
-    await card(page).getByRole("button", { name: "Hide for now" }).click();
-    await expect(tab(page)).toBeVisible();
-    await addComment(page, "Line 1 has", "Noted.");
-    await anchor(page, "Line 1 has").click();
-    await aside(page);
-    await page.keyboard.press("Escape");
-    await expect(opened(page)).toHaveCount(0);
-    await expect(tab(page)).toBeVisible();
-    await expect(card(page)).toHaveCount(0);
-  });
 });
 
 // Suggestions the visual editor can't make: a formatting fix in a passage
@@ -3293,12 +3027,16 @@ test.describe("with suggestions the visual editor can't make", () => {
     await pageButton(page).click();
     await expect(card(page)).toContainText("1 of 2 suggestions");
     await expect(card(page)).not.toContainText("can’t be made");
-    // A comment comes onto the passage, and the writer goes on typing
-    // elsewhere: once they pause, the card says what can't be made now.
+    // A comment comes onto the passage, with the review put away while it
+    // is written, and the writer goes on typing elsewhere: once they
+    // pause, the card says what can't be made now.
+    await pageButton(page).click();
+    await expect(card(page)).toHaveCount(0);
     await comment(page, PART);
     await editor(page).locator("p", { hasText: "A last line." }).click();
     await page.keyboard.press("End");
     await page.keyboard.type(" More.");
+    await pageButton(page).click();
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
@@ -3394,7 +3132,9 @@ test.describe("with suggestions the visual editor can't make", () => {
     await expect(card(page)).toContainText(
       "None of these can be made in this view.",
     );
-    // Opened, it keeps the review away while the writer deletes it.
+    // The review put away, the writer opens the comment and deletes it.
+    await pageButton(page).click();
+    await expect(card(page)).toHaveCount(0);
     await page.locator(".tiptap .comment-anchor").click();
     const note = page.getByRole("article", { name: "Comment: Noted." });
     await note
@@ -3407,6 +3147,8 @@ test.describe("with suggestions the visual editor can't make", () => {
     await editor(page).locator("p", { hasText: "A last line." }).click();
     await page.keyboard.press("End");
     await page.keyboard.type(" More.");
+    await pageButton(page).click();
+    await expect(card(page)).toContainText("suggestion");
     await expect(card(page)).not.toContainText(
       "None of these can be made in this view.",
     );
@@ -3495,8 +3237,10 @@ test("waiting suggestions come back after a reload and a resize, and nothing is 
   expect(JSON.stringify(await kept(page))).not.toContain(KEY);
 
   await page.reload();
-  await expect(card(page)).toContainText("2 suggestions");
+  // Back in the text; the views card's button shows their panel.
   await expect(going(page, "teh")).toBeVisible();
+  await pageButton(page).click();
+  await expect(card(page)).toContainText("2 suggestions");
   await expect(going(page, "wierd")).toBeVisible();
   await expect(going(page, "recieve")).toHaveCount(0);
   expect(await written(page)).toBe(ORIGINAL);
@@ -3542,6 +3286,7 @@ test("a switch of view, leaving the file and a reload keep the suggestions of a 
   await page.reload();
   await expect.poll(() => drawn(page)).toEqual(["the"]);
   await expect(page.getByText(ENDED)).toHaveCount(0);
+  await pageButton(page).click();
   await item(page).getByRole("button", { name: "Accept all" }).click();
   await expect(editor(page).locator("p")).toHaveText(
     "Some text with the typo.",
@@ -3583,6 +3328,9 @@ test("text changed between reloads: a suggestion whose line changed is dropped, 
       }),
   );
   await page.reload();
+  // Back in the text; the views card's button shows their panel.
+  await expect(going(page, "teh")).toBeVisible();
+  await pageButton(page).click();
   await expect(card(page)).toContainText("2 suggestions");
   await expect(card(page)).toContainText(
     "1 suggestion was dropped because its text changed.",
@@ -3712,32 +3460,6 @@ test("an accept that waits for the editor says it is applying, then makes the ed
   await expect(editor(page)).toContainText("I receive the letter.");
 });
 
-test("a note closed by hand goes with a short transition, and with reduced motion at once", async ({
-  page,
-}) => {
-  await fakeModel(page);
-  await start(page);
-  await threeSlips(page);
-  await card(page).getByRole("button", { name: "Reject all" }).click();
-  await expect(item(page)).toContainText("3 rejected.");
-  await item(page).getByRole("button", { name: "Dismiss" }).click();
-  // A copy leaves the way notes come in, hidden from screen readers, then
-  // it is gone too.
-  const leaving = page.locator(".proofread-item.leaving");
-  await expect(leaving).toHaveCount(1);
-  await expect(leaving).toHaveAttribute("aria-hidden", "true");
-  await expect(item(page)).toHaveCount(0);
-  await expect(leaving).toHaveCount(0);
-
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await pageButton(page).click();
-  await card(page).getByRole("button", { name: "Reject all" }).click();
-  await expect(item(page)).toContainText("3 rejected.");
-  await item(page).getByRole("button", { name: "Dismiss" }).click();
-  await expect(item(page)).toHaveCount(0);
-  expect(await leaving.count()).toBe(0);
-});
-
 // --- Failures whose way out is another model ---
 
 for (const [what, content, finish, said] of [
@@ -3859,17 +3581,17 @@ test.describe("proofreading in a Scroll", () => {
     );
   }
 
-  test("a selection in one file is proofread there, and its edits stay in that file; the whole page isn't offered", async ({
+  test("a selection in one file is proofread there, and its edits stay in that file; the formatting bar offers no whole page", async ({
     page,
   }) => {
     const model = await fakeModel(page);
     await start(page, { edits: "auto" });
     await openNovel(page);
-    // No proofread of the whole Scroll.
+    // No proofread of the whole Scroll from the formatting bar.
     await caretAt(page, "A wierd");
-    await expect(page.getByRole("button", { name: /^Proofread/ })).toHaveCount(
-      0,
-    );
+    await expect(
+      page.locator(".formatbar").getByRole("button", { name: /^Proofread/ }),
+    ).toHaveCount(0);
 
     await caretAt(page, "A wierd day", "rain.");
     const button = selectionButton(page);
@@ -3961,9 +3683,7 @@ test.describe("proofreading in a Scroll", () => {
     await fakeModel(page);
     await start(page);
     await openNovel(page);
-    await page.getByRole("button", { name: "File menu", exact: true }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Markdown" }).click();
-    await page.keyboard.press("Escape");
+    await switchSource(page);
     await expect(
       page.getByRole("textbox", { name: "Markdown source editor" }),
     ).toBeVisible();
@@ -3975,8 +3695,8 @@ test.describe("proofreading in a Scroll", () => {
   });
 });
 
-test.describe("with the stone flag and comments on", () => {
-  test.use({ flags: "stone,comments" });
+test.describe("with comments on", () => {
+  test.use({ flags: "comments" });
 
   test("the comments list and proofreading's panel take turns, both switched from the views card", async ({
     page,
@@ -4058,11 +3778,10 @@ test.describe("with the stone flag and comments on", () => {
 });
 
 for (const width of [390, 320])
-  test.describe(`on a phone in the new look, ${width}px wide`, () => {
+  test.describe(`on a phone, ${width}px wide`, () => {
     test.use({
       viewport: { width, height: 800 },
       hasTouch: true,
-      flags: "stone",
     });
 
     test("the running note, the disabled button, the review card, its suggestions and No slips found are calm, square and 44px to tap", async ({

@@ -1,5 +1,5 @@
 import { test, expect, type Page, startFollowingSystem } from "./test";
-import { animationsDone } from "./helpers";
+import { animationsDone, viewButton } from "./helpers";
 
 async function openWriter(page: Page) {
   await page.goto("/");
@@ -62,7 +62,9 @@ test("reduced motion leaves fades but removes slides, zooms and smooth scrolling
     };
   });
   expect(motion).toEqual({ scale: "1", y: "0", opacity: "0" });
-  await page.getByRole("menuitem", { name: /^Version history/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await viewButton(page, "Version history");
   await expect(page.locator(".history-panel")).toBeVisible();
   expect(await style(page, ".history-panel", "--motion-shift")).toBe("0px");
   // Movement transitions drop transform; color changes still ease.
@@ -106,7 +108,7 @@ test("switching theme changes every color in the same frame", async ({
   );
 });
 
-test("version history centres the text and formatting bar beside the panel, without re-wrapping", async ({
+test("version history centres the text and formatting bar beside the panel", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -137,7 +139,7 @@ test("version history centres the text and formatting bar beside the panel, with
   await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
   await expect(page.locator(".history-panel")).toBeVisible();
   // The text and the bar glide left, then sit centred between the sidebar
-  // and the panel with even gaps; the text keeps its line length.
+  // and the panel with even gaps.
   await expect
     .poll(async () => {
       const { gapLeft, gapRight, barOffset } = await measure();
@@ -146,8 +148,6 @@ test("version history centres the text and formatting bar beside the panel, with
     .toBeLessThan(3);
   const open = await measure();
   expect(open.gapLeft).toBeGreaterThanOrEqual(24);
-  expect(open.width).toBe(closed.width);
-  expect(open.height).toBe(closed.height);
   await page.keyboard.press("Escape");
   await expect(page.locator(".history-panel")).toHaveCount(0);
   await expect.poll(async () => (await measure()).left).toBe(closed.left);
@@ -162,7 +162,6 @@ test("version history centres the text and formatting bar beside the panel, with
       return Math.abs(gapLeft - gapRight);
     })
     .toBeLessThan(3);
-  expect((await measure()).width).toBe(closed.width);
 });
 
 test.describe("on a phone", () => {

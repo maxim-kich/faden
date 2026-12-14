@@ -89,32 +89,44 @@ export const BUILT_IN_THEMES: ThemeDefinition[] = [
   {
     // The id from before the rename to Faden, kept on purpose: saved appearance
     // settings name it. Never rename it; tests/kept-names.test.js pins it.
+    // Warm stone greys with a black accent (near-white in dark).
     id: "margin",
     label: "Faden",
     light: {
-      canvas: "#fcfbf8",
-      accent: "#42694a",
-      // Keeps Faden's original hand-picked colors.
+      canvas: "#ebe9e4",
+      accent: "#1f1e1b",
       colors: {
-        text: "#292c28",
-        surface: "#fffefb",
-        surfaceRaised: "#f1f1eb",
-        border: "#e7e6e0",
-        focus: "#6f8973",
-        accentSurface: "#ebeee5",
-        link: "#42694a",
-        sidebar: "#f3f3ee",
-        sidebarForeground: "#292c28",
-        sidebarRowHover: "#ebede5",
-        sidebarRowSelected: "#e3e8dc",
-        codeBackground: "#f0f1e9",
-        searchMatchBackground: "#dce5ce",
-        searchMatchForeground: "#292c28",
-        error: "#b44236",
-        errorSurface: "#f8eee7",
+        text: "#1f1e1b",
+        textMuted: "#57534b",
+        surface: "#f6f4f0",
+        border: "#d3cfc6",
+        sidebar: "#e3e0da",
+        sidebarForeground: "#1f1e1b",
+        sidebarRowSelected: "#fffefb",
+        // Hover fills, field borders and code are set too: derived, they lean
+        // olive. These are the mock-up's warm tint over their surface.
+        sidebarRowHover: "#d8d4cd",
+        accentSurface: "#e6e3de",
+        input: "#88857e",
+        codeBackground: "#e6e3dd",
       },
     },
-    dark: { canvas: "#1b1d1a", accent: "#8fbf98" },
+    dark: {
+      canvas: "#191816",
+      accent: "#eceae5",
+      colors: {
+        text: "#eceae5",
+        textMuted: "#bcb8ae",
+        surface: "#2b2a26",
+        accentSurface: "#3a3732",
+        sidebarRowHover: "#2a2926",
+        selection: "#64605a",
+        border: "#36342f",
+        sidebar: "#1e1d1a",
+        sidebarForeground: "#eceae5",
+        sidebarRowSelected: "#272622",
+      },
+    },
   },
   {
     id: "paper",
@@ -149,62 +161,6 @@ export const BUILT_IN_THEMES: ThemeDefinition[] = [
 ];
 export const DEFAULT_THEME_ID = "margin";
 export const CUSTOM_THEME_ID = "custom";
-
-/**
- * The new look's colors: warm stone greys, a black accent (near-white in
- * dark), lines and the file list from the redesign. While the "stone" flag
- * is on it takes the Faden theme's place, under the Faden theme's id, so a
- * writer on the default theme gets it; see adoptStoneLook. It keeps the
- * Faden name too: it is Faden's own theme, only in the new look.
- */
-export const STONE_THEME: ThemeDefinition = {
-  id: DEFAULT_THEME_ID,
-  label: "Faden",
-  light: {
-    canvas: "#ebe9e4",
-    accent: "#1f1e1b",
-    colors: {
-      text: "#1f1e1b",
-      textMuted: "#57534b",
-      surface: "#f6f4f0",
-      border: "#d3cfc6",
-      sidebar: "#e3e0da",
-      sidebarForeground: "#1f1e1b",
-      sidebarRowSelected: "#fffefb",
-      // Hover fills, field borders and code are set too: derived, they lean
-      // olive. These are the mock-up's warm tint over their surface.
-      sidebarRowHover: "#d8d4cd",
-      accentSurface: "#e6e3de",
-      input: "#88857e",
-      codeBackground: "#e6e3dd",
-    },
-  },
-  dark: {
-    canvas: "#191816",
-    accent: "#eceae5",
-    colors: {
-      text: "#eceae5",
-      textMuted: "#bcb8ae",
-      surface: "#2b2a26",
-      accentSurface: "#3a3732",
-      sidebarRowHover: "#2a2926",
-      selection: "#64605a",
-      border: "#36342f",
-      sidebar: "#1e1d1a",
-      sidebarForeground: "#eceae5",
-      sidebarRowSelected: "#272622",
-    },
-  },
-};
-
-/**
- * Turns on the new look's theme, once at start while the "stone" flag is on:
- * Stone replaces the Faden theme, first in the list and the default. The
- * other themes stay. Without the flag, the same saved id is Faden again.
- */
-export function adoptStoneLook() {
-  BUILT_IN_THEMES[0] = STONE_THEME;
-}
 
 // Canvases between these lightness limits can't carry text at 7:1, so a
 // custom canvas is nudged out of the middle band.
@@ -447,7 +403,7 @@ export function accentVisible(p: Palette): string {
 }
 
 /**
- * The sheet the writing lies on in the new look: a touch whiter than the
+ * The sheet the writing lies on: a touch whiter than the
  * page, or lighter in dark mode. It stays as close to the page as text,
  * secondary text and links need to keep the contrast Settings checks on it.
  */
@@ -476,13 +432,13 @@ export function sheetColor(p: Palette): string {
   return p.canvas;
 }
 
-/** How strongly the new look paints the open thread's passage: the share
- *  of --comment-ink over the sheet (margin.css: 28% times 1.6). */
+/** How strongly the margin paints the open thread's passage: the share
+ *  of --comment-ink over the sheet (commentsMargin.css: 28% times 1.6). */
 export const COMMENT_MARK_ACTIVE = 0.448;
 const COMMENT_AMBER = { r: 227, g: 162, b: 59 };
 
 /**
- * The new look's marker for commented passages (--comment-ink): a warm
+ * The marker for commented passages (--comment-ink): a warm
  * amber, a little toward the theme's text, so it never reads as the
  * selection. Where the open thread's passage would leave its words under
  * 4.5:1 (a dark sheet, whose light text a light marker washes out), the
@@ -520,7 +476,7 @@ const SHEET_WHITE = rgbToOklch({ r: 255, g: 254, b: 251 });
 const STONE_SHADOW = rgbToOklch({ r: 40, g: 32, b: 18 });
 
 /**
- * The color the new look's shadows are made of in light mode (dark mode's
+ * The color the shadows are made of in light mode (dark mode's
  * are black): Stone's warm brown, turned to the page's hue, and as grey as
  * the page is. A cool page gets cool shadows, a neutral one neutral; warm
  * hues lean no further toward yellow than Stone's own, and green hues go

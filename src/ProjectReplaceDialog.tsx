@@ -2,7 +2,6 @@
  * "Replace in all files": search the project, review the matches grouped by
  * file, untick what should stay, confirm, replace. Loaded only when opened.
  */
-import { flagOn } from "./flags";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Replace, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -467,7 +466,7 @@ export default function ProjectReplaceDialog({
                   disabled={!totals.chosen || searching || !!invalid}
                   onClick={() => setStep("confirm")}
                 >
-                  {flagOn("stone") ? "Replace" : "Replace…"}
+                  Replace
                 </Button>
               )}
             </PanelFooter>

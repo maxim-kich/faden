@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
 const { FLAGS_KEY, flagOn, resolveFlags } = await loadTs("flags.ts");
-const off = { comments: false, stone: false };
+const off = { comments: false };
 
 test("comments are off unless a list turns them on", () => {
   assert.equal(flagOn("comments"), false);
@@ -35,7 +35,8 @@ test("a later list wins over an earlier one, and can turn a flag off", () => {
 });
 
 test("names that aren't flags change nothing", () => {
-  const list = "toString,__proto__,-constructor,Comments,-,,comments=1";
+  // "stone" was the redesign's flag: a list that still names it changes nothing.
+  const list = "toString,__proto__,-constructor,Comments,-,,comments=1,stone";
   assert.deepEqual(resolveFlags(list), { ...off, comments: false });
 });
 

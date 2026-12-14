@@ -20,14 +20,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tool } from "./Tool";
 import { useFolderWords } from "./folderWords";
-import "./strips.css";
-import "./controls.css";
-import "./panels.css";
-import "./settings.css";
-import "./stats.css";
-import "./dialogs.css";
-import "./margin.css";
-import "./phone.css";
 
 /** How long the pointer rests on a button before what it opens shows, and
     how long it may be away before that closes again, in milliseconds. */
@@ -129,7 +121,7 @@ const look = "size-7 hover:bg-sidebar-row-hover hover:text-foreground";
     and it stays so under the pointer. */
 const on = cn(look, "hover:bg-sidebar-row-selected", "panel-strip-on");
 
-/** The new look: the file list, closed, as a narrow strip of buttons on the
+/** The file list, closed, as a narrow strip of buttons on the
     desk's left edge. Each opens the file list, or does what its button
     there does. */
 export function FilesStrip({
@@ -297,7 +289,7 @@ export type View = {
   toggle: () => void;
 };
 
-/** The new look: a card at the desk's right edge, level with the sheet's
+/** A card at the desk's right edge, level with the sheet's
     top, that switches the writing's views (version history, find,
     Markdown, formatting) and, under a divider, its modes (typewriter,
     focus) and, under another, the writing's helpers (comments and

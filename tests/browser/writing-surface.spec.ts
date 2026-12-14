@@ -4,6 +4,7 @@ import {
   holdFrames,
   keys,
   switchSource,
+  viewsCard,
   waitForSave,
 } from "./helpers";
 
@@ -57,6 +58,7 @@ test("the writing column keeps its gutters, typography, bullets and quotes above
       ol: get(".tiptap ol").listStyleType,
       quoteBorder: get(".tiptap blockquote").borderLeftWidth,
       linkColor: get(".tiptap a").color,
+      linkLine: get(".tiptap a").textDecorationLine,
       bodyColor: get(".tiptap p").color,
       treeAlign: get(".tree-name").justifyContent,
     };
@@ -73,7 +75,10 @@ test("the writing column keeps its gutters, typography, bullets and quotes above
   expect(px(styles.ulPadding)).toBeGreaterThan(0);
   expect(styles.ol).toBe("decimal");
   expect(px(styles.quoteBorder)).toBeGreaterThan(0);
-  expect(styles.linkColor).not.toBe(styles.bodyColor);
+  // A link stands out by its color or its underline.
+  expect(
+    styles.linkColor !== styles.bodyColor || styles.linkLine === "underline",
+  ).toBe(true);
   expect(styles.treeAlign).not.toBe("center");
 });
 
@@ -241,11 +246,9 @@ test("each file keeps its own view, switched in the File menu", async ({
   await page.reload();
   await expect(title).toHaveValue("Draft");
   await expect(source).toContainText("Draft text.");
-  await page.getByRole("button", { name: "File menu", exact: true }).click();
   await expect(
-    page.getByRole("menuitemcheckbox", { name: "Markdown", exact: true }),
-  ).toBeChecked();
-  await page.keyboard.press("Escape");
+    viewsCard(page).getByRole("button", { name: /^Markdown/ }),
+  ).toHaveAttribute("aria-pressed", "true");
   await switchSource(page);
   await expect(page.locator(".tiptap")).toHaveText("Draft text.");
 });
@@ -261,25 +264,14 @@ test("prices stay in the visual editor and Source-only files say why", async ({
   await source.click();
   await page.keyboard.press(keys.documentEnd);
   await page.keyboard.type(" Still $3.");
-  const fileMenu = page.getByRole("button", { name: "File menu", exact: true });
-  const toggle = page.getByRole("menuitemcheckbox", {
-    name: "Markdown",
-    exact: true,
-  });
-  await fileMenu.click();
-  await expect(toggle).toBeChecked();
+  const toggle = viewsCard(page).getByRole("button", { name: /^Markdown/ });
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(toggle).toBeEnabled();
-  await page.keyboard.press("Escape");
-  // Until its exit animation ends, the closing menu takes the next press of
-  // its button for a click outside and closes the menu that press opens.
-  await expect(page.getByRole("menu")).toHaveCount(0);
   await source.click();
   await page.keyboard.press(keys.documentEnd);
   await page.keyboard.type(" Then $x$ math.");
-  await fileMenu.click();
-  await expect(toggle).toBeChecked();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(toggle).toBeDisabled();
-  await page.keyboard.press("Escape");
   await expect(page.getByRole("note")).toContainText("Math needs");
 });
 
@@ -304,7 +296,7 @@ test("Enter in the title saves the name at once, Esc drops it", async ({
   await expect(title).toHaveAttribute("title", "Renamed.md");
 });
 
-test("one list button applies the kind it shows, and its menu changes the kind", async ({
+test("each list button applies its kind or removes it, and turns a list of the other kind into its own", async ({
   page,
 }) => {
   await openWriter(page);
@@ -312,48 +304,25 @@ test("one list button applies the kind it shows, and its menu changes the kind",
     "Lists.md": "# Title\n\nFirst line\n\nSecond line\n\n## Gap\n\nThird line",
   });
   const button = (name: string) => page.getByRole("button", { name });
-  const kinds = page.getByRole("button", { name: "List kinds" });
-  const menu = page.getByRole("menu", { name: "List kinds" });
   const first = page.locator(".tiptap p", { hasText: "First line" });
   await first.click();
-  // The button starts as a bullet list and applies it, then removes it.
+  // A bullet list, applied and then removed.
   await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "false");
   await button("Bullet list").click();
   await expect(page.locator(".tiptap ul li")).toHaveText("First line");
   await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "true");
   await button("Bullet list").click();
   await expect(page.locator(".tiptap ul")).toHaveCount(0);
-  // From the keyboard: the arrow opens the menu, arrow keys move in it,
-  // Escape closes it and gives the focus back to the arrow.
-  await kinds.focus();
-  await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await expect(
-    menu.getByRole("menuitemradio", { name: "Bullet list" }),
-  ).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(kinds).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await expect(
-    menu.getByRole("menuitemradio", { name: "Numbered list" }),
-  ).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(menu).toHaveCount(0);
-  // Choosing applies the kind, and the writing has the focus back.
+  // The other kind turns the list into its own, and the writing keeps the
+  // focus.
+  await button("Bullet list").click();
+  await button("Numbered list").click();
+  await expect(page.locator(".tiptap ul")).toHaveCount(0);
   await expect(page.locator(".tiptap ol li")).toHaveText("First line");
   await expect(page.locator(".tiptap")).toBeFocused();
   await expect(button("Numbered list")).toHaveAttribute("aria-pressed", "true");
-  // Choosing the kind already there keeps the list.
-  await kinds.click();
-  await menu.getByRole("menuitemradio", { name: "Numbered list" }).click();
-  await expect(page.locator(".tiptap ol li")).toHaveText("First line");
-  await expect(menu).toHaveCount(0);
-  await expect(page.locator(".tiptap")).toBeFocused();
-  // Elsewhere, the button shows the kind chosen last and applies it.
+  await expect(button("Bullet list")).toHaveAttribute("aria-pressed", "false");
+  // On the next line, it joins the list above.
   await page.locator(".tiptap p", { hasText: "Second line" }).click();
   await expect(button("Numbered list")).toHaveAttribute(
     "aria-pressed",
@@ -417,8 +386,7 @@ test("formatting buttons follow the caret, not only text selections", async ({
   await expect(style).toHaveText("H1");
   await expect(style).toHaveAccessibleName("Text style: Heading 1");
   await page.keyboard.press("ArrowDown");
-  await page.getByRole("button", { name: "List kinds" }).click();
-  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
+  await page.getByRole("button", { name: "Numbered list" }).click();
   await expect(page.locator(".tiptap ol li")).toHaveText("plain strong tail");
   await expect(
     page.getByRole("button", { name: "Numbered list" }),
@@ -541,18 +509,14 @@ test("numbered list and quote also format Markdown source", async ({
   await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await source.click();
-  await page.getByRole("button", { name: "List kinds" }).click();
-  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
+  const numbered = page.getByRole("button", { name: "Numbered list" });
+  await numbered.click();
   await expect(source).toContainText("1. One line.");
   await expect(source).toBeFocused();
-  // Choosing the kind the line already is keeps it.
-  await page.getByRole("button", { name: "List kinds" }).click();
-  await page.getByRole("menuitemradio", { name: "Numbered list" }).click();
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  // Pressed again, it takes the list away.
+  await numbered.click();
+  await expect(source).not.toContainText("1. One line.");
   await expect(source).toBeFocused();
-  await expect(source).toContainText("1. One line.");
-  // The button now applies the kind chosen last.
-  await page.getByRole("button", { name: "Numbered list" }).click();
   await page.getByRole("button", { name: "Quote", exact: true }).click();
   await expect(source).toContainText("> One line.");
 });
@@ -584,29 +548,33 @@ test("the file panel keeps its actions in one row, files drag into folders, and 
   await expect(page.locator(".save-indicator")).toHaveClass(/sr-only/);
   await expect(page.locator(".editor-footer")).toHaveCount(0);
 
-  // Search, new folder and new file share one line.
+  // The search has its own line; new folder and new file share the
+  // Library heading's line under it.
   const search = page.getByRole("textbox", { name: "Search files" });
   await expect(search).toHaveAttribute("placeholder", "Search");
-  const searchBox = (await search.boundingBox())!;
+  const heading = page.locator(".tree-heading");
+  await expect(heading).toContainText("Library");
+  const headingBox = (await heading.boundingBox())!;
+  expect(headingBox.y).toBeGreaterThan((await search.boundingBox())!.y);
   for (const name of ["New folder", "New file"]) {
-    const box = (await page
+    const box = (await heading
       .getByRole("button", { name, exact: true })
       .boundingBox())!;
     expect(
-      Math.abs(box.y + box.height / 2 - (searchBox.y + searchBox.height / 2)),
+      Math.abs(box.y + box.height / 2 - (headingBox.y + headingBox.height / 2)),
     ).toBeLessThan(6);
   }
   await expect(page.getByText("Files", { exact: true })).toHaveCount(0);
-  await expect(page.locator(".file-actions button")).toHaveCount(2);
 
   // The file menu sits at the right end of the top bar.
   const menuBox = (await page
     .getByRole("button", { name: "File menu", exact: true })
     .boundingBox())!;
-  const focusBox = (await page
-    .getByRole("button", { name: /^Focus mode/ })
+  const redoBox = (await page
+    .locator(".topbar")
+    .getByRole("button", { name: /^Redo/ })
     .boundingBox())!;
-  expect(menuBox.x).toBeGreaterThan(focusBox.x);
+  expect(menuBox.x).toBeGreaterThan(redoBox.x);
 
   // Typing a search gives it the whole row, wider but no taller.
   const restingHeight = (await page.locator(".file-search").boundingBox())!
@@ -645,8 +613,8 @@ test("the file panel keeps its actions in one row, files drag into folders, and 
   await page.keyboard.press("Enter");
   const folder = page.locator(".tree-row").filter({ hasText: "Drafts" });
   await row.dragTo(folder);
-  // One level in: rows step in 15px a level.
-  await expect(row).toHaveCSS("padding-left", "15px");
+  // One level in: rows step in 16px a level.
+  await expect(row).toHaveCSS("padding-left", "16px");
   await expect(title).toHaveAttribute("title", "Drafts/Chapter.md");
   await expect(
     tree.getByRole("button", { name: "Chapter", exact: true }),
@@ -706,11 +674,11 @@ test("the section rail names each heading on hover and jumps to it", async ({
   await expect(rail).toBeHidden();
 });
 
-test("in the new look, the header is as wide as the sheet, which ends just above the window's bottom, keeps clear of the section marks and moves aside for find", async ({
+test("the header is as wide as the sheet, which ends just above the window's bottom, keeps clear of the section marks and moves aside for find", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("## One\nA short note.\n## Two\nAnother.");
@@ -761,8 +729,8 @@ test("in the new look, the header is as wide as the sheet, which ends just above
   });
 
   // A narrow window with the file list and find open: the desk and the
-  // sheet's margins give way, and the text keeps the width it has without
-  // the new look, less the views card's column (52px, 12px of it given
+  // sheet's margins give way, and the text keeps the width the old
+  // layout gave it, less the views card's column (52px, 12px of it given
   // back by the panel's place beside the card).
   await page.setViewportSize({ width: 760, height: 800 });
   await expect
@@ -770,11 +738,11 @@ test("in the new look, the header is as wide as the sheet, which ends just above
     .toMatchObject({ left: 0, right: 0, text: 134, findGap: 12 });
 });
 
-test("in the new look, the formatting bar is a card with serif Bold and Italic letters and one button per list kind, and Undo and Redo move to the header", async ({
+test("the formatting bar is a card with serif Bold and Italic letters and one button per list kind, and Undo and Redo move to the header", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   const bar = page.locator(".formatbar");
   const bold = bar.getByRole("button", { name: "Bold" });
   await expect(bar).toHaveCSS("border-radius", "2px");
@@ -843,11 +811,11 @@ test("in the new look, the formatting bar is a card with serif Bold and Italic l
   await expect(bar.getByRole("button", { name: "List kinds" })).toHaveCount(0);
 });
 
-test("in the new look, the title shows a pencil, every underlined field has the same stroke, toggles share one fill, and rings show only for the keys", async ({
+test("the title shows a pencil, every underlined field has the same stroke, toggles share one fill, and rings show only for the keys", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/?flags=stone");
+  await page.goto("/");
   const title = page.getByRole("textbox", { name: "Document title" });
   const search = page.getByRole("textbox", { name: "Search files" });
   await expect(title).toBeVisible();

@@ -47,7 +47,7 @@ order, version history, settings, keybindings and writing goals.
 Keep backups somewhere other than the device you write on. Faden reminds you
 when you have never made one, or your last one is more than 30 days old.
 
-**Restore…** reads a backup and replaces your current writing with it. Before
+**Restore** reads a backup and replaces your current writing with it. Before
 it does, Faden keeps a safety copy of the writing it replaces, and also
 downloads one (`faden-before-restore.json`). Right after a restore, **Undo
 restore** brings your writing back. Later, Settings → Storage and backup →
@@ -84,7 +84,7 @@ versions can't be brought back, so Faden offers a backup first.
 ## Moving to another device or browser
 
 1. In the old place: Settings → Storage and backup → **Back up**.
-2. In the new place: Settings → Storage and backup → **Restore…**, and choose
+2. In the new place: Settings → Storage and backup → **Restore**, and choose
    the file.
 
 This works between the web app and the desktop app in both directions.
@@ -93,11 +93,11 @@ This works between the web app and the desktop app in both directions.
 
 If what is saved can't be read, Faden doesn't open it and doesn't write over
 it. It shows "Your writing couldn’t be opened", with **Try again**,
-**Download saved workspace** and **Restore backup…**. Download first: the
+**Download saved workspace** and **Restore backup**. Download first: the
 download holds what can still be read, and names any version history it had
 to leave out.
 
-**Restore backup…** works as everywhere else when the saved writing can
+**Restore backup** works as everywhere else when the saved writing can
 still be read: Faden keeps and downloads a safety copy first. When it can't
 be read, no safety copy can be made, and Faden asks before it goes on
 without one.

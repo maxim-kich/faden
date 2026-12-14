@@ -149,8 +149,9 @@ larger one usually does better.
 
 - **Part of the text**: select it. The proofread button appears beside the
   selection, below the comment button if comments are on. Click it.
-- **The whole page**: click the proofread button in the formatting bar at
-  the bottom.
+- **The whole page**: click **Proofreading** in the views card at the
+  window's right edge; on a phone, the proofread button in the formatting
+  bar at the bottom.
 
 Settings → AI says which provider receives the text. Until a provider is
 set up (a key for OpenRouter; an address and a model for an

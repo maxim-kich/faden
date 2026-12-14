@@ -22,3 +22,8 @@ export const VersionPreview = part(
 export const SearchList = part(
   async () => (await import("./SearchList")).default,
 );
+
+// The panels the word count and writing statistics open.
+const goals = () => import("./GoalsPanels");
+export const DocumentPanel = part(async () => (await goals()).DocumentPanel);
+export const StatsPanel = part(async () => (await goals()).StatsPanel);

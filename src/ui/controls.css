@@ -1,12 +1,11 @@
-/* The new look's small popovers and menus, their fields and the buttons
-   that open them, loaded only with the stone flag on (flagged.ts).
-   Unlayered on purpose, to beat the shadcn fills, rings and boxes. The
+/* The small popovers and menus, their fields and the buttons that open
+   them. Unlayered on purpose, to beat the shadcn fills, rings and boxes. The
    formatting bar's text style menu is one of them. */
 
 /* One surface for every popover and menu: the card color, a hairline edge,
    square corners and one soft shadow. Menus keep 4px around their rows;
    panels such as the word count keep 16px. */
-:root.stone
+:root
   :is(
     [data-slot="popover-content"],
     [data-slot="dropdown-menu-content"],
@@ -20,7 +19,7 @@
 /* Their hover fill is the file list's. On the dark card that fill would
    hardly show, so dark keeps the brighter accent. Setting the shared color
    lets the ghost buttons inside follow. Menus have their own, below. */
-:root.stone:not(.dark)
+:root:not(.dark)
   :is(
     [data-slot="popover-content"],
     [data-slot="dropdown-menu-content"],
@@ -30,15 +29,15 @@
   --accent: var(--sidebar-row-hover);
 }
 /* One type size in menus and on the link's buttons, as in the panels. */
-:root.stone :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]),
-:root.stone .link-actions [data-slot="button"] {
+:root :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]),
+:root .link-actions [data-slot="button"] {
   font-size: 13px;
 }
 
 /* Fields inside popovers, the version form, the link dialog and find are
    underlined, like the file search and the title: --stroke at rest and on
    hover, the focus color while typing. */
-:root.stone
+:root
   :is(
     [data-slot="popover-content"],
     .history-form,
@@ -54,7 +53,7 @@
   background: transparent;
   box-shadow: none;
 }
-:root.stone
+:root
   :is(
     [data-slot="popover-content"],
     .history-form,
@@ -65,13 +64,13 @@
   border-color: var(--stroke-focus);
   box-shadow: none;
 }
-:root.stone
+:root
   :is([data-slot="popover-content"], .history-form, .panel-fields)
   :is([data-slot="input"], [data-slot="textarea"])[aria-invalid="true"] {
   border-color: var(--destructive);
 }
 /* Find's field carries the underline, so the panel's edge stays put. */
-:root.stone .document-find:focus-within {
+:root .document-find:focus-within {
   border-color: var(--border);
 }
 
@@ -81,38 +80,36 @@
    menu button use it (the formatting bar sets it in style.css); the file
    strip keeps the file rows' hover. Only the open file keeps the raised
    white tile. */
-:root.stone .topbar {
+:root .topbar {
   --accent: var(--toggle-hover);
 }
-:root.stone
+:root
   :is(.topbar, .views-card)
   :is(.icon-button, .goals-trigger):not(
     .panel-strip-on,
     [aria-expanded="true"]
   ):hover,
-:root.stone .views-card .panel-strip-on:hover {
+:root .views-card .panel-strip-on:hover {
   background: var(--toggle-hover);
   color: var(--foreground);
 }
-:root.stone .topbar :is(.icon-button, .goals-trigger)[aria-expanded="true"],
-:root.stone
-  .files-strip
-  .icon-button[aria-expanded="true"]:not(.panel-strip-on),
-:root.stone .views-card .panel-strip-on,
-:root.stone .views-card .panel-strip-on:hover {
+:root .topbar :is(.icon-button, .goals-trigger)[aria-expanded="true"],
+:root .files-strip .icon-button[aria-expanded="true"]:not(.panel-strip-on),
+:root .views-card .panel-strip-on,
+:root .views-card .panel-strip-on:hover {
   background: var(--toggle-on);
   color: var(--foreground);
   box-shadow: none;
 }
 /* The word count's box is the icon buttons' beside it: as tall, with the
    same corners, so its hover and on fills cover the same height. */
-:root.stone .topbar .goals-trigger {
+:root .topbar .goals-trigger {
   height: 32px;
   margin: 0;
   padding: 0 8px;
   border-radius: var(--corner);
 }
-:root.stone .topbar .goals-trigger > .goals-meter {
+:root .topbar .goals-trigger > .goals-meter {
   left: 8px;
   right: 8px;
   bottom: 4px;
@@ -121,8 +118,8 @@
 /* Keyboard rings show only while the writer moves with the keys (Tab, the
    arrows; keyboardRings.ts marks it, and a pointer press ends it). After a
    click opens something, the focus that Esc brings back has no ring. */
-:root.stone:not([data-keys]) :focus-visible,
-:root.stone:not([data-keys])
+:root:not([data-keys]) :focus-visible,
+:root:not([data-keys])
   :is([data-slot="dropdown-menu-item"], [data-slot="select-item"]):focus {
   outline: none;
 }
@@ -130,31 +127,31 @@
 /* Selected text: pale on the sheet. The theme's own selection, made for
    the desk, is mixed toward the sheet: most of the way in light, part of
    the way in dark, where the text stays light on it. */
-:root.stone ::selection {
+:root ::selection {
   background: color-mix(in srgb, var(--selection) 70%, var(--paper));
 }
-:root.stone:not(.dark) ::selection {
+:root:not(.dark) ::selection {
   background: color-mix(in srgb, var(--selection) 40%, var(--paper));
 }
 
 /* The closed file list's strip: the button that opens the list stands a
    little apart from the three under it. */
-:root.stone .files-strip .panel-strip-group > :first-child {
+:root .files-strip .panel-strip-group > :first-child {
   margin-bottom: 8px;
 }
 
 /* The title says it can be renamed: a small pencil after its text, on
    hover and, fainter, while it is edited. Only a hint: it takes no clicks. */
-:root.stone .title-field:has(> input) {
+:root .title-field:has(> input) {
   position: relative;
 }
-:root.stone .title-field:has(> input)::after {
+:root .title-field:has(> input)::after {
   padding-right: 30px;
 }
-:root.stone .title-field > input {
+:root .title-field > input {
   padding-right: 18px;
 }
-:root.stone .title-field:has(> input)::before {
+:root .title-field:has(> input)::before {
   content: "";
   position: absolute;
   right: 2px;
@@ -170,23 +167,23 @@
   transition: opacity var(--motion-fast) var(--motion-ease);
   --pencil: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E");
 }
-:root.stone .title-field:has(> input:focus)::before {
+:root .title-field:has(> input:focus)::before {
   opacity: 0.6;
 }
-:root.stone .title-field:has(> input:hover)::before {
+:root .title-field:has(> input:hover)::before {
   opacity: 1;
 }
 
 /* While a new version waits, its button sits above Settings at the foot
-   of the closed file list, in place of the note the old look shows. The
+   of the closed file list, in place of a note. The
    note that the writing isn't saved yet has no room in the strip; the
    button's name says to try again. */
-:root.stone .panel-strip-foot {
+:root .panel-strip-foot {
   flex-direction: column;
   align-items: center;
   gap: 4px;
 }
-:root.stone .files-strip .sidebar-update-note {
+:root .files-strip .sidebar-update-note {
   display: none;
 }
 
@@ -194,7 +191,7 @@
    dividers' color when off and the ink when on. Windows' high contrast
    mode keeps today's, as it colors the shadcn switch itself. */
 @media (forced-colors: none) {
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"] {
     width: 28px;
@@ -205,12 +202,12 @@
     box-shadow: none;
     background: var(--stroke);
   }
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch"][data-state="checked"] {
     background: var(--foreground);
   }
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"] {
     width: 12px;
@@ -221,13 +218,13 @@
     /* Tailwind places the thumb with `translate`; this replaces it. */
     translate: 1px 0;
   }
-  :root.stone
+  :root
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"][data-state="checked"] {
     translate: 13px 0;
   }
   /* On the dark card a dark thumb would hardly show while off. */
-  :root.stone.dark
+  :root.dark
     :is(.history-toggle, .comment-sheet-toggle, .settings-dialog)
     [data-slot="switch-thumb"][data-state="unchecked"] {
     background: var(--muted-foreground);
@@ -240,12 +237,12 @@
    also keeps its ring, hairline dividers and Delete in calm red. Phones
    have taller rows (phone.css). */
 /* As specific as the light one above, so it wins in light too. */
-:root.stone
+:root
   :is(
     [data-slot="dropdown-menu-content"],
     [data-slot="dropdown-menu-sub-content"]
   ),
-:root.stone:not(.dark)
+:root:not(.dark)
   :is(
     [data-slot="dropdown-menu-content"],
     [data-slot="dropdown-menu-sub-content"]
@@ -254,7 +251,7 @@
   --accent-foreground: var(--foreground);
   min-width: 160px;
 }
-:root.stone
+:root
   :is(
     [data-slot="dropdown-menu-item"],
     [data-slot="dropdown-menu-checkbox-item"],
@@ -268,7 +265,7 @@
   border-radius: var(--corner);
   font-size: 13px;
 }
-:root.stone
+:root
   :is(
     [data-slot="dropdown-menu-item"],
     [data-slot="dropdown-menu-checkbox-item"],
@@ -280,11 +277,11 @@
   width: 14px;
   height: 14px;
 }
-:root.stone [data-slot="dropdown-menu-separator"] {
+:root [data-slot="dropdown-menu-separator"] {
   margin: 4px -4px;
   background: var(--border);
 }
-:root.stone [data-slot="dropdown-menu-label"] {
+:root [data-slot="dropdown-menu-label"] {
   padding-top: 6px;
   padding-bottom: 4px;
   font-size: 12px;
@@ -293,17 +290,17 @@
 }
 /* Deleting: red words, and under the pointer the error surface, which
    every theme keeps readable with them (appearance.ts). */
-:root.stone [data-slot="dropdown-menu-item"][data-variant="destructive"] {
+:root [data-slot="dropdown-menu-item"][data-variant="destructive"] {
   color: var(--destructive);
 }
-:root.stone [data-slot="dropdown-menu-item"][data-variant="destructive"]:focus {
+:root [data-slot="dropdown-menu-item"][data-variant="destructive"]:focus {
   background: var(--error-surface);
   color: var(--destructive);
 }
 /* A menu's switch, like the Scroll one, is the square switch of Settings
    and version history. */
 @media (forced-colors: none) {
-  :root.stone [data-slot="dropdown-menu-switch-item"] > span[aria-hidden] {
+  :root [data-slot="dropdown-menu-switch-item"] > span[aria-hidden] {
     width: 28px;
     height: 16px;
     padding: 0 1px;
@@ -312,15 +309,12 @@
     box-shadow: none;
     background: var(--stroke);
   }
-  :root.stone
+  :root
     [data-slot="dropdown-menu-switch-item"][data-state="checked"]
     > span[aria-hidden] {
     background: var(--foreground);
   }
-  :root.stone
-    [data-slot="dropdown-menu-switch-item"]
-    > span[aria-hidden]
-    > span {
+  :root [data-slot="dropdown-menu-switch-item"] > span[aria-hidden] > span {
     width: 12px;
     height: 12px;
     border-radius: 1px;
@@ -328,13 +322,13 @@
     box-shadow: 0 1px 2px rgb(0 0 0 / 25%);
     translate: 0 0;
   }
-  :root.stone
+  :root
     [data-slot="dropdown-menu-switch-item"][data-state="checked"]
     > span[aria-hidden]
     > span {
     translate: 12px 0;
   }
-  :root.stone.dark
+  :root.dark
     [data-slot="dropdown-menu-switch-item"][data-state="unchecked"]
     > span[aria-hidden]
     > span {
@@ -347,7 +341,7 @@
    muted text, and Try again as the one ink button beside quiet text
    buttons, all 28px tall in 13px text. On phones the sheet fills the
    screen (phone.css). */
-:root.stone .recovery {
+:root .recovery {
   max-width: 560px;
   margin: 12vh auto 0;
   padding: 36px 40px 32px;
@@ -357,15 +351,15 @@
   font-size: 14px;
   line-height: 1.6;
 }
-:root.stone .recovery h1 {
+:root .recovery h1 {
   margin: 0 0 8px;
   font-size: 22px;
   line-height: 1.3;
 }
-:root.stone .recovery > p {
+:root .recovery > p {
   margin: 0 0 20px;
 }
-:root.stone .recovery > [data-slot="button"] {
+:root .recovery > [data-slot="button"] {
   height: 28px;
   margin: 0 4px 0 0;
   padding: 0 8px;
@@ -377,16 +371,16 @@
   font-weight: 500;
   box-shadow: none;
 }
-:root.stone .recovery > [data-slot="button"]:hover {
+:root .recovery > [data-slot="button"]:hover {
   background: var(--toggle-hover);
   color: var(--foreground);
 }
-:root.stone .recovery > .recovery-retry {
+:root .recovery > .recovery-retry {
   padding: 0 10px;
   background: var(--primary);
   color: var(--primary-foreground);
 }
-:root.stone .recovery > .recovery-retry:hover {
+:root .recovery > .recovery-retry:hover {
   background: var(--primary-hover);
   color: var(--primary-foreground);
 }
