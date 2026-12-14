@@ -1104,20 +1104,31 @@ test("as the error banner is dismissed while the writing scrolls, the writing ke
   await expect(alert(page)).toContainText("no more room");
   await settle(page);
   const height = await bannerHeight(page);
-  const before = await caret.scroll();
-  // A scroll and the dismissal in the same task, as in one frame of a
-  // fling: the page hears of the scroll only after the banner has gone.
+  // Near the end of the writing, where the browser cuts the scroll short
+  // as the writing's area grows by the banner's room.
   await page.evaluate(() => {
     const scroller = document.querySelector<HTMLElement>(".document-scroll")!;
     scroller.style.scrollBehavior = "auto";
+    scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight - 150;
+  });
+  await settle(page);
+  const before = await caret.scroll();
+  // A scroll and the dismissal in the same task, as in one frame of a
+  // fling: the page hears of the scroll only after the banner has gone.
+  const moved = await page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".document-scroll")!;
+    const from = scroller.scrollTop;
     scroller.scrollTop += 100;
+    const by = scroller.scrollTop - from;
     document
       .querySelector<HTMLElement>('[aria-label="Dismiss message"]')!
       .click();
+    return by;
   });
+  expect(moved).toBeCloseTo(100, 0);
   await expect(alert(page)).toHaveCount(0);
   await settle(page);
-  expect(await caret.scroll()).toBeCloseTo(before + 100 - height, 0);
+  expect(await caret.scroll()).toBeCloseTo(before + moved - height, 0);
 });
 
 test("in typewriter mode, the text stays still as the error banner comes and goes, and the next key glides the line to the new middle", async ({

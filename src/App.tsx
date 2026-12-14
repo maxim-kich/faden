@@ -880,6 +880,13 @@ export default function App() {
     scroller.scrollTo({ top: top + by, behavior: "instant" });
   }, []);
   useLayoutEffect(keepTextStill);
+  // A banner closed by hand: where the writing is now, with a scroll in the
+  // same frame that the page hasn't heard of yet, before the banner goes
+  // and the browser may cut the scroll short at the end.
+  const noteScroll = () => {
+    if (documentScroll.current)
+      banners.current.top = documentScroll.current.scrollTop;
+  };
   useEffect(() => {
     if (!documentScroll.current) return;
     const sizes = new ResizeObserver(keepTextStill);
@@ -2689,6 +2696,7 @@ export default function App() {
             openStorage={() => openSettings("storage")}
             retrySave={save}
             dismiss={() => {
+              noteScroll();
               setError("");
               setSaveFailed("");
             }}
@@ -2698,7 +2706,10 @@ export default function App() {
           <RestoreBanner
             ref={restoreBanner}
             undo={() => restoreFromCopy(undoCopy)}
-            dismiss={() => setUndoCopy(null)}
+            dismiss={() => {
+              noteScroll();
+              setUndoCopy(null);
+            }}
           />
         )}
         {!focus && toolbar && !preview && (
