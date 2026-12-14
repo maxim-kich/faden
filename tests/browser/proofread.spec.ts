@@ -3460,6 +3460,33 @@ test("an accept that waits for the editor says it is applying, then makes the ed
   await expect(editor(page)).toContainText("I receive the letter.");
 });
 
+test("on a phone, a note closed by hand goes with a short transition, and with reduced motion at once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fakeModel(page);
+  await start(page);
+  await threeSlips(page);
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("3 rejected.");
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  // A copy leaves the way notes come in, hidden from screen readers, then
+  // it is gone too.
+  const leaving = page.locator(".proofread-item.leaving");
+  await expect(leaving).toHaveCount(1);
+  await expect(leaving).toHaveAttribute("aria-hidden", "true");
+  await expect(item(page)).toHaveCount(0);
+  await expect(leaving).toHaveCount(0);
+
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await pageButton(page).click();
+  await card(page).getByRole("button", { name: "Reject all" }).click();
+  await expect(item(page)).toContainText("3 rejected.");
+  await item(page).getByRole("button", { name: "Dismiss" }).click();
+  await expect(item(page)).toHaveCount(0);
+  expect(await leaving.count()).toBe(0);
+});
+
 // --- Failures whose way out is another model ---
 
 for (const [what, content, finish, said] of [
