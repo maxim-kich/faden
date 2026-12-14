@@ -1918,7 +1918,19 @@ test.describe("with the stone flag on", () => {
     await editor(page).fill("A quiet morning.");
     const button = views(page).getByRole("button", { name: "Proofreading" });
     const note = item(page);
+    // The page's time stands still from here, and moves only in the steps
+    // below: real time spent before the pointer reaches the note, which a
+    // busy machine stretches, never counts towards its 2.5 seconds.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
     await button.click();
+    // Until it shows, in steps of 50 ms: it has been up for less than one.
+    await expect
+      .poll(async () => {
+        if (await note.count()) return true;
+        await page.clock.runFor(50);
+        return false;
+      })
+      .toBe(true);
     await expect(note).toHaveText("No slips found.");
     await expect(button).toHaveAttribute("aria-pressed", "false");
     // Held under the pointer, past the time it would go.
