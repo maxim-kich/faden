@@ -23,7 +23,8 @@ test("closed panels leave strips of buttons that open them", async ({
   await closeFiles(page);
   const left = filesStrip(page);
   const right = viewsCard(page);
-  // Top to bottom, then Settings at the strip's foot; the header's own
+  // Top to bottom, then the account button and Settings at the strip's
+  // foot; the header's own
   // "Show files" button gives way to the strip's.
   const names = (strip: typeof left) =>
     strip
@@ -34,6 +35,7 @@ test("closed panels leave strips of buttons that open them", async ({
     "Search files",
     "New file or folder",
     "Browse files, Untitled open",
+    "Join waitlist",
     "Settings",
   ]);
   expect(

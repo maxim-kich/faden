@@ -1235,7 +1235,8 @@
 :root .tree-heading .icon-button:hover,
 :root .file-search .icon-button:hover,
 :root .sidebar-footer .stats-trigger:hover,
-:root .sidebar-footer .sidebar-settings:hover {
+:root .sidebar-footer .sidebar-settings:hover,
+:root .sidebar-footer .account-button:hover {
   background: var(--sidebar-row-hover);
 }
 /* While its statistics are open, the button is on, like every toggle
@@ -1406,21 +1407,16 @@
   }
 }
 
-/* Settings sits at the bottom of the file list. */
+/* The account button, Settings and statistics sit at the bottom of the file
+   list. */
 .sidebar-footer {
   flex-shrink: 0;
   border-top: 1px solid var(--line);
   margin: 0 -11px;
   padding: 8px 11px calc(8px + env(safe-area-inset-bottom, 0px));
 }
-.sidebar-settings {
-  width: 100%;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 8px 10px;
-  height: auto;
-  font-size: 13px;
-  font-weight: 400;
+.sidebar-settings.sidebar-settings {
+  flex-shrink: 0;
   color: var(--sidebar-foreground);
 }
 .sidebar-settings:hover {

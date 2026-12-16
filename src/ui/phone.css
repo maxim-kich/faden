@@ -98,7 +98,8 @@
   :root
     :is(.sidebar-heading, .tree-heading, .tree-row, .file-search)
     .icon-button,
-  :root .sidebar-footer .stats-trigger {
+  :root .sidebar-footer .stats-trigger,
+  :root .sidebar-footer .sidebar-settings {
     width: 44px;
     height: 44px;
     padding: 8px;
@@ -124,7 +125,7 @@
   :root .tree-row > .tree-name[aria-current="page"] {
     font-size: 15px;
   }
-  :root .sidebar-footer .sidebar-settings {
+  :root .sidebar-footer .account-button {
     min-height: 44px;
     font-size: 15px;
   }

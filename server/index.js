@@ -3,7 +3,9 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 // The starting app serves writing only. It starts no AI process and offers no
-// account, research, or model endpoints.
+// account, research, or model endpoints. Its waitlist is a stand-in for the
+// live one (cloudflare/worker.js), with the same answers, kept in memory
+// until the server stops, so `npm start` and previews can join it.
 const builtApp = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../dist",
@@ -42,6 +44,29 @@ export async function createApp({ dist = builtApp } = {}) {
     next();
   });
   app.get("/api/status", (_req, res) => res.json({ mode: "writer" }));
+  const waitlist = new Set();
+  app.post("/api/waitlist", express.json({ limit: "4kb" }), (req, res) => {
+    const body = req.body && typeof req.body === "object" ? req.body : {};
+    const text = (value) => (typeof value === "string" ? value.trim() : "");
+    // The hidden field people leave empty: answered as added, nothing kept.
+    if (text(body.website)) return res.status(201).json({ status: "added" });
+    const firstName = text(body.firstName);
+    const lastName = text(body.lastName);
+    const email = text(body.email).toLowerCase();
+    const name = (value) => value.length >= 1 && value.length <= 100;
+    if (
+      !name(firstName) ||
+      !name(lastName) ||
+      email.length > 254 ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    )
+      return res
+        .status(400)
+        .json({ error: "A first name, last name and email are needed." });
+    if (waitlist.has(email)) return res.json({ status: "already" });
+    waitlist.add(email);
+    res.status(201).json({ status: "added" });
+  });
   app.use("/api", (_req, res) =>
     res
       .status(404)

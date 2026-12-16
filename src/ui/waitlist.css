@@ -1,0 +1,93 @@
+/* The waitlist dialog (WaitlistDialog.tsx): a picture across the top, then
+   the panel's rows. Loads with the dialog. */
+.dialog-panel.waitlist-dialog {
+  max-width: min(26rem, calc(100% - 2rem));
+}
+.waitlist-picture {
+  display: block;
+  flex: none;
+  width: 100%;
+  height: 128px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--muted) 60%, var(--popover));
+}
+.waitlist-dialog .panel-title {
+  padding-top: 14px;
+}
+.waitlist-dialog [data-slot="dialog-description"] {
+  color: var(--muted-foreground);
+}
+/* On touch the × lies over the picture, on the paper's own color. */
+.waitlist-dialog .panel-close {
+  background: var(--popover);
+}
+.waitlist-picture .sheet {
+  fill: var(--paper, var(--background));
+  stroke: var(--border);
+  stroke-width: 1;
+}
+.waitlist-picture .under {
+  fill: color-mix(in srgb, var(--paper, var(--background)) 70%, var(--muted));
+}
+.waitlist-picture .shadow {
+  fill: var(--shade, #000);
+  opacity: 0.08;
+}
+.waitlist-picture :is(.heading, .lines, .thread) {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.waitlist-picture .heading {
+  stroke: var(--muted-foreground);
+  stroke-width: 4;
+  opacity: 0.55;
+}
+.waitlist-picture .lines {
+  stroke: var(--muted-foreground);
+  stroke-width: 2.5;
+  opacity: 0.3;
+}
+.waitlist-picture .thread {
+  stroke: var(--foreground);
+  stroke-width: 1.6;
+  opacity: 0.8;
+}
+/* First and last name side by side, where there is room. */
+.waitlist-names {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+@media (max-width: 380px) {
+  .waitlist-names {
+    grid-template-columns: 1fr;
+  }
+}
+/* For bots only: out of sight and out of reach. */
+.waitlist-website {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+/* Who joined: name and email, each label over its value. */
+.waitlist-entry {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.waitlist-entry dt {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.waitlist-entry dd {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 639px), (max-height: 500px) {
+  .waitlist-picture {
+    height: 96px;
+  }
+}

@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tool } from "./Tool";
+import { AccountButton } from "./AccountButton";
 import { useFolderWords } from "./folderWords";
 
 /** How long the pointer rests on a button before what it opens shows, and
@@ -261,6 +262,7 @@ export function FilesStrip({
       </div>
       <div className="panel-strip-foot">
         {update}
+        <AccountButton strip className={look} quiet={busy} />
         <Tool
           className={look}
           title="Settings"

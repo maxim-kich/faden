@@ -78,6 +78,14 @@ test("the open Scroll keeps its key on this device", () => {
   assert.match(text, /OPEN_SCROLL_KEY = "faden.openScroll";/);
 });
 
+test("who joined the waitlist keeps its key on this device", () => {
+  const text = readFileSync(
+    new URL("../src/platform/waitlist.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /WAITLIST_KEY = "faden.waitlist";/);
+});
+
 test("each Scroll's view keeps its key on this device", () => {
   const text = readFileSync(
     new URL("../src/platform/scrollSourceViews.ts", import.meta.url),

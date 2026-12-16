@@ -99,8 +99,8 @@ test("settings open from the files panel and the keyboard, and Escape returns fo
   await start(page);
   await followDialogs(page);
   const button = page.getByRole("button", { name: "Settings", exact: true });
-  // Its shortcut isn't shown beside it.
-  await expect(button).toHaveText("Settings");
+  // An icon, beside the account button: its name is in its tooltip.
+  await expect(button).toHaveText("");
   // From the keyboard: WebKit on macOS doesn't focus a clicked button.
   await button.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Settings" });

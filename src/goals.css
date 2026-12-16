@@ -54,18 +54,8 @@
     background: var(--primary);
   }
 
-  /* Statistics: an icon button beside Settings in the sidebar's bottom row,
-     with a ring that fills as the day's goal is reached. */
-  .sidebar-footer:has(.stats-trigger) {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-  .sidebar-footer:has(.stats-trigger) .sidebar-settings {
-    flex: 1;
-    width: auto;
-    min-width: 0;
-  }
+  /* Statistics: an icon button beside Settings in the sidebar's bottom row
+     (account.css), with a ring that fills as the day's goal is reached. */
   .stats-trigger.stats-trigger {
     position: relative;
     flex-shrink: 0;

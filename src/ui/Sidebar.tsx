@@ -12,13 +12,13 @@ import { WritingStats } from "../WritingGoals";
 import type { WritingGoals as Goals } from "../goals";
 import type { Workspace } from "../types";
 import { UpdateButton, type UpdateProps } from "../offline/OfflineUi";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
 import { Tool } from "./Tool";
+import { AccountButton } from "./AccountButton";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
 /** Whether an Esc belongs to the file search: Esc in a search with text
@@ -29,8 +29,8 @@ export const searchTakesEscape = (event: Event, filter: string) =>
   event.target instanceof Element &&
   event.target.matches(".file-search input");
 
-/** The files sidebar: search, new file and folder, the tree, Settings,
-    statistics and the update button. The caller renders one element of it,
+/** The files sidebar: search, new file and folder, the tree, the account
+    button, Settings, statistics and the update button. The caller renders one element of it,
     either in the page or in the phone's file sheet. */
 export function Sidebar({
   mobile,
@@ -165,14 +165,14 @@ export function Sidebar({
         </nav>
       </ScrollArea>
       <footer className="sidebar-footer">
-        <Button
-          variant="ghost"
+        <AccountButton />
+        <Tool
           className="sidebar-settings"
+          title="Settings"
           onClick={() => openSettings()}
         >
-          <SettingsIcon size={16} aria-hidden />
-          Settings
-        </Button>
+          <SettingsIcon size={16} />
+        </Tool>
         <WritingStats workspace={workspace} onGoals={updateGoals} />
         <UpdateButton {...updateProps} />
       </footer>

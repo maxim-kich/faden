@@ -338,6 +338,14 @@ export default [
   // its names, buttons and those three found every spec but lazy-parts,
   // which renders it too.
   [/^src\/ui\/Sidebar\.tsx$/, ALL],
+  // The account button and the file list's bottom row, on every page that
+  // shows the files, with who joined the waitlist, read as they render.
+  [
+    /^src\/ui\/(AccountButton\.tsx|account\.css)$|^src\/(core|platform)\/waitlist\.ts$/,
+    ALL,
+  ],
+  // The waitlist dialog, loaded when the account button is pressed.
+  [/^src\/ui\/(WaitlistDialog\.tsx|waitlist\.css)$/, ["waitlist"]],
   // The closed panels' strips and what moves the panels and the desk: the
   // spec that tests them and the ones that open those panels.
   [
