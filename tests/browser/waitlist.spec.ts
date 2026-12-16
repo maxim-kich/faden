@@ -32,7 +32,7 @@ test("joining the waitlist: an error to try again, then added, and the name in t
   // From the keyboard, so the focus has a place to come back to.
   await account.press("Enter");
   const dialog = page.getByRole("dialog", {
-    name: "Faden is looking for its first writers",
+    name: "Accounts are coming",
   });
   await expect(dialog).toBeVisible();
   const first = dialog.getByLabel("First name");
@@ -110,7 +110,7 @@ test("an email already on the list says so, and the closed file list's strip sho
   await start(page);
   await footer(page).getByRole("button", { name: "Join waitlist" }).click();
   const dialog = page.getByRole("dialog", {
-    name: "Faden is looking for its first writers",
+    name: "Accounts are coming",
   });
   await dialog.getByLabel("First name").fill("Grace");
   await dialog.getByLabel("Last name").fill("Hopper");

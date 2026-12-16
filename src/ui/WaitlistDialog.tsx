@@ -1,7 +1,7 @@
 // The waitlist for accounts and sync, from the account button. Loads on
-// demand, its picture included.
+// demand, its photo included.
 import { useId, useRef, useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { Link, LockKeyhole, MonitorSmartphone, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -22,34 +22,28 @@ import {
 import { rememberJoined, sendToWaitlist } from "../platform/waitlist";
 import { PanelFooter } from "../Panel";
 import "./waitlist.css";
+import windowDark from "./waitlist-window-dark.webp";
+import windowLight from "./waitlist-window-light.webp";
 
-/** Paper on the desk, its last line of writing a thread that runs on out
- *  of the page. Drawn in the theme's own colors, light or dark. */
-function WaitlistPicture() {
+/** Where Faden says what it does with the name and email (Art. 13 GDPR). */
+const PRIVACY_NOTICE = "https://fdn.md/privacy";
+
+/** What an account brings, each by its lead only. */
+const BRINGS = [
+  [MonitorSmartphone, "Your writing on all your devices."],
+  [LockKeyhole, "Encrypted before it leaves your device."],
+  [Link, "Share privately."],
+] as const;
+
+/** Window light on a stone wall and an open notebook, a photo by Sevde
+ *  Şen (Pexels License; see THIRD_PARTY_NOTICES.md), graded once for the
+ *  light themes and once for the dark. Only decoration, so no alt text. */
+function WaitlistPhoto() {
   return (
-    <svg
-      className="waitlist-picture"
-      viewBox="0 0 480 140"
-      preserveAspectRatio="xMidYMin meet"
-      aria-hidden
-    >
-      <g transform="rotate(-6 236 92)">
-        <rect className="sheet under" x="176" y="24" width="116" height="150" />
-      </g>
-      <g transform="rotate(3 244 90)">
-        <rect className="shadow" x="189" y="21" width="116" height="152" />
-        <rect className="sheet" x="186" y="18" width="116" height="152" />
-        <path className="heading" d="M200 38h44" />
-        <path
-          className="lines"
-          d="M200 56h86M200 67h80M200 78h88M200 89h70M200 100h62"
-        />
-        <path
-          className="thread"
-          d="M200 111c7-4 12 4 19 0s12-4 19 0 12 4 19 0c18-6 34 6 52 10 24 6 40-4 44-16 4-13-12-19-20-10-9 10 4 24 26 24 30 1 54-14 78-16 20-2 36 2 56 0"
-        />
-      </g>
-    </svg>
+    <div className="waitlist-art">
+      <img className="waitlist-photo light" src={windowLight} alt="" />
+      <img className="waitlist-photo dark" src={windowDark} alt="" />
+    </div>
   );
 }
 
@@ -134,20 +128,8 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
           first.current?.focus();
         }}
       >
-        <WaitlistPicture />
-        <DialogClose asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="panel-close"
-            aria-label="Close dialog"
-          >
-            <X size={18} />
-          </Button>
-        </DialogClose>
         {done && entry ? (
-          <>
+          <div className="waitlist-sheet">
             <div className="panel-title">
               <DialogTitle>
                 {done === "added"
@@ -177,15 +159,11 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
                 <Button size="sm">Done</Button>
               </DialogClose>
             </PanelFooter>
-          </>
+          </div>
         ) : (
-          <>
+          <div className="waitlist-sheet">
             <div className="panel-title">
-              <DialogTitle>Faden is looking for its first writers</DialogTitle>
-              <DialogDescription>
-                Accounts and sync are coming. Join the waitlist and you’ll get
-                an invitation by email.
-              </DialogDescription>
+              <DialogTitle>Accounts are coming</DialogTitle>
             </div>
             <form className="panel-form" onSubmit={submit} noValidate>
               <div className="panel-body">
@@ -211,10 +189,34 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
                     {problem}
                   </p>
                 )}
-                <p className="panel-hint">
+                <div className="waitlist-brings">
+                  <h3>What an account brings</h3>
+                  <ul>
+                    {BRINGS.map(([Icon, lead]) => (
+                      <li key={lead}>
+                        <Icon size={16} aria-hidden />
+                        {lead}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                {/* Last, right before the buttons that send the data, and
+                    still the dialog's description. */}
+                <DialogDescription className="waitlist-privacy-line">
                   Faden keeps your name and email only to send you the
-                  invitation.
-                </p>
+                  invitation.{" "}
+                  {/* A new tab on the web; the desktop app hands the address
+                      to the system browser (setWindowOpenHandler in
+                      desktop/main.js). */}
+                  <a
+                    className="waitlist-privacy"
+                    href={PRIVACY_NOTICE}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Privacy notice
+                  </a>
+                </DialogDescription>
               </div>
               <PanelFooter>
                 <DialogClose asChild>
@@ -231,8 +233,20 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
                 </Button>
               </PanelFooter>
             </form>
-          </>
+          </div>
         )}
+        <WaitlistPhoto />
+        <DialogClose asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="panel-close"
+            aria-label="Close dialog"
+          >
+            <X size={18} />
+          </Button>
+        </DialogClose>
       </DialogContent>
     </Dialog>
   );

@@ -345,7 +345,10 @@ export default [
     ALL,
   ],
   // The waitlist dialog, loaded when the account button is pressed.
-  [/^src\/ui\/(WaitlistDialog\.tsx|waitlist\.css)$/, ["waitlist"]],
+  [
+    /^src\/ui\/(WaitlistDialog\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$/,
+    ["waitlist"],
+  ],
   // The closed panels' strips and what moves the panels and the desk: the
   // spec that tests them and the ones that open those panels.
   [
