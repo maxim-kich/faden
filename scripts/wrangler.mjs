@@ -229,6 +229,40 @@ export const TARGETS = Object.freeze({
   }),
 });
 
+/** The waitlist's database for each site (cloudflare/waitlist.js). */
+export const WAITLIST_DATABASES = Object.freeze({
+  live: "faden-waitlist",
+  staging: "faden-waitlist-staging",
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Binds the waitlist's database to `site` in a read `config`, when
+ * WAITLIST_DATABASE_ID is set: each GitHub environment holds its own
+ * site's id, so the repository names none, and a deploy before the database
+ * exists still goes ahead, with /api/waitlist answering 503. With the id,
+ * Wrangler binds the database as it is and asks Cloudflare nothing about it
+ * (given only a name, it would look for the database, and create one if it
+ * found none). Returns whether it bound one. The id is never printed.
+ */
+export function waitlistBinding(config, site, env = process.env) {
+  const id = env.WAITLIST_DATABASE_ID;
+  if (!id) return false;
+  if (!UUID.test(id))
+    throw new Error(
+      "WAITLIST_DATABASE_ID isn't a database id (a UUID, as `wrangler d1 info` gives it). Not deployed.",
+    );
+  const settings = site === "live" ? config : config.env[site];
+  settings.d1_databases = [
+    {
+      binding: "WAITLIST",
+      database_name: WAITLIST_DATABASES[site],
+      database_id: id,
+    },
+  ];
+  return true;
+}
+
 /** Writes `config` to a new folder outside the checkout: { file, remove }. */
 export function writeConfig(config) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "faden-wrangler-config-"));

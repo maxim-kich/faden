@@ -6,8 +6,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "writer",
   "compatibility_date": "2026-11-01",
-  // Runs only for /api/* (kept for a future sync API; "not available" today)
-  // and for addresses with no file. Every file from dist/ is served without
+  // Runs only for /api/* (the waitlist; the rest kept for a future sync API,
+  // "not available" today) and for addresses with no file. Every file from dist/ is served without
   // starting it.
   "main": "cloudflare/worker.js",
   "assets": {
@@ -28,6 +28,22 @@
   "preview_urls": false,
   // No request logs are kept for the /api/* answers.
   "observability": { "enabled": false },
+  // The waitlist's limit on requests: 5 a minute from one address, counted
+  // in Cloudflare's memory, never stored (cloudflare/waitlist.js). The
+  // namespace is a number of our choosing, not an account resource. The
+  // waitlist's database (binding WAITLIST) isn't here: the deploy adds it
+  // from the variable WAITLIST_DATABASE_ID, and without it /api/waitlist
+  // answers 503 (scripts/wrangler.mjs, waitlistBinding).
+  // Which site this is: the waitlist writes only to a database that names
+  // the same site (cloudflare/waitlist.js).
+  "vars": { "SITE": "live" },
+  "ratelimits": [
+    {
+      "name": "WAITLIST_LIMIT",
+      "namespace_id": "1001",
+      "simple": { "limit": 5, "period": 60 },
+    },
+  ],
   // Staging: the same build, served the same way from the same zone, for
   // checking (npm run deploy:staging). Its own Worker and address,
   // so its browser storage is its own too. dist-staging is dist with two more
@@ -46,6 +62,15 @@
       "workers_dev": false,
       "preview_urls": false,
       "observability": { "enabled": false },
+      "vars": { "SITE": "staging" },
+      // Its own counter, apart from the live site's.
+      "ratelimits": [
+        {
+          "name": "WAITLIST_LIMIT",
+          "namespace_id": "1002",
+          "simple": { "limit": 5, "period": 60 },
+        },
+      ],
     },
   },
 }

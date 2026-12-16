@@ -1,8 +1,9 @@
 # Deploying the web app
 
 The web app is served by Cloudflare at https://writer.fdn.md, as static
-files with a small Worker. Cloudflare serves the built files and nothing
-else: no accounts and no data on a server. A second site,
+files with a small Worker. Cloudflare serves the built files and keeps
+the [waitlist](#the-waitlist): a name and an email for each writer who
+joins it, never any writing. There are no accounts. A second site,
 https://staging.writer.fdn.md, can serve the same build for checking (see
 [Staging](#staging)).
 
@@ -10,9 +11,10 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 
 - **Workers static assets** serve `dist/`, the output of `npm run build`.
 - **`cloudflare/worker.js`** runs only for addresses with no file of their
-  own: `/` and other page addresses answer with the app's page; `/api` and
-  `/api/*` answer `404` (reserved for a future API); anything else answers a
-  plain `404`.
+  own: `/` and other page addresses answer with the app's page;
+  `POST /api/waitlist` adds a writer to the [waitlist](#the-waitlist)
+  (`cloudflare/waitlist.js`); the rest of `/api` and `/api/*` answers `404`
+  (reserved for a future API); anything else answers a plain `404`.
 - **`wrangler.jsonc`** holds the settings, and **`public/_headers`** the
   response headers, including the Content-Security-Policy. The build copies
   `_headers` into `dist/`; Cloudflare reads it and never serves it.
@@ -26,6 +28,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `not_found_handling: "none"`                | Addresses with no file go to `cloudflare/worker.js`.                                                                 |
 | `run_worker_first: ["/api", "/api/*"]`      | `/api` never belongs to the app.                                                                                     |
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
+| `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
 
 **The address never changes.** Browser storage belongs to an address, so
 moving the app, or adding a second address, would leave people's writing
@@ -208,7 +211,8 @@ rollback <id> …`), so it is there even if the job dies later.
 secrets, `CLOUDFLARE_API_TOKEN` (the deploy token) and
 `CLOUDFLARE_ACCOUNT_ID`, and both require a maintainer's approval (see
 [Setting up GitHub](#setting-up-github)). Workflows for pull requests never
-see them.
+see them. Each also holds the variable `WAITLIST_DATABASE_ID`, its site's
+waitlist database (see [The waitlist](#the-waitlist)).
 
 **The live site is published only by the workflow.** From a checkout,
 `npm run deploy` refuses, except for the [first deploy](#setting-up-an-account)
@@ -338,6 +342,104 @@ differ between the two, which is why the preflight checks each address.
   Certificate Manager subscription
   ([Cloudflare's documentation](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/)).
 
+## The waitlist
+
+`POST /api/waitlist` (`cloudflare/waitlist.js`) adds a writer to the
+waitlist for the accounts and sync to come. It keeps one row per email in a
+Cloudflare D1 database: the email in lower case, the first and last name,
+when they joined, and whether from the web app or the desktop app. No IP
+address, no browser identification, no writing. No email is sent.
+
+| Answer                     | When                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `201 {"status":"added"}`   | A new entry, or the hidden `website` field was filled (nothing stored).      |
+| `200 {"status":"already"}` | The email is on the list already. Nothing changes.                           |
+| `400 {"error": …}`         | Missing or invalid names or email.                                           |
+| `403 {"error": …}`         | Sent from a page on another site.                                            |
+| `429 {"error": …}`         | More than 5 requests a minute from one address.                              |
+| `503 {"error": …}`         | No database is bound, it belongs to the other site, or it has no tables yet. |
+
+The desktop app's page is `faden://app` and sends to
+`https://writer.fdn.md/api/waitlist`: that origin alone gets CORS headers,
+and its content security policy already allows `https:`. The web app sends
+to its own address. The limit on requests is Cloudflare's rate-limiting
+binding, keyed by the visitor's address in Cloudflare's memory; nothing of
+it is stored.
+
+**Each site has its own database**: `faden-waitlist` for the live site and
+`faden-waitlist-staging` for staging. Their ids aren't in the repository:
+the deploy binds a database only when the GitHub environment's variable
+`WAITLIST_DATABASE_ID` is set (`scripts/wrangler.mjs`, `waitlistBinding`),
+and the run's log says which. Without it the Worker is published as before,
+and `/api/waitlist` answers `503`. So the app can be deployed before the
+databases exist, and a fork deploys without anyone's database. With the id
+given, Wrangler binds the database as it is and asks Cloudflare nothing
+about it: the deploy token needs no D1 permission. The id isn't a secret
+(it works only with a token for the account), but it is never printed.
+
+### Setting up the waitlist
+
+Once, from a maintainer's computer, with Wrangler logged in to the account
+(`npx wrangler login`) or a token with **Account · D1 · Edit**:
+
+1. Create the two databases, in the EU if the waitlist should stay there
+   (a database's location can't change later):
+
+   ```sh
+   npx wrangler d1 create faden-waitlist --jurisdiction eu
+   npx wrangler d1 create faden-waitlist-staging --jurisdiction eu
+   ```
+
+   Each prints its `database_id`. Don't add it to `wrangler.jsonc`.
+
+2. Create the tables in each, and write which site each database belongs
+   to:
+
+   ```sh
+   npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0001_waitlist.sql
+   npx wrangler d1 execute faden-waitlist --remote --command "INSERT INTO site (name) VALUES ('live')"
+   npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0001_waitlist.sql
+   npx wrangler d1 execute faden-waitlist-staging --remote --command "INSERT INTO site (name) VALUES ('staging')"
+   ```
+
+   The Worker writes only to a database whose `site` names the site it
+   runs as (`vars.SITE` in `wrangler.jsonc`). So if an environment is given
+   the other site's id by mistake, its waitlist answers `503` and nothing
+   is written to the other list; the deploy itself can't tell, as it asks
+   Cloudflare nothing about the database.
+
+3. In GitHub, under Settings → Environments, add the variable (not a
+   secret) `WAITLIST_DATABASE_ID`: in `production` the id of
+   `faden-waitlist`, in `staging` the id of `faden-waitlist-staging`.
+   `npx wrangler d1 list` shows both ids again.
+4. Deploy as usual. The Staging job's log says "The waitlist's database is
+   bound". Then, on staging, join with a made-up name and an address you
+   own, and find it with the query below on `faden-waitlist-staging`.
+
+The deploy token needs nothing more. A later migration goes in
+`cloudflare/migrations/` with the next number, and is applied the same way,
+to staging first.
+
+### Reading the list and removing someone
+
+With the same login, never with the deploy token:
+
+```sh
+# Everyone, oldest first
+npx wrangler d1 execute faden-waitlist --remote --command "SELECT email, first_name, last_name, added_at, source FROM waitlist ORDER BY added_at"
+
+# How many
+npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM waitlist"
+
+# Remove someone who asks (the email in lower case)
+npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'"
+```
+
+Answer a request to be removed within a month (Art. 12 (3) GDPR), and say
+when it is done. Don't copy the list anywhere it isn't needed. D1 keeps
+its own restore points for 30 days ("Time Travel"): a removed row is gone
+from them after that.
+
 ## How updates reach people
 
 | Files                                                 | Cache-Control                         |
@@ -345,7 +447,7 @@ differ between the two, which is why the preflight checks each address.
 | `/assets/*` (names carry a content hash)              | `public, max-age=31536000, immutable` |
 | The page: `/`, `/index.html` and other page addresses | `no-cache, no-transform`              |
 | Everything else: `sw.js`, the manifest, icons         | `no-cache`                            |
-| `/api/*` and 404s                                     | `no-store`                            |
+| `/api/*` (the waitlist too) and 404s                  | `no-store`                            |
 
 `no-transform` on the page is there for privacy, not caching: see
 [Privacy](#privacy).
@@ -383,10 +485,11 @@ version is live. The run's summary says so when it happens.
 Once, in the repository's settings, under Environments:
 
 - **`production`**: required reviewers (a maintainer), deployment branches
-  `main` only, and the two secrets `CLOUDFLARE_API_TOKEN` and
-  `CLOUDFLARE_ACCOUNT_ID`.
+  `main` only, the two secrets `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID`, and the variable `WAITLIST_DATABASE_ID` (see
+  [The waitlist](#the-waitlist)).
 - **`staging`**: the same: required reviewers, deployment branches `main`
-  only, and the same two secrets.
+  only, the same two secrets, and staging's own `WAITLIST_DATABASE_ID`.
 - On both, **Allow administrators to bypass configured protection rules**
   off: the approvals below hold only if no one can skip them.
 

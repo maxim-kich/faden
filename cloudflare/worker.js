@@ -1,7 +1,9 @@
 // The only code that runs on Cloudflare. Built files are served straight from
 // dist/ without it; it answers the rest (see wrangler.jsonc):
-// - /api/* is kept for the account and sync API to come. Until then it says
-//   that nothing is available here, never with the app.
+// - /api/waitlist takes a writer's name and email for the waitlist
+//   (cloudflare/waitlist.js).
+// - The rest of /api/* is kept for the account and sync API to come. Until
+//   then it says that nothing is available here, never with the app.
 // - "/" is the app. With html_handling "none" it has no file of its own, so
 //   the page at /index.html is served there.
 // - Any other address the build has no file for: opening it in the browser
@@ -11,6 +13,8 @@
 // The page always carries the Cache-Control that public/_headers gives
 // /index.html: "no-transform" keeps Cloudflare from adding its own script
 // (Web Analytics) to it.
+import { waitlist } from "./waitlist.js";
+
 const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
   "Cache-Control": "no-store",
@@ -19,6 +23,7 @@ const plain = {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === "/api/waitlist") return waitlist(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
       return Response.json(
         { error: "Not available: this version has no accounts or sync." },

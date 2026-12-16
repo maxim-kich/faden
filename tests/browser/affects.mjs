@@ -104,7 +104,9 @@ export default [
   [/^assets\//, NONE, desktop],
   [/^brand\//, NONE],
   [/^cloudflare\/.+\.md$/, NONE],
-  [/^cloudflare\/worker\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
+  [/^cloudflare\/(worker|waitlist)\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
+  // Applied by hand to the waitlist's database; no page reads it.
+  [/^cloudflare\/migrations\/.+\.sql$/, NONE],
   [/^desktop\//, NONE, desktop],
   [
     /^index\.html$|^package(-lock)?\.json$|^tsconfig\.json$|^vite\.config\.ts$/,

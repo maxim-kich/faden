@@ -99,13 +99,27 @@ test("staging is served as the live site is, from its own copy of the build", ()
   ]);
   for (const key of ["workers_dev", "preview_urls", "observability"])
     assert.deepEqual(staging[key], config[key], key);
+  // The waitlist's limit on requests, the same, with its own counter.
+  assert.deepEqual(
+    staging.ratelimits.map(({ namespace_id, ...rest }) => rest),
+    config.ratelimits.map(({ namespace_id, ...rest }) => rest),
+  );
+  assert.notEqual(
+    staging.ratelimits[0].namespace_id,
+    config.ratelimits[0].namespace_id,
+  );
+  // Each site says which it is, for the waitlist's database check.
+  assert.deepEqual(config.vars, { SITE: "live" });
+  assert.deepEqual(staging.vars, { SITE: "staging" });
   // Main, compatibility date and everything else come from the top level.
   assert.deepEqual(Object.keys(staging).sort(), [
     "assets",
     "name",
     "observability",
     "preview_urls",
+    "ratelimits",
     "routes",
+    "vars",
     "workers_dev",
   ]);
 });

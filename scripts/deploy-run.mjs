@@ -70,6 +70,7 @@ import {
   loadConfig,
   refuseOverrides,
   runWrangler,
+  waitlistBinding,
   writeConfig,
 } from "./wrangler.mjs";
 
@@ -277,6 +278,11 @@ export async function deploy(
     const { config, sites } = loadConfig(configFile);
     const address = (name) => `https://${sites[name].host}`;
     const account = { ...credentials(env), ...(api && { api }) };
+    say(
+      waitlistBinding(config, site, env)
+        ? "The waitlist's database is bound (WAITLIST_DATABASE_ID)."
+        : "WAITLIST_DATABASE_ID isn't set: no waitlist database is bound, and /api/waitlist will answer 503.",
+    );
     written = writeConfig(config);
     // The file Wrangler will read must give every site the Worker, address
     // and build folder the preflight approves.

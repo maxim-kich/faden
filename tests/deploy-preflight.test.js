@@ -985,6 +985,56 @@ test("the staging step publishes to staging from one config, with only the allow
   assert.match(failing.output, /::error title=Staging: STOPPED BEFORE LIVE::/);
 });
 
+test("the waitlist's database is bound to the site being published when WAITLIST_DATABASE_ID is set, and the run says so either way", async (t) => {
+  const cloudflare = await standIn(t, deployed());
+  const id = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b";
+  const bound = stubWrangler(t);
+  const run = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler: bound,
+    env: { WAITLIST_DATABASE_ID: id },
+  });
+  assert.equal(run.code, 0, run.output);
+  assert.equal(bound.calls().length, 2);
+  for (const call of bound.calls()) {
+    const config = JSON.parse(call.config);
+    assert.deepEqual(config.env.staging.d1_databases, [
+      {
+        binding: "WAITLIST",
+        database_name: "faden-waitlist-staging",
+        database_id: id,
+      },
+    ]);
+    assert.equal(config.d1_databases, undefined);
+    // Wrangler never gets the variable itself.
+    assert.equal(call.env.WAITLIST_DATABASE_ID, undefined);
+  }
+  assert.match(run.output, /The waitlist's database is bound/);
+  assert.ok(!run.output.includes(id));
+  const unbound = stubWrangler(t);
+  const without = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler: unbound,
+  });
+  assert.equal(without.code, 0, without.output);
+  for (const call of unbound.calls())
+    assert.equal(JSON.parse(call.config).env.staging.d1_databases, undefined);
+  assert.match(
+    without.output,
+    /no waitlist database is bound, and \/api\/waitlist will answer 503/,
+  );
+  // An id of the wrong shape stops the run before Wrangler.
+  const odd = stubWrangler(t);
+  const refused = await runDeploy(["staging"], {
+    api: cloudflare.api,
+    wrangler: odd,
+    env: { WAITLIST_DATABASE_ID: "db-name-not-id" },
+  });
+  assert.equal(refused.code, 1);
+  assert.match(refused.output, /isn't a database id/);
+  assert.deepEqual(odd.calls(), []);
+});
+
 test("the first publish to an address waits while the new address doesn't answer yet", async (t) => {
   // Staging not attached before: the preflight finds no Worker using it.
   const cloudflare = await standIn(t, {
