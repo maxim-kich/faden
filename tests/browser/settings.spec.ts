@@ -3286,8 +3286,8 @@ test("Settings keeps versions under space used, puts switches on their title's l
     /.+/,
   );
 
-  // About: the browser's app section is "PWA App", and the source code
-  // and licenses are two plain links under it.
+  // About: the browser's app section is "PWA App", and the source code,
+  // the licenses and the privacy and legal notice are plain links under it.
   dialog = await openSettings(page, "About");
   await expect(
     dialog.getByRole("heading", { name: "PWA App", exact: true }),
@@ -3321,6 +3321,15 @@ test("Settings keeps versions under space used, puts switches on their title's l
   await expect(
     dialog.getByRole("link", { name: "Source code", exact: true }),
   ).toHaveAttribute("href", "https://github.com/maxim-kich/faden");
+  const legal = dialog.getByRole("link", {
+    name: "Privacy and legal notice",
+    exact: true,
+  });
+  await expect(legal).toHaveAttribute(
+    "href",
+    "https://github.com/maxim-kich/faden/blob/main/PRIVACY.md",
+  );
+  await expect(legal).toHaveAttribute("target", "_blank");
   await expect(
     dialog.getByRole("link", { name: "Open on GitHub" }),
   ).toHaveCount(0);

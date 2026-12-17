@@ -26,7 +26,8 @@ import windowDark from "./waitlist-window-dark.webp";
 import windowLight from "./waitlist-window-light.webp";
 
 /** Where Faden says what it does with the name and email (Art. 13 GDPR). */
-const PRIVACY_NOTICE = "https://fdn.md/privacy";
+const PRIVACY_NOTICE =
+  "https://github.com/maxim-kich/faden/blob/main/PRIVACY.md#privacy-notice";
 
 /** What an account brings, each by its lead only. */
 const BRINGS = [

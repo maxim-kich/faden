@@ -435,6 +435,10 @@ npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM 
 npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'"
 ```
 
+What writers are told about the waitlist is in
+[PRIVACY.md](../../PRIVACY.md#privacy-notice); change it together with
+what is stored or how long.
+
 Answer a request to be removed within a month (Art. 12 (3) GDPR), and say
 when it is done. Don't copy the list anywhere it isn't needed. D1 keeps
 its own restore points for 30 days ("Time Travel"): a removed row is gone

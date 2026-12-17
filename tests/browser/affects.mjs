@@ -95,7 +95,7 @@ export default [
   // them.
   [/^eslint\.config\.js$|^eslint-suppressions\.json$/, NONE],
   [
-    /^(README|AGENTS|CLAUDE|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|TRADEMARK)\.md$|^docs\//,
+    /^(README|AGENTS|CLAUDE|CONTRIBUTING|SECURITY|CODE_OF_CONDUCT|TRADEMARK|PRIVACY)\.md$|^docs\//,
     NONE,
   ],
   [/^\.nvmrc$/, NONE],

@@ -74,3 +74,6 @@ Faden is released under the [MIT license](LICENSE). The libraries it ships
 are listed with their licenses in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name and logo are not
 covered by the license: see [TRADEMARK.md](TRADEMARK.md).
+
+Who provides Faden, and what it does with personal data such as the
+waitlist's names and emails, is in [PRIVACY.md](PRIVACY.md).

@@ -790,7 +790,8 @@ function AboutSettings({
         />
       </SettingsSection>
       {!desktop && <AppSection />}
-      {/* The source code and licenses as two plain links under a line. */}
+      {/* The source code, licenses and privacy and legal notice as plain
+          links under a line. */}
       <AboutLinks />
     </div>
   );
@@ -802,6 +803,10 @@ const SOURCE_CODE = "https://github.com/maxim-kich/faden";
 /** Where the licenses are online, for when they can't be loaded here. */
 const LICENSES_ONLINE =
   "https://github.com/maxim-kich/faden/blob/main/THIRD_PARTY_NOTICES.md";
+
+/** Who provides Faden (Impressum) and what it does with personal data. */
+const PRIVACY_AND_LEGAL =
+  "https://github.com/maxim-kich/faden/blob/main/PRIVACY.md";
 
 /**
  * Faden's license and the third-party notices (src/platform/licenses.ts).
@@ -858,7 +863,7 @@ function AboutLinks() {
       <h3 id={heading} className="text-[14px] font-semibold text-foreground">
         Links
       </h3>
-      <div className="flex gap-5 text-[13px]">
+      <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
         {/* A new tab on the web; the desktop app hands the address to the
             system browser (setWindowOpenHandler in desktop/main.js). */}
         <a
@@ -878,6 +883,14 @@ function AboutLinks() {
         >
           Licenses
         </button>
+        <a
+          href={PRIVACY_AND_LEGAL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground"
+        >
+          Privacy and legal notice
+        </a>
       </div>
       {open && <LicensesText id={id} text={text} />}
     </section>

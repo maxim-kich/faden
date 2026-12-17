@@ -48,8 +48,8 @@ Open Settings with Ctrl+, or the gear button at the bottom of the file list.
 - **Keybindings**: every shortcut. Click one and press the keys you want.
 - **AI**: turns AI proofreading on, then the AI service and its key, the
   model and how edits are made. See [AI proofreading](ai.md).
-- **About**: the version, a link to the source code, the licenses, and on
-  the web, whether Faden works offline.
+- **About**: the version, a link to the source code, the licenses, the
+  privacy and legal notice, and on the web, whether Faden works offline.
 
 If your own CSS hides the way back, press Ctrl+Shift+, to turn it off, or
 open Faden with `?safe` at the end of the address.
