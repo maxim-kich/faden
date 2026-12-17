@@ -453,11 +453,45 @@ test("focus mode moves everything else off the screen and the paper fills it, th
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
   await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  // Each copy is noted as it comes and goes.
+  await page.evaluate(() => {
+    const log: { name: string; added: number; gone?: number }[] = [];
+    (window as unknown as { copies: typeof log }).copies = log;
+    new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes)
+          if (node instanceof HTMLElement && node.matches(".focus-copy"))
+            log.push({ name: node.className, added: performance.now() });
+        for (const node of record.removedNodes)
+          if (node instanceof HTMLElement && node.matches(".focus-copy")) {
+            const entry = log.find((x) => x.name === node.className && !x.gone);
+            if (entry) entry.gone = performance.now();
+          }
+      }
+    }).observe(document.querySelector(".app")!, {
+      childList: true,
+      subtree: true,
+    });
+  });
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-  // What leaves slides off the screen as a copy, gone once it is out.
+  // What leaves slides off the screen as a copy, gone once it is out, not
+  // before.
   await animationsDone(page);
   await expect(page.locator(".focus-copy")).toHaveCount(0);
+  const copies = await page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          copies: { name: string; added: number; gone?: number }[];
+        }
+      ).copies,
+  );
+  for (const kind of ["sidebar", "views-card", "topbar"]) {
+    const copy = copies.find((c) => c.name.split(" ").includes(kind));
+    expect(copy, kind).toBeDefined();
+    expect(copy!.gone! - copy!.added, kind).toBeGreaterThan(300);
+  }
   for (const gone of [".sidebar", ".files-strip", ".views-card", ".topbar"])
     await expect(page.locator(gone), gone).toHaveCount(0);
   // The writing area is all paper, from edge to edge.

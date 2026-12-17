@@ -1550,11 +1550,17 @@ export default function App() {
     const inPanel = document.activeElement?.closest(
       ".history-panel, .document-find, .comments-panel, .proofread-panel",
     );
+    // A note being written goes too: its passage, still selected, mustn't
+    // be what the next key replaces.
+    const noting = !!comments?.editing;
+    const writingIn = scroll ? scrollEditor : editor;
+    if (noting && writingIn && !writingIn.isDestroyed)
+      writingIn.commands.setTextSelection(writingIn.state.selection.to);
     if (historyOpen) closeHistory(false);
     setFindVisible(false);
     comments?.setPanelOpen(false);
     showProofreadPanel(false);
-    if (inPanel) focusWriting();
+    if (inPanel || noting) focusWriting();
   }, [focus]);
   const sidePanel = otherPanel || proofreadShown;
   useEffect(() => {

@@ -1329,6 +1329,23 @@ test("the comment list keeps the focus when it takes the place of version histor
   await expect(heading).toBeFocused();
 });
 
+test("focus mode taken while a note is being written leaves its passage unselected", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page, "Alpha beta gamma.");
+  await select(page, "beta");
+  await page.keyboard.press(`${mod}+Alt+KeyM`);
+  const note = page.getByRole("textbox", { name: "Comment", exact: true });
+  await expect(note).toBeFocused();
+  await note.pressSequentially("Hm");
+  await page.keyboard.press(`${mod}+Shift+KeyF`);
+  await expect(note).toHaveCount(0);
+  await expect(writing(page)).toBeFocused();
+  await page.keyboard.type("Q");
+  await expect(writing(page)).toContainText("beta");
+});
+
 test("after a note is saved, the text doesn't take the focus back from Reply", async ({
   page,
 }) => {

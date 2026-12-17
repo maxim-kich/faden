@@ -139,7 +139,10 @@ export function useFocusMotion(
     // What came back slides in from past the edge; what stayed (the
     // formatting bar, away from phones) glides to its new place.
     for (const [selector, way] of AROUND) {
-      const el = page.querySelector<HTMLElement>(selector);
+      // Not the copies just made, which share the class.
+      const el = page.querySelector<HTMLElement>(
+        `${selector}:not(.focus-copy)`,
+      );
       if (!el) continue;
       ours(el).forEach((a) => a.cancel());
       const box = el.getBoundingClientRect();
