@@ -2,45 +2,154 @@
 // Worker, with a stand-in D1 database and rate limiter. And the deploy's
 // binding of the database (scripts/wrangler.mjs).
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import worker from "../cloudflare/worker.js";
+import { hashOf, KEEP_UNCONFIRMED, SQL } from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
 
 const SITE = "https://writer.fdn.md";
 const DESKTOP = "faden://app";
 const ID = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b";
 
-/** A stand-in D1 database holding rows by email, as the migration's table. */
+/** A stand-in D1 database holding rows by email and tokens by hash, as
+ *  the migrations' tables, answering the statements the waitlist runs
+ *  (SQL). `fail` names statements that throw, as D1 can. */
 function standInDatabase(site = ["live"]) {
   const rows = new Map();
+  const tokens = new Map();
   const statements = [];
+  const fail = new Set();
+  const changes = (n) => ({ meta: { changes: n } });
+  const run = (sql, values) => {
+    if (fail.has(sql)) throw new Error("D1_ERROR: network");
+    switch (sql) {
+      case SQL.join: {
+        const [email, first_name, last_name, added_at, source] = values;
+        const row = rows.get(email);
+        if (row?.confirmed_at) return changes(0);
+        rows.set(email, {
+          sent_at: null,
+          confirmed_at: null,
+          ...row,
+          first_name,
+          last_name,
+          added_at,
+          source,
+        });
+        return changes(1);
+      }
+      case SQL.find: {
+        const row = rows.get(values[0]);
+        return row
+          ? { confirmed_at: row.confirmed_at, sent_at: row.sent_at }
+          : null;
+      }
+      case SQL.addToken: {
+        const [token_hash, email, created_at] = values;
+        assert.ok(!tokens.has(token_hash));
+        tokens.set(token_hash, { email, created_at });
+        return changes(1);
+      }
+      case SQL.dropToken:
+        return changes(tokens.delete(values[0]) ? 1 : 0);
+      case SQL.sent: {
+        const row = rows.get(values[1]);
+        if (!row) return changes(0);
+        row.sent_at = values[0];
+        return changes(1);
+      }
+      case SQL.byToken:
+        return tokens.get(values[0]) ?? null;
+      case SQL.confirm: {
+        const row = rows.get(values[1]);
+        if (!row || row.confirmed_at) return changes(0);
+        row.confirmed_at = values[0];
+        return changes(1);
+      }
+      case SQL.forgetTokens: {
+        let n = 0;
+        for (const [hash, token] of tokens)
+          if (token.created_at < values[0]) n += tokens.delete(hash) ? 1 : 0;
+        return changes(n);
+      }
+      case SQL.forget: {
+        let n = 0;
+        for (const [email, row] of rows)
+          if (!row.confirmed_at && row.added_at < values[0])
+            n += rows.delete(email) ? 1 : 0;
+        return changes(n);
+      }
+    }
+    assert.fail(`unexpected statement: ${sql}`);
+  };
   return {
     rows,
+    tokens,
+    fail,
     statements,
     prepare(sql) {
       statements.push(sql);
       return {
         async all() {
-          assert.equal(sql, "SELECT name FROM site");
+          assert.equal(sql, SQL.site);
           return { results: site.map((name) => ({ name })) };
         },
         bind: (...values) => ({
-          async run() {
-            assert.match(
-              sql,
-              /^INSERT INTO waitlist .* ON CONFLICT \(email\) DO NOTHING$/,
-            );
-            const [email, first_name, last_name, added_at, source] = values;
-            if (rows.has(email)) return { meta: { changes: 0 } };
-            rows.set(email, { first_name, last_name, added_at, source });
-            return { meta: { changes: 1 } };
-          },
+          first: async () => run(sql, values),
+          run: async () => run(sql, values),
         }),
       };
     },
   };
 }
+
+/** Stand-in AhaSend accounts, by API key: each keeps what it was asked to
+ *  send, or answers with `refuse` ({ status, body }) instead. */
+const accounts = new Map();
+const AHASEND = "https://api.ahasend.com/v2/accounts/";
+function standInEmail(refuse) {
+  const key = `aha-sk-${accounts.size}`;
+  const account = { key, sent: [], refuse };
+  accounts.set(key, account);
+  return account;
+}
+globalThis.fetch = async (url, init) => {
+  assert.equal(String(url), `${AHASEND}account-1/messages`);
+  assert.equal(init.method, "POST");
+  assert.equal(init.headers["Content-Type"], "application/json");
+  const account = accounts.get(
+    init.headers.Authorization.replace(/^Bearer /, ""),
+  );
+  if (!account)
+    return Response.json({ message: "Invalid API key" }, { status: 401 });
+  if (account.refuse)
+    return Response.json(account.refuse.body, {
+      status: account.refuse.status,
+    });
+  const body = JSON.parse(init.body);
+  account.sent.push({
+    from: body.from,
+    replyTo: body.reply_to,
+    to: body.recipients.map((r) => r.email),
+    subject: body.subject,
+    text: body.text_content,
+    html: body.html_content,
+    tracking: body.tracking,
+    retention: body.retention,
+  });
+  return Response.json(
+    {
+      object: "list",
+      data: [{ object: "message", id: "1", status: "queued", error: null }],
+    },
+    { status: 202 },
+  );
+};
+
+/** The token in a sent email's link. */
+const tokenIn = (message) =>
+  new URL(message.text.match(/https:\S+/)[0]).searchParams.get("token");
 
 /** A stand-in rate limiter that allows `limit` requests a key. */
 function standInLimit(limit = 5) {
@@ -54,13 +163,21 @@ function standInLimit(limit = 5) {
   };
 }
 
-const environment = (more = {}) => ({
-  WAITLIST: standInDatabase(),
-  WAITLIST_LIMIT: standInLimit(),
-  SITE: "live",
-  ASSETS: { fetch: () => assert.fail("no file is served for /api/*") },
-  ...more,
-});
+/** A Worker's environment. EMAIL is the stand-in AhaSend account its
+ *  secrets name (the Worker itself never reads EMAIL). */
+function environment(more = {}) {
+  const EMAIL = "EMAIL" in more ? more.EMAIL : standInEmail();
+  return {
+    WAITLIST: standInDatabase(),
+    WAITLIST_LIMIT: standInLimit(),
+    SITE: "live",
+    ASSETS: { fetch: () => assert.fail("no file is served for /api/*") },
+    EMAIL,
+    AHASEND_ACCOUNT_ID: EMAIL && "account-1",
+    AHASEND_API_KEY: EMAIL?.key,
+    ...more,
+  };
+}
 
 const entry = {
   firstName: "Ada",
@@ -106,15 +223,197 @@ test("a new writer is added, with names trimmed and the app they came from", asy
   // Nothing else is kept: no address, no browser identification.
   assert.deepEqual(Object.keys(row).sort(), [
     "added_at",
+    "confirmed_at",
     "first_name",
     "last_name",
+    "sent_at",
     "source",
   ]);
+  // Unconfirmed, with one email sent: from Faden, with the link and no name.
+  assert.equal(row.confirmed_at, null);
+  assert.equal(row.sent_at, row.added_at);
+  const [mail] = env.EMAIL.sent;
+  assert.equal(env.EMAIL.sent.length, 1);
+  assert.deepEqual(mail.from, { email: "hello@fdn.md", name: "Faden" });
+  assert.deepEqual(mail.replyTo, { email: "contact@fdn.md" });
+  assert.deepEqual(mail.to, ["ada@example.com"]);
+  // No tracking, kept by AhaSend for a day.
+  assert.deepEqual(mail.tracking, { open: false, click: false });
+  assert.deepEqual(mail.retention, { metadata: 1, data: 1 });
+  assert.match(mail.subject, /Confirm/);
+  for (const part of [mail.text, mail.html]) {
+    assert.match(part, /valid for 7 days/);
+    assert.doesNotMatch(part, /Ada|Lovelace/);
+  }
+  // Only the token's hash is stored; the link carries the token.
+  const token = tokenIn(mail);
+  assert.match(token, /^[0-9a-f]{64}$/);
+  assert.deepEqual(
+    [...env.WAITLIST.tokens],
+    [
+      [
+        await hashOf(token),
+        { email: "ada@example.com", created_at: row.added_at },
+      ],
+    ],
+  );
+  const link = `${SITE}/api/waitlist/confirm?token=${token}`;
+  // The button, the plain link to paste, and the preview line; the plain
+  // text says the same.
+  assert.ok(mail.html.includes(`<a class="btn" href="${link}"`));
+  assert.ok(
+    mail.html.includes(
+      `<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" href="${link}"`,
+    ),
+  );
+  assert.ok(mail.html.includes(`Or paste this link into your browser:`));
+  assert.ok(mail.html.includes(`>${link}</a>`));
+  assert.match(mail.html, /One press and you’re on the waitlist/);
+  assert.match(mail.html, /Questions\? Reply to this email\./);
+  assert.ok(mail.text.includes(`\n${link}\n`));
+  assert.match(mail.text, /Questions\? Reply to this email\./);
+  // Its pictures come from the site, at one address for everyone: nothing
+  // in them says who it went to.
+  const pictures = [...mail.html.matchAll(/<img [^>]*src="([^"]+)"/g)].map(
+    (m) => m[1],
+  );
+  assert.deepEqual(pictures, [
+    `${SITE}/email/window-band-light.jpg`,
+    `${SITE}/email/window-band-dark.jpg`,
+    `${SITE}/email/fdn-icon-80.png`,
+  ]);
+  for (const picture of pictures)
+    assert.ok(
+      existsSync(
+        new URL(`../public${new URL(picture).pathname}`, import.meta.url),
+      ),
+      picture,
+    );
+  await send(env, { ...entry, email: "grace@example.com" });
+  const other = env.EMAIL.sent[1].html;
+  for (const picture of pictures) assert.ok(other.includes(`src="${picture}"`));
 });
 
-test("an email already on the list answers 'already' and changes nothing, in any case and with spaces", async () => {
+test("an unconfirmed email joining again within a day answers 'sent-recently' and sends nothing; after a day, a new email", async (t) => {
+  const env = environment();
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-01T10:00:00Z"),
+  });
+  assert.equal((await send(env, entry)).status, 201);
+  const again = await send(env, { ...entry, email: "  ADA@Example.COM " });
+  assert.equal(again.status, 200);
+  assert.deepEqual(await again.json(), { status: "sent-recently" });
+  assert.equal(env.EMAIL.sent.length, 1);
+  // A day later: a new email with a new link, and a fresh start. The
+  // earlier link still works.
+  t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
+  assert.equal(
+    (await send(env, { ...entry, firstName: "Augusta" })).status,
+    201,
+  );
+  assert.equal(env.EMAIL.sent.length, 2);
+  const row = env.WAITLIST.rows.get("ada@example.com");
+  assert.equal(row.first_name, "Augusta");
+  assert.equal(row.added_at, "2026-12-02T10:00:00.001Z");
+  assert.equal(env.WAITLIST.tokens.size, 2);
+  assert.equal(env.WAITLIST.rows.size, 1);
+  const older = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.match(await older.text(), /You’re on the waitlist/);
+  const newer = await confirmWith(env, tokenIn(env.EMAIL.sent[1]));
+  assert.match(await newer.text(), /already on the waitlist/);
+});
+
+test("two joins at once may both send, and both links work", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  const both = await Promise.all([send(env, entry), send(env, entry)]);
+  assert.deepEqual(
+    both.map((r) => r.status),
+    [201, 201],
+  );
+  assert.equal(env.EMAIL.sent.length, 2);
+  const [first, second] = env.EMAIL.sent.map(tokenIn);
+  assert.notEqual(first, second);
+  // Either link confirms; the other then says so.
+  const confirmed = await confirmWith(env, second);
+  assert.match(await confirmed.text(), /You’re on the waitlist/);
+  const again = await confirmWith(env, first);
+  assert.match(await again.text(), /already on the waitlist/);
+});
+
+test("a new link that can't be sent leaves the earlier link working, and isn't kept", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-01T10:00:00Z"),
+  });
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
+  env.EMAIL.refuse = { status: 429, body: { message: "Too many requests" } };
+  const failed = await send(env, { ...entry, firstName: "Augusta" });
+  assert.equal(failed.status, 503);
+  assert.equal(env.WAITLIST.tokens.size, 1);
+  const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.equal(confirmed.status, 200);
+  assert.match(await confirmed.text(), /You’re on the waitlist/);
+});
+
+test("a link whose entry the daily run just deleted says the link doesn't work, not 'already'", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  // As if the daily run came between reading the token and confirming.
+  env.WAITLIST.rows.delete("ada@example.com");
+  const page = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.equal(page.status, 404);
+  assert.match(await page.text(), /Join the waitlist again/);
+});
+
+test("when the database fails after the email went out, the link works and the next join sends again", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  env.WAITLIST.fail.add(SQL.sent);
+  const joined = await send(env, entry);
+  assert.equal(joined.status, 201);
+  assert.equal(env.WAITLIST.rows.get("ada@example.com").sent_at, null);
+  env.WAITLIST.fail.clear();
+  assert.equal((await send(env, entry)).status, 201);
+  assert.equal(env.EMAIL.sent.length, 2);
+  const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.match(await confirmed.text(), /You’re on the waitlist/);
+});
+
+test("joining again after 7 days unconfirmed starts afresh, and the daily run keeps it", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-01T10:00:00Z"),
+  });
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  t.mock.timers.tick(8 * 24 * 60 * 60 * 1000);
+  // The daily run comes while the new email is on its way.
+  const fetched = globalThis.fetch;
+  globalThis.fetch = async (...args) => {
+    await worker.scheduled({}, env);
+    return fetched(...args);
+  };
+  try {
+    assert.equal((await send(env, entry)).status, 201);
+  } finally {
+    globalThis.fetch = fetched;
+  }
+  await worker.scheduled({}, env);
+  assert.equal(env.WAITLIST.rows.size, 1);
+  // The old link is too old; the new one confirms.
+  const old = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.equal(old.status, 404);
+  const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[1]));
+  assert.match(await confirmed.text(), /You’re on the waitlist/);
+});
+
+test("a confirmed email answers 'already' and changes nothing, in any case and with spaces", async () => {
   const env = environment();
   assert.equal((await send(env, entry)).status, 201);
+  const page = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.equal(page.status, 200);
   const before = { ...env.WAITLIST.rows.get("ada@example.com") };
   const again = await send(env, {
     ...entry,
@@ -125,6 +424,170 @@ test("an email already on the list answers 'already' and changes nothing, in any
   assert.deepEqual(await again.json(), { status: "already" });
   assert.equal(env.WAITLIST.rows.size, 1);
   assert.deepEqual(env.WAITLIST.rows.get("ada@example.com"), before);
+  assert.equal(env.EMAIL.sent.length, 1);
+});
+
+/** The confirm page's POST, as its form sends it. */
+function confirmWith(env, token, headers = {}) {
+  return worker.fetch(
+    new Request(`${SITE}/api/waitlist/confirm`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        Origin: SITE,
+        "CF-Connecting-IP": "192.0.2.1",
+        ...headers,
+      },
+      body: new URLSearchParams({ token }).toString(),
+    }),
+    env,
+  );
+}
+
+test("the link opens a page whose button confirms: opening it changes nothing", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  const token = tokenIn(env.EMAIL.sent[0]);
+  const link = env.EMAIL.sent[0].text.match(/https:\S+/)[0];
+  assert.equal(link, `${SITE}/api/waitlist/confirm?token=${token}`);
+  // A mail program's link check, or the writer, opens it.
+  const opened = await worker.fetch(new Request(link), env);
+  assert.equal(opened.status, 200);
+  assert.match(opened.headers.get("Content-Type"), /^text\/html/);
+  assert.equal(opened.headers.get("Cache-Control"), "no-store");
+  assert.equal(opened.headers.get("Referrer-Policy"), "same-origin");
+  assert.match(
+    opened.headers.get("Content-Security-Policy"),
+    /default-src 'none'; img-src 'self';/,
+  );
+  const html = await opened.text();
+  assert.match(html, /<form method="post">/);
+  assert.ok(html.includes(`value="${token}"`));
+  assert.match(html, /<button type="submit">Confirm<\/button>/);
+  // The photo from the site itself, one for each scheme.
+  assert.ok(
+    html.includes(
+      '<source srcset="/email/window-band-dark.jpg" media="(prefers-color-scheme: dark)">',
+    ),
+  );
+  assert.ok(html.includes('<img src="/email/window-band-light.jpg" alt="">'));
+  assert.equal(env.WAITLIST.rows.get("ada@example.com").confirmed_at, null);
+  // The button confirms.
+  const confirmed = await confirmWith(env, token);
+  assert.equal(confirmed.status, 200);
+  const done = await confirmed.text();
+  assert.match(done, /You’re on the waitlist/);
+  assert.ok(done.includes('<a href="/">Back to writing in Faden</a>'));
+  assert.ok(env.WAITLIST.rows.get("ada@example.com").confirmed_at);
+  // Pressed again: already confirmed.
+  const twice = await confirmWith(env, token);
+  assert.equal(twice.status, 200);
+  assert.match(await twice.text(), /already on the waitlist/);
+  // A link with no token, or a wrong one, doesn't work.
+  for (const address of [
+    "/api/waitlist/confirm",
+    "/api/waitlist/confirm?token=abc",
+  ]) {
+    const page = await worker.fetch(new Request(`${SITE}${address}`), env);
+    assert.equal(page.status, 404, address);
+    assert.match(await page.text(), /doesn’t work/);
+  }
+  const unknown = await confirmWith(env, "0".repeat(64));
+  assert.equal(unknown.status, 404);
+  assert.equal((await confirmWith(env, "x")).status, 400);
+  const put = await worker.fetch(
+    new Request(link, { method: "PUT", body: "" }),
+    env,
+  );
+  assert.equal(put.status, 405);
+});
+
+test("a link more than 7 days old doesn't confirm, and the daily run deletes what was left unconfirmed", async (t) => {
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-01T10:00:00Z"),
+  });
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  await send(env, { ...entry, email: "grace@example.com" });
+  await confirmWith(env, tokenIn(env.EMAIL.sent[1]));
+  t.mock.timers.tick(KEEP_UNCONFIRMED - 1);
+  // Not yet.
+  await worker.scheduled({}, env);
+  assert.equal(env.WAITLIST.rows.size, 2);
+  t.mock.timers.tick(2);
+  const late = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
+  assert.equal(late.status, 404);
+  assert.match(await late.text(), /more than 7 days old/);
+  await worker.scheduled({}, env);
+  assert.deepEqual([...env.WAITLIST.rows.keys()], ["grace@example.com"]);
+  // Only in the site's own database.
+  const other = environment({ WAITLIST: standInDatabase(["staging"]) });
+  await send(environment(), entry);
+  await worker.scheduled({}, other);
+  assert.ok(!other.WAITLIST.statements.includes(SQL.forget));
+  // With no database bound it does nothing.
+  await worker.scheduled({}, environment({ WAITLIST: undefined }));
+});
+
+test("an email AhaSend doesn't take answers 503 and the entry stays unconfirmed, so joining again sends it", async () => {
+  const refusals = [
+    { status: 429, body: { message: "Too many requests, rate limited." } },
+    { status: 401, body: { message: "Invalid API key" } },
+    {
+      status: 403,
+      body: { message: "Sending from domain 'fdn.md' is paused." },
+    },
+    { status: 500, body: { message: "Internal error" } },
+    { status: 503, body: null },
+    // Taken, but the recipient refused.
+    {
+      status: 202,
+      body: {
+        object: "list",
+        data: [{ id: null, status: "error", error: "x" }],
+      },
+    },
+  ];
+  for (const refuse of refusals) {
+    const env = environment({
+      EMAIL: standInEmail(refuse),
+      WAITLIST_LIMIT: standInLimit(100),
+    });
+    const failed = await send(env, entry);
+    assert.equal(failed.status, 503, String(refuse.status));
+    assert.match((await failed.json()).error, /couldn't send the email/);
+    const row = env.WAITLIST.rows.get("ada@example.com");
+    assert.equal(row.sent_at, null);
+    assert.equal(row.confirmed_at, null);
+    // Sending works again: the next join sends at once.
+    env.EMAIL.refuse = undefined;
+    assert.equal((await send(env, entry)).status, 201);
+    assert.equal(env.EMAIL.sent.length, 1);
+  }
+  // No connection to AhaSend at all.
+  const env = environment();
+  const fetched = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError("fetch failed");
+  };
+  try {
+    assert.equal((await send(env, entry)).status, 503);
+  } finally {
+    globalThis.fetch = fetched;
+  }
+  // With no AhaSend secrets, or only one, nothing is stored.
+  for (const more of [
+    { EMAIL: undefined },
+    { AHASEND_API_KEY: undefined },
+    { AHASEND_ACCOUNT_ID: "" },
+  ]) {
+    const none = environment(more);
+    const response = await send(none, entry);
+    assert.equal(response.status, 503);
+    assert.equal(none.WAITLIST.rows.size, 0);
+    assert.deepEqual(none.WAITLIST.statements, []);
+  }
 });
 
 test("an upper-case, spaced email is stored trimmed and in lower case", async () => {
@@ -309,9 +772,14 @@ test("the desktop app's page gets CORS: its preflight, its answers, and the app 
   assert.equal(added.status, 201);
   assert.equal(added.headers.get("Access-Control-Allow-Origin"), DESKTOP);
   assert.equal(env.WAITLIST.rows.get("ada@example.com").source, "desktop");
-  const already = await send(env, entry, { origin: DESKTOP });
-  assert.equal(already.status, 200);
-  assert.equal(already.headers.get("Access-Control-Allow-Origin"), DESKTOP);
+  const again = await send(env, entry, { origin: DESKTOP });
+  assert.equal(again.status, 200);
+  assert.equal(again.headers.get("Access-Control-Allow-Origin"), DESKTOP);
+  // The link goes to the web app's server the desktop app sent to.
+  assert.match(
+    env.EMAIL.sent[0].text,
+    /https:\/\/writer\.fdn\.md\/api\/waitlist\/confirm\?token=/,
+  );
   const invalid = await send(
     env,
     { ...entry, email: "x" },

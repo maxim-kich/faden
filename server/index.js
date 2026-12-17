@@ -1,11 +1,21 @@
 import express from "express";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import {
+  askPage,
+  PAGE_HEADERS,
+  resultPage,
+} from "../cloudflare/confirm-page.js";
+import { confirmationEmail } from "../cloudflare/email.js";
+import { KEEP_UNCONFIRMED, RESEND_AFTER } from "../cloudflare/waitlist.js";
 
 // The starting app serves writing only. It starts no AI process and offers no
 // account, research, or model endpoints. Its waitlist is a stand-in for the
 // live one (cloudflare/worker.js), with the same answers, kept in memory
-// until the server stops, so `npm start` and previews can join it.
+// until the server stops, so `npm start` and previews can join it. Its
+// confirmation email isn't sent: /api/waitlist/outbox shows it, with the
+// link to confirm.
 const builtApp = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../dist",
@@ -44,7 +54,13 @@ export async function createApp({ dist = builtApp } = {}) {
     next();
   });
   app.get("/api/status", (_req, res) => res.json({ mode: "writer" }));
-  const waitlist = new Set();
+  // Entries by email: { sentAt, confirmed }, and links by token: { email,
+  // createdAt }; every link sent works for 7 days. The email is
+  // never sent: it is logged, and /api/waitlist/outbox lists it with its
+  // link, so a preview can be clicked through.
+  const waitlist = new Map();
+  const tokens = new Map();
+  const outbox = [];
   app.post("/api/waitlist", express.json({ limit: "4kb" }), (req, res) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const text = (value) => (typeof value === "string" ? value.trim() : "");
@@ -63,9 +79,66 @@ export async function createApp({ dist = builtApp } = {}) {
       return res
         .status(400)
         .json({ error: "A first name, last name and email are needed." });
-    if (waitlist.has(email)) return res.json({ status: "already" });
-    waitlist.add(email);
+    const now = Date.now();
+    const known = waitlist.get(email);
+    if (known?.confirmed) return res.json({ status: "already" });
+    if (known && known.sentAt > now - RESEND_AFTER)
+      return res.json({ status: "sent-recently" });
+    const token = randomBytes(32).toString("hex");
+    waitlist.set(email, { sentAt: now, confirmed: false });
+    tokens.set(token, { email, createdAt: now });
+    const link = `${req.protocol}://${req.headers.host}/api/waitlist/confirm?token=${token}`;
+    const mail = { to: email, ...confirmationEmail(link) };
+    outbox.unshift(mail);
+    console.log(`Waitlist email, not sent: ${link}`);
     res.status(201).json({ status: "added" });
+  });
+  app.get("/api/waitlist/confirm", (req, res) => {
+    const token = typeof req.query.token === "string" ? req.query.token : "";
+    res
+      .set(PAGE_HEADERS)
+      .status(/^[0-9a-f]{64}$/.test(token) ? 200 : 404)
+      .send(
+        /^[0-9a-f]{64}$/.test(token) ? askPage(token) : resultPage("invalid"),
+      );
+  });
+  app.post(
+    "/api/waitlist/confirm",
+    express.urlencoded({ extended: false, limit: "4kb" }),
+    (req, res) => {
+      const token = req.body?.token;
+      const link = typeof token === "string" ? tokens.get(token) : undefined;
+      const entry =
+        link && link.createdAt >= Date.now() - KEEP_UNCONFIRMED
+          ? waitlist.get(link.email)
+          : undefined;
+      const outcome = !entry
+        ? "invalid"
+        : entry.confirmed
+          ? "already"
+          : "confirmed";
+      if (outcome === "confirmed") entry.confirmed = true;
+      res
+        .set(PAGE_HEADERS)
+        .status(outcome === "invalid" ? 404 : 200)
+        .send(resultPage(outcome));
+    },
+  );
+  app.get("/api/waitlist/outbox", (_req, res) => {
+    const escape = (value) =>
+      value.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+    res
+      .set(PAGE_HEADERS)
+      .send(
+        `<!doctype html><meta charset="utf-8"><title>Waitlist emails | Faden preview</title><main style="font:16px/1.5 sans-serif;max-width:40rem;margin:24px auto;padding:0 16px"><h1>Waitlist emails (preview, not sent)</h1>${
+          outbox
+            .map(
+              (mail) =>
+                `<section><h2>To ${escape(mail.to)}</h2><p>${escape(mail.subject)}</p><pre style="white-space:pre-wrap">${escape(mail.text)}</pre><p><a href="${escape(mail.text.match(/https?:\S+/)[0])}">Open the link</a></p></section>`,
+            )
+            .join("") || "<p>None yet.</p>"
+        }</main>`,
+      );
   });
   app.use("/api", (_req, res) =>
     res

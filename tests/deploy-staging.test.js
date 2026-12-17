@@ -108,6 +108,8 @@ test("staging is served as the live site is, from its own copy of the build", ()
     staging.ratelimits[0].namespace_id,
     config.ratelimits[0].namespace_id,
   );
+  // The same confirmation email and daily clean-up of the waitlist.
+  assert.deepEqual(staging.triggers, config.triggers);
   // Each site says which it is, for the waitlist's database check.
   assert.deepEqual(config.vars, { SITE: "live" });
   assert.deepEqual(staging.vars, { SITE: "staging" });
@@ -119,6 +121,7 @@ test("staging is served as the live site is, from its own copy of the build", ()
     "preview_urls",
     "ratelimits",
     "routes",
+    "triggers",
     "vars",
     "workers_dev",
   ]);

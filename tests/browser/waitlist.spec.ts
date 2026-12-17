@@ -9,13 +9,14 @@ async function start(page: Page) {
 }
 const footer = (page: Page) => page.locator(".sidebar-footer");
 
-test("joining the waitlist: an error to try again, then added, and the name in the footer after a reload", async ({
+test("joining the waitlist: an error to try again, then check your email, and the name in the footer after a reload", async ({
   page,
 }) => {
   const sent: unknown[] = [];
   const answers = [
     { status: 503, body: { error: "No database." } },
     { status: 201, body: { status: "added" } },
+    { status: 200, body: { status: "sent-recently" } },
   ];
   await page.route("**/api/waitlist", (route: Route) => {
     sent.push(route.request().postDataJSON());
@@ -56,9 +57,9 @@ test("joining the waitlist: an error to try again, then added, and the name in t
   );
   await expect(dialog.getByLabel("First name")).toHaveValue("Ada");
   await dialog.getByRole("button", { name: "Try again" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "You’re on the waitlist" }),
-  ).toBeVisible();
+  const sentDialog = page.getByRole("dialog", { name: "Check your email" });
+  await expect(sentDialog).toBeVisible();
+  await expect(sentDialog).toContainText("The link is valid for 7 days.");
   expect(sent).toEqual([
     {
       firstName: "Ada",
@@ -79,7 +80,8 @@ test("joining the waitlist: an error to try again, then added, and the name in t
   await expect(account).toBeFocused();
 
   // After a reload the footer shows the first name. It opens a small menu,
-  // not the dialog: who joined, and that they are on the waitlist.
+  // not the dialog: who joined, and that the waitlist counts them once
+  // their email is confirmed (the app can't know whether it was).
   await page.reload();
   await expect(page.locator(".tiptap")).toBeVisible();
   const named = footer(page).getByRole("button", { name: "Ada", exact: true });
@@ -88,7 +90,9 @@ test("joining the waitlist: an error to try again, then added, and the name in t
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("Ada Lovelace");
   await expect(menu).toContainText("ada@example.org");
-  await expect(menu).toContainText("You’re on the waitlist");
+  await expect(menu).toContainText(
+    "On the waitlist once your email is confirmed",
+  );
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
@@ -99,6 +103,26 @@ test("joining the waitlist: an error to try again, then added, and the name in t
   await page.mouse.click(700, 400);
   await expect(menu).toHaveCount(0);
   expect(sent).toHaveLength(2);
+
+  // The email got lost: the menu opens the form again, filled in. Less
+  // than a day after the first, no new email is sent, and the dialog says
+  // so.
+  await named.click();
+  await menu.getByRole("menuitem", { name: "Send the email again" }).click();
+  const again = page.getByRole("dialog", { name: "Accounts are coming" });
+  await expect(again.getByLabel("First name")).toHaveValue("Ada");
+  await expect(again.getByLabel("Last name")).toHaveValue("Lovelace");
+  await expect(again.getByLabel("Email")).toHaveValue("ada@example.org");
+  await expect(again.getByLabel("First name")).toBeFocused();
+  await again.getByRole("button", { name: "Join the waitlist" }).click();
+  const recently = page.getByRole("dialog", { name: "Check your email" });
+  await expect(recently).toContainText(
+    "Faden sent you an email less than a day ago. Check your spam folder. You can ask for a new one tomorrow.",
+  );
+  expect(sent).toHaveLength(3);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(named).toBeFocused();
 });
 
 test("an email already on the list says so, and the closed file list's strip shows the first name and its menu", async ({
@@ -129,7 +153,9 @@ test("an email already on the list says so, and the closed file list's strip sho
   await avatar.press("Enter");
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("Grace Hopper");
-  await expect(menu).toContainText("You’re on the waitlist");
+  await expect(menu).toContainText(
+    "On the waitlist once your email is confirmed",
+  );
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(avatar).toBeFocused();

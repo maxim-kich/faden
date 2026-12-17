@@ -1,6 +1,7 @@
 // The only code that runs on Cloudflare. Built files are served straight from
 // dist/ without it; it answers the rest (see wrangler.jsonc):
-// - /api/waitlist takes a writer's name and email for the waitlist
+// - /api/waitlist takes a writer's name and email for the waitlist, and
+//   /api/waitlist/confirm is the page its email links to
 //   (cloudflare/waitlist.js).
 // - The rest of /api/* is kept for the account and sync API to come. Until
 //   then it says that nothing is available here, never with the app.
@@ -13,7 +14,9 @@
 // The page always carries the Cache-Control that public/_headers gives
 // /index.html: "no-transform" keeps Cloudflare from adding its own script
 // (Web Analytics) to it.
-import { waitlist } from "./waitlist.js";
+// Once a day (triggers in wrangler.jsonc) it deletes the waitlist's entries
+// left unconfirmed for more than 7 days.
+import { confirm, forgetUnconfirmed, waitlist } from "./waitlist.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
@@ -24,6 +27,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/api/waitlist") return waitlist(request, env);
+    if (url.pathname === "/api/waitlist/confirm") return confirm(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
       return Response.json(
         { error: "Not available: this version has no accounts or sync." },
@@ -44,5 +48,8 @@ export default {
       return answer;
     }
     return new Response("Not found", { status: 404, headers: plain });
+  },
+  async scheduled(_controller, env) {
+    await forgetUnconfirmed(env);
   },
 };

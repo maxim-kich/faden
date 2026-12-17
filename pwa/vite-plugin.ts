@@ -64,6 +64,10 @@ export async function writeServiceWorker(outDir: string) {
           // The waitlist dialog's photo loads with the dialog, never with
           // the app; offline the dialog does without it.
           .filter((file) => !/^assets\/waitlist-window-[^/]+\.webp$/.test(file))
+          // The pictures of the waitlist's email and confirm page
+          // (cloudflare/email.js, cloudflare/confirm-page.js): never the
+          // app's.
+          .filter((file) => !file.startsWith("email/"))
           .map((file) => "/" + file),
       ),
     ),

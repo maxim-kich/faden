@@ -104,7 +104,12 @@ export default [
   [/^assets\//, NONE, desktop],
   [/^brand\//, NONE],
   [/^cloudflare\/.+\.md$/, NONE],
-  [/^cloudflare\/(worker|waitlist)\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
+  [/^cloudflare\/worker\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
+  // The local server's stand-in waitlist uses these too.
+  [
+    /^cloudflare\/(waitlist|email|confirm-page)\.js$/,
+    ["cloudflare", "offline", "welcome"],
+  ],
   // Applied by hand to the waitlist's database; no page reads it.
   [/^cloudflare\/migrations\/.+\.sql$/, NONE],
   [/^desktop\//, NONE, desktop],
@@ -126,6 +131,8 @@ export default [
   [/^public\/_headers$/, ["cloudflare", "offline"]],
   [/^public\/first-paint\.js$/, ALL],
   [/^public\/(favicon\.svg|manifest\.webmanifest|icons\/)/, BUILT],
+  // The waitlist email's and confirm page's pictures.
+  [/^public\/email\//, ["cloudflare"]],
   [/^pwa\/service-worker\.js$/, BUILT],
   [/^pwa\/vite-plugin\.ts$/, ALL],
 

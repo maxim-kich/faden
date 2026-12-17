@@ -46,6 +46,35 @@ test("the writer server's stand-in waitlist answers as the live one does, until 
       201,
       { status: "added" },
     ]);
+    // Unconfirmed, emailed less than a day ago: no second email.
+    assert.deepEqual(await join({ ...ada, email: "ada@example.org " }), [
+      200,
+      { status: "sent-recently" },
+    ]);
+    // The email isn't sent: the outbox shows it, with its link.
+    const outbox = await (await fetch(base + "/api/waitlist/outbox")).text();
+    const links = [...outbox.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
+    assert.equal(links.length, 1);
+    const link = new URL(links[0]);
+    assert.equal(link.origin, base);
+    assert.equal(link.pathname, "/api/waitlist/confirm");
+    const page = await fetch(link);
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<button type="submit">Confirm<\/button>/);
+    const confirm = (token) =>
+      fetch(base + "/api/waitlist/confirm", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Origin: base,
+        },
+        body: new URLSearchParams({ token }).toString(),
+      });
+    const confirmed = await confirm(link.searchParams.get("token"));
+    assert.equal(confirmed.status, 200);
+    assert.match(await confirmed.text(), /You’re on the waitlist/);
+    assert.equal((await confirm("0".repeat(64))).status, 404);
+    // Confirmed: already on the list.
     assert.deepEqual(await join({ ...ada, email: "ada@example.org " }), [
       200,
       { status: "already" },

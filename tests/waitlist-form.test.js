@@ -49,6 +49,10 @@ test("each answer of the server means one thing to the writer", () => {
   assert.deepEqual(readAnswer(200, { status: "already" }), {
     kind: "already",
   });
+  assert.deepEqual(readAnswer(200, { status: "sent-recently" }), {
+    kind: "sent-recently",
+  });
+  assert.equal(readAnswer(201, { status: "sent-recently" }).kind, "problem");
   const said = (status, body = { error: "x" }) => {
     const answer = readAnswer(status, body);
     assert.equal(answer.kind, "problem");

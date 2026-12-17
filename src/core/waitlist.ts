@@ -42,6 +42,9 @@ export function formProblem(form: WaitlistEntry): string | null {
 
 export type WaitlistAnswer =
   | { kind: "added" }
+  /** Still unconfirmed, and an email went out less than a day ago: no new
+   *  one is sent. */
+  | { kind: "sent-recently" }
   | { kind: "already" }
   | { kind: "problem"; message: string };
 
@@ -56,6 +59,8 @@ export function readAnswer(status: number, body: unknown): WaitlistAnswer {
       : undefined;
   if (status === 201 && said === "added") return { kind: "added" };
   if (status === 200 && said === "already") return { kind: "already" };
+  if (status === 200 && said === "sent-recently")
+    return { kind: "sent-recently" };
   const message =
     status === 400
       ? "The waitlist didn’t accept that. Check your name and email, then try again."

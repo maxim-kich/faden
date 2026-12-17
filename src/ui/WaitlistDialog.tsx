@@ -48,7 +48,7 @@ function WaitlistPhoto() {
   );
 }
 
-type Done = "added" | "already";
+type Done = "added" | "sent-recently" | "already";
 const EMPTY: WaitlistForm = {
   firstName: "",
   lastName: "",
@@ -56,10 +56,21 @@ const EMPTY: WaitlistForm = {
   website: "",
 };
 
-export default function WaitlistDialog({ close }: { close: () => void }) {
+/** The waitlist dialog. With `joined` (from the account menu's "Send the
+ *  email again"), the form starts with the name and email given before,
+ *  to send again or to correct the address. */
+export default function WaitlistDialog({
+  close,
+  joined,
+}: {
+  close: () => void;
+  joined?: WaitlistEntry | null;
+}) {
   const ids = useId();
   const first = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState(() =>
+    joined ? { ...EMPTY, ...joined } : EMPTY,
+  );
   const [entry, setEntry] = useState<WaitlistEntry | null>(null);
   const [done, setDone] = useState<Done | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -133,12 +144,16 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
           <div className="waitlist-sheet">
             <div className="panel-title">
               <DialogTitle>
-                {done === "added"
-                  ? "You’re on the waitlist"
-                  : "You’re already on the waitlist"}
+                {done === "already"
+                  ? "You’re already on the waitlist"
+                  : "Check your email"}
               </DialogTitle>
               <DialogDescription>
-                When accounts open, your invitation comes by email.
+                {done === "added"
+                  ? "Open the link in the email Faden sent you to confirm your address. The link is valid for 7 days."
+                  : done === "sent-recently"
+                    ? "Faden sent you an email less than a day ago. Check your spam folder. You can ask for a new one tomorrow."
+                    : "When accounts open, your invitation comes by email."}
               </DialogDescription>
             </div>
             <div className="panel-body">
@@ -151,7 +166,8 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
               {unkept && (
                 <p className="panel-error" role="alert">
                   This browser didn’t keep your name, so next time the button
-                  says Join waitlist again. You’re on the waitlist all the same.
+                  says Join waitlist again. Your place on the waitlist doesn’t
+                  depend on it.
                 </p>
               )}
             </div>
@@ -204,8 +220,8 @@ export default function WaitlistDialog({ close }: { close: () => void }) {
                 {/* Last, right before the buttons that send the data, and
                     still the dialog's description. */}
                 <DialogDescription className="waitlist-privacy-line">
-                  Faden keeps your name and email only to send you the
-                  invitation.{" "}
+                  Faden keeps your name and email only to confirm your address
+                  and send you the invitation.{" "}
                   {/* A new tab on the web; the desktop app hands the address
                       to the system browser (setWindowOpenHandler in
                       desktop/main.js). */}

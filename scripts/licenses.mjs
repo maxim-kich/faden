@@ -424,7 +424,9 @@ The logo's letters are drawn from the Space Mono typeface (SIL Open Font
 License 1.1) and converted to outlines; no font files are included.
 
 The photo in the waitlist dialog (src/ui/waitlist-window-light.webp and
-src/ui/waitlist-window-dark.webp) is by Sevde Şen, from
+src/ui/waitlist-window-dark.webp), and in the waitlist's email and confirm
+page (public/email/window-band-light.jpg and
+public/email/window-band-dark.jpg), is by Sevde Şen, from
 https://www.pexels.com/photo/workplace-with-opened-notebook-and-pen-placed-on-table-7582013/,
 under the Pexels License (https://www.pexels.com/license/); it is cropped
 and toned.

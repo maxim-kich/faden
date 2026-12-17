@@ -13,8 +13,11 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 - **`cloudflare/worker.js`** runs only for addresses with no file of their
   own: `/` and other page addresses answer with the app's page;
   `POST /api/waitlist` adds a writer to the [waitlist](#the-waitlist)
-  (`cloudflare/waitlist.js`); the rest of `/api` and `/api/*` answers `404`
-  (reserved for a future API); anything else answers a plain `404`.
+  (`cloudflare/waitlist.js`) and sends the email that asks them to confirm,
+  whose link opens `/api/waitlist/confirm`; the rest of `/api` and `/api/*`
+  answers `404` (reserved for a future API); anything else answers a plain
+  `404`. Once a day it deletes the waitlist's entries left unconfirmed for
+  more than 7 days.
 - **`wrangler.jsonc`** holds the settings, and **`public/_headers`** the
   response headers, including the Content-Security-Policy. The build copies
   `_headers` into `dist/`; Cloudflare reads it and never serves it.
@@ -29,6 +32,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `run_worker_first: ["/api", "/api/*"]`      | `/api` never belongs to the app.                                                                                     |
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
 | `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
+| `triggers.crons`: `0 3 * * *`               | Every day at 03:00 UTC the Worker deletes waitlist entries left unconfirmed for more than 7 days.                    |
 
 **The address never changes.** Browser storage belongs to an address, so
 moving the app, or adding a second address, would leave people's writing
@@ -348,16 +352,49 @@ differ between the two, which is why the preflight checks each address.
 waitlist for the accounts and sync to come. It keeps one row per email in a
 Cloudflare D1 database: the email in lower case, the first and last name,
 when they joined, and whether from the web app or the desktop app. No IP
-address, no browser identification, no writing. No email is sent.
+address, no browser identification, no writing.
 
-| Answer                     | When                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `201 {"status":"added"}`   | A new entry, or the hidden `website` field was filled (nothing stored).      |
-| `200 {"status":"already"}` | The email is on the list already. Nothing changes.                           |
-| `400 {"error": …}`         | Missing or invalid names or email.                                           |
-| `403 {"error": …}`         | Sent from a page on another site.                                            |
-| `429 {"error": …}`         | More than 5 requests a minute from one address.                              |
-| `503 {"error": …}`         | No database is bound, it belongs to the other site, or it has no tables yet. |
+**Confirming the address.** A new entry is unconfirmed. The Worker sends
+one email, from `hello@fdn.md` ("Faden", replies to `contact@fdn.md`), with
+a link to `/api/waitlist/confirm?token=…` and a few lines; no name. Only the
+token's SHA-256 is stored, one row per link in `waitlist_token`. The link
+opens a small page whose Confirm button confirms with a POST: mail programs
+open links on their own to check them, so opening the page changes
+nothing. Each link is valid for 7 days, and a newer one doesn't stop an
+older one. Joining again while unconfirmed starts the entry's 7 days
+afresh (`added_at` is the latest join) and sends a new link, unless one
+was sent in the last 24 hours (`sent_at`, written once AhaSend has taken
+the email): then it answers `sent-recently` and sends nothing. The account
+menu's "Send the email again" opens the form filled in, for this. Two joins at the same moment may both send;
+both links work. Every day at 03:00 UTC the Worker's scheduled run deletes
+links older than 7 days and the entries left unconfirmed for 7 days since
+their latest join. The email goes out through AhaSend's HTTPS API (AhaSend
+B.V., the Netherlands; `cloudflare/email.js`, `sendEmail`: the one function
+to change for another provider), with open and click tracking off and
+AhaSend keeping the message for one day. The Worker needs two secrets,
+`AHASEND_ACCOUNT_ID` and `AHASEND_API_KEY` (see
+[Setting up the waitlist](#setting-up-the-waitlist)); without them joining
+answers `503` and nothing is stored.
+
+The email and the confirm page show the waitlist's window-light photo and
+the app's icon from `public/email/`, served by the site itself at the same
+address for everyone (nothing in them says who an email went to), and
+kept out of the offline worker's files.
+
+The local server (`npm start`, and previews of a branch) has a stand-in
+waitlist kept in memory: it sends no email, but logs the link and lists
+each email at `/api/waitlist/outbox`, so joining can be clicked through to
+the confirm page.
+
+| Answer                           | When                                                                                                                                                                               |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `201 {"status":"added"}`         | A new or still unconfirmed entry, its email sent; or the hidden `website` field was filled (nothing stored).                                                                       |
+| `200 {"status":"sent-recently"}` | Still unconfirmed, and an email went out less than a day ago. Nothing is sent; the dialog says to check the spam folder and ask again tomorrow.                                    |
+| `200 {"status":"already"}`       | The email is confirmed already. Nothing changes.                                                                                                                                   |
+| `400 {"error": …}`               | Missing or invalid names or email.                                                                                                                                                 |
+| `403 {"error": …}`               | Sent from a page on another site.                                                                                                                                                  |
+| `429 {"error": …}`               | More than 5 requests a minute from one address.                                                                                                                                    |
+| `503 {"error": …}`               | No database or email binding, the database belongs to the other site or has no tables yet, or the email couldn't be sent (the entry stays unconfirmed, so joining again sends it). |
 
 The desktop app's page is `faden://app` and sends to
 `https://writer.fdn.md/api/waitlist`: that origin alone gets CORS headers,
@@ -397,10 +434,17 @@ Once, from a maintainer's computer, with Wrangler logged in to the account
 
    ```sh
    npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0001_waitlist.sql
+   npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0002_confirm.sql
    npx wrangler d1 execute faden-waitlist --remote --command "INSERT INTO site (name) VALUES ('live')"
    npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0001_waitlist.sql
+   npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0002_confirm.sql
    npx wrangler d1 execute faden-waitlist-staging --remote --command "INSERT INTO site (name) VALUES ('staging')"
    ```
+
+   A database made before `0002_confirm.sql` existed needs only that file,
+   staging first. Both sites' databases got it while still empty, before
+   the waitlist's first real sign-up: an entry from before it would have
+   no confirmation and be deleted by the daily run.
 
    The Worker writes only to a database whose `site` names the site it
    runs as (`vars.SITE` in `wrangler.jsonc`). So if an environment is given
@@ -408,13 +452,37 @@ Once, from a maintainer's computer, with Wrangler logged in to the account
    is written to the other list; the deploy itself can't tell, as it asks
    Cloudflare nothing about the database.
 
-3. In GitHub, under Settings → Environments, add the variable (not a
+3. **Sending the email, with AhaSend.** In AhaSend's dashboard, under
+   Domains → Add Domain, add `fdn.md`, publish the DNS records its domain
+   page shows (in Cloudflare's DNS for `fdn.md`), and wait for "Ready to
+   send" after Check DNS. Leave open and click tracking off in Account
+   Settings (each email asks for them off as well). Then, under
+   Credentials → Add → API Key v2, make two keys in Production mode,
+   scoped to `fdn.md` (`messages:send:{fdn.md}`, with the braces): one named for the live
+   site, one for staging, so either can be revoked alone. Each is shown
+   once. Give each Worker its secrets, from the repository root:
+
+   ```sh
+   npx wrangler secret put AHASEND_ACCOUNT_ID
+   npx wrangler secret put AHASEND_API_KEY
+   npx wrangler secret put AHASEND_ACCOUNT_ID --env staging
+   npx wrangler secret put AHASEND_API_KEY --env staging
+   ```
+
+   Each asks for the value (the account id is in AhaSend's account
+   settings). Secrets stay with the Worker across deploys, so the deploy
+   and its token never see them; this is done once, and again only to
+   change a key. Without them joining answers `503` and nothing is
+   stored.
+
+4. In GitHub, under Settings → Environments, add the variable (not a
    secret) `WAITLIST_DATABASE_ID`: in `production` the id of
    `faden-waitlist`, in `staging` the id of `faden-waitlist-staging`.
    `npx wrangler d1 list` shows both ids again.
-4. Deploy as usual. The Staging job's log says "The waitlist's database is
+5. Deploy as usual. The Staging job's log says "The waitlist's database is
    bound". Then, on staging, join with a made-up name and an address you
-   own, and find it with the query below on `faden-waitlist-staging`.
+   own, confirm it from the email, and find it with the query below on
+   `faden-waitlist-staging`.
 
 The deploy token needs nothing more. A later migration goes in
 `cloudflare/migrations/` with the next number, and is applied the same way,
@@ -425,14 +493,14 @@ to staging first.
 With the same login, never with the deploy token:
 
 ```sh
-# Everyone, oldest first
-npx wrangler d1 execute faden-waitlist --remote --command "SELECT email, first_name, last_name, added_at, source FROM waitlist ORDER BY added_at"
+# Everyone confirmed, oldest first (only they count)
+npx wrangler d1 execute faden-waitlist --remote --command "SELECT email, first_name, last_name, added_at, confirmed_at, source FROM waitlist WHERE confirmed_at IS NOT NULL ORDER BY added_at"
 
 # How many
-npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM waitlist"
+npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM waitlist WHERE confirmed_at IS NOT NULL"
 
 # Remove someone who asks (the email in lower case)
-npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'"
+npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'; DELETE FROM waitlist_token WHERE email = 'name@example.com'"
 ```
 
 What writers are told about the waitlist is in

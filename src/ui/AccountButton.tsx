@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -29,7 +30,8 @@ function Avatar({ entry }: { entry: WaitlistEntry | null }) {
 
 /** The account button. Before joining, "Join waitlist" opens the waitlist
  *  dialog. Once joined it shows the writer's first name and opens a small
- *  menu: who joined, and that they are on the waitlist. As a row in the
+ *  menu: who joined, that the waitlist counts them once their email is
+ *  confirmed, and "Send the email again", which opens the dialog filled in. As a row in the
  *  file list's footer, or as an icon in the closed list's strip. */
 export function AccountButton({
   strip,
@@ -96,7 +98,15 @@ export function AccountButton({
               <span>{joined.email}</span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuLabel>You’re on the waitlist</DropdownMenuLabel>
+            {/* The app can't know whether the email was confirmed. */}
+            <DropdownMenuLabel>
+              On the waitlist once your email is confirmed
+            </DropdownMenuLabel>
+            {/* The form again, filled in: for an email that was lost or ran
+                out, or a wrong address. */}
+            <DropdownMenuItem onSelect={() => setOpen(true)}>
+              Send the email again
+            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (
@@ -104,7 +114,7 @@ export function AccountButton({
       )}
       {open && (
         <Suspense fallback={null}>
-          <WaitlistDialog close={close} />
+          <WaitlistDialog close={close} joined={joined} />
         </Suspense>
       )}
     </>
