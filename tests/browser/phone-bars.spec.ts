@@ -517,64 +517,61 @@ for (const size of [
   { width: 750, height: 340 },
   { width: 844, height: 390 },
 ])
-  for (const focusMode of [false, true])
-    test.describe(`Find sideways, ${size.width} px wide${focusMode ? ", in focus mode" : ""}`, () => {
-      test.use({ viewport: size, hasTouch: true });
+  test.describe(`Find sideways, ${size.width} px wide`, () => {
+    test.use({ viewport: size, hasTouch: true });
 
-      test("every control can be reached above the keyboard", async ({
-        page,
-      }) => {
-        // The desktop panel is too tall here: #128.
-        test.fixme(size.width > 760 && !focusMode);
-        await open(page);
-        await writing(page).locator("p").first().click();
-        if (focusMode) await page.keyboard.press("ControlOrMeta+Shift+f");
-        await page.keyboard.press("ControlOrMeta+f");
-        const find = page.locator(".document-find");
-        await find
-          .getByRole("textbox", { name: "Find in document" })
-          .fill("draft");
-        await visible(page, 140);
-        await find.locator(".find-show-replace").click();
-        const replace = find.getByRole("textbox", { name: "Replace with" });
-        await expect(replace).toBeFocused();
-        await animationsDone(page);
-        expect((await page.locator(".main").boundingBox())!.y).toBe(0);
-        const panel = (await find.boundingBox())!;
-        expect(panel.y).toBeGreaterThanOrEqual(0);
-        expect(panel.y + panel.height).toBeLessThanOrEqual(140);
-        // Each scrolls into view inside the panel, under nothing else.
-        for (const control of await find.locator("input, button").all()) {
-          if (await control.isDisabled()) continue;
-          await control.scrollIntoViewIfNeeded();
-          const reached = await control.evaluate((el) => {
-            const box = el.getBoundingClientRect();
-            const at = document.elementFromPoint(
-              box.left + box.width / 2,
-              box.top + box.height / 2,
-            );
-            return {
-              top: box.top,
-              bottom: box.bottom,
-              hit: el.contains(at) || !!at?.contains(el),
-            };
-          });
-          expect(reached.hit).toBe(true);
-          expect(reached.top).toBeGreaterThanOrEqual(0);
-          expect(reached.bottom).toBeLessThanOrEqual(140);
-        }
-        // Reaching them moved only the panel, never the whole app.
-        expect((await page.locator(".main").boundingBox())!.y).toBe(0);
-        // Back in the text, it leaves the formatting bar its place.
-        await writing(page).focus();
-        await settle(page);
-        const aside = (await find.boundingBox())!;
-        if (!focusMode)
-          expect(aside.y + aside.height).toBeLessThanOrEqual(
-            (await formatbar(page).boundingBox())!.y,
+    test("every control can be reached above the keyboard", async ({
+      page,
+    }) => {
+      // The desktop panel is too tall here: #128.
+      test.fixme(size.width > 760);
+      await open(page);
+      await writing(page).locator("p").first().click();
+      await page.keyboard.press("ControlOrMeta+f");
+      const find = page.locator(".document-find");
+      await find
+        .getByRole("textbox", { name: "Find in document" })
+        .fill("draft");
+      await visible(page, 140);
+      await find.locator(".find-show-replace").click();
+      const replace = find.getByRole("textbox", { name: "Replace with" });
+      await expect(replace).toBeFocused();
+      await animationsDone(page);
+      expect((await page.locator(".main").boundingBox())!.y).toBe(0);
+      const panel = (await find.boundingBox())!;
+      expect(panel.y).toBeGreaterThanOrEqual(0);
+      expect(panel.y + panel.height).toBeLessThanOrEqual(140);
+      // Each scrolls into view inside the panel, under nothing else.
+      for (const control of await find.locator("input, button").all()) {
+        if (await control.isDisabled()) continue;
+        await control.scrollIntoViewIfNeeded();
+        const reached = await control.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          const at = document.elementFromPoint(
+            box.left + box.width / 2,
+            box.top + box.height / 2,
           );
-      });
+          return {
+            top: box.top,
+            bottom: box.bottom,
+            hit: el.contains(at) || !!at?.contains(el),
+          };
+        });
+        expect(reached.hit).toBe(true);
+        expect(reached.top).toBeGreaterThanOrEqual(0);
+        expect(reached.bottom).toBeLessThanOrEqual(140);
+      }
+      // Reaching them moved only the panel, never the whole app.
+      expect((await page.locator(".main").boundingBox())!.y).toBe(0);
+      // Back in the text, it leaves the formatting bar its place.
+      await writing(page).focus();
+      await settle(page);
+      const aside = (await find.boundingBox())!;
+      expect(aside.y + aside.height).toBeLessThanOrEqual(
+        (await formatbar(page).boundingBox())!.y,
+      );
     });
+  });
 
 test.describe("Find sideways, in a browser that doesn't focus pressed buttons", () => {
   test.use({ viewport: { width: 844, height: 390 }, hasTouch: true });

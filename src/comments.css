@@ -330,7 +330,7 @@
   }
   /* On wider screens the panel joins the right-hand column with find and
      version history (style.css): below the top bar, below find when that is
-     open, below the exit button in focus mode, and the text slides left to
+     open, and the text slides left to
      make room, exactly as it does for version history. As the panel leaves,
      the text already slides back. */
   @media (min-width: 760px) {
@@ -341,14 +341,6 @@
     .main:has(> .document-find:not(.leaving)) .comments-panel {
       top: calc(84px + var(--find-bar-height, 0px));
       max-height: calc(100% - 104px - var(--find-bar-height, 0px));
-    }
-    .focus-mode .main .comments-panel {
-      top: 60px;
-      max-height: calc(100% - 80px);
-    }
-    .focus-mode .main:has(> .document-find:not(.leaving)) .comments-panel {
-      top: calc(68px + var(--find-bar-height, 0px));
-      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
     }
     .main:has(> .comments-panel:not(.leaving)) {
       --history-area: calc(100cqw - 316px);

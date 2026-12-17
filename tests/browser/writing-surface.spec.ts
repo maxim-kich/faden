@@ -1,5 +1,6 @@
 import { test, expect, type Locator, type Page } from "./test";
 import {
+  animationsDone,
   appOnMac,
   holdFrames,
   keys,
@@ -444,6 +445,66 @@ test("focus mode removes the top bar, and find returns to the text", async ({
   await expect(page.locator(".tiptap")).toBeFocused();
   await page.keyboard.type("calm");
   await expect(page.locator(".tiptap")).toHaveText("A calm focused paragraph.");
+});
+
+test("focus mode moves everything else off the screen and the paper fills it, then brings it all back", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWriter(page);
+  await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  // What leaves slides off the screen as a copy, gone once it is out.
+  await animationsDone(page);
+  await expect(page.locator(".focus-copy")).toHaveCount(0);
+  for (const gone of [".sidebar", ".files-strip", ".views-card", ".topbar"])
+    await expect(page.locator(gone), gone).toHaveCount(0);
+  // The writing area is all paper, from edge to edge.
+  const look = await page.evaluate(() => {
+    const main = document.querySelector(".main")!.getBoundingClientRect();
+    return {
+      main: { left: main.left, width: main.width },
+      paper: getComputedStyle(document.querySelector(".main")!).backgroundColor,
+      sheet: getComputedStyle(document.querySelector("article.document")!)
+        .backgroundColor,
+    };
+  });
+  expect(look.main).toEqual({ left: 0, width: 1280 });
+  expect(look.paper).toBe(look.sheet);
+
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".topbar")).toBeVisible();
+  await expect(page.locator(".views-card")).toBeVisible();
+  await animationsDone(page);
+  await expect(page.locator(".main")).toHaveCSS(
+    "background-color",
+    "rgba(0, 0, 0, 0)",
+  );
+});
+
+test("the formatting bar fades once the mouse rests and comes back when it moves", async ({
+  page,
+}) => {
+  await openWriter(page);
+  const bar = page.locator(".formatbar");
+  await page.mouse.move(300, 300);
+  await expect(bar).not.toHaveAttribute("data-resting");
+  await expect(bar).toHaveAttribute("data-resting", "true", {
+    timeout: 8000,
+  });
+  await expect(bar).toHaveCSS("opacity", "0");
+  await page.mouse.move(320, 310);
+  await expect(bar).not.toHaveAttribute("data-resting");
+  await expect(bar).toHaveCSS("opacity", "1");
+
+  // Focus mode starts with it away; the mouse brings it back.
+  await page.locator(".tiptap").click();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(bar).toHaveAttribute("data-resting", "true");
+  await page.mouse.move(340, 320);
+  await expect(bar).not.toHaveAttribute("data-resting");
+  await expect(bar).toHaveCSS("opacity", "1");
 });
 
 test("browser Ctrl/⌘+S confirms the device save instead of downloading", async ({

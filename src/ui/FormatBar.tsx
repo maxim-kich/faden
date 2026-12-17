@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "@tiptap/react";
 import { Bold, Italic, Link2, Quote, Redo2, Undo2 } from "lucide-react";
 import type { SourceHandle } from "../SourceEditor";
@@ -40,6 +40,45 @@ const letterIcon = (letter: "B" | "I") =>
 const BoldLetter = letterIcon("B");
 const ItalicLetter = letterIcon("I");
 
+/** How long the formatting bar stays after the mouse last moved. */
+const REST_MS = 3000;
+
+/** With a mouse, the bar fades out once the mouse has rested for a few
+    seconds, and comes back as soon as it moves. It stays while the pointer
+    is over it or the focus is in it (writingFocus.css). Entering focus
+    mode puts it away at once. Touch screens keep it in view. */
+function useResting(focus: boolean) {
+  const [resting, setResting] = useState(false);
+  useEffect(() => {
+    if (!matchMedia("(hover: hover) and (pointer: fine)").matches) return;
+    let timer = 0;
+    const rest = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => setResting(true), REST_MS);
+    };
+    const wake = (event: PointerEvent) => {
+      if (event.pointerType !== "mouse") return;
+      // Not the moves a browser makes up as the page scrolls under a
+      // mouse that is still.
+      if (event.type === "pointermove" && !event.movementX && !event.movementY)
+        return;
+      setResting(false);
+      rest();
+    };
+    if (focus) setResting(true);
+    else rest();
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      setResting(false);
+    };
+  }, [focus]);
+  return resting;
+}
+
 /** The formatting bar above the writing. Whether it shows at all is decided
     by the caller. */
 export function FormatBar({
@@ -55,6 +94,7 @@ export function FormatBar({
   openLinkDialog,
   proofread,
   history = true,
+  focus = false,
 }: {
   phone: boolean;
   usingSource: boolean;
@@ -79,7 +119,10 @@ export function FormatBar({
   proofread?: ReactNode;
   /** Whether Undo and Redo sit here; away from a phone they are in the header. */
   history?: boolean;
+  /** Focus mode: the bar is out of sight until the mouse moves. */
+  focus?: boolean;
 }) {
+  const resting = useResting(focus);
   const stylePicked = useRef(false);
   const letters = !phone;
   // The text style list is named in a tooltip, like the bar's
@@ -121,6 +164,7 @@ export function FormatBar({
     <div
       className="formatbar"
       aria-label="Formatting"
+      data-resting={resting || undefined}
       // On phones a tap on the bar leaves the focus in the writing, so
       // the keyboard stays up and the selection stays put.
       onMouseDown={(event) => phone && event.preventDefault()}

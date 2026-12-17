@@ -50,6 +50,33 @@
     color: var(--search-match-foreground);
   }
 
+  /* Focus mode: the sheet's paper fills the window, with nothing around
+     it (focusMotion.ts spreads it out as focus mode starts). */
+  .focus-mode .main {
+    background: var(--paper);
+  }
+  :root .focus-mode .document {
+    box-shadow: none;
+  }
+
+  /* With a mouse, the formatting bar fades once the mouse rests, unless
+     the pointer is on it or the focus is in it (FormatBar.tsx). Touch
+     screens have no mouse to bring it back: there it stays away in focus
+     mode. */
+  :root .formatbar {
+    transition:
+      transform var(--motion-base) var(--motion-ease),
+      opacity var(--motion-slow) var(--motion-ease);
+  }
+  :root .formatbar[data-resting]:not(:hover, :focus-within) {
+    opacity: 0;
+  }
+  @media not ((hover: hover) and (pointer: fine)) {
+    .focus-mode .formatbar {
+      display: none;
+    }
+  }
+
   /* What a focus shortcut just changed, shown briefly, centred on the
      writing area like the formatting bar. */
   .focus-notice {

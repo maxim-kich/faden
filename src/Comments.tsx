@@ -111,8 +111,8 @@ export function useComments({
   usingSource: boolean;
   /** A version is previewed: no comments at all. */
   previewing: boolean;
-  /** In focus mode the top bar (and its count) is hidden; comments still
-   *  open beside the text. The find panel keeps the margin clear. */
+  /** Focus mode shows only the writing: no comments, marks or count, as
+   *  while a version is previewed. The find panel keeps the margin clear. */
   focusMode: boolean;
   findOpen: boolean;
   historyOpen: boolean;
@@ -170,6 +170,7 @@ export function useComments({
     pinned,
     thread,
     panelOpen,
+    hidden: previewing || focusMode,
     drafts,
   });
   latest.current = {
@@ -184,6 +185,7 @@ export function useComments({
     pinned,
     thread,
     panelOpen,
+    hidden: previewing || focusMode,
     drafts,
   };
   const patchRef = useRef(patchComments);
@@ -337,6 +339,8 @@ export function useComments({
       ...tracker,
       add: (ed) => add(ed),
       touchTap: (tapped) => {
+        // Unmarked in focus mode: tapping the text only places the caret.
+        if (latest.current.hidden) return false;
         const commentId = shown(tapped);
         if (!latest.current.phone || !commentId) return false;
         setActive(commentId);
@@ -344,6 +348,7 @@ export function useComments({
         return true;
       },
       activate: (clicked) => {
+        if (latest.current.hidden) return;
         const commentId = shown(clicked);
         setActive(commentId);
         // Phones: the passage only shows its icon; the icon opens it.
@@ -590,8 +595,8 @@ export function useComments({
     () => ordered.filter((c) => !c.orphaned && (showResolved || !c.resolved)),
     [ordered, showResolved],
   );
-  const hidden = previewing;
-  const marginHidden = previewing || findOpen;
+  const hidden = previewing || focusMode;
+  const marginHidden = hidden || findOpen;
   const marginOn =
     room &&
     !phone &&
@@ -803,8 +808,8 @@ export function CommentMargin({ c }: { c: CommentsState }) {
  * A small comment button to the right of selected text, level with its
  * first line: in the margin on wide screens. On phones it is larger and
  * sits at the edge of the text just below the selection's last line, away
- * from the system's selection menu, which usually shows above it. Works in
- * focus mode too, where the formatting bar is hidden. The mouse press
+ * from the system's selection menu, which usually shows above it. Not in
+ * focus mode, which shows only the writing. The mouse press
  * keeps the selection; Ctrl/⌘+Alt+M does the same.
  */
 function AddCommentButton({ c }: { c: CommentsState }) {

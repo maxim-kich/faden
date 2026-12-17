@@ -362,6 +362,11 @@ export default [
     /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|keyboardRings\.ts)$/,
     specs("history offline panel-strips tree-order writing-surface"),
   ],
+  // Focus mode's way in and out: the specs that enter it.
+  [
+    /^src\/ui\/focusMotion\.ts$/,
+    [...FOCUS, ...specs("panel-strips proofread")],
+  ],
   // The look's surfaces, loaded on every page.
   [/^src\/ui\/(strips|controls|panels|dialogs|margin|phone)\.css$/, ALL],
   // Settings' look, loaded with Settings: the specs that open Settings.

@@ -2046,24 +2046,23 @@ test.describe("in the views card", () => {
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  test("in focus mode, Hide for now folds the review to its tab, which brings it back", async ({
+  test("focus mode puts the review away, and the views card brings it back after", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await fakeModel(page);
     await start(page);
     await threeSlips(page);
+    await expect(card(page)).toContainText("1 of 3 suggestions");
     await views(page)
       .getByRole("button", { name: /^Focus mode/ })
       .click();
     await expect(views(page)).toHaveCount(0);
-    await card(page).getByRole("button", { name: "Hide for now" }).click();
     await expect(card(page)).toHaveCount(0);
-    const tab = proofreadPanel(page).getByRole("button", {
-      name: "Show the 3 suggestions",
-    });
-    await expect(tab).toBeVisible();
-    await tab.click();
+    await page.keyboard.press("Escape");
+    await expect(views(page)).toBeVisible();
+    await expect(card(page)).toHaveCount(0);
+    await views(page).getByRole("button", { name: "Proofreading" }).click();
     await expect(card(page)).toContainText("1 of 3 suggestions");
   });
 

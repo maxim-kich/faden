@@ -15,12 +15,6 @@
       top: calc(84px + var(--find-bar-height, 0px));
       max-height: calc(100% - 104px - var(--find-bar-height, 0px));
     }
-    .focus-mode
-      .main.history-open:has(> .document-find:not(.leaving))
-      .history-panel {
-      top: calc(68px + var(--find-bar-height, 0px));
-      max-height: calc(100% - 88px - var(--find-bar-height, 0px));
-    }
   }
   .history-panel {
     position: absolute;
@@ -287,11 +281,6 @@
     text-decoration: none;
   }
   @media (min-width: 760px) {
-    /* Below the exit button, as find is. */
-    .focus-mode .history-panel {
-      top: 60px;
-      max-height: calc(100% - 80px);
-    }
     /* The preview banner centres in the same space. */
     .history-open .version-banner {
       --banner-width: min(760px, var(--history-area) - 24px);
@@ -331,12 +320,6 @@
       margin: 6px 8px 0;
       padding: 4px 4px 4px 10px;
       gap: 4px;
-    }
-    /* In focus mode the banner spans the screen, so it keeps below the exit
-       button, even while the text scrolls. */
-    .focus-mode .version-banner {
-      top: 60px;
-      margin-top: 60px;
     }
     .version-document {
       padding-top: 24px;

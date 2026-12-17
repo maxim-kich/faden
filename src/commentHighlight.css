@@ -17,6 +17,10 @@
     .comment-anchor {
     --comment-mark-open: 5%;
   }
+  /* Focus mode shows only the writing: the marks fade out until it ends. */
+  .focus-mode .writing-editor .comment-anchor {
+    --comment-mark: 0%;
+  }
   @media (forced-colors: active) {
     .comment-anchor {
       text-decoration: underline dotted;

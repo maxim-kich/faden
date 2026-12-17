@@ -201,10 +201,6 @@
   :root .proofread-panel:empty {
     display: none;
   }
-  :root .focus-mode .main .proofread-panel {
-    top: 60px;
-    max-height: calc(100% - 80px);
-  }
   :root .proofread-panel > .proofread-item {
     position: relative;
     left: auto;

@@ -1086,19 +1086,10 @@
       width: 300px;
       margin: 0;
     }
-    /* In focus mode the column starts below the exit button (16px from the
-       top, 36px tall, then the usual 8px gap), so the button stays in view. */
-    .focus-mode .main > .document-find {
-      top: 60px;
-    }
   }
   @media (max-width: 759px) {
     .document-find input {
       font-size: 16px;
-    }
-    /* On phones the find bar starts below the exit button, not under it. */
-    .focus-mode .main > .document-find {
-      margin-top: 60px;
     }
     /* It sits at the top there, so it comes down from above. */
     .document-find {

@@ -306,25 +306,23 @@ test("edit, resolve, reopen and delete; resolved comments hide until shown", asy
     page.getByRole("button", { name: "Comments, 1 open" }),
   ).toBeVisible();
 
-  // In focus mode the panel stays open below the exit button, and Esc
-  // leaves focus mode before it closes the panel.
+  // Focus mode shows only the writing: the panel goes, the passage loses
+  // its mark, and clicking it opens nothing.
   await page.getByRole("button", { name: "Comments, 1 open" }).click();
   await expect(panel(page)).toBeVisible();
   await writing(page).click();
   await page.keyboard.press(`${mod}+Shift+KeyF`);
   const exit = page.getByRole("button", { name: /^Exit focus/ });
   await expect(exit).toBeVisible();
-  await expect(panel(page)).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  const mark = highlight(page).filter({ hasText: "First line" });
+  await expect(mark).toHaveCSS("background-color", /[,/] 0\)$/);
+  await mark.click();
   await expect(margin(page)).toHaveCount(0);
-  await animationsDone(page);
-  const exitBox = await exit.boundingBox();
-  const panelBox = await panel(page).boundingBox();
-  expect(panelBox!.y).toBeGreaterThanOrEqual(exitBox!.y + exitBox!.height);
+  await expect(panel(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(exit).toHaveCount(0);
-  await expect(panel(page)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(panel(page)).toHaveCount(0);
+  await expect(mark).not.toHaveCSS("background-color", /[,/] 0\)$/);
   await expect(writing(page)).toBeFocused();
 });
 
@@ -540,13 +538,13 @@ test("the comment button beside a selection, an empty note that goes when left, 
   await expect(margin(page).locator(".comment-card")).toHaveCount(0);
   await expect(margin(page)).toHaveCount(0);
 
-  // In focus mode the button and the card still work beside the text.
+  // Focus mode has no comment button beside a selection, and no card.
   await page.keyboard.press(`${mod}+Shift+KeyF`);
   await expect(page.getByRole("button", { name: /^Exit focus/ })).toBeVisible();
   await select(page, "Another line");
-  await expect(add).toBeVisible();
+  await expect(add).toHaveCount(0);
   await highlight(page).click();
-  await expect(margin(page).getByText("Reopening.")).toBeVisible();
+  await expect(margin(page)).toHaveCount(0);
 });
 
 test.describe("on a phone", () => {

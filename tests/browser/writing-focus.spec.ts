@@ -633,36 +633,25 @@ test.describe("writing focus", () => {
     expect(inFocus).toBe(true);
   });
 
-  test("Esc leaves focus mode, then find, then version history; cards sit below Exit focus", async ({
+  test("in typewriter mode, focus mode still shows only the text, and find leaves it", async ({
     page,
   }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(10));
     await page.keyboard.press("ControlOrMeta+Shift+L");
     await page.locator(".tiptap p").nth(3).click();
+    await page.keyboard.press("ControlOrMeta+F");
+    await expect(find(page)).toBeVisible();
     await page.keyboard.press("ControlOrMeta+Shift+F");
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await expect(page.locator(".topbar")).toHaveCount(0);
-    await page.keyboard.press("ControlOrMeta+F");
-    await page.keyboard.press("ControlOrMeta+Alt+Shift+H");
-    await expect(find(page)).toBeVisible();
-    await expect(page.locator(".history-panel")).toBeVisible();
-    // With typewriter mode on, the cards still start below the button.
-    const exit = await page.locator(".exit-focus").boundingBox();
-    for (const card of [".document-find", ".history-panel"])
-      expect(
-        (await page.locator(card).boundingBox())!.y,
-        card,
-      ).toBeGreaterThanOrEqual(exit!.y + exit!.height);
+    await expect(find(page)).toHaveCount(0);
 
-    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+F");
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
     await expect(find(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(find(page)).toBeHidden();
-    await expect(page.locator(".history-panel")).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".history-panel")).toBeHidden();
     // None of that touches typewriter mode.
     await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
   });

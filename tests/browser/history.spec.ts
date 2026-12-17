@@ -1,11 +1,9 @@
 import { test, expect, type Page } from "./test";
 import {
-  animationsDone,
   backUp,
   holdFrames,
   keys,
   pressTab,
-  replaceKeys,
   savedWorkspace,
   settle,
   storedEntries,
@@ -992,185 +990,70 @@ for (const { width, height } of [
   });
 }
 
-// In focus mode the exit button sits at the top right. Find, version history
-// and the preview banner start below it, so it stays in view and clickable.
-async function expectExitFocusClear(page: Page, cards: string[]) {
-  const exit = page.getByRole("button", { name: /Exit focus/ });
-  await expect(exit).toBeVisible();
-  // Cards slide in; measure once they have settled.
-  await animationsDone(page);
-  const layout = await page.evaluate((selectors) => {
-    const button = document.querySelector(".exit-focus")!;
-    const box = button.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      box.left + box.width / 2,
-      box.top + box.height / 2,
-    );
-    return {
-      onTop: !!hit && button.contains(hit),
-      exitBottom: box.bottom,
-      cardTops: selectors.map((selector) => ({
-        selector,
-        top: document.querySelector(selector)?.getBoundingClientRect().top,
-      })),
-    };
-  }, cards);
-  expect(layout.onTop).toBe(true);
-  for (const card of layout.cardTops) {
-    expect(card.top, card.selector).toBeDefined();
-    expect(card.top!, card.selector).toBeGreaterThanOrEqual(layout.exitBottom);
-  }
-  await exit.click();
-  await expect(exit).toHaveCount(0);
-}
-
-test("in focus mode, find and version history start below the exit button", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await start(page);
-  await writing(page).fill("A quiet paragraph.");
-  await openFromFileMenu(page, "Version history");
-  await expect(panel(page)).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+Shift+f");
-  await expectExitFocusClear(page, [".history-panel"]);
-
-  await page.keyboard.press("ControlOrMeta+Shift+f");
-  await writing(page).click();
-  await page.keyboard.press(await replaceKeys(page));
-  await expect(
-    page.getByRole("textbox", { name: "Find in document" }),
-  ).toBeFocused();
-  await expectExitFocusClear(page, [".document-find", ".history-panel"]);
-});
-
-test("on a phone in focus mode, find and the preview banner start below the exit button", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await start(page);
-  await writing(page).fill("First words.");
-  await openFromFileMenu(page, "Version history");
-  await saveVersion(page, "Draft one");
-  await writing(page).fill("Second words.");
-  await page.keyboard.press("ControlOrMeta+Shift+f");
-  await panel(page)
-    .getByRole("button", { name: /^Draft one/ })
-    .click();
-  await expect(
-    page.getByRole("region", { name: "Version preview" }),
-  ).toBeVisible();
-  await expectExitFocusClear(page, [".version-banner"]);
-
-  await page.getByRole("button", { name: "Back to current" }).click();
-  await page.keyboard.press("ControlOrMeta+Shift+f");
-  await writing(page).click();
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(
-    page.getByRole("textbox", { name: "Find in document" }),
-  ).toBeFocused();
-  await expectExitFocusClear(page, [".document-find"]);
-});
-
-// Esc leaves focus mode first and keeps every panel open; later presses
-// close the panels as they do outside focus mode.
+// Focus mode shows only the writing: entering it puts find and version
+// history away, and their shortcuts leave it again.
 const focusMode = (page: Page) => page.locator(".app.focus-mode");
 const findField = (page: Page) =>
   page.getByRole("textbox", { name: "Find in document" });
 
 for (const source of [false, true])
-  for (const from of ["text", "find field"] as const)
-    test(`Esc leaves focus mode before closing find and history (${source ? "Markdown source" : "visual editor"}, from the ${from})`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width: 1280, height: 800 });
-      await start(page);
-      await writing(page).fill("A quiet paragraph.");
-      if (source) await switchSource(page);
-      await openFromFileMenu(page, "Version history");
-      await expect(panel(page)).toBeVisible();
-      const text = source ? page.locator(".cm-content") : writing(page);
-      await text.click();
-      await page.keyboard.press("ControlOrMeta+f");
-      await expect(findField(page)).toBeFocused();
-      await page.keyboard.press("ControlOrMeta+Shift+f");
-      await expect(focusMode(page)).toHaveCount(1);
-      if (from === "text") await text.click();
-      else await findField(page).click();
+  test(`focus mode puts find and version history away; their shortcuts leave it (${source ? "Markdown source" : "visual editor"})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await start(page);
+    await writing(page).fill("A quiet paragraph.");
+    if (source) await switchSource(page);
+    await openFromFileMenu(page, "Version history");
+    await expect(panel(page)).toBeVisible();
+    const text = source ? page.locator(".cm-content") : writing(page);
+    await text.click();
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(findField(page)).toBeFocused();
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
+    await expect(findField(page)).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    // The focus was in find, which has gone: it is back in the text.
+    await expect(text).toBeFocused();
 
-      await page.keyboard.press("Escape");
-      await expect(focusMode(page)).toHaveCount(0);
-      await expect(findField(page)).toBeVisible();
-      await expect(panel(page)).toBeVisible();
+    // Esc leaves focus mode; the panels stay closed.
+    await page.keyboard.press("Escape");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(findField(page)).toHaveCount(0);
 
-      await page.keyboard.press("Escape");
-      await expect(findField(page)).toHaveCount(0);
-      await expect(panel(page)).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(panel(page)).toHaveCount(0);
-    });
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(findField(page)).toBeFocused();
 
-test("Esc leaves focus mode before leaving a version preview", async ({
-  page,
-}) => {
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
+    await expect(findField(page)).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+  });
+
+test("focus mode leaves a version preview for the text", async ({ page }) => {
   await start(page);
   await writing(page).fill("First words.");
   await openFromFileMenu(page, "Version history");
   await saveVersion(page, "Draft one");
   await writing(page).fill("Second words.");
-  await page.keyboard.press("ControlOrMeta+Shift+f");
   await panel(page)
     .getByRole("button", { name: /^Draft one/ })
     .click();
   const banner = page.getByRole("region", { name: "Version preview" });
   await expect(banner).toBeVisible();
 
-  await page.keyboard.press("Escape");
-  await expect(focusMode(page)).toHaveCount(0);
-  await expect(banner).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(banner).toHaveCount(0);
-  await expect(panel(page)).toBeVisible();
-});
-
-test("in focus mode, Esc in a menu or the version form closes only that", async ({
-  page,
-}) => {
-  await start(page);
-  await writing(page).fill("First words.");
-  await openFromFileMenu(page, "Version history");
-  await saveVersion(page, "Draft one");
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(focusMode(page)).toHaveCount(1);
-
-  await panel(page)
-    .getByRole("button", { name: "Version actions: Draft one" })
-    .click();
-  const menu = page.locator(
-    '[data-slot="dropdown-menu-content"][data-state="open"]',
-  );
-  await expect(menu).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  // Gone, not only closing: as it goes, it hands focus back to its button.
-  await expect(page.locator('[data-slot="dropdown-menu-content"]')).toHaveCount(
-    0,
-  );
-  await expect(focusMode(page)).toHaveCount(1);
-
-  await panel(page).getByRole("button", { name: "Save version" }).click();
-  await expect(
-    page.getByRole("textbox", { name: "Version title" }),
-  ).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("textbox", { name: "Version title" }),
-  ).toHaveCount(0);
-  await expect(focusMode(page)).toHaveCount(1);
-
-  await page.keyboard.press("Escape");
-  await expect(focusMode(page)).toHaveCount(0);
-  await expect(panel(page)).toBeVisible();
+  await expect(banner).toHaveCount(0);
+  await expect(panel(page)).toHaveCount(0);
+  await expect(writing(page)).toHaveText("Second words.");
 });
 
 // Closing a panel puts the focus back in the text. That once waited for the

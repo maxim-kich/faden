@@ -180,6 +180,7 @@ import {
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { usePanelMotion } from "./ui/panelMotion";
+import { useFocusMotion } from "./ui/focusMotion";
 import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
 import { useDeskWheel } from "./ui/deskWheel";
 import {
@@ -826,6 +827,7 @@ export default function App() {
   const app = useRef<HTMLDivElement>(null);
   // Panels opening and closing glide.
   usePanelMotion(app, [sidebar, historyOpen, findVisible], !focus && !mobile);
+  useFocusMotion(app, focus, !mobile);
   useDeskWheel(app, documentScroll, !mobile && !!workspace && !!doc);
   /** Version history, find, Markdown and formatting are switched in a card
    *  at the desk's right edge; on a phone they are in the File menu, with
@@ -1541,6 +1543,23 @@ export default function App() {
   useEffect(() => {
     if (viewsCard && otherPanel) showProofreadPanel(false);
   }, [otherPanel, viewsCard]);
+  // Focus mode shows only the writing: entering it puts the side panels
+  // away, and opening one (by its shortcut) leaves focus mode.
+  useEffect(() => {
+    if (!focus) return;
+    const inPanel = document.activeElement?.closest(
+      ".history-panel, .document-find, .comments-panel, .proofread-panel",
+    );
+    if (historyOpen) closeHistory(false);
+    setFindVisible(false);
+    comments?.setPanelOpen(false);
+    showProofreadPanel(false);
+    if (inPanel) focusWriting();
+  }, [focus]);
+  const sidePanel = otherPanel || proofreadShown;
+  useEffect(() => {
+    if (sidePanel && focus) setFocus(false);
+  }, [sidePanel]);
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
     if (!scroll) return;
@@ -2712,8 +2731,9 @@ export default function App() {
             }}
           />
         )}
-        {!focus && toolbar && !preview && (
+        {(!focus || !mobile) && toolbar && !preview && (
           <FormatBar
+            focus={focus}
             phone={phone}
             usingSource={showingSource}
             textLevel={textLevel}
@@ -2728,9 +2748,8 @@ export default function App() {
             proofread={
               // The views card has Proofreading instead.
               !scroll &&
-              !(viewsCard && !focus) && (
-                <ProofreadTool docId={doc.id} markdown={doc.markdown} />
-              )
+              !viewsCard &&
+              !focus && <ProofreadTool docId={doc.id} markdown={doc.markdown} />
             }
           />
         )}
