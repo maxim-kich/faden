@@ -36,14 +36,28 @@ const SHEET = ":scope > .main > .document-scroll > :not([hidden])";
 /** How things were just before the change. */
 type Before = {
   sheet: DOMRect | null;
+  /** Where the sheet's writing starts, from the sheet's top edge. */
+  inside: number;
+  shadow: string;
   around: { el: HTMLElement; box: DOMRect; way: Way; parent: Element | null }[];
 };
 
 const ours = (el: Element) => el.getAnimations().filter((a) => a.id === ID);
 
+/** How far into the sheet its writing starts: focus mode leaves more room
+    above it. */
+const inside = (sheet: Element | null) =>
+  sheet?.firstElementChild
+    ? sheet.firstElementChild.getBoundingClientRect().top -
+      sheet.getBoundingClientRect().top
+    : 0;
+
 function measure(app: HTMLElement): Before {
+  const sheet = app.querySelector(SHEET);
   return {
-    sheet: app.querySelector(SHEET)?.getBoundingClientRect() ?? null,
+    sheet: sheet?.getBoundingClientRect() ?? null,
+    inside: inside(sheet),
+    shadow: sheet ? getComputedStyle(sheet).boxShadow : "none",
     around: AROUND.flatMap(([selector, way]) => {
       const el = app.querySelector<HTMLElement>(selector);
       return el
@@ -69,29 +83,28 @@ function away(box: DOMRect, way: Way) {
   return `0 ${innerHeight - box.top + gap}px`;
 }
 
-/** The window-sized paper, shrunk onto the part of `box` that shows. */
-function onto(box: DOMRect | null) {
-  if (!box) return "none";
-  const left = Math.max(0, box.left);
+/** The window-sized paper, cut down to the part of `box` that shows, with
+    the sheet's round corners where they show. */
+function onto(box: DOMRect, radius: number) {
   const top = Math.max(0, box.top);
-  const right = Math.min(innerWidth, box.right);
-  const bottom = Math.min(innerHeight, box.bottom);
-  const x = Math.max(0, right - left) / innerWidth;
-  const y = Math.max(0, bottom - top) / innerHeight;
-  return `translate(${left}px, ${top}px) scale(${x}, ${y})`;
+  const left = Math.max(0, box.left);
+  const right = Math.max(0, innerWidth - box.right);
+  const bottom = Math.max(0, innerHeight - box.bottom);
+  const above = box.top < 0 ? 0 : radius;
+  const below = box.bottom > innerHeight ? 0 : radius;
+  return `inset(${top}px ${right}px ${bottom}px ${left}px round ${above}px ${above}px ${below}px ${below}px)`;
 }
 
 /**
  * Focus mode comes as one move: the file tray slides off to the left, the
  * views card and any panel beside the sheet to the right, the header up
  * and the formatting bar down, while the sheet glides to the middle and
- * its paper spreads to fill the window. Leaving it, everything comes back
+ * the sheet grows to fill the window. Leaving it, everything comes back
  * the same way. What has left the page is shown by a still copy for as
  * long as it moves (inert, and hidden from assistive technology), so the
- * app itself is done at once. The spreading paper is a sheet of its own
- * under everything, only moved and scaled, so the writing isn't painted
- * again on every frame. With reduced motion, everything just takes its
- * place.
+ * app itself is done at once. Only positions, the growing paper's edges,
+ * and the shadow change from frame to frame, so the writing isn't laid out
+ * again as it moves. With reduced motion, everything just takes its place.
  */
 export function useFocusMotion(
   app: RefObject<HTMLElement | null>,
@@ -116,9 +129,11 @@ export function useFocusMotion(
     copies.current.forEach((copy) => copy.remove());
     copies.current = [];
     const main = page.querySelector<HTMLElement>(":scope > .main");
+    const sheet = page.querySelector(SHEET);
     for (const el of [
       main,
-      page.querySelector(SHEET),
+      sheet,
+      ...(sheet?.children ?? []),
       page.querySelector(".exit-focus"),
     ])
       if (el) ours(el).forEach((a) => a.cancel());
@@ -216,33 +231,40 @@ export function useFocusMotion(
         move(el, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }]);
     }
 
-    // The sheet glides from where it was to where it is now.
+    // The sheet glides from where it was to where it is now, and the
+    // writing on it from where it started on it (focus mode leaves more room
+    // above).
     const now = sheet?.getBoundingClientRect() ?? null;
     if (sheet && now && was.sheet) {
       const dx = was.sheet.left - now.left;
       const dy = was.sheet.top - now.top;
       if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1)
         move(sheet, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }]);
+      const down = was.inside - inside(sheet);
+      if (Math.abs(down) >= 1)
+        for (const part of sheet.children)
+          move(part, [{ translate: `0 ${down}px` }, { translate: "0 0" }]);
     }
 
-    // The paper spreads from the sheet to the whole window, or draws back
-    // onto it. It lies under the file tray and the views card, so they
-    // slide over it, and fades at the sheet's end, where its square
-    // corners would show past the sheet's round ones.
+    // The sheet itself grows to fill the window, or shrinks back: its
+    // paper is drawn for the while by a window-sized layer under everything
+    // (so the file tray and the views card slide over it), cut to the
+    // sheet's growing or shrinking edges and round corners. The sheet's own
+    // paper steps aside meanwhile, and its shadow fades out as it starts to
+    // grow, or in once it is back in place.
     if (!sheet || !was.sheet || !now) return;
+    const look = getComputedStyle(sheet);
+    const radius = parseFloat(look.borderTopLeftRadius) || 0;
+    const shadow = look.boxShadow;
     const paper = document.createElement("div");
     paper.className = "focus-paper";
     paper.setAttribute("aria-hidden", "true");
     Object.assign(paper.style, {
       position: "fixed",
-      left: "0px",
-      top: "0px",
-      width: `${innerWidth}px`,
-      height: `${innerHeight}px`,
+      inset: "0",
       zIndex: "0",
       pointerEvents: "none",
-      transformOrigin: "0 0",
-      background: getComputedStyle(sheet).backgroundColor,
+      background: look.backgroundColor,
     });
     page.prepend(paper);
     const whole = new DOMRect(0, 0, innerWidth, innerHeight);
@@ -251,19 +273,27 @@ export function useFocusMotion(
       paper,
       move(
         paper,
-        focus
-          ? [
-              { transform: onto(from), opacity: 0 },
-              { opacity: 1, offset: 0.12 },
-              { transform: onto(to), opacity: 1 },
-            ]
-          : [
-              { transform: onto(from), opacity: 1 },
-              { opacity: 1, offset: 0.85 },
-              { transform: onto(to), opacity: 0 },
-            ],
+        [
+          { clipPath: onto(from, focus ? radius : 0) },
+          { clipPath: onto(to, focus ? 0 : radius) },
+        ],
         "forwards",
       ),
+    );
+    const bare = { backgroundColor: "transparent" };
+    move(
+      sheet,
+      focus
+        ? [
+            { ...bare, boxShadow: was.shadow },
+            { ...bare, boxShadow: "none", offset: 0.3 },
+            { ...bare, boxShadow: "none" },
+          ]
+        : [
+            { ...bare, boxShadow: "none" },
+            { ...bare, boxShadow: "none", offset: 0.7 },
+            { ...bare, boxShadow: shadow },
+          ],
     );
     // The writing area's own paper waits for the spread one to arrive.
     if (focus)

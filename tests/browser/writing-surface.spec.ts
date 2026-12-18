@@ -517,6 +517,53 @@ test("focus mode moves everything else off the screen and the paper fills it, th
   );
 });
 
+test("going into focus mode and out, the writing starts the move where it was, and the sheet is one paper", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWriter(page);
+  await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  // Where the first line is just before the key, and as the move starts;
+  // and whether the sheet draws its own paper then.
+  const firstFrame = async (key: string) => {
+    await page.evaluate(() => {
+      const w = window as unknown as { first: unknown };
+      w.first = null;
+      const line = () =>
+        document.querySelector(".tiptap > *")!.getBoundingClientRect().top;
+      const go = (e: KeyboardEvent) => {
+        if (!["f", "escape"].includes(e.key.toLowerCase())) return;
+        removeEventListener("keydown", go, true);
+        const before = line();
+        requestAnimationFrame(() => {
+          // As the move starts, whenever this frame comes.
+          for (const a of document.getAnimations())
+            if (a.id === "focus-motion") a.currentTime = 0;
+          const sheet = document.querySelector("article.document")!;
+          w.first = {
+            moved: Math.abs(Math.round(line() - before)),
+            paper: getComputedStyle(sheet).backgroundColor,
+            spread: !!document.querySelector(".focus-paper"),
+          };
+        });
+      };
+      addEventListener("keydown", go, true);
+    });
+    await page.keyboard.press(key);
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as unknown as { first: unknown }).first),
+      )
+      .toEqual({ moved: 0, paper: "rgba(0, 0, 0, 0)", spread: true });
+    await animationsDone(page);
+  };
+  await firstFrame("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  await firstFrame("Escape");
+  await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+  await expect(page.locator(".focus-paper")).toHaveCount(0);
+});
+
 test("panels beside the sheet leave focus mode's way with the views card, and come back that way", async ({
   page,
 }) => {
