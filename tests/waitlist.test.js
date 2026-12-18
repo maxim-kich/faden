@@ -5,6 +5,11 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import worker from "../cloudflare/worker.js";
+import {
+  askPage,
+  PAGE_HEADERS,
+  resultPage,
+} from "../cloudflare/confirm-page.js";
 import { hashOf, KEEP_UNCONFIRMED, SQL } from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
 
@@ -500,6 +505,53 @@ test("the link opens a page whose button confirms: opening it changes nothing", 
     env,
   );
   assert.equal(put.status, 405);
+});
+
+test("the confirm page shows the desk photo until the email is on the list, then the seal", () => {
+  const desk = [
+    '<source srcset="/email/window-band-dark.jpg" media="(prefers-color-scheme: dark)">',
+    '<img src="/email/window-band-light.jpg" alt="">',
+  ];
+  const seal = [
+    "/email/seal-phone-dark.jpg",
+    "/email/seal-phone-light.jpg",
+    "/email/seal-band-dark.jpg",
+    '<img src="/email/seal-band-light.jpg" alt="">',
+  ];
+  const pages = {
+    ask: askPage("t"),
+    confirmed: resultPage("confirmed"),
+    already: resultPage("already"),
+    busy: resultPage("busy"),
+    invalid: resultPage("invalid"),
+  };
+  for (const [name, html] of Object.entries(pages)) {
+    const onList = name === "confirmed" || name === "already";
+    for (const part of desk) assert.equal(html.includes(part), !onList, name);
+    for (const part of seal) assert.equal(html.includes(part), onList, name);
+    // Every image is from the site itself, which the policy allows.
+    for (const [, srcset, src] of html.matchAll(
+      /srcset="([^"]+)"|src="([^"]+)"/g,
+    ))
+      assert.match(srcset ?? src, /^\/email\/[a-z-]+\.jpg$/, name);
+    // The phone layout, also where the viewport tag is ignored.
+    assert.ok(
+      html.includes("@media (max-width: 600px), (max-device-width: 600px)"),
+      name,
+    );
+  }
+  for (const name of ["band", "phone"])
+    for (const scheme of ["light", "dark"]) {
+      const file = new URL(
+        `../public/email/seal-${name}-${scheme}.jpg`,
+        import.meta.url,
+      );
+      assert.ok(readFileSync(file).length < 60_000, file.pathname);
+    }
+  assert.equal(
+    PAGE_HEADERS["Content-Security-Policy"],
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  );
 });
 
 test("a link more than 7 days old doesn't confirm, and the daily run deletes what was left unconfirmed", async (t) => {

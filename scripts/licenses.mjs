@@ -429,7 +429,9 @@ page (public/email/window-band-light.jpg and
 public/email/window-band-dark.jpg), is by Sevde Şen, from
 https://www.pexels.com/photo/workplace-with-opened-notebook-and-pen-placed-on-table-7582013/,
 under the Pexels License (https://www.pexels.com/license/); it is cropped
-and toned.
+and toned. The confirm page's pictures once an email is on the list
+(public/email/seal-*.jpg) are crops of the same photo's wall, with the logo
+added as raised letters.
 
 This file is written by \`npm run licenses\`. Don't edit it by hand.`;
 
