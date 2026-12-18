@@ -617,7 +617,9 @@ test("a link more than 7 days old doesn't confirm, and the daily run deletes wha
   t.mock.timers.tick(2);
   const late = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
   assert.equal(late.status, 404);
-  assert.match(await late.text(), /more than 7 days old/);
+  const lateText = await late.text();
+  assert.match(lateText, /more than 7 days old/);
+  assert.ok(lateText.includes('<a href="/">Open Faden</a>'));
   await worker.scheduled({}, env);
   assert.deepEqual([...env.WAITLIST.rows.keys()], ["grace@example.com"]);
   // Only in the site's own database.
