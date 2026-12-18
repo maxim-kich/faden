@@ -527,7 +527,9 @@ test("opening the link confirms and says so; opening it again says 'already'", a
   ]) {
     const page = await worker.fetch(new Request(`${SITE}${address}`), env);
     assert.equal(page.status, 404, address);
-    assert.match(await page.text(), /doesn’t work/);
+    const text = await page.text();
+    assert.match(text, /doesn’t work/);
+    assert.ok(text.includes('<a href="/">Open Faden</a>'), address);
   }
   for (const method of ["POST", "PUT"]) {
     const other = await worker.fetch(

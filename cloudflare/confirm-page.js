@@ -105,6 +105,8 @@ ${body}
 
 /** Back to the app, on the site the link came from. */
 const BACK = `<p class="back"><a href="/">Back to writing in Faden</a></p>`;
+/** To join again, from a link that doesn't work. */
+const OPEN = `<p class="back"><a href="/">Open Faden</a></p>`;
 
 /** What opening the link led to. */
 export const resultPage = (outcome) =>
@@ -127,5 +129,5 @@ export const resultPage = (outcome) =>
           )
         : page(
             "This link doesn’t work",
-            "<p>It may be more than 7 days old. Join the waitlist again in Faden to get a new link.</p>",
+            `<p>It may be more than 7 days old. Join the waitlist again in Faden to get a new link.</p>${OPEN}`,
           );
