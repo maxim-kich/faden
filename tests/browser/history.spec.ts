@@ -1053,6 +1053,17 @@ for (const source of [false, true])
     await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
     await expect(focusMode(page)).toHaveCount(0);
     await expect(panel(page)).toBeVisible();
+
+    // Opened by its shortcut, history takes the focus, even when it would
+    // have come back anyway.
+    await text.click();
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
+    await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(page.locator("#history-panel-title")).toBeFocused();
+    await page.waitForTimeout(100);
+    await expect(page.locator("#history-panel-title")).toBeFocused();
   });
 
 test("focus mode leaves a version preview for the text", async ({ page }) => {

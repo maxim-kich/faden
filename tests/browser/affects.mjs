@@ -364,7 +364,7 @@ export default [
   ],
   // Focus mode's way in and out: the specs that enter it.
   [
-    /^src\/ui\/focusMotion\.ts$/,
+    /^src\/ui\/focus(Motion|Moves)\.ts$/,
     [...FOCUS, ...specs("panel-strips proofread")],
   ],
   // The look's surfaces, loaded on every page.

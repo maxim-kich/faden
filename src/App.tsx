@@ -318,14 +318,18 @@ export default function App() {
   // come in one event, before it renders).
   const focusNow = useRef(false);
   // The latest showPanelsAgain, for handlers made in an earlier render.
-  const panelsAgain = useRef(() => {});
+  const panelsAgain = useRef((_refocus: boolean) => {});
   /** Focus mode, on or off. Leaving it shows again the panels it put
-   *  away, in the same move. */
-  function setFocus(next: boolean | ((on: boolean) => boolean)) {
+   *  away, in the same move; the writing keeps the focus it had, unless
+   *  `refocus` is false (a panel opening, which takes it). */
+  function setFocus(
+    next: boolean | ((on: boolean) => boolean),
+    refocus = true,
+  ) {
     const on = typeof next === "function" ? next(focusNow.current) : next;
     if (on === focusNow.current) return;
     focusNow.current = on;
-    if (!on) panelsAgain.current();
+    if (!on) panelsAgain.current(refocus);
     setFocusOn(on);
   }
   const [toolbar, setToolbar] = useState(true);
@@ -1460,7 +1464,7 @@ export default function App() {
   }
   function openFind(replace = false) {
     // Opening a panel leaves focus mode, in the same move.
-    setFocus(false);
+    setFocus(false, false);
     setFindVisible(true);
     setFindRequest((r) => ({ replace, n: r.n + 1 }));
   }
@@ -1598,7 +1602,7 @@ export default function App() {
   }, [focus]);
   /** The panels focus mode put away, shown again; the writing keeps the
    *  focus when it had it. */
-  function showPanelsAgain() {
+  function showPanelsAgain(refocus: boolean) {
     const was = beforeFocus.current;
     beforeFocus.current = null;
     if (!was) return;
@@ -1614,7 +1618,7 @@ export default function App() {
     if (was.comments) comments?.setPanelOpen(true);
     if (was.proofread) showProofreadPanel(true);
     // Version history and the comments list take the focus as they open.
-    if (writing && (was.history || was.comments))
+    if (refocus && writing && (was.history || was.comments))
       setTimeout(() => focusText.current());
   }
   panelsAgain.current = showPanelsAgain;
@@ -1785,7 +1789,7 @@ export default function App() {
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
     if (!historyOpen) setHistoryRound((n) => n + 1);
-    setFocus(false);
+    setFocus(false, false);
     setHistoryOpen(true);
     setMenu(null);
   }

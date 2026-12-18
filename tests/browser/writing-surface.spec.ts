@@ -540,14 +540,25 @@ test("going into focus mode and out, the writing starts the move where it was, a
       const go = (e: KeyboardEvent) => {
         if (!["f", "escape"].includes(e.key.toLowerCase())) return;
         removeEventListener("keydown", go, true);
+        // A move still on its way stops here, until the next one takes over.
+        const going = document
+          .getAnimations()
+          .filter((a) => a.id === "focus-motion");
+        going.forEach((a) => a.pause());
+        const app = document.querySelector(".app")!;
+        const was = app.classList.contains("focus-mode");
         const before = line();
         const view = document
           .querySelector(".document-scroll")!
           .getBoundingClientRect().top;
-        requestAnimationFrame(() => {
+        const frame = () => {
+          // Once the key has changed focus mode, which may take a frame.
+          if (app.classList.contains("focus-mode") === was)
+            return requestAnimationFrame(frame);
           // As the move starts, whenever this frame comes.
           for (const a of document.getAnimations())
-            if (a.id === "focus-motion") a.currentTime = 0;
+            if (a.id === "focus-motion" && !going.includes(a))
+              a.currentTime = 0;
           const sheet = document.querySelector("article.document")!;
           w.first = {
             moved: Math.abs(Math.round(line() - before)),
@@ -557,12 +568,13 @@ test("going into focus mode and out, the writing starts the move where it was, a
             underHeader:
               parseFloat(
                 getComputedStyle(
-                  document.querySelector(".focus-paper")!,
+                  document.querySelector(".focus-paper") ?? document.body,
                 ).clipPath.replace("inset(", ""),
               ) <
               view - 1,
           };
-        });
+        };
+        requestAnimationFrame(frame);
       };
       addEventListener("keydown", go, true);
     });
@@ -584,6 +596,15 @@ test("going into focus mode and out, the writing starts the move where it was, a
   await firstFrame("Escape");
   await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
   await expect(page.locator(".focus-paper")).toHaveCount(0);
+  // Back in while still on the way out: the move turns from where things
+  // are.
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  await animationsDone(page);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(150);
+  await firstFrame("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
 });
 
 test("panels beside the sheet leave focus mode's way with the views card, and come back that way", async ({
