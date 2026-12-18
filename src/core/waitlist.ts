@@ -11,12 +11,13 @@ export type WaitlistEntry = {
    *  confirmed (GET /api/waitlist/status). Entries from before it have
    *  none, and are never asked about. */
   key?: string;
-  /** What the server said: confirmed, or deleted after 7 days unconfirmed.
+  /** What the server said: confirmed, or that it has no entry for the key
+   *  (deleted after 7 days unconfirmed, or the key replaced by newer joins).
    *  Without it, the email is still to be confirmed. */
   status?: WaitlistStatus;
 };
 
-export type WaitlistStatus = "confirmed" | "expired";
+export type WaitlistStatus = "confirmed" | "not-found";
 
 /** What the form sends. `website` is a field people never see and leave
  *  empty; a bot that fills it is answered as if added, and nothing is kept. */
@@ -96,7 +97,7 @@ export function readStatus(
       : undefined;
   if (status === 200 && said === "confirmed") return "confirmed";
   if (status === 200 && said === "pending") return "pending";
-  if (status === 404 && said === "not-found") return "expired";
+  if (status === 404 && said === "not-found") return "not-found";
   return null;
 }
 
@@ -120,7 +121,7 @@ export function readEntry(value: unknown): WaitlistEntry | null {
     lastName,
     email,
     ...(typeof key === "string" && key ? { key } : {}),
-    ...(status === "confirmed" || status === "expired" ? { status } : {}),
+    ...(status === "confirmed" || status === "not-found" ? { status } : {}),
   };
 }
 

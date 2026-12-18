@@ -514,8 +514,9 @@ npx wrangler d1 execute faden-waitlist --remote --command "SELECT email, first_n
 # How many
 npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM waitlist WHERE confirmed_at IS NOT NULL"
 
-# Remove someone who asks (the email in lower case)
-npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'; DELETE FROM waitlist_token WHERE email = 'name@example.com'; DELETE FROM waitlist_key WHERE email = 'name@example.com'"
+# Remove someone who asks (the email in lower case): keys and links first,
+# then the entry, in one command (D1 takes no BEGIN or COMMIT)
+npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist_key WHERE email = 'name@example.com'; DELETE FROM waitlist_token WHERE email = 'name@example.com'; DELETE FROM waitlist WHERE email = 'name@example.com'"
 ```
 
 What writers are told about the waitlist is in

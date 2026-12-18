@@ -91,9 +91,9 @@ test("what is stored on the device counts only when it is a whole entry", () => 
   // The key and what the server said about it, when they are whole.
   const asked = { ...entry, key: "k".repeat(43), status: "confirmed" };
   assert.deepEqual(readEntry(asked), asked);
-  assert.deepEqual(readEntry({ ...asked, status: "expired" }), {
+  assert.deepEqual(readEntry({ ...asked, status: "not-found" }), {
     ...asked,
-    status: "expired",
+    status: "not-found",
   });
   assert.deepEqual(readEntry({ ...asked, status: "maybe", key: 3 }), entry);
   assert.deepEqual(readEntry({ ...asked, key: "" }), {
@@ -105,7 +105,7 @@ test("what is stored on the device counts only when it is a whole entry", () => 
 test("the server's answer about a join: confirmed, pending, deleted, or nothing clear", () => {
   assert.equal(readStatus(200, { status: "confirmed" }), "confirmed");
   assert.equal(readStatus(200, { status: "pending" }), "pending");
-  assert.equal(readStatus(404, { status: "not-found" }), "expired");
+  assert.equal(readStatus(404, { status: "not-found" }), "not-found");
   // Another server's 404, an error, a page in place of the answer.
   assert.equal(readStatus(404, { error: "Not available" }), null);
   assert.equal(readStatus(429, { error: "x" }), null);
@@ -210,7 +210,10 @@ test("the app asks whether the email was confirmed only for a keyed, unanswered 
   // Deleted after 7 days unconfirmed: kept, and not asked again.
   answer = () => new Response('{"status":"not-found"}', { status: 404 });
   await platform.checkWaitlist((t += platform.ASK_EVERY));
-  assert.deepEqual(platform.joinedWaitlist(), { ...keyed, status: "expired" });
+  assert.deepEqual(platform.joinedWaitlist(), {
+    ...keyed,
+    status: "not-found",
+  });
   await platform.checkWaitlist((t += platform.ASK_EVERY));
   assert.equal(asked.length, 5);
   // Joined again: asked again, and confirmed is kept on the device.

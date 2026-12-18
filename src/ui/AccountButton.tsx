@@ -122,8 +122,10 @@ export function AccountButton({
             <DropdownMenuLabel>
               {joined.status === "confirmed"
                 ? "You’re on the waitlist"
-                : joined.status === "expired"
-                  ? "Your email wasn’t confirmed in time"
+                : joined.status === "not-found"
+                  ? // Deleted after 7 days unconfirmed, or its key dropped
+                    // after newer joins: sending again tells which.
+                    "Your waitlist entry wasn’t found"
                   : "On the waitlist once your email is confirmed"}
             </DropdownMenuLabel>
             {/* The form again, filled in: for an email that was lost or ran

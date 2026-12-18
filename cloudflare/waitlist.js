@@ -83,10 +83,11 @@ export const SQL = {
   confirm:
     "UPDATE waitlist SET confirmed_at = ?1 WHERE email = ?2 AND confirmed_at IS NULL",
   forgetTokens: "DELETE FROM waitlist_token WHERE created_at < ?1",
-  forget: "DELETE FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1",
-  // The keys go with their entry.
+  // The keys go with their entry, in one batch (one transaction), keys
+  // first: a join in between can't keep an old key.
   forgetKeys:
-    "DELETE FROM waitlist_key WHERE email NOT IN (SELECT email FROM waitlist)",
+    "DELETE FROM waitlist_key WHERE email IN (SELECT email FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1)",
+  forget: "DELETE FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1",
 };
 const MAX_BODY = 4096;
 const MAX_NAME = 100;
@@ -404,7 +405,9 @@ export async function forgetUnconfirmed(env, now = Date.now()) {
   if (!env.WAITLIST || !(await ownDatabase(env))) return 0;
   const before = new Date(now - KEEP_UNCONFIRMED).toISOString();
   await env.WAITLIST.prepare(SQL.forgetTokens).bind(before).run();
-  const result = await env.WAITLIST.prepare(SQL.forget).bind(before).run();
-  await env.WAITLIST.prepare(SQL.forgetKeys).run();
+  const [, result] = await env.WAITLIST.batch([
+    env.WAITLIST.prepare(SQL.forgetKeys).bind(before),
+    env.WAITLIST.prepare(SQL.forget).bind(before),
+  ]);
   return result.meta.changes;
 }

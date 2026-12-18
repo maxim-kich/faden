@@ -15,6 +15,9 @@ import {
   SQL,
 } from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
+import { loadTs } from "./load-ts.js";
+
+const { readStatus } = await loadTs("core/waitlist.ts");
 
 const SITE = "https://writer.fdn.md";
 const DESKTOP = "faden://app";
@@ -74,8 +77,11 @@ function standInDatabase(site = ["live"]) {
       }
       case SQL.forgetKeys: {
         let n = 0;
-        for (const [hash, key] of keys)
-          if (!rows.has(key.email)) n += keys.delete(hash) ? 1 : 0;
+        for (const [hash, key] of keys) {
+          const row = rows.get(key.email);
+          if (row && !row.confirmed_at && row.added_at < values[0])
+            n += keys.delete(hash) ? 1 : 0;
+        }
         return changes(n);
       }
       case SQL.find: {
@@ -128,6 +134,14 @@ function standInDatabase(site = ["live"]) {
     keys,
     fail,
     statements,
+    batches: [],
+    /** D1 runs a batch as one transaction; here, in order. */
+    async batch(prepared) {
+      this.batches.push(prepared.map((p) => p.sql));
+      const results = [];
+      for (const p of prepared) results.push(await p.run());
+      return results;
+    },
     prepare(sql) {
       statements.push(sql);
       return {
@@ -135,8 +149,8 @@ function standInDatabase(site = ["live"]) {
           assert.equal(sql, SQL.site);
           return { results: site.map((name) => ({ name })) };
         },
-        run: async () => run(sql, []),
         bind: (...values) => ({
+          sql,
           first: async () => run(sql, values),
           run: async () => run(sql, values),
         }),
@@ -917,6 +931,8 @@ test("only the newest keys of an email are kept, and the daily run deletes them 
   );
   t.mock.timers.tick(KEEP_UNCONFIRMED + 1000);
   assert.equal(await forgetUnconfirmed(env), 1);
+  // Keys and entry in one batch, keys first.
+  assert.deepEqual(env.WAITLIST.batches, [[SQL.forgetKeys, SQL.forget]]);
   assert.deepEqual(
     [...env.WAITLIST.keys.values()].map((k) => k.email),
     ["grace@example.com"],
@@ -927,6 +943,30 @@ test("only the newest keys of an email are kept, and the daily run deletes them 
   assert.deepEqual(await (await ask(env, KEY_B)).json(), {
     status: "confirmed",
   });
+});
+
+test("a key dropped after newer joins is not found, which the app reads as neutral, and joining again heals it", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  // Device A joins, then KEYS_KEPT more joins of the same email.
+  await send(env, { ...entry, key: KEY_A });
+  for (let n = 0; n < KEYS_KEPT; n++)
+    await send(env, { ...entry, key: `more-${n}`.padEnd(43, "x") });
+  await worker.fetch(
+    new Request(
+      `${SITE}/api/waitlist/confirm?token=${tokenIn(env.EMAIL.sent[0])}`,
+    ),
+    env,
+  );
+  // Confirmed, yet A's key is gone: not found, which the app keeps as
+  // "not-found" ("Your waitlist entry wasn’t found"), saying nothing of
+  // the deadline.
+  const asked = await ask(env, KEY_A);
+  assert.equal(asked.status, 404);
+  assert.equal(readStatus(asked.status, await asked.json()), "not-found");
+  // "Send the email again" from A answers "already", which the app keeps
+  // as confirmed.
+  const again = await send(env, { ...entry, key: KEY_A });
+  assert.deepEqual(await again.json(), { status: "already" });
 });
 
 test("asking about a join needs a whole key, in the header, from the app; it takes no email and is rate limited", async () => {

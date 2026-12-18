@@ -166,7 +166,7 @@ test("an email already on the list says so, and the closed file list's strip sho
   await expect(avatar).toBeFocused();
 });
 
-test("the menu says when the email wasn't confirmed in time, and once it is confirmed", async ({
+test("the menu says when the waitlist entry wasn't found, and once the email is confirmed", async ({
   page,
 }) => {
   await page.route("**/api/waitlist", (route: Route) =>
@@ -187,11 +187,14 @@ test("the menu says when the email wasn't confirmed in time, and once it is conf
     .getByRole("dialog", { name: "Check your email" })
     .getByRole("button", { name: "Done" })
     .click();
-  // Opening the menu asks: the entry was deleted after 7 days unconfirmed.
+  // Opening the menu asks: the server has no entry for this key (deleted
+  // after 7 days unconfirmed, or the key dropped after newer joins). The
+  // menu says only that, not why.
   const named = footer(page).getByRole("button", { name: "Ada", exact: true });
   await named.click();
   const menu = page.getByRole("menu");
-  await expect(menu).toContainText("Your email wasn’t confirmed in time");
+  await expect(menu).toContainText("Your waitlist entry wasn’t found");
+  await expect(menu).not.toContainText("in time");
   const again = menu.getByRole("menuitem", { name: "Send the email again" });
   await again.click();
   await page
