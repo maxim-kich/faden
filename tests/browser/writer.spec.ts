@@ -328,7 +328,16 @@ test("focus mode and a narrow screen leave the manuscript usable without horizon
   await start(page);
   await page.locator(".tiptap").fill("A focused paragraph.");
   await page.keyboard.press("ControlOrMeta+Shift+f");
-  await expect(page.locator(".sidebar,.formatbar")).toHaveCount(0);
+  await expect(page.locator(".sidebar")).toHaveCount(0);
+  // The formatting bar waits, unseen, for the mouse.
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const bar = document.querySelector(".formatbar");
+        return bar ? getComputedStyle(bar).opacity : "gone";
+      }),
+    )
+    .toMatch(/^(0|gone)$/);
   await expect(page.locator(".tiptap")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 390, height: 844 });

@@ -2025,7 +2025,7 @@ test("exports save through the save dialog: Word as a file, PDF printed by Chrom
   }
 });
 
-test("full screen fills the window; Esc leaves it, then focus mode, then find", async () => {
+test("full screen fills the window; Esc leaves it, then focus mode, and find leaves focus mode", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-fullscreen-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;
   try {
@@ -2050,14 +2050,19 @@ test("full screen fills the window; Esc leaves it, then focus mode, then find", 
     await page.locator(".tiptap").click();
     await page.keyboard.press("ControlOrMeta+Shift+F");
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    // Find leaves focus mode; focus mode puts find away again.
     await page.keyboard.press("ControlOrMeta+F");
     const find = page.getByRole("textbox", {
       name: "Find in document",
       exact: true,
     });
     await expect(find).toBeVisible();
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
     // Back in the text: in a field, Ctrl/⌘+Shift+Enter is the field's.
     await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    await expect(find).toBeHidden();
     await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await expect.poll(fullScreen).toBe(true);
     await expect(page.locator("html")).toHaveClass(/margin-fullscreen/);
@@ -2066,9 +2071,6 @@ test("full screen fills the window; Esc leaves it, then focus mode, then find", 
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await page.keyboard.press("Escape");
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
-    await expect(find).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(find).toBeHidden();
   } finally {
     await closeApp(app);
     await rm(directory, { recursive: true, force: true });
