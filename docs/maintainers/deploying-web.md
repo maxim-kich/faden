@@ -376,11 +376,12 @@ AhaSend keeping the message for one day. The Worker needs two secrets,
 answers `503` and nothing is stored.
 
 **Asking whether it was confirmed.** The app sends a random key with each
-join and keeps it on the device; the row keeps only the key's SHA-256
-(`status_hash`), and a later join of an unconfirmed email replaces it.
+join and keeps it on the device. Only the key's SHA-256 is stored, one row
+per join in `waitlist_key`, so every device that joined can ask; the newest
+5 of an email are kept, and the daily run deletes them with their entry.
 `GET /api/waitlist/status`, with the key in the `X-Waitlist-Key` header,
 answers `200 {"status":"confirmed"}` or `{"status":"pending"}`, and `404
-{"status":"not-found"}` when no row has that hash. It takes no email, and
+{"status":"not-found"}` when no entry has that key. It takes no email, and
 counts against the same limit as joining. The app asks as it starts and
 as the account menu opens, at most once a minute, until it has an answer.
 
@@ -514,7 +515,7 @@ npx wrangler d1 execute faden-waitlist --remote --command "SELECT email, first_n
 npx wrangler d1 execute faden-waitlist --remote --command "SELECT COUNT(*) FROM waitlist WHERE confirmed_at IS NOT NULL"
 
 # Remove someone who asks (the email in lower case)
-npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'; DELETE FROM waitlist_token WHERE email = 'name@example.com'"
+npx wrangler d1 execute faden-waitlist --remote --command "DELETE FROM waitlist WHERE email = 'name@example.com'; DELETE FROM waitlist_token WHERE email = 'name@example.com'; DELETE FROM waitlist_key WHERE email = 'name@example.com'"
 ```
 
 What writers are told about the waitlist is in

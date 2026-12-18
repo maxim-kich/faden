@@ -12,8 +12,9 @@
 // since their latest join (forgetUnconfirmed).
 //
 // The app sends a random key with the join (`key`, base64url) and keeps it.
-// Only the key's SHA-256 is stored, with the entry, and each join of an
-// unconfirmed email replaces it. With the key in a header, GET
+// Only the key's SHA-256 is stored, one row per join in waitlist_key, the
+// newest 5 for each email; they are deleted with the entry. With the key in
+// a header, GET
 // /api/waitlist/status answers whether that entry is confirmed (status).
 // It never takes an email, so nobody can ask about someone else's.
 //
@@ -52,6 +53,8 @@ const TOKEN = /^[0-9a-f]{64}$/;
 /** The app's key: at least 128 random bits, in base64url. */
 const KEY = /^[A-Za-z0-9_-]{22,128}$/;
 export const KEY_HEADER = "X-Waitlist-Key";
+/** How many keys of one email are kept: the newest. */
+export const KEYS_KEPT = 5;
 
 // Every statement the waitlist runs (the unit tests' stand-in database
 // answers these).
@@ -60,10 +63,16 @@ export const SQL = {
   // Each join of an unconfirmed email sets its names, app and time afresh:
   // added_at is the latest join, from which the 7 days count. A confirmed
   // entry is never changed.
-  // The key's hash too: the newest join's device is the one that can ask.
-  join: "INSERT INTO waitlist (email, first_name, last_name, added_at, source, status_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (email) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, added_at = excluded.added_at, source = excluded.source, status_hash = excluded.status_hash WHERE waitlist.confirmed_at IS NULL",
+  join: "INSERT INTO waitlist (email, first_name, last_name, added_at, source) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (email) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, added_at = excluded.added_at, source = excluded.source WHERE waitlist.confirmed_at IS NULL",
   find: "SELECT confirmed_at, sent_at FROM waitlist WHERE email = ?1",
-  status: "SELECT confirmed_at FROM waitlist WHERE status_hash = ?1",
+  // Each join's key, so every device that joined can ask; only the newest
+  // KEYS_KEPT of an email are kept.
+  addKey:
+    "INSERT OR IGNORE INTO waitlist_key (key_hash, email, created_at) VALUES (?1, ?2, ?3)",
+  trimKeys:
+    "DELETE FROM waitlist_key WHERE email = ?1 AND key_hash NOT IN (SELECT key_hash FROM waitlist_key WHERE email = ?1 ORDER BY created_at DESC, rowid DESC LIMIT ?2)",
+  status:
+    "SELECT waitlist.confirmed_at FROM waitlist_key JOIN waitlist ON waitlist.email = waitlist_key.email WHERE waitlist_key.key_hash = ?1",
   // Every link has its own token; any one younger than 7 days confirms.
   addToken:
     "INSERT INTO waitlist_token (token_hash, email, created_at) VALUES (?1, ?2, ?3)",
@@ -75,6 +84,9 @@ export const SQL = {
     "UPDATE waitlist SET confirmed_at = ?1 WHERE email = ?2 AND confirmed_at IS NULL",
   forgetTokens: "DELETE FROM waitlist_token WHERE created_at < ?1",
   forget: "DELETE FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1",
+  // The keys go with their entry.
+  forgetKeys:
+    "DELETE FROM waitlist_key WHERE email NOT IN (SELECT email FROM waitlist)",
 };
 const MAX_BODY = 4096;
 const MAX_NAME = 100;
@@ -206,9 +218,15 @@ export async function waitlist(request, env) {
         lastName,
         at,
         origin === DESKTOP_ORIGIN ? "desktop" : "web",
-        body.key ? await hashOf(body.key) : null,
       )
       .run();
+    if (body.key) {
+      await db
+        .prepare(SQL.addKey)
+        .bind(await hashOf(body.key), email, at)
+        .run();
+      await db.prepare(SQL.trimKeys).bind(email, KEYS_KEPT).run();
+    }
     const known = await db.prepare(SQL.find).bind(email).first();
     if (known?.confirmed_at) return answer({ status: "already" }, 200, origin);
     // An email went out less than a day ago: its link still works, and no
@@ -274,9 +292,14 @@ export const hashOf = async (token) =>
 /** GET /api/waitlist/status, with the app's key in the X-Waitlist-Key
  *  header: 200 {"status":"confirmed"} or {"status":"pending"} for the entry
  *  that key joined, 404 {"status":"not-found"} when there is none (deleted
- *  after 7 days unconfirmed, or joined again from another device), 400 for
- *  a missing key, 429 for too many requests (the join's limit), 503 when the
- *  database can't answer. */
+ *  after 7 days unconfirmed, with its keys), 400 for a missing key, 429 for
+ *  too many requests (the join's limit), 503 when the database can't
+ *  answer.
+ *
+ *  Anyone may join with someone else's pending email and their own key,
+ *  then ask here when it is confirmed. That tells them nothing new: joining
+ *  again already answers "already" once an email is confirmed, under the
+ *  same limit. */
 export async function status(request, env) {
   const origin = request.headers.get("Origin");
   const own = new URL(request.url).origin;
@@ -382,5 +405,6 @@ export async function forgetUnconfirmed(env, now = Date.now()) {
   const before = new Date(now - KEEP_UNCONFIRMED).toISOString();
   await env.WAITLIST.prepare(SQL.forgetTokens).bind(before).run();
   const result = await env.WAITLIST.prepare(SQL.forget).bind(before).run();
+  await env.WAITLIST.prepare(SQL.forgetKeys).run();
   return result.meta.changes;
 }

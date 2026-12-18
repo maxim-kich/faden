@@ -7,9 +7,11 @@ import test from "node:test";
 import worker from "../cloudflare/worker.js";
 import { PAGE_HEADERS, resultPage } from "../cloudflare/confirm-page.js";
 import {
+  forgetUnconfirmed,
   hashOf,
   KEEP_UNCONFIRMED,
   KEY_HEADER,
+  KEYS_KEPT,
   SQL,
 } from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
@@ -24,6 +26,7 @@ const ID = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b";
 function standInDatabase(site = ["live"]) {
   const rows = new Map();
   const tokens = new Map();
+  const keys = new Map();
   const statements = [];
   const fail = new Set();
   const changes = (n) => ({ meta: { changes: n } });
@@ -31,8 +34,7 @@ function standInDatabase(site = ["live"]) {
     if (fail.has(sql)) throw new Error("D1_ERROR: network");
     switch (sql) {
       case SQL.join: {
-        const [email, first_name, last_name, added_at, source, status_hash] =
-          values;
+        const [email, first_name, last_name, added_at, source] = values;
         const row = rows.get(email);
         if (row?.confirmed_at) return changes(0);
         rows.set(email, {
@@ -43,13 +45,38 @@ function standInDatabase(site = ["live"]) {
           last_name,
           added_at,
           source,
-          status_hash,
         });
         return changes(1);
       }
+      case SQL.addKey: {
+        const [key_hash, email, created_at] = values;
+        if (keys.has(key_hash)) return changes(0);
+        keys.set(key_hash, { email, created_at });
+        return changes(1);
+      }
+      case SQL.trimKeys: {
+        const [email, kept] = values;
+        // Newest first: by time, then by the order they were added in.
+        const own = [...keys]
+          .map(([hash, key], order) => ({ hash, ...key, order }))
+          .filter((key) => key.email === email)
+          .sort(
+            (a, b) =>
+              b.created_at.localeCompare(a.created_at) || b.order - a.order,
+          );
+        for (const key of own.slice(kept)) keys.delete(key.hash);
+        return changes(Math.max(0, own.length - kept));
+      }
       case SQL.status: {
-        const row = [...rows.values()].find((r) => r.status_hash === values[0]);
+        const key = keys.get(values[0]);
+        const row = key && rows.get(key.email);
         return row ? { confirmed_at: row.confirmed_at } : null;
+      }
+      case SQL.forgetKeys: {
+        let n = 0;
+        for (const [hash, key] of keys)
+          if (!rows.has(key.email)) n += keys.delete(hash) ? 1 : 0;
+        return changes(n);
       }
       case SQL.find: {
         const row = rows.get(values[0]);
@@ -98,6 +125,7 @@ function standInDatabase(site = ["live"]) {
   return {
     rows,
     tokens,
+    keys,
     fail,
     statements,
     prepare(sql) {
@@ -107,6 +135,7 @@ function standInDatabase(site = ["live"]) {
           assert.equal(sql, SQL.site);
           return { results: site.map((name) => ({ name })) };
         },
+        run: async () => run(sql, []),
         bind: (...values) => ({
           first: async () => run(sql, values),
           run: async () => run(sql, values),
@@ -240,10 +269,9 @@ test("a new writer is added, with names trimmed and the app they came from", asy
     "last_name",
     "sent_at",
     "source",
-    "status_hash",
   ]);
   // Sent without a key (an older app): nothing to ask about.
-  assert.equal(row.status_hash, null);
+  assert.equal(env.WAITLIST.keys.size, 0);
   // Unconfirmed, with one email sent: from Faden, with the link and no name.
   assert.equal(row.confirmed_at, null);
   assert.equal(row.sent_at, row.added_at);
@@ -807,7 +835,7 @@ function ask(env, key, { origin = SITE, method = "GET", headers } = {}) {
 const KEY_A = "a".repeat(43);
 const KEY_B = "B-_".repeat(10);
 
-test("the app's key asks whether its join is confirmed; only its hash is stored, and a later join replaces it", async () => {
+test("each device's key asks whether its join is confirmed; only the keys' hashes are stored", async () => {
   const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
   const said = async (key, options) => {
     const response = await ask(env, key, options);
@@ -815,20 +843,26 @@ test("the app's key asks whether its join is confirmed; only its hash is stored,
     return [response.status, await response.json()];
   };
   assert.deepEqual(await said(KEY_A), [404, { status: "not-found" }]);
+  // Device A joins.
   assert.equal((await send(env, { ...entry, key: KEY_A })).status, 201);
-  const row = env.WAITLIST.rows.get("ada@example.com");
-  assert.equal(row.status_hash, await hashOf(KEY_A));
-  assert.ok(!JSON.stringify([...env.WAITLIST.rows]).includes(KEY_A));
+  const [stored] = env.WAITLIST.keys.values();
+  assert.deepEqual([...env.WAITLIST.keys.keys()], [await hashOf(KEY_A)]);
+  assert.equal(stored.email, "ada@example.com");
+  assert.ok(
+    !JSON.stringify([...env.WAITLIST.rows, ...env.WAITLIST.keys]).includes(
+      KEY_A,
+    ),
+  );
   assert.deepEqual(await said(KEY_A), [200, { status: "pending" }]);
-  // Joined again from another device (no new email within a day): its key
-  // asks now, the first one no longer.
+  // Device B joins with the same email (no new email within a day): both
+  // keys ask.
   assert.equal(
     (await (await send(env, { ...entry, key: KEY_B })).json()).status,
     "sent-recently",
   );
-  assert.deepEqual(await said(KEY_A), [404, { status: "not-found" }]);
+  assert.deepEqual(await said(KEY_A), [200, { status: "pending" }]);
   assert.deepEqual(await said(KEY_B), [200, { status: "pending" }]);
-  // Confirmed from the email.
+  // Confirmed from the email: both devices hear it.
   const confirmed = await worker.fetch(
     new Request(
       `${SITE}/api/waitlist/confirm?token=${tokenIn(env.EMAIL.sent[0])}`,
@@ -836,10 +870,7 @@ test("the app's key asks whether its join is confirmed; only its hash is stored,
     env,
   );
   assert.equal(confirmed.status, 200);
-  assert.deepEqual(await said(KEY_B), [200, { status: "confirmed" }]);
-  // A confirmed entry is never changed: joining again keeps its key.
-  const again = await send(env, { ...entry, key: KEY_A });
-  assert.equal((await again.json()).status, "already");
+  assert.deepEqual(await said(KEY_A), [200, { status: "confirmed" }]);
   assert.deepEqual(await said(KEY_B), [200, { status: "confirmed" }]);
   // The desktop app asks across origins.
   const preflight = await ask(env, undefined, {
@@ -856,6 +887,46 @@ test("the app's key asks whether its join is confirmed; only its hash is stored,
   const desktop = await ask(env, KEY_B, { origin: DESKTOP });
   assert.equal(desktop.headers.get("Access-Control-Allow-Origin"), DESKTOP);
   assert.deepEqual(await desktop.json(), { status: "confirmed" });
+});
+
+test("only the newest keys of an email are kept, and the daily run deletes them with their entry", async (t) => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  t.mock.timers.enable({
+    apis: ["Date"],
+    now: Date.parse("2026-12-01T10:00:00Z"),
+  });
+  const keyOf = (n) => `key-${n}`.padEnd(43, "x");
+  for (let n = 0; n < KEYS_KEPT + 2; n++) {
+    t.mock.timers.tick(1000);
+    await send(env, { ...entry, key: keyOf(n) });
+  }
+  await send(env, { ...entry, email: "grace@example.com", key: KEY_B });
+  assert.equal(env.WAITLIST.keys.size, KEYS_KEPT + 1);
+  // The two oldest are gone; the newest ask.
+  for (const n of [0, 1])
+    assert.equal((await ask(env, keyOf(n))).status, 404, String(n));
+  for (let n = 2; n < KEYS_KEPT + 2; n++)
+    assert.equal((await ask(env, keyOf(n))).status, 200, String(n));
+  // Grace confirms; Ada doesn't, and after 7 days her entry and keys go.
+  const graceMail = env.EMAIL.sent.find((m) =>
+    m.to.includes("grace@example.com"),
+  );
+  await worker.fetch(
+    new Request(`${SITE}/api/waitlist/confirm?token=${tokenIn(graceMail)}`),
+    env,
+  );
+  t.mock.timers.tick(KEEP_UNCONFIRMED + 1000);
+  assert.equal(await forgetUnconfirmed(env), 1);
+  assert.deepEqual(
+    [...env.WAITLIST.keys.values()].map((k) => k.email),
+    ["grace@example.com"],
+  );
+  assert.deepEqual(await (await ask(env, keyOf(6))).json(), {
+    status: "not-found",
+  });
+  assert.deepEqual(await (await ask(env, KEY_B)).json(), {
+    status: "confirmed",
+  });
 });
 
 test("asking about a join needs a whole key, in the header, from the app; it takes no email and is rate limited", async () => {

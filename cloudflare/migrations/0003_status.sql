@@ -3,8 +3,13 @@
 -- and before the Worker that uses it is deployed; see
 -- docs/maintainers/deploying-web.md.
 
--- The SHA-256, in hex, of the random key the app sent with its latest join
--- (the key itself stays on that device), or NULL for an entry joined
--- without one. Deleted with the entry.
-ALTER TABLE waitlist ADD COLUMN status_hash TEXT;
-CREATE INDEX IF NOT EXISTS waitlist_status_hash ON waitlist (status_hash);
+-- One row per join that sent a key: the SHA-256, in hex, of the random key
+-- the app sent (the key itself stays on that device), the email it joined
+-- with, and when. Only the newest 5 of an email are kept, and they are
+-- deleted with its entry.
+CREATE TABLE IF NOT EXISTS waitlist_key (
+  key_hash TEXT PRIMARY KEY NOT NULL,
+  email TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS waitlist_key_email ON waitlist_key (email);

@@ -125,16 +125,21 @@ test("the writer server's stand-in waitlist answers the app's question about its
     assert.deepEqual(await ask(first), [404, { status: "not-found" }]);
     assert.equal(await join(first), 201);
     assert.deepEqual(await ask(first), [200, { status: "pending" }]);
-    // Joined again: the newer key asks, the older one no longer.
+    // A second device joins the same email: both keys ask.
     assert.equal(await join(second), 200);
-    assert.deepEqual(await ask(first), [404, { status: "not-found" }]);
+    assert.deepEqual(await ask(first), [200, { status: "pending" }]);
     assert.deepEqual(await ask(second), [200, { status: "pending" }]);
     const outbox = await (await fetch(base + "/api/waitlist/outbox")).text();
     await fetch(outbox.match(/href="([^"]+)"/)[1]);
+    assert.deepEqual(await ask(first), [200, { status: "confirmed" }]);
     assert.deepEqual(await ask(second), [200, { status: "confirmed" }]);
-    // Confirmed: a join changes nothing, and answers "already".
-    assert.equal(await join(first), 200);
-    assert.deepEqual(await ask(second), [200, { status: "confirmed" }]);
+    // Only the newest 5 keys of an email are kept.
+    const more = ["c", "d", "e", "f", "g"].map((c) => c.repeat(43));
+    for (const key of more) assert.equal(await join(key), 200);
+    assert.deepEqual(await ask(first), [404, { status: "not-found" }]);
+    assert.deepEqual(await ask(second), [404, { status: "not-found" }]);
+    for (const key of more)
+      assert.deepEqual(await ask(key), [200, { status: "confirmed" }]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
   }
