@@ -54,14 +54,19 @@ const inside = (sheet: Element | null) =>
       sheet.getBoundingClientRect().top
     : 0;
 
+/** When the writing's scroller keeps its place again. */
+let anchoring: ReturnType<typeof setTimeout> | undefined;
+
 function measure(app: HTMLElement): Before {
   const sheet = app.querySelector(SHEET);
   // The header coming or going mustn't scroll the writing to keep its
   // place (Firefox does): the move shows where it goes. Back after it.
+  // Without the move, the writing keeps its place as usual.
   const scroller = sheet?.parentElement;
-  if (scroller) {
+  if (scroller && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     scroller.style.overflowAnchor = "none";
-    setTimeout(() => (scroller.style.overflowAnchor = ""), 700);
+    clearTimeout(anchoring);
+    anchoring = setTimeout(() => (scroller.style.overflowAnchor = ""), 700);
   }
   return {
     sheet: sheet?.getBoundingClientRect() ?? null,
