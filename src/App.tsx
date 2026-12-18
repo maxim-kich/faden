@@ -313,7 +313,21 @@ export default function App() {
   const [sidebar, setSidebar] = useState(
     () => !window.matchMedia("(max-width: 759px)").matches,
   );
-  const [focus, setFocus] = useState(false);
+  const [focus, setFocusOn] = useState(false);
+  // Whether focus mode is on, as of the last change asked for (several can
+  // come in one event, before it renders).
+  const focusNow = useRef(false);
+  // The latest showPanelsAgain, for handlers made in an earlier render.
+  const panelsAgain = useRef(() => {});
+  /** Focus mode, on or off. Leaving it shows again the panels it put
+   *  away, in the same move. */
+  function setFocus(next: boolean | ((on: boolean) => boolean)) {
+    const on = typeof next === "function" ? next(focusNow.current) : next;
+    if (on === focusNow.current) return;
+    focusNow.current = on;
+    if (!on) panelsAgain.current();
+    setFocusOn(on);
+  }
   const [toolbar, setToolbar] = useState(true);
   const [filter, setFilter] = useState("");
   const [collapsed, setCollapsed] = useState<string[]>([]);
@@ -433,7 +447,11 @@ export default function App() {
   const [pendingFind, setPendingFind] = useState<string | null>(null);
   const [navigation, setNavigation] = useState<string[]>([]);
   const [findVisible, setFindVisible] = useState(false);
-  const [findRequest, setFindRequest] = useState({ replace: false, n: 0 });
+  const [findRequest, setFindRequest] = useState<{
+    replace: boolean;
+    n: number;
+    quiet?: boolean;
+  }>({ replace: false, n: 0 });
   const [projectReplace, setProjectReplace] = useState<ReplaceOptions | null>(
     null,
   );
@@ -1548,8 +1566,21 @@ export default function App() {
   // Focus mode shows only the writing: entering it puts the side panels
   // away, and opening one (by its shortcut) leaves focus mode. Both before
   // the page is drawn, as part of the same move (focusMotion.ts).
+  // The panels focus mode put away, shown again as it ends.
+  const beforeFocus = useRef<{
+    history: boolean;
+    find: boolean;
+    comments: boolean;
+    proofread: boolean;
+  } | null>(null);
   useLayoutEffect(() => {
     if (!focus) return;
+    beforeFocus.current = {
+      history: historyOpen,
+      find: findVisible,
+      comments: !!comments?.panelOpen,
+      proofread: proofreadShown,
+    };
     const inPanel = document.activeElement?.closest(
       ".history-panel, .document-find, .comments-panel, .proofread-panel",
     );
@@ -1565,6 +1596,28 @@ export default function App() {
     showProofreadPanel(false);
     if (inPanel || noting) focusWriting();
   }, [focus]);
+  /** The panels focus mode put away, shown again; the writing keeps the
+   *  focus when it had it. */
+  function showPanelsAgain() {
+    const was = beforeFocus.current;
+    beforeFocus.current = null;
+    if (!was) return;
+    const writing = !!document.activeElement?.closest(".tiptap, .cm-editor");
+    if (was.history && !historyOpen) {
+      setHistoryRound((n) => n + 1);
+      setHistoryOpen(true);
+    }
+    if (was.find && !findVisible) {
+      setFindRequest((r) => ({ ...r, quiet: true }));
+      setFindVisible(true);
+    }
+    if (was.comments) comments?.setPanelOpen(true);
+    if (was.proofread) showProofreadPanel(true);
+    // Version history and the comments list take the focus as they open.
+    if (writing && (was.history || was.comments))
+      setTimeout(() => focusText.current());
+  }
+  panelsAgain.current = showPanelsAgain;
   const sidePanel = otherPanel || proofreadShown;
   useLayoutEffect(() => {
     if (sidePanel && focus) setFocus(false);

@@ -997,7 +997,7 @@ const findField = (page: Page) =>
   page.getByRole("textbox", { name: "Find in document" });
 
 for (const source of [false, true])
-  test(`focus mode puts find and version history away; their shortcuts leave it (${source ? "Markdown source" : "visual editor"})`, async ({
+  test(`focus mode puts find and version history away and brings them back; their shortcuts leave it (${source ? "Markdown source" : "visual editor"})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -1017,7 +1017,32 @@ for (const source of [false, true])
     // The focus was in find, which has gone: it is back in the text.
     await expect(text).toBeFocused();
 
-    // Esc leaves focus mode; the panels stay closed.
+    // Esc leaves focus mode, and both panels come back, with the text
+    // still taking the typing.
+    await page.keyboard.press("Escape");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await expect(findField(page)).toBeVisible();
+    await expect(text).toBeFocused();
+
+    // Find's shortcut leaves focus mode for find, and history comes back.
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
+    await expect(panel(page)).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(focusMode(page)).toHaveCount(0);
+    await expect(findField(page)).toBeFocused();
+    await expect(panel(page)).toBeVisible();
+
+    // With both closed, focus mode brings back nothing.
+    await page.keyboard.press("Escape");
+    await expect(findField(page)).toHaveCount(0);
+    await text.click();
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await text.click();
+    await page.keyboard.press("ControlOrMeta+Shift+f");
+    await expect(focusMode(page)).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(focusMode(page)).toHaveCount(0);
     await expect(panel(page)).toHaveCount(0);
@@ -1025,13 +1050,6 @@ for (const source of [false, true])
 
     await page.keyboard.press("ControlOrMeta+Shift+f");
     await expect(focusMode(page)).toHaveCount(1);
-    await page.keyboard.press("ControlOrMeta+f");
-    await expect(focusMode(page)).toHaveCount(0);
-    await expect(findField(page)).toBeFocused();
-
-    await page.keyboard.press("ControlOrMeta+Shift+f");
-    await expect(focusMode(page)).toHaveCount(1);
-    await expect(findField(page)).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
     await expect(focusMode(page)).toHaveCount(0);
     await expect(panel(page)).toBeVisible();

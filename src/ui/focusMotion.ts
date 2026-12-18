@@ -151,8 +151,10 @@ export function useFocusMotion(
     for (const el of [
       main,
       sheet,
+      sheet?.parentElement,
       ...(sheet?.children ?? []),
       page.querySelector(".exit-focus"),
+      main?.querySelector(":scope > .section-nav"),
     ])
       if (el) ours(el).forEach((a) => a.cancel());
     if (!on || !was || !main) return;
@@ -253,11 +255,35 @@ export function useFocusMotion(
     // writing on it from where it started on it (focus mode leaves more room
     // above).
     const now = sheet?.getBoundingClientRect() ?? null;
-    if (sheet && now && was.sheet) {
-      const dx = was.sheet.left - now.left;
-      const dy = was.sheet.top - now.top;
-      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1)
-        move(sheet, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }]);
+    const scroller = sheet?.parentElement;
+    const view = scroller?.getBoundingClientRect() ?? null;
+    if (sheet && now && was.sheet && scroller && view && was.view) {
+      // The writing's scroller starts where the header ends. Its top edge
+      // moves with the header, so text is never cut off (or shown) under
+      // the header before it has come (or gone): going in, it is opened up
+      // as the header leaves; coming back, the scroller still reaches the
+      // window's top through the move, and is closed off as the header
+      // comes, then put in its place.
+      const rise = was.view.top - view.top;
+      if (rise < 0) scroller.style.marginTop = `${rise}px`;
+      const placed = rise < 0 ? sheet.getBoundingClientRect() : now;
+      const clip = (top: number) => `inset(${Math.max(0, top)}px 0 0 0)`;
+      if (Math.abs(rise) >= 1) {
+        const edge = move(scroller, [
+          { clipPath: clip(rise) },
+          { clipPath: clip(-rise) },
+        ]);
+        if (rise < 0)
+          edge.onfinish = edge.oncancel = () => (scroller.style.marginTop = "");
+      }
+      const dx = was.sheet.left - placed.left;
+      const dy = was.sheet.top - placed.top;
+      const end = now.top - placed.top;
+      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1 || Math.abs(end) >= 1)
+        move(sheet, [
+          { translate: `${dx}px ${dy}px` },
+          { translate: `0 ${end}px` },
+        ]);
       const down = was.inside - inside(sheet);
       if (Math.abs(down) >= 1)
         // Not what lies over the writing by a place of its own (the
@@ -299,9 +325,7 @@ export function useFocusMotion(
             clipPath: focus ? onto(from, radius, was.view) : onto(from, 0),
           },
           {
-            clipPath: focus
-              ? onto(to, 0)
-              : onto(to, radius, sheet.parentElement!.getBoundingClientRect()),
+            clipPath: focus ? onto(to, 0) : onto(to, radius, view),
           },
         ],
         "forwards",
@@ -327,6 +351,14 @@ export function useFocusMotion(
       move(main, [
         { backgroundColor: "transparent" },
         { backgroundColor: "transparent" },
+      ]);
+    // The section marks beside the writing come back as it settles.
+    const marks = main.querySelector(":scope > .section-nav");
+    if (marks && !focus)
+      move(marks, [
+        { opacity: 0 },
+        { opacity: 0, offset: 0.5 },
+        { opacity: 1 },
       ]);
     const exit = page.querySelector(".exit-focus");
     if (exit)

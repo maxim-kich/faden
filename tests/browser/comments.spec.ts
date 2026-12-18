@@ -320,9 +320,11 @@ test("edit, resolve, reopen and delete; resolved comments hide until shown", asy
   await mark.click();
   await expect(margin(page)).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
+  // Leaving it, the panel comes back, and the typing stays in the text.
   await page.keyboard.press("Escape");
   await expect(exit).toHaveCount(0);
   await expect(mark).not.toHaveCSS("background-color", /[,/] 0\)$/);
+  await expect(panel(page)).toBeVisible();
   await expect(writing(page)).toBeFocused();
 });
 

@@ -660,18 +660,22 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
   await animationsDone(page);
   await expect(page.locator(".history-panel")).toHaveCount(0);
 
-  // Find, opened from focus mode, ends it and comes in from the right,
-  // without the app scrolling to it on the way.
+  // Find, opened from focus mode, ends it and comes in from the right with
+  // version history (which was open before), without the app scrolling to
+  // it on the way.
   await forget();
   await page.keyboard.press("ControlOrMeta+f");
   await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
   await expect(page.locator(".document-find input").first()).toBeFocused();
+  await expect(page.locator(".history-panel")).toBeVisible();
   await animationsDone(page);
-  const [found, ...rest] = await seen();
-  expect(rest).toEqual([]);
-  const [start, end] = found.replace(/^panel /, "").split(" to ");
-  expect(parseFloat(start)).toBeGreaterThan(300);
-  expect(parseFloat(end)).toBe(0);
+  const came = await seen();
+  expect(came).toHaveLength(2);
+  for (const panel of came) {
+    const [start, end] = panel.replace(/^panel /, "").split(" to ");
+    expect(parseFloat(start)).toBeGreaterThan(300);
+    expect(parseFloat(end)).toBe(0);
+  }
 });
 
 test("the formatting bar fades once the mouse rests and comes back when it moves", async ({

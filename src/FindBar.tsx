@@ -285,8 +285,10 @@ export default function FindBar({
   /** A Scroll is open: `editor` is its editor, and Find goes through every
    *  file in it. */
   inScroll?: boolean;
-  /** Each new request focuses the bar; `replace` also shows Replace. */
-  request: { replace: boolean; n: number };
+  /** Each new request focuses the bar; `replace` also shows Replace.
+   *  A `quiet` one (find shown again as focus mode ends) leaves the focus
+   *  where it is. */
+  request: { replace: boolean; n: number; quiet?: boolean };
   onClose(): void;
   onReplaceInFiles(options: ReplaceOptions): void;
   /** Closed, and sliding out: its marks go at once, and it can't be used. */
@@ -351,6 +353,7 @@ export default function FindBar({
     // Find is only Find, even when Replace was showing; what was typed in
     // it is kept.
     setShowReplace(request.replace);
+    if (request.quiet) return;
     // After the bar renders: Replace when asked for, else Find.
     const timer = setTimeout(() => {
       const input =
