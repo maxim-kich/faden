@@ -1624,7 +1624,8 @@ export default function App() {
   panelsAgain.current = showPanelsAgain;
   const sidePanel = otherPanel || proofreadShown;
   useLayoutEffect(() => {
-    if (sidePanel && focus) setFocus(false);
+    // The panel just opened keeps the focus it takes.
+    if (sidePanel && focus) setFocus(false, false);
   }, [sidePanel]);
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
