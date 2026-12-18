@@ -540,11 +540,21 @@ test("going into focus mode and out, the writing starts the move where it was, a
       const go = (e: KeyboardEvent) => {
         if (!["f", "escape"].includes(e.key.toLowerCase())) return;
         removeEventListener("keydown", go, true);
-        // A move still on its way stops here, until the next one takes over.
-        const going = document
+        // A move still on its way stops here, until the next one takes
+        // over; and the next one holds still at its start, however late
+        // the first frame comes.
+        document
           .getAnimations()
-          .filter((a) => a.id === "focus-motion");
-        going.forEach((a) => a.pause());
+          .filter((a) => a.id === "focus-motion")
+          .forEach((a) => a.pause());
+        const animate = Element.prototype.animate;
+        const made: Animation[] = [];
+        Element.prototype.animate = function (...args) {
+          const a = animate.apply(this, args);
+          a.pause();
+          made.push(a);
+          return a;
+        };
         const app = document.querySelector(".app")!;
         const was = app.classList.contains("focus-mode");
         const before = line();
@@ -556,9 +566,7 @@ test("going into focus mode and out, the writing starts the move where it was, a
           if (app.classList.contains("focus-mode") === was)
             return requestAnimationFrame(frame);
           // As the move starts, whenever this frame comes.
-          for (const a of document.getAnimations())
-            if (a.id === "focus-motion" && !going.includes(a))
-              a.currentTime = 0;
+          Element.prototype.animate = animate;
           const sheet = document.querySelector("article.document")!;
           w.first = {
             moved: Math.abs(Math.round(line() - before)),
@@ -573,6 +581,7 @@ test("going into focus mode and out, the writing starts the move where it was, a
               ) <
               view - 1,
           };
+          made.forEach((a) => a.play());
         };
         requestAnimationFrame(frame);
       };
