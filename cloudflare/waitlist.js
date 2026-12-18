@@ -5,12 +5,11 @@
 //
 // Joining stores the entry unconfirmed and sends one email with a link to
 // /api/waitlist/confirm (cloudflare/email.js). Only a hash of the link's
-// token is stored, in waitlist_token. The link opens a page whose button
-// confirms, with a POST (cloudflare/confirm-page.js), as mail programs open
-// links on their own. Each link is valid for 7 days, and a newer one
-// doesn't stop an older one. Every day the Worker's scheduled run deletes
-// the entries left unconfirmed for 7 days since their latest join
-// (forgetUnconfirmed).
+// token is stored, in waitlist_token. Opening the link confirms and shows
+// the page that says so (cloudflare/confirm-page.js). Each link is valid
+// for 7 days, and a newer one doesn't stop an older one. Every day the
+// Worker's scheduled run deletes the entries left unconfirmed for 7 days
+// since their latest join (forgetUnconfirmed).
 //
 // Answers to joining: 201 {"status":"added"} for a new or still unconfirmed
 // email whose email was sent, 200 {"status":"sent-recently"} for an
@@ -35,7 +34,7 @@
 //   the site it belongs to in its one-row table `site`, written once when it
 //   is set up. Nothing is written unless the two match, so a database id
 //   given to the wrong site answers 503 instead of mixing the lists.
-import { askPage, PAGE_HEADERS, resultPage } from "./confirm-page.js";
+import { PAGE_HEADERS, resultPage } from "./confirm-page.js";
 import { canSend, confirmationEmail, sendEmail } from "./email.js";
 
 export const DESKTOP_ORIGIN = "faden://app";
@@ -257,21 +256,16 @@ export const hashOf = async (token) =>
 const pageAnswer = (html, status) =>
   new Response(html, { status, headers: PAGE_HEADERS });
 
-/** /api/waitlist/confirm: GET shows the page with the Confirm button, its
- *  POST (a form with the token) confirms. Neither says anything about an
- *  entry beyond what the token's owner knows. */
+/** GET /api/waitlist/confirm: opening the link confirms, and the page says
+ *  so. It says nothing about an entry beyond what the token's owner knows. */
 export async function confirm(request, env) {
-  if (request.method === "GET" || request.method === "HEAD") {
-    const token = new URL(request.url).searchParams.get("token") ?? "";
-    return TOKEN.test(token)
-      ? pageAnswer(askPage(token), 200)
-      : pageAnswer(resultPage("invalid"), 404);
-  }
-  if (request.method !== "POST")
-    return new Response("Use GET or POST.", {
+  if (request.method !== "GET" && request.method !== "HEAD")
+    return new Response("Use GET.", {
       status: 405,
-      headers: { ...PAGE_HEADERS, Allow: "GET, POST" },
+      headers: { ...PAGE_HEADERS, Allow: "GET, HEAD" },
     });
+  const token = new URL(request.url).searchParams.get("token") ?? "";
+  if (!TOKEN.test(token)) return pageAnswer(resultPage("invalid"), 404);
   if (!env.WAITLIST) return pageAnswer(resultPage("busy"), 503);
   try {
     if (env.WAITLIST_LIMIT) {
@@ -279,10 +273,6 @@ export async function confirm(request, env) {
       const { success } = await env.WAITLIST_LIMIT.limit({ key });
       if (!success) return pageAnswer(resultPage("busy"), 429);
     }
-    const text = await textOf(request);
-    const token = text === null ? null : new URLSearchParams(text).get("token");
-    if (!token || !TOKEN.test(token))
-      return pageAnswer(resultPage("invalid"), 400);
     if (!(await ownDatabase(env))) return pageAnswer(resultPage("busy"), 503);
     const hash = await hashOf(token);
     const db = env.WAITLIST;
@@ -290,6 +280,8 @@ export async function confirm(request, env) {
     const now = Date.now();
     if (!row || Date.parse(row.created_at) < now - KEEP_UNCONFIRMED)
       return pageAnswer(resultPage("invalid"), 404);
+    // A mail scanner opening the link confirms too; accepted, as the link
+    // only ever reached that inbox.
     const done = await db
       .prepare(SQL.confirm)
       .bind(new Date(now).toISOString(), row.email)

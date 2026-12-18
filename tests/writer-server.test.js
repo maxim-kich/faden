@@ -58,22 +58,14 @@ test("the writer server's stand-in waitlist answers as the live one does, until 
     const link = new URL(links[0]);
     assert.equal(link.origin, base);
     assert.equal(link.pathname, "/api/waitlist/confirm");
-    const page = await fetch(link);
-    assert.equal(page.status, 200);
-    assert.match(await page.text(), /<button type="submit">Confirm<\/button>/);
-    const confirm = (token) =>
-      fetch(base + "/api/waitlist/confirm", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Origin: base,
-        },
-        body: new URLSearchParams({ token }).toString(),
-      });
-    const confirmed = await confirm(link.searchParams.get("token"));
+    // Opening the link confirms; again, it says so.
+    const confirmed = await fetch(link);
     assert.equal(confirmed.status, 200);
     assert.match(await confirmed.text(), /You’re on the waitlist/);
-    assert.equal((await confirm("0".repeat(64))).status, 404);
+    assert.match(await (await fetch(link)).text(), /already on the waitlist/);
+    const unknown = new URL(link);
+    unknown.searchParams.set("token", "0".repeat(64));
+    assert.equal((await fetch(unknown)).status, 404);
     // Confirmed: already on the list.
     assert.deepEqual(await join({ ...ada, email: "ada@example.org " }), [
       200,

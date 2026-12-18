@@ -5,11 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import worker from "../cloudflare/worker.js";
-import {
-  askPage,
-  PAGE_HEADERS,
-  resultPage,
-} from "../cloudflare/confirm-page.js";
+import { PAGE_HEADERS, resultPage } from "../cloudflare/confirm-page.js";
 import { hashOf, KEEP_UNCONFIRMED, SQL } from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
 
@@ -432,79 +428,73 @@ test("a confirmed email answers 'already' and changes nothing, in any case and w
   assert.equal(env.EMAIL.sent.length, 1);
 });
 
-/** The confirm page's POST, as its form sends it. */
-function confirmWith(env, token, headers = {}) {
+/** Opening the email's link. */
+function confirmWith(env, token) {
   return worker.fetch(
-    new Request(`${SITE}/api/waitlist/confirm`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/x-www-form-urlencoded",
-        Origin: SITE,
-        "CF-Connecting-IP": "192.0.2.1",
-        ...headers,
-      },
-      body: new URLSearchParams({ token }).toString(),
+    new Request(`${SITE}/api/waitlist/confirm?token=${token}`, {
+      headers: { "CF-Connecting-IP": "192.0.2.1" },
     }),
     env,
   );
 }
 
-test("the link opens a page whose button confirms: opening it changes nothing", async () => {
+test("opening the link confirms and says so; opening it again says 'already'", async () => {
   const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
   await send(env, entry);
   const token = tokenIn(env.EMAIL.sent[0]);
   const link = env.EMAIL.sent[0].text.match(/https:\S+/)[0];
   assert.equal(link, `${SITE}/api/waitlist/confirm?token=${token}`);
-  // A mail program's link check, or the writer, opens it.
+  assert.equal(env.WAITLIST.rows.get("ada@example.com").confirmed_at, null);
   const opened = await worker.fetch(new Request(link), env);
   assert.equal(opened.status, 200);
   assert.match(opened.headers.get("Content-Type"), /^text\/html/);
   assert.equal(opened.headers.get("Cache-Control"), "no-store");
-  assert.equal(opened.headers.get("Referrer-Policy"), "same-origin");
+  assert.equal(opened.headers.get("Referrer-Policy"), "no-referrer");
   assert.match(
     opened.headers.get("Content-Security-Policy"),
     /default-src 'none'; img-src 'self';/,
   );
-  const html = await opened.text();
-  assert.match(html, /<form method="post">/);
-  assert.ok(html.includes(`value="${token}"`));
-  assert.match(html, /<button type="submit">Confirm<\/button>/);
-  // The photo from the site itself, one for each scheme.
-  assert.ok(
-    html.includes(
-      '<source srcset="/email/window-band-dark.jpg" media="(prefers-color-scheme: dark)">',
-    ),
-  );
-  assert.ok(html.includes('<img src="/email/window-band-light.jpg" alt="">'));
-  assert.equal(env.WAITLIST.rows.get("ada@example.com").confirmed_at, null);
-  // The button confirms.
-  const confirmed = await confirmWith(env, token);
-  assert.equal(confirmed.status, 200);
-  const done = await confirmed.text();
+  const done = await opened.text();
   assert.match(done, /You’re on the waitlist/);
+  assert.doesNotMatch(done, /<form|<button/);
   assert.ok(done.includes('<a href="/">Back to writing in Faden</a>'));
   assert.ok(env.WAITLIST.rows.get("ada@example.com").confirmed_at);
-  // Pressed again: already confirmed.
+  // Opened again: already confirmed.
   const twice = await confirmWith(env, token);
   assert.equal(twice.status, 200);
   assert.match(await twice.text(), /already on the waitlist/);
-  // A link with no token, or a wrong one, doesn't work.
+  // A link with no token, or a wrong or unknown one, doesn't work.
   for (const address of [
     "/api/waitlist/confirm",
     "/api/waitlist/confirm?token=abc",
+    `/api/waitlist/confirm?token=${"0".repeat(64)}`,
   ]) {
     const page = await worker.fetch(new Request(`${SITE}${address}`), env);
     assert.equal(page.status, 404, address);
     assert.match(await page.text(), /doesn’t work/);
   }
-  const unknown = await confirmWith(env, "0".repeat(64));
-  assert.equal(unknown.status, 404);
-  assert.equal((await confirmWith(env, "x")).status, 400);
-  const put = await worker.fetch(
-    new Request(link, { method: "PUT", body: "" }),
-    env,
+  for (const method of ["POST", "PUT"]) {
+    const other = await worker.fetch(
+      new Request(link, { method, body: "" }),
+      env,
+    );
+    assert.equal(other.status, 405, method);
+  }
+});
+
+test("opening the link with no database, or too often, confirms nothing and asks to open it again", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, entry);
+  const token = tokenIn(env.EMAIL.sent[0]);
+  const none = await confirmWith({ ...env, WAITLIST: undefined }, token);
+  assert.equal(none.status, 503);
+  assert.match(await none.text(), /open the link again/);
+  const limited = await confirmWith(
+    { ...env, WAITLIST_LIMIT: standInLimit(0) },
+    token,
   );
-  assert.equal(put.status, 405);
+  assert.equal(limited.status, 429);
+  assert.equal(env.WAITLIST.rows.get("ada@example.com").confirmed_at, null);
 });
 
 test("the confirm page shows the desk photo until the email is on the list, then the seal", () => {
@@ -519,7 +509,6 @@ test("the confirm page shows the desk photo until the email is on the list, then
     '<img src="/email/seal-band-light.jpg" alt="">',
   ];
   const pages = {
-    ask: askPage("t"),
     confirmed: resultPage("confirmed"),
     already: resultPage("already"),
     busy: resultPage("busy"),
@@ -550,7 +539,7 @@ test("the confirm page shows the desk photo until the email is on the list, then
     }
   assert.equal(
     PAGE_HEADERS["Content-Security-Policy"],
-    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
   );
 });
 

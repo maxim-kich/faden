@@ -1,7 +1,6 @@
-// The small page the confirmation email links to (cloudflare/waitlist.js).
-// Mail programs open links on their own to check them, so opening the page
-// confirms nothing: its Confirm button does, with a POST. Plain HTML in
-// Faden's colours, with no script; its picture comes from the site itself
+// The small page the confirmation email's link opens, once the link has
+// confirmed (cloudflare/waitlist.js). Plain HTML in Faden's colours, with no
+// script; its picture comes from the site itself
 // (public/email/).
 
 const escape = (value) =>
@@ -20,8 +19,8 @@ const SANS =
 const PHONE = "(max-width: 600px), (max-device-width: 600px)";
 const DARK = "(prefers-color-scheme: dark)";
 
-/** The window-light photo of the desk and the notebook: the page that asks,
- *  and the ones where something went wrong. */
+/** The window-light photo of the desk and the notebook: the pages where
+ *  something went wrong. */
 const DESK = `<picture><source srcset="/email/window-band-dark.jpg" media="${DARK}"><img src="/email/window-band-light.jpg" alt=""></picture>`;
 
 /** Once on the list: fdn raised in the window light on the wall, one crop
@@ -32,8 +31,8 @@ const SEAL = `<picture><source srcset="/email/seal-phone-dark.jpg" media="(max-w
 // Sizes are in rem, so that on a phone one rule on the root scales the
 // whole card with the screen's width.
 const STYLE = `
-:root { color-scheme: light dark; --ink: #292c28; --paper: #fcfbf8; --desk: #ebe9e4; --muted: #5f5c55; --btn: #292c28; --on-btn: #fcfbf8; --photo-bg: #dedad2; }
-@media (prefers-color-scheme: dark) { :root { --ink: #eceae5; --paper: #272624; --desk: #191816; --muted: #bcb8ae; --btn: #eceae5; --on-btn: #272624; --photo-bg: #2e2c29; } }
+:root { color-scheme: light dark; --ink: #292c28; --paper: #fcfbf8; --desk: #ebe9e4; --muted: #5f5c55; --photo-bg: #dedad2; }
+@media (prefers-color-scheme: dark) { :root { --ink: #eceae5; --paper: #272624; --desk: #191816; --muted: #bcb8ae; --photo-bg: #2e2c29; } }
 * { box-sizing: border-box; }
 html { font-size: 16px; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 2rem 1rem; background: var(--desk); color: var(--ink); font: 1rem/1.55 ${SANS}; -webkit-font-smoothing: antialiased; }
@@ -45,9 +44,7 @@ main { width: 100%; max-width: 30rem; background: var(--paper); border-radius: 1
 .kicker { margin: 0 0 .5rem; font-size: .6875rem; line-height: 1rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 h1 { margin: 0 0 .625rem; font-size: 1.5rem; line-height: 1.875rem; font-weight: 600; letter-spacing: -0.015em; }
 p { margin: 0 0 1.375rem; color: var(--muted); }
-button { font: 600 .9375rem/1.25rem ${SANS}; padding: .75rem 1.625rem; border: 0; border-radius: .5rem; background: var(--btn); color: var(--on-btn); cursor: pointer; }
-button:hover { opacity: .9; }
-button:focus-visible, a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 a { color: var(--ink); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .back { margin: 0; font-size: .9375rem; }
 /* A phone: the card is the page, edge to edge, its picture a 4:3 band and
@@ -64,22 +61,19 @@ a { color: var(--ink); text-underline-offset: 3px; text-decoration-thickness: 1p
   .kicker { font-size: .75rem; }
   h1 { font-size: 1.75rem; line-height: 2.125rem; margin-bottom: .75rem; }
   p { font-size: 1.0625rem; margin-bottom: 1.75rem; }
-  button { font-size: 1.0625rem; padding: .875rem 1.75rem; }
   .back { font-size: 1.0625rem; }
 }
 `;
 
 /** Headers for every answer of the page: no caching, no framing, nothing
- *  loaded from elsewhere, the link's token never passed to another site
- *  ("same-origin", not "no-referrer", so the form's POST still says where
- *  it comes from, which the local server checks). */
+ *  loaded from elsewhere, the link's token never passed on as a referrer. */
 export const PAGE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
-  "Referrer-Policy": "same-origin",
+  "Referrer-Policy": "no-referrer",
   "Content-Security-Policy":
-    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
   "X-Robots-Tag": "noindex",
 };
 
@@ -109,21 +103,10 @@ ${body}
 </html>`;
 }
 
-/** The page the link opens: a button that confirms. */
-export const askPage = (token) =>
-  page(
-    "Confirm your email",
-    `<p>Press Confirm to join Faden’s waitlist for accounts and sync.</p>
-<form method="post">
-<input type="hidden" name="token" value="${escape(token)}">
-<button type="submit">Confirm</button>
-</form>`,
-  );
-
 /** Back to the app, on the site the link came from. */
 const BACK = `<p class="back"><a href="/">Back to writing in Faden</a></p>`;
 
-/** What the button's POST led to. */
+/** What opening the link led to. */
 export const resultPage = (outcome) =>
   outcome === "confirmed"
     ? page(

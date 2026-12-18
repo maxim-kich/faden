@@ -2,11 +2,7 @@ import express from "express";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  askPage,
-  PAGE_HEADERS,
-  resultPage,
-} from "../cloudflare/confirm-page.js";
+import { PAGE_HEADERS, resultPage } from "../cloudflare/confirm-page.js";
 import { confirmationEmail } from "../cloudflare/email.js";
 import { KEEP_UNCONFIRMED, RESEND_AFTER } from "../cloudflare/waitlist.js";
 
@@ -93,37 +89,25 @@ export async function createApp({ dist = builtApp } = {}) {
     console.log(`Waitlist email, not sent: ${link}`);
     res.status(201).json({ status: "added" });
   });
+  // Opening the link confirms, as on the live site.
   app.get("/api/waitlist/confirm", (req, res) => {
-    const token = typeof req.query.token === "string" ? req.query.token : "";
+    const token = req.query.token;
+    const link = typeof token === "string" ? tokens.get(token) : undefined;
+    const entry =
+      link && link.createdAt >= Date.now() - KEEP_UNCONFIRMED
+        ? waitlist.get(link.email)
+        : undefined;
+    const outcome = !entry
+      ? "invalid"
+      : entry.confirmed
+        ? "already"
+        : "confirmed";
+    if (outcome === "confirmed") entry.confirmed = true;
     res
       .set(PAGE_HEADERS)
-      .status(/^[0-9a-f]{64}$/.test(token) ? 200 : 404)
-      .send(
-        /^[0-9a-f]{64}$/.test(token) ? askPage(token) : resultPage("invalid"),
-      );
+      .status(outcome === "invalid" ? 404 : 200)
+      .send(resultPage(outcome));
   });
-  app.post(
-    "/api/waitlist/confirm",
-    express.urlencoded({ extended: false, limit: "4kb" }),
-    (req, res) => {
-      const token = req.body?.token;
-      const link = typeof token === "string" ? tokens.get(token) : undefined;
-      const entry =
-        link && link.createdAt >= Date.now() - KEEP_UNCONFIRMED
-          ? waitlist.get(link.email)
-          : undefined;
-      const outcome = !entry
-        ? "invalid"
-        : entry.confirmed
-          ? "already"
-          : "confirmed";
-      if (outcome === "confirmed") entry.confirmed = true;
-      res
-        .set(PAGE_HEADERS)
-        .status(outcome === "invalid" ? 404 : 200)
-        .send(resultPage(outcome));
-    },
-  );
   app.get("/api/waitlist/outbox", (_req, res) => {
     const escape = (value) =>
       value.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);

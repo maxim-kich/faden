@@ -357,11 +357,10 @@ address, no browser identification, no writing.
 **Confirming the address.** A new entry is unconfirmed. The Worker sends
 one email, from `hello@fdn.md` ("Faden", replies to `contact@fdn.md`), with
 a link to `/api/waitlist/confirm?token=…` and a few lines; no name. Only the
-token's SHA-256 is stored, one row per link in `waitlist_token`. The link
-opens a small page whose Confirm button confirms with a POST: mail programs
-open links on their own to check them, so opening the page changes
-nothing. Each link is valid for 7 days, and a newer one doesn't stop an
-older one. Joining again while unconfirmed starts the entry's 7 days
+token's SHA-256 is stored, one row per link in `waitlist_token`. Opening
+the link confirms and shows a small page that says so; a mail program
+checking the link confirms too. Each link is valid for 7 days, and a newer
+one doesn't stop an older one. Joining again while unconfirmed starts the entry's 7 days
 afresh (`added_at` is the latest join) and sends a new link, unless one
 was sent in the last 24 hours (`sent_at`, written once AhaSend has taken
 the email): then it answers `sent-recently` and sends nothing. The account
