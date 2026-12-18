@@ -607,6 +607,12 @@
       margin-right: var(--rest);
       padding-left: calc(var(--rest) - 100cqw + var(--area));
     }
+    /* In focus mode the sheet fills the window, and its scrollbar runs
+       down the window's right edge. */
+    :root .focus-mode .document-scroll.document-scroll {
+      margin-right: 0;
+      padding-left: 0;
+    }
     /* Centred in the scroll area by the padding above, not moved aside. */
     :root .main.main .document-scroll:not(:has(.comment-card)) > * {
       transform: none;

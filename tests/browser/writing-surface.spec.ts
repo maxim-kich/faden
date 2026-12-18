@@ -602,6 +602,20 @@ test("going into focus mode and out, the writing starts the move where it was, a
   };
   await firstFrame("ControlOrMeta+Shift+f");
   await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  // Its scrollbar runs down the window's right edge, the sheet still in
+  // the middle.
+  expect(
+    await page.evaluate(() => {
+      const scroll = document.querySelector(".document-scroll")!;
+      const sheet = document
+        .querySelector("article.document")!
+        .getBoundingClientRect();
+      return {
+        right: Math.round(scroll.getBoundingClientRect().right),
+        middle: Math.round(sheet.left + sheet.width / 2),
+      };
+    }),
+  ).toEqual({ right: 1280, middle: 640 });
   await firstFrame("Escape");
   await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
   await expect(page.locator(".focus-paper")).toHaveCount(0);
