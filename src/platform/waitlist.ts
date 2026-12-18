@@ -4,6 +4,7 @@ import {
   OFFLINE,
   readAnswer,
   readEntry,
+  readStatus,
   type WaitlistAnswer,
   type WaitlistEntry,
   type WaitlistForm,
@@ -20,16 +21,28 @@ export const WAITLIST_ADDRESS = "https://writer.fdn.md/api/waitlist";
 export const waitlistAddress = () =>
   desktop ? WAITLIST_ADDRESS : "/api/waitlist";
 
-/** Sends the (tidied) form. Never throws: no connection is an answer too. */
+/** A new random key for one join: 32 bytes, in base64url. The server keeps
+ *  only its hash. */
+export function newWaitlistKey() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+/** Sends the (tidied) form, with the join's key. Never throws: no
+ *  connection is an answer too. */
 export async function sendToWaitlist(
   form: WaitlistForm,
+  key: string,
 ): Promise<WaitlistAnswer> {
   let response: Response;
   try {
     response = await fetch(waitlistAddress(), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ ...form, key }),
     });
   } catch {
     return { kind: "problem", message: OFFLINE };
@@ -73,4 +86,31 @@ export function rememberJoined(entry: WaitlistEntry): boolean {
   } catch {
     return false;
   }
+}
+
+/** The least time between two questions to the server. */
+export const ASK_EVERY = 60 * 1000;
+let askedAt = -Infinity;
+
+/** Asks the server whether the email of the entry joined on this device was
+ *  confirmed, and keeps the answer. Only for an entry with a key and no
+ *  answer yet, at most once a minute. Offline or an error changes nothing. */
+export async function checkWaitlist(now = Date.now()) {
+  const entry = joinedWaitlist();
+  if (!entry?.key || entry.status || now - askedAt < ASK_EVERY) return;
+  askedAt = now;
+  let status: ReturnType<typeof readStatus>;
+  try {
+    const response = await fetch(`${waitlistAddress()}/status`, {
+      headers: { "X-Waitlist-Key": entry.key },
+      cache: "no-store",
+    });
+    status = readStatus(response.status, await response.json());
+  } catch {
+    return;
+  }
+  // Joined again meanwhile: that join's key decides.
+  if (!status || status === "pending" || joinedWaitlist()?.key !== entry.key)
+    return;
+  rememberJoined({ ...entry, status });
 }

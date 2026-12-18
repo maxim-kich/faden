@@ -4,8 +4,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
-const { tidyForm, formProblem, readAnswer, readEntry, initials, OFFLINE } =
-  await loadTs("core/waitlist.ts");
+const {
+  tidyForm,
+  formProblem,
+  readAnswer,
+  readEntry,
+  readStatus,
+  initials,
+  OFFLINE,
+} = await loadTs("core/waitlist.ts");
 
 // The platform module reads the desktop bridge and storage as it loads.
 const stored = new Map();
@@ -81,6 +88,29 @@ test("what is stored on the device counts only when it is a whole entry", () => 
   assert.equal(readEntry("Ada"), null);
   assert.equal(readEntry({ ...entry, email: 3 }), null);
   assert.equal(readEntry({ ...entry, firstName: "" }), null);
+  // The key and what the server said about it, when they are whole.
+  const asked = { ...entry, key: "k".repeat(43), status: "confirmed" };
+  assert.deepEqual(readEntry(asked), asked);
+  assert.deepEqual(readEntry({ ...asked, status: "expired" }), {
+    ...asked,
+    status: "expired",
+  });
+  assert.deepEqual(readEntry({ ...asked, status: "maybe", key: 3 }), entry);
+  assert.deepEqual(readEntry({ ...asked, key: "" }), {
+    ...entry,
+    status: "confirmed",
+  });
+});
+
+test("the server's answer about a join: confirmed, pending, deleted, or nothing clear", () => {
+  assert.equal(readStatus(200, { status: "confirmed" }), "confirmed");
+  assert.equal(readStatus(200, { status: "pending" }), "pending");
+  assert.equal(readStatus(404, { status: "not-found" }), "expired");
+  // Another server's 404, an error, a page in place of the answer.
+  assert.equal(readStatus(404, { error: "Not available" }), null);
+  assert.equal(readStatus(429, { error: "x" }), null);
+  assert.equal(readStatus(503, null), null);
+  assert.equal(readStatus(200, { status: "already" }), null);
 });
 
 test("the web app sends to its own server; the answer, or no connection, comes back", async () => {
@@ -93,16 +123,18 @@ test("the web app sends to its own server; the answer, or no connection, comes b
       status: 200,
     });
   };
-  assert.deepEqual(await platform.sendToWaitlist(tidyForm(form)), {
+  assert.deepEqual(await platform.sendToWaitlist(tidyForm(form), "key"), {
     kind: "already",
   });
-  assert.deepEqual(sent, [["/api/waitlist", "POST", tidyForm(form)]]);
+  assert.deepEqual(sent, [
+    ["/api/waitlist", "POST", { ...tidyForm(form), key: "key" }],
+  ]);
   globalThis.fetch = async () => new Response("<html>", { status: 502 });
-  assert.equal((await platform.sendToWaitlist(form)).kind, "problem");
+  assert.equal((await platform.sendToWaitlist(form, "key")).kind, "problem");
   globalThis.fetch = async () => {
     throw new TypeError("Failed to fetch");
   };
-  assert.deepEqual(await platform.sendToWaitlist(form), {
+  assert.deepEqual(await platform.sendToWaitlist(form, "key"), {
     kind: "problem",
     message: OFFLINE,
   });
@@ -126,4 +158,74 @@ test("who joined is kept on the device and told to the buttons", () => {
   assert.equal(platform.rememberJoined(other), false);
   assert.equal(told, 1);
   assert.deepEqual(platform.joinedWaitlist(), other);
+});
+
+test("each join's key is new: at least 128 random bits, in base64url", () => {
+  const keys = new Set(
+    Array.from({ length: 20 }, () => platform.newWaitlistKey()),
+  );
+  assert.equal(keys.size, 20);
+  for (const key of keys) {
+    assert.match(key, /^[A-Za-z0-9_-]+$/);
+    assert.ok(Buffer.from(key, "base64url").length >= 16);
+  }
+});
+
+test("the app asks whether the email was confirmed only for a keyed, unanswered entry, at most once a minute, and keeps the answer", async () => {
+  const asked = [];
+  let answer = () => new Response('{"status":"pending"}', { status: 200 });
+  globalThis.fetch = async (url, init) => {
+    asked.push([url, init.headers["X-Waitlist-Key"], init.cache]);
+    return answer();
+  };
+  globalThis.localStorage.setItem = (key, value) =>
+    stored.set(key, String(value));
+  const entry = { firstName: "Ada", lastName: "Lovelace", email: "a@b.org" };
+  // Joined before keys: never asked.
+  platform.rememberJoined(entry);
+  await platform.checkWaitlist(1_000_000);
+  assert.deepEqual(asked, []);
+  const keyed = { ...entry, key: "k".repeat(43) };
+  platform.rememberJoined(keyed);
+  let t = 2_000_000;
+  await platform.checkWaitlist(t);
+  assert.deepEqual(asked, [
+    ["/api/waitlist/status", "k".repeat(43), "no-store"],
+  ]);
+  // Pending: nothing changes. Within the minute, not asked again.
+  assert.deepEqual(platform.joinedWaitlist(), keyed);
+  await platform.checkWaitlist(t + platform.ASK_EVERY - 1);
+  assert.equal(asked.length, 1);
+  // Offline, or an error: nothing changes.
+  answer = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  answer = () => new Response("<html>", { status: 502 });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  answer = () => new Response('{"error":"x"}', { status: 404 });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  assert.equal(asked.length, 4);
+  assert.deepEqual(platform.joinedWaitlist(), keyed);
+  // Deleted after 7 days unconfirmed: kept, and not asked again.
+  answer = () => new Response('{"status":"not-found"}', { status: 404 });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  assert.deepEqual(platform.joinedWaitlist(), { ...keyed, status: "expired" });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  assert.equal(asked.length, 5);
+  // Joined again: asked again, and confirmed is kept on the device.
+  const again = { ...entry, key: "j".repeat(43) };
+  platform.rememberJoined(again);
+  answer = () => new Response('{"status":"confirmed"}', { status: 200 });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  assert.deepEqual(platform.joinedWaitlist(), {
+    ...again,
+    status: "confirmed",
+  });
+  assert.deepEqual(JSON.parse(stored.get("faden.waitlist")), {
+    ...again,
+    status: "confirmed",
+  });
+  await platform.checkWaitlist((t += platform.ASK_EVERY));
+  assert.equal(asked.length, 6);
 });

@@ -19,7 +19,11 @@ import {
   type WaitlistEntry,
   type WaitlistForm,
 } from "../core/waitlist";
-import { rememberJoined, sendToWaitlist } from "../platform/waitlist";
+import {
+  newWaitlistKey,
+  rememberJoined,
+  sendToWaitlist,
+} from "../platform/waitlist";
 import { PanelFooter } from "../Panel";
 import "./waitlist.css";
 import windowDark from "./waitlist-window-dark.webp";
@@ -68,8 +72,15 @@ export default function WaitlistDialog({
 }) {
   const ids = useId();
   const first = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState(() =>
-    joined ? { ...EMPTY, ...joined } : EMPTY,
+  const [form, setForm] = useState<WaitlistForm>(() =>
+    joined
+      ? {
+          ...EMPTY,
+          firstName: joined.firstName,
+          lastName: joined.lastName,
+          email: joined.email,
+        }
+      : EMPTY,
   );
   const [entry, setEntry] = useState<WaitlistEntry | null>(null);
   const [done, setDone] = useState<Done | null>(null);
@@ -91,7 +102,8 @@ export default function WaitlistDialog({
     setProblem(wrong);
     if (wrong) return;
     setBusy(true);
-    const answer = await sendToWaitlist(sent);
+    const key = newWaitlistKey();
+    const answer = await sendToWaitlist(sent, key);
     setBusy(false);
     if (answer.kind === "problem") {
       setProblem(answer.message);
@@ -103,7 +115,14 @@ export default function WaitlistDialog({
       lastName: sent.lastName,
       email: sent.email,
     };
-    setUnkept(!rememberJoined(who));
+    // Confirmed already: nothing left to ask the server.
+    setUnkept(
+      !rememberJoined(
+        answer.kind === "already"
+          ? { ...who, key, status: "confirmed" }
+          : { ...who, key },
+      ),
+    );
     setEntry(who);
     setDone(answer.kind);
   }

@@ -137,10 +137,13 @@ changes that would make it seem to disappear:
   its own beyond its own files, with two exceptions: a request to the AI
   provider the writer set up in Settings → AI, and only when the writer
   starts it (`src/platform/ai.ts`), and joining the waitlist, which sends
-  only the name and email the writer typed (`src/platform/waitlist.ts`).
-  The one request without a press:
+  only the name and email the writer typed and a random key
+  (`src/platform/waitlist.ts`).
+  The requests without a press:
   opening Settings → AI with a saved OpenRouter key asks OpenRouter about
-  that key, its credit and its list of models, with no writing. Never send
+  that key, its credit and its list of models, with no writing; and, after
+  joining, the app asks the waitlist whether the email was confirmed, with
+  only the random key it sent with the join. Never send
   the provider's key anywhere else, or put it in the writing, a backup, an
   export, a log or an error message.
 

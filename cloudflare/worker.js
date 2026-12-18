@@ -1,7 +1,8 @@
 // The only code that runs on Cloudflare. Built files are served straight from
 // dist/ without it; it answers the rest (see wrangler.jsonc):
 // - /api/waitlist takes a writer's name and email for the waitlist, and
-//   /api/waitlist/confirm is the page its email links to
+//   /api/waitlist/confirm is the page its email links to, and
+//   /api/waitlist/status tells the app whether its join was confirmed
 //   (cloudflare/waitlist.js).
 // - The rest of /api/* is kept for the account and sync API to come. Until
 //   then it says that nothing is available here, never with the app.
@@ -16,7 +17,7 @@
 // (Web Analytics) to it.
 // Once a day (triggers in wrangler.jsonc) it deletes the waitlist's entries
 // left unconfirmed for more than 7 days.
-import { confirm, forgetUnconfirmed, waitlist } from "./waitlist.js";
+import { confirm, forgetUnconfirmed, status, waitlist } from "./waitlist.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
@@ -28,6 +29,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname === "/api/waitlist") return waitlist(request, env);
     if (url.pathname === "/api/waitlist/confirm") return confirm(request, env);
+    if (url.pathname === "/api/waitlist/status") return status(request, env);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
       return Response.json(
         { error: "Not available: this version has no accounts or sync." },

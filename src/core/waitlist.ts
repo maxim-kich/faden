@@ -7,11 +7,22 @@ export type WaitlistEntry = {
   firstName: string;
   lastName: string;
   email: string;
+  /** The random key sent with the join, to ask whether the email was
+   *  confirmed (GET /api/waitlist/status). Entries from before it have
+   *  none, and are never asked about. */
+  key?: string;
+  /** What the server said: confirmed, or deleted after 7 days unconfirmed.
+   *  Without it, the email is still to be confirmed. */
+  status?: WaitlistStatus;
 };
+
+export type WaitlistStatus = "confirmed" | "expired";
 
 /** What the form sends. `website` is a field people never see and leave
  *  empty; a bot that fills it is answered as if added, and nothing is kept. */
-export type WaitlistForm = WaitlistEntry & { website: string };
+export type WaitlistForm = Omit<WaitlistEntry, "key" | "status"> & {
+  website: string;
+};
 
 export const NAME_MAX = 100;
 export const EMAIL_MAX = 254;
@@ -72,17 +83,45 @@ export function readAnswer(status: number, body: unknown): WaitlistAnswer {
   return { kind: "problem", message };
 }
 
+/** What the server's answer to "is it confirmed?" means: a status to keep,
+ *  "pending" (keep asking), or null when it said nothing clear (offline, an
+ *  error, an older server), which changes nothing. */
+export function readStatus(
+  status: number,
+  body: unknown,
+): WaitlistStatus | "pending" | null {
+  const said =
+    body && typeof body === "object" && "status" in body
+      ? (body as { status: unknown }).status
+      : undefined;
+  if (status === 200 && said === "confirmed") return "confirmed";
+  if (status === 200 && said === "pending") return "pending";
+  if (status === 404 && said === "not-found") return "expired";
+  return null;
+}
+
 /** A stored entry, if it is one; anything else counts as not joined. */
 export function readEntry(value: unknown): WaitlistEntry | null {
   if (!value || typeof value !== "object") return null;
-  const { firstName, lastName, email } = value as Record<string, unknown>;
-  return typeof firstName === "string" &&
-    typeof lastName === "string" &&
-    typeof email === "string" &&
-    firstName &&
-    email
-    ? { firstName, lastName, email }
-    : null;
+  const { firstName, lastName, email, key, status } = value as Record<
+    string,
+    unknown
+  >;
+  if (
+    typeof firstName !== "string" ||
+    typeof lastName !== "string" ||
+    typeof email !== "string" ||
+    !firstName ||
+    !email
+  )
+    return null;
+  return {
+    firstName,
+    lastName,
+    email,
+    ...(typeof key === "string" && key ? { key } : {}),
+    ...(status === "confirmed" || status === "expired" ? { status } : {}),
+  };
 }
 
 export const fullName = (entry: WaitlistEntry) =>

@@ -23,6 +23,11 @@ test("joining the waitlist: an error to try again, then check your email, and th
     const answer = answers.shift()!;
     return route.fulfill({ status: answer.status, json: answer.body });
   });
+  const keys: (string | null)[] = [];
+  await page.route("**/api/waitlist/status", (route: Route) => {
+    keys.push(route.request().headers()["x-waitlist-key"] ?? null);
+    return route.fulfill({ status: 200, json: { status: "pending" } });
+  });
   await start(page);
   // Settings and statistics are icons beside the account button.
   await expect(
@@ -60,20 +65,18 @@ test("joining the waitlist: an error to try again, then check your email, and th
   const sentDialog = page.getByRole("dialog", { name: "Check your email" });
   await expect(sentDialog).toBeVisible();
   await expect(sentDialog).toContainText("The link is valid for 7 days.");
-  expect(sent).toEqual([
-    {
-      firstName: "Ada",
-      lastName: "Lovelace",
-      email: "ada@example.org",
-      website: "",
-    },
-    {
-      firstName: "Ada",
-      lastName: "Lovelace",
-      email: "ada@example.org",
-      website: "",
-    },
-  ]);
+  // Each join sends a new random key, to ask later whether it was
+  // confirmed.
+  const joined = {
+    firstName: "Ada",
+    lastName: "Lovelace",
+    email: "ada@example.org",
+    website: "",
+    key: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+  };
+  expect(sent).toEqual([joined, joined]);
+  const key = (sent[1] as { key: string }).key;
+  expect(key).not.toBe((sent[0] as { key: string }).key);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   // The focus is back on the button that opened it.
@@ -81,7 +84,8 @@ test("joining the waitlist: an error to try again, then check your email, and th
 
   // After a reload the footer shows the first name. It opens a small menu,
   // not the dialog: who joined, and that the waitlist counts them once
-  // their email is confirmed (the app can't know whether it was).
+  // their email is confirmed, which the app asked with the key, in a
+  // header.
   await page.reload();
   await expect(page.locator(".tiptap")).toBeVisible();
   const named = footer(page).getByRole("button", { name: "Ada", exact: true });
@@ -94,6 +98,7 @@ test("joining the waitlist: an error to try again, then check your email, and th
     "On the waitlist once your email is confirmed",
   );
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => keys).toEqual([key]);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
   await expect(named).toBeFocused();
@@ -151,12 +156,63 @@ test("an email already on the list says so, and the closed file list's strip sho
   const strip = page.getByRole("navigation", { name: "Files" });
   const avatar = strip.getByRole("button", { name: "Grace", exact: true });
   await avatar.press("Enter");
+  // Confirmed already: no email to send again.
   const menu = page.getByRole("menu");
   await expect(menu).toContainText("Grace Hopper");
+  await expect(menu).toContainText("You’re on the waitlist");
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await expect(avatar).toBeFocused();
+});
+
+test("the menu says when the email wasn't confirmed in time, and once it is confirmed", async ({
+  page,
+}) => {
+  await page.route("**/api/waitlist", (route: Route) =>
+    route.fulfill({ status: 201, json: { status: "added" } }),
+  );
+  let answer = { status: 404, json: { status: "not-found" } };
+  await page.route("**/api/waitlist/status", (route: Route) =>
+    route.fulfill(answer),
+  );
+  await start(page);
+  await footer(page).getByRole("button", { name: "Join waitlist" }).click();
+  const dialog = page.getByRole("dialog", { name: "Accounts are coming" });
+  await dialog.getByLabel("First name").fill("Ada");
+  await dialog.getByLabel("Last name").fill("Lovelace");
+  await dialog.getByLabel("Email").fill("ada@example.org");
+  await dialog.getByLabel("Email").press("Enter");
+  await page
+    .getByRole("dialog", { name: "Check your email" })
+    .getByRole("button", { name: "Done" })
+    .click();
+  // Opening the menu asks: the entry was deleted after 7 days unconfirmed.
+  const named = footer(page).getByRole("button", { name: "Ada", exact: true });
+  await named.click();
+  const menu = page.getByRole("menu");
+  await expect(menu).toContainText("Your email wasn’t confirmed in time");
+  const again = menu.getByRole("menuitem", { name: "Send the email again" });
+  await again.click();
+  await page
+    .getByRole("dialog", { name: "Accounts are coming" })
+    .getByRole("button", { name: "Join the waitlist" })
+    .click();
+  await page
+    .getByRole("dialog", { name: "Check your email" })
+    .getByRole("button", { name: "Done" })
+    .click();
+  // Joined again: waiting for the new email's link.
+  await named.click();
   await expect(menu).toContainText(
     "On the waitlist once your email is confirmed",
   );
   await page.keyboard.press("Escape");
-  await expect(menu).toHaveCount(0);
-  await expect(avatar).toBeFocused();
+  // Confirmed from the email: the app asks as it starts.
+  answer = { status: 200, json: { status: "confirmed" } };
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await named.click();
+  await expect(menu).toContainText("You’re on the waitlist");
+  await expect(menu.getByRole("menuitem")).toHaveCount(0);
 });

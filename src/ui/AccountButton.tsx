@@ -1,4 +1,11 @@
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,7 +17,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { fullName, initials, type WaitlistEntry } from "../core/waitlist";
-import { joinedWaitlist, onWaitlistChange } from "../platform/waitlist";
+import {
+  checkWaitlist,
+  joinedWaitlist,
+  onWaitlistChange,
+} from "../platform/waitlist";
 import { Tool } from "./Tool";
 import "./account.css";
 
@@ -30,9 +41,10 @@ function Avatar({ entry }: { entry: WaitlistEntry | null }) {
 
 /** The account button. Before joining, "Join waitlist" opens the waitlist
  *  dialog. Once joined it shows the writer's first name and opens a small
- *  menu: who joined, that the waitlist counts them once their email is
- *  confirmed, and "Send the email again", which opens the dialog filled in. As a row in the
- *  file list's footer, or as an icon in the closed list's strip. */
+ *  menu: who joined, and whether they are on the waitlist. Until the email
+ *  is confirmed, "Send the email again" opens the dialog filled in. As a
+ *  row in the file list's footer, or as an icon in the closed list's
+ *  strip. */
 export function AccountButton({
   strip,
   className,
@@ -47,6 +59,15 @@ export function AccountButton({
   const [open, setOpen] = useState(false);
   const [menu, setMenu] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  // Whether the email was confirmed: asked as the app starts and as the
+  // menu opens, at most once a minute, until the server says.
+  useEffect(() => {
+    void checkWaitlist();
+  }, []);
+  const toggleMenu = (opening: boolean) => {
+    setMenu(opening);
+    if (opening) void checkWaitlist();
+  };
   // The dialog unmounts as it closes, so it hands the focus back here
   // itself: to the button that opened it, footer or strip, if it is still
   // there (the phone's file sheet stays open under the dialog).
@@ -84,7 +105,7 @@ export function AccountButton({
   return (
     <>
       {joined ? (
-        <DropdownMenu open={menu} onOpenChange={setMenu}>
+        <DropdownMenu open={menu} onOpenChange={toggleMenu}>
           <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
           <DropdownMenuContent
             side={strip ? "right" : "top"}
@@ -98,15 +119,20 @@ export function AccountButton({
               <span>{joined.email}</span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            {/* The app can't know whether the email was confirmed. */}
             <DropdownMenuLabel>
-              On the waitlist once your email is confirmed
+              {joined.status === "confirmed"
+                ? "You’re on the waitlist"
+                : joined.status === "expired"
+                  ? "Your email wasn’t confirmed in time"
+                  : "On the waitlist once your email is confirmed"}
             </DropdownMenuLabel>
             {/* The form again, filled in: for an email that was lost or ran
                 out, or a wrong address. */}
-            <DropdownMenuItem onSelect={() => setOpen(true)}>
-              Send the email again
-            </DropdownMenuItem>
+            {joined.status !== "confirmed" && (
+              <DropdownMenuItem onSelect={() => setOpen(true)}>
+                Send the email again
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       ) : (

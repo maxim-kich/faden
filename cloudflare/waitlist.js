@@ -11,6 +11,12 @@
 // Worker's scheduled run deletes the entries left unconfirmed for 7 days
 // since their latest join (forgetUnconfirmed).
 //
+// The app sends a random key with the join (`key`, base64url) and keeps it.
+// Only the key's SHA-256 is stored, with the entry, and each join of an
+// unconfirmed email replaces it. With the key in a header, GET
+// /api/waitlist/status answers whether that entry is confirmed (status).
+// It never takes an email, so nobody can ask about someone else's.
+//
 // Answers to joining: 201 {"status":"added"} for a new or still unconfirmed
 // email whose email was sent, 200 {"status":"sent-recently"} for an
 // unconfirmed one emailed less than 24 hours ago (nothing is sent), 200
@@ -43,6 +49,9 @@ export const KEEP_UNCONFIRMED = 7 * 24 * 60 * 60 * 1000;
 /** The least time between two emails to one unconfirmed address. */
 export const RESEND_AFTER = 24 * 60 * 60 * 1000;
 const TOKEN = /^[0-9a-f]{64}$/;
+/** The app's key: at least 128 random bits, in base64url. */
+const KEY = /^[A-Za-z0-9_-]{22,128}$/;
+export const KEY_HEADER = "X-Waitlist-Key";
 
 // Every statement the waitlist runs (the unit tests' stand-in database
 // answers these).
@@ -51,8 +60,10 @@ export const SQL = {
   // Each join of an unconfirmed email sets its names, app and time afresh:
   // added_at is the latest join, from which the 7 days count. A confirmed
   // entry is never changed.
-  join: "INSERT INTO waitlist (email, first_name, last_name, added_at, source) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (email) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, added_at = excluded.added_at, source = excluded.source WHERE waitlist.confirmed_at IS NULL",
+  // The key's hash too: the newest join's device is the one that can ask.
+  join: "INSERT INTO waitlist (email, first_name, last_name, added_at, source, status_hash) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (email) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, added_at = excluded.added_at, source = excluded.source, status_hash = excluded.status_hash WHERE waitlist.confirmed_at IS NULL",
   find: "SELECT confirmed_at, sent_at FROM waitlist WHERE email = ?1",
+  status: "SELECT confirmed_at FROM waitlist WHERE status_hash = ?1",
   // Every link has its own token; any one younger than 7 days confirms.
   addToken:
     "INSERT INTO waitlist_token (token_hash, email, created_at) VALUES (?1, ?2, ?3)",
@@ -176,6 +187,12 @@ export async function waitlist(request, env) {
       );
     if (!email)
       return answer({ error: "That email address looks wrong." }, 400, origin);
+    // Older apps send no key; their entries can't be asked about.
+    if (
+      body.key !== undefined &&
+      !(typeof body.key === "string" && KEY.test(body.key))
+    )
+      return answer({ error: "That key looks wrong." }, 400, origin);
     if (!(await ownDatabase(env)))
       return answer({ error: NOT_AVAILABLE }, 503, origin);
     const db = env.WAITLIST;
@@ -189,6 +206,7 @@ export async function waitlist(request, env) {
         lastName,
         at,
         origin === DESKTOP_ORIGIN ? "desktop" : "web",
+        body.key ? await hashOf(body.key) : null,
       )
       .run();
     const known = await db.prepare(SQL.find).bind(email).first();
@@ -252,6 +270,64 @@ const newToken = () => hex(crypto.getRandomValues(new Uint8Array(32)));
 /** The SHA-256 of a token, as stored. */
 export const hashOf = async (token) =>
   hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)));
+
+/** GET /api/waitlist/status, with the app's key in the X-Waitlist-Key
+ *  header: 200 {"status":"confirmed"} or {"status":"pending"} for the entry
+ *  that key joined, 404 {"status":"not-found"} when there is none (deleted
+ *  after 7 days unconfirmed, or joined again from another device), 400 for
+ *  a missing key, 429 for too many requests (the join's limit), 503 when the
+ *  database can't answer. */
+export async function status(request, env) {
+  const origin = request.headers.get("Origin");
+  const own = new URL(request.url).origin;
+  if (request.method === "OPTIONS") {
+    if (origin !== DESKTOP_ORIGIN)
+      return new Response(null, { status: 403, headers: headersFor(null) });
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...headersFor(origin),
+        "Access-Control-Allow-Methods": "GET",
+        "Access-Control-Allow-Headers": KEY_HEADER,
+        "Access-Control-Max-Age": "86400",
+      },
+    });
+  }
+  if (request.method !== "GET")
+    return answer({ error: "Use GET." }, 405, origin, {
+      Allow: "GET, OPTIONS",
+    });
+  if (origin && origin !== own && origin !== DESKTOP_ORIGIN)
+    return answer({ error: "Not allowed from this page." }, 403, null);
+  if (!env.WAITLIST) return answer({ error: NOT_AVAILABLE }, 503, origin);
+  try {
+    if (env.WAITLIST_LIMIT) {
+      const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+      const { success } = await env.WAITLIST_LIMIT.limit({ key: ip });
+      if (!success)
+        return answer(
+          { error: "Too many requests. Try again in a minute." },
+          429,
+          origin,
+        );
+    }
+    const key = request.headers.get(KEY_HEADER) ?? "";
+    if (!KEY.test(key)) return answer({ error: "Send the key." }, 400, origin);
+    if (!(await ownDatabase(env)))
+      return answer({ error: NOT_AVAILABLE }, 503, origin);
+    const row = await env.WAITLIST.prepare(SQL.status)
+      .bind(await hashOf(key))
+      .first();
+    if (!row) return answer({ status: "not-found" }, 404, origin);
+    return answer(
+      { status: row.confirmed_at ? "confirmed" : "pending" },
+      200,
+      origin,
+    );
+  } catch {
+    return answer({ error: NOT_AVAILABLE }, 503, origin);
+  }
+}
 
 const pageAnswer = (html, status) =>
   new Response(html, { status, headers: PAGE_HEADERS });

@@ -92,3 +92,50 @@ test("the writer server's stand-in waitlist answers as the live one does, until 
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("the writer server's stand-in waitlist answers the app's question about its join, as the live one does", async () => {
+  const server = await startServer({ port: 0 });
+  try {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const join = async (key) =>
+      (
+        await fetch(base + "/api/waitlist", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firstName: "Ada",
+            lastName: "Lovelace",
+            email: "ada@example.org",
+            website: "",
+            key,
+          }),
+        })
+      ).status;
+    const ask = async (key) => {
+      const response = await fetch(base + "/api/waitlist/status", {
+        headers: key === undefined ? {} : { "X-Waitlist-Key": key },
+      });
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      return [response.status, await response.json()];
+    };
+    const first = "a".repeat(43);
+    const second = "b".repeat(43);
+    assert.equal((await ask(undefined))[0], 400);
+    assert.equal(await join("short"), 400);
+    assert.deepEqual(await ask(first), [404, { status: "not-found" }]);
+    assert.equal(await join(first), 201);
+    assert.deepEqual(await ask(first), [200, { status: "pending" }]);
+    // Joined again: the newer key asks, the older one no longer.
+    assert.equal(await join(second), 200);
+    assert.deepEqual(await ask(first), [404, { status: "not-found" }]);
+    assert.deepEqual(await ask(second), [200, { status: "pending" }]);
+    const outbox = await (await fetch(base + "/api/waitlist/outbox")).text();
+    await fetch(outbox.match(/href="([^"]+)"/)[1]);
+    assert.deepEqual(await ask(second), [200, { status: "confirmed" }]);
+    // Confirmed: a join changes nothing, and answers "already".
+    assert.equal(await join(first), 200);
+    assert.deepEqual(await ask(second), [200, { status: "confirmed" }]);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

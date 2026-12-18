@@ -6,7 +6,12 @@ import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import worker from "../cloudflare/worker.js";
 import { PAGE_HEADERS, resultPage } from "../cloudflare/confirm-page.js";
-import { hashOf, KEEP_UNCONFIRMED, SQL } from "../cloudflare/waitlist.js";
+import {
+  hashOf,
+  KEEP_UNCONFIRMED,
+  KEY_HEADER,
+  SQL,
+} from "../cloudflare/waitlist.js";
 import { loadConfig, waitlistBinding } from "../scripts/wrangler.mjs";
 
 const SITE = "https://writer.fdn.md";
@@ -26,7 +31,8 @@ function standInDatabase(site = ["live"]) {
     if (fail.has(sql)) throw new Error("D1_ERROR: network");
     switch (sql) {
       case SQL.join: {
-        const [email, first_name, last_name, added_at, source] = values;
+        const [email, first_name, last_name, added_at, source, status_hash] =
+          values;
         const row = rows.get(email);
         if (row?.confirmed_at) return changes(0);
         rows.set(email, {
@@ -37,8 +43,13 @@ function standInDatabase(site = ["live"]) {
           last_name,
           added_at,
           source,
+          status_hash,
         });
         return changes(1);
+      }
+      case SQL.status: {
+        const row = [...rows.values()].find((r) => r.status_hash === values[0]);
+        return row ? { confirmed_at: row.confirmed_at } : null;
       }
       case SQL.find: {
         const row = rows.get(values[0]);
@@ -229,7 +240,10 @@ test("a new writer is added, with names trimmed and the app they came from", asy
     "last_name",
     "sent_at",
     "source",
+    "status_hash",
   ]);
+  // Sent without a key (an older app): nothing to ask about.
+  assert.equal(row.status_hash, null);
   // Unconfirmed, with one email sent: from Faden, with the link and no name.
   assert.equal(row.confirmed_at, null);
   assert.equal(row.sent_at, row.added_at);
@@ -773,6 +787,128 @@ test("with no database bound, or one that fails, the waitlist answers 503 and th
   assert.equal(await page.text(), "<!doctype html>");
   const local = environment({ WAITLIST: undefined, WAITLIST_LIMIT: undefined });
   assert.equal((await send(local, entry)).status, 503);
+});
+
+/** Asks GET /api/waitlist/status with a key. */
+function ask(env, key, { origin = SITE, method = "GET", headers } = {}) {
+  return worker.fetch(
+    new Request(`${SITE}/api/waitlist/status`, {
+      method,
+      headers: {
+        ...(origin && { Origin: origin }),
+        ...(key !== undefined && { [KEY_HEADER]: key }),
+        "CF-Connecting-IP": "192.0.2.1",
+        ...headers,
+      },
+    }),
+    env,
+  );
+}
+const KEY_A = "a".repeat(43);
+const KEY_B = "B-_".repeat(10);
+
+test("the app's key asks whether its join is confirmed; only its hash is stored, and a later join replaces it", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  const said = async (key, options) => {
+    const response = await ask(env, key, options);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    return [response.status, await response.json()];
+  };
+  assert.deepEqual(await said(KEY_A), [404, { status: "not-found" }]);
+  assert.equal((await send(env, { ...entry, key: KEY_A })).status, 201);
+  const row = env.WAITLIST.rows.get("ada@example.com");
+  assert.equal(row.status_hash, await hashOf(KEY_A));
+  assert.ok(!JSON.stringify([...env.WAITLIST.rows]).includes(KEY_A));
+  assert.deepEqual(await said(KEY_A), [200, { status: "pending" }]);
+  // Joined again from another device (no new email within a day): its key
+  // asks now, the first one no longer.
+  assert.equal(
+    (await (await send(env, { ...entry, key: KEY_B })).json()).status,
+    "sent-recently",
+  );
+  assert.deepEqual(await said(KEY_A), [404, { status: "not-found" }]);
+  assert.deepEqual(await said(KEY_B), [200, { status: "pending" }]);
+  // Confirmed from the email.
+  const confirmed = await worker.fetch(
+    new Request(
+      `${SITE}/api/waitlist/confirm?token=${tokenIn(env.EMAIL.sent[0])}`,
+    ),
+    env,
+  );
+  assert.equal(confirmed.status, 200);
+  assert.deepEqual(await said(KEY_B), [200, { status: "confirmed" }]);
+  // A confirmed entry is never changed: joining again keeps its key.
+  const again = await send(env, { ...entry, key: KEY_A });
+  assert.equal((await again.json()).status, "already");
+  assert.deepEqual(await said(KEY_B), [200, { status: "confirmed" }]);
+  // The desktop app asks across origins.
+  const preflight = await ask(env, undefined, {
+    origin: DESKTOP,
+    method: "OPTIONS",
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Origin"), DESKTOP);
+  assert.equal(preflight.headers.get("Access-Control-Allow-Methods"), "GET");
+  assert.equal(
+    preflight.headers.get("Access-Control-Allow-Headers"),
+    KEY_HEADER,
+  );
+  const desktop = await ask(env, KEY_B, { origin: DESKTOP });
+  assert.equal(desktop.headers.get("Access-Control-Allow-Origin"), DESKTOP);
+  assert.deepEqual(await desktop.json(), { status: "confirmed" });
+});
+
+test("asking about a join needs a whole key, in the header, from the app; it takes no email and is rate limited", async () => {
+  const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
+  await send(env, { ...entry, key: KEY_A });
+  for (const key of [undefined, "", "short", "a".repeat(21), "a+b".repeat(10)])
+    assert.equal((await ask(env, key)).status, 400, String(key));
+  // The key in the address isn't read.
+  const inUrl = await worker.fetch(
+    new Request(`${SITE}/api/waitlist/status?key=${KEY_A}`),
+    env,
+  );
+  assert.equal(inUrl.status, 400);
+  // An email is no way in.
+  const byEmail = await worker.fetch(
+    new Request(`${SITE}/api/waitlist/status?email=ada@example.com`),
+    env,
+  );
+  assert.equal(byEmail.status, 400);
+  // Another site's page, or another method.
+  assert.equal(
+    (await ask(env, KEY_A, { origin: "https://evil.example" })).status,
+    403,
+  );
+  assert.equal(
+    (await ask(env, undefined, { origin: SITE, method: "OPTIONS" })).status,
+    403,
+  );
+  assert.equal((await ask(env, KEY_A, { method: "POST" })).status, 405);
+  // A join with a key that isn't one is refused, and nothing stored.
+  for (const key of ["", "short", 42, "a b".repeat(10)]) {
+    const wrong = await send(env, {
+      ...entry,
+      email: "grace@example.com",
+      key,
+    });
+    assert.equal(wrong.status, 400, String(key));
+  }
+  assert.ok(!env.WAITLIST.rows.has("grace@example.com"));
+  // The join's limit: 5 a minute from one address, joins and questions
+  // together.
+  const limited = environment({ WAITLIST_LIMIT: standInLimit(2) });
+  await send(limited, { ...entry, key: KEY_A });
+  assert.equal((await ask(limited, KEY_A)).status, 200);
+  const third = await ask(limited, KEY_A);
+  assert.equal(third.status, 429);
+  // No database, or one that fails: 503, which the app ignores.
+  assert.equal(
+    (await ask(environment({ WAITLIST: undefined }), KEY_A)).status,
+    503,
+  );
+  env.WAITLIST.fail.add(SQL.status);
+  assert.equal((await ask(env, KEY_A)).status, 503);
 });
 
 test("every other /api/* address keeps its 404", async () => {

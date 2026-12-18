@@ -375,6 +375,15 @@ AhaSend keeping the message for one day. The Worker needs two secrets,
 [Setting up the waitlist](#setting-up-the-waitlist)); without them joining
 answers `503` and nothing is stored.
 
+**Asking whether it was confirmed.** The app sends a random key with each
+join and keeps it on the device; the row keeps only the key's SHA-256
+(`status_hash`), and a later join of an unconfirmed email replaces it.
+`GET /api/waitlist/status`, with the key in the `X-Waitlist-Key` header,
+answers `200 {"status":"confirmed"}` or `{"status":"pending"}`, and `404
+{"status":"not-found"}` when no row has that hash. It takes no email, and
+counts against the same limit as joining. The app asks as it starts and
+as the account menu opens, at most once a minute, until it has an answer.
+
 The email and the confirm page show the waitlist's window-light photo and
 the app's icon from `public/email/`, served by the site itself at the same
 address for everyone (nothing in them says who an email went to), and
@@ -434,9 +443,11 @@ Once, from a maintainer's computer, with Wrangler logged in to the account
    ```sh
    npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0001_waitlist.sql
    npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0002_confirm.sql
+   npx wrangler d1 execute faden-waitlist --remote --file cloudflare/migrations/0003_status.sql
    npx wrangler d1 execute faden-waitlist --remote --command "INSERT INTO site (name) VALUES ('live')"
    npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0001_waitlist.sql
    npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0002_confirm.sql
+   npx wrangler d1 execute faden-waitlist-staging --remote --file cloudflare/migrations/0003_status.sql
    npx wrangler d1 execute faden-waitlist-staging --remote --command "INSERT INTO site (name) VALUES ('staging')"
    ```
 
@@ -444,6 +455,10 @@ Once, from a maintainer's computer, with Wrangler logged in to the account
    staging first. Both sites' databases got it while still empty, before
    the waitlist's first real sign-up: an entry from before it would have
    no confirmation and be deleted by the daily run.
+
+   A database made before `0003_status.sql` existed needs only that file,
+   staging first, and before the Worker that uses it is deployed: until
+   then, joining answers `503`.
 
    The Worker writes only to a database whose `site` names the site it
    runs as (`vars.SITE` in `wrangler.jsonc`). So if an environment is given

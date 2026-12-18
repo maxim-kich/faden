@@ -1,10 +1,14 @@
 import express from "express";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { PAGE_HEADERS, resultPage } from "../cloudflare/confirm-page.js";
 import { confirmationEmail } from "../cloudflare/email.js";
-import { KEEP_UNCONFIRMED, RESEND_AFTER } from "../cloudflare/waitlist.js";
+import {
+  KEEP_UNCONFIRMED,
+  KEY_HEADER,
+  RESEND_AFTER,
+} from "../cloudflare/waitlist.js";
 
 // The starting app serves writing only. It starts no AI process and offers no
 // account, research, or model endpoints. Its waitlist is a stand-in for the
@@ -50,13 +54,17 @@ export async function createApp({ dist = builtApp } = {}) {
     next();
   });
   app.get("/api/status", (_req, res) => res.json({ mode: "writer" }));
-  // Entries by email: { sentAt, confirmed }, and links by token: { email,
-  // createdAt }; every link sent works for 7 days. The email is
+  // Entries by email: { sentAt, confirmed, keyHash }, and links by token:
+  // { email, createdAt }; every link sent works for 7 days. keyHash is the
+  // SHA-256 of the key the app sent with the latest join, for
+  // /api/waitlist/status. The email is
   // never sent: it is logged, and /api/waitlist/outbox lists it with its
   // link, so a preview can be clicked through.
   const waitlist = new Map();
   const tokens = new Map();
   const outbox = [];
+  const KEY = /^[A-Za-z0-9_-]{22,128}$/;
+  const hashOf = (key) => createHash("sha256").update(key).digest("hex");
   app.post("/api/waitlist", express.json({ limit: "4kb" }), (req, res) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
     const text = (value) => (typeof value === "string" ? value.trim() : "");
@@ -75,13 +83,22 @@ export async function createApp({ dist = builtApp } = {}) {
       return res
         .status(400)
         .json({ error: "A first name, last name and email are needed." });
+    if (
+      body.key !== undefined &&
+      !(typeof body.key === "string" && KEY.test(body.key))
+    )
+      return res.status(400).json({ error: "That key looks wrong." });
     const now = Date.now();
     const known = waitlist.get(email);
     if (known?.confirmed) return res.json({ status: "already" });
-    if (known && known.sentAt > now - RESEND_AFTER)
+    // As on the live site, each join of an unconfirmed email takes its key.
+    const keyHash = body.key ? hashOf(body.key) : null;
+    if (known && known.sentAt > now - RESEND_AFTER) {
+      known.keyHash = keyHash;
       return res.json({ status: "sent-recently" });
+    }
     const token = randomBytes(32).toString("hex");
-    waitlist.set(email, { sentAt: now, confirmed: false });
+    waitlist.set(email, { sentAt: now, confirmed: false, keyHash });
     tokens.set(token, { email, createdAt: now });
     const link = `${req.protocol}://${req.headers.host}/api/waitlist/confirm?token=${token}`;
     const mail = { to: email, ...confirmationEmail(link) };
@@ -107,6 +124,16 @@ export async function createApp({ dist = builtApp } = {}) {
       .set(PAGE_HEADERS)
       .status(outcome === "invalid" ? 404 : 200)
       .send(resultPage(outcome));
+  });
+  // Whether the entry the key joined is confirmed, as on the live site.
+  app.get("/api/waitlist/status", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const key = req.get(KEY_HEADER) ?? "";
+    if (!KEY.test(key)) return res.status(400).json({ error: "Send the key." });
+    const hash = hashOf(key);
+    const entry = [...waitlist.values()].find((e) => e.keyHash === hash);
+    if (!entry) return res.status(404).json({ status: "not-found" });
+    res.json({ status: entry.confirmed ? "confirmed" : "pending" });
   });
   app.get("/api/waitlist/outbox", (_req, res) => {
     const escape = (value) =>
