@@ -522,7 +522,13 @@ test("going into focus mode and out, the writing starts the move where it was, a
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
-  await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  // Long enough to scroll, and scrolled: the sheet runs up under the header.
+  await page
+    .locator(".tiptap")
+    .fill(
+      Array.from({ length: 40 }, () => "A quiet focused paragraph.").join("\n"),
+    );
+  await page.locator(".document-scroll").evaluate((el) => el.scrollTo(0, 400));
   // Where the first line is just before the key, and as the move starts;
   // and whether the sheet draws its own paper then.
   const firstFrame = async (key: string) => {
@@ -535,6 +541,9 @@ test("going into focus mode and out, the writing starts the move where it was, a
         if (!["f", "escape"].includes(e.key.toLowerCase())) return;
         removeEventListener("keydown", go, true);
         const before = line();
+        const view = document
+          .querySelector(".document-scroll")!
+          .getBoundingClientRect().top;
         requestAnimationFrame(() => {
           // As the move starts, whenever this frame comes.
           for (const a of document.getAnimations())
@@ -544,6 +553,14 @@ test("going into focus mode and out, the writing starts the move where it was, a
             moved: Math.abs(Math.round(line() - before)),
             paper: getComputedStyle(sheet).backgroundColor,
             spread: !!document.querySelector(".focus-paper"),
+            // Not over the header, which the sheet was under.
+            underHeader:
+              parseFloat(
+                getComputedStyle(
+                  document.querySelector(".focus-paper")!,
+                ).clipPath.replace("inset(", ""),
+              ) <
+              view - 1,
           };
         });
       };
@@ -554,7 +571,12 @@ test("going into focus mode and out, the writing starts the move where it was, a
       .poll(() =>
         page.evaluate(() => (window as unknown as { first: unknown }).first),
       )
-      .toEqual({ moved: 0, paper: "rgba(0, 0, 0, 0)", spread: true });
+      .toEqual({
+        moved: 0,
+        paper: "rgba(0, 0, 0, 0)",
+        spread: true,
+        underHeader: false,
+      });
     await animationsDone(page);
   };
   await firstFrame("ControlOrMeta+Shift+f");

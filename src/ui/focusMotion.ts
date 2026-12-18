@@ -36,6 +36,8 @@ const SHEET = ":scope > .main > .document-scroll > :not([hidden])";
 /** How things were just before the change. */
 type Before = {
   sheet: DOMRect | null;
+  /** The writing's scroller, which cuts the sheet off where it scrolls. */
+  view: DOMRect | null;
   /** Where the sheet's writing starts, from the sheet's top edge. */
   inside: number;
   shadow: string;
@@ -54,8 +56,16 @@ const inside = (sheet: Element | null) =>
 
 function measure(app: HTMLElement): Before {
   const sheet = app.querySelector(SHEET);
+  // The header coming or going mustn't scroll the writing to keep its
+  // place (Firefox does): the move shows where it goes. Back after it.
+  const scroller = sheet?.parentElement;
+  if (scroller) {
+    scroller.style.overflowAnchor = "none";
+    setTimeout(() => (scroller.style.overflowAnchor = ""), 700);
+  }
   return {
     sheet: sheet?.getBoundingClientRect() ?? null,
+    view: sheet?.parentElement?.getBoundingClientRect() ?? null,
     inside: inside(sheet),
     shadow: sheet ? getComputedStyle(sheet).boxShadow : "none",
     around: AROUND.flatMap(([selector, way]) => {
@@ -85,13 +95,16 @@ function away(box: DOMRect, way: Way) {
 
 /** The window-sized paper, cut down to the part of `box` that shows, with
     the sheet's round corners where they show. */
-function onto(box: DOMRect, radius: number) {
-  const top = Math.max(0, box.top);
+function onto(box: DOMRect, radius: number, view: DOMRect | null = null) {
+  // What shows of it: the part within the writing's scroller and the window.
+  const topEdge = Math.max(0, view?.top ?? 0);
+  const bottomEdge = Math.min(innerHeight, view?.bottom ?? innerHeight);
+  const top = Math.max(topEdge, box.top);
   const left = Math.max(0, box.left);
   const right = Math.max(0, innerWidth - box.right);
-  const bottom = Math.max(0, innerHeight - box.bottom);
-  const above = box.top < 0 ? 0 : radius;
-  const below = box.bottom > innerHeight ? 0 : radius;
+  const bottom = Math.max(0, innerHeight - Math.min(bottomEdge, box.bottom));
+  const above = box.top < topEdge ? 0 : radius;
+  const below = box.bottom > bottomEdge ? 0 : radius;
   return `inset(${top}px ${right}px ${bottom}px ${left}px round ${above}px ${above}px ${below}px ${below}px)`;
 }
 
@@ -242,8 +255,11 @@ export function useFocusMotion(
         move(sheet, [{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }]);
       const down = was.inside - inside(sheet);
       if (Math.abs(down) >= 1)
+        // Not what lies over the writing by a place of its own (the
+        // proofreading notes), which is placed anew.
         for (const part of sheet.children)
-          move(part, [{ translate: `0 ${down}px` }, { translate: "0 0" }]);
+          if (getComputedStyle(part).position !== "absolute")
+            move(part, [{ translate: `0 ${down}px` }, { translate: "0 0" }]);
     }
 
     // The sheet itself grows to fill the window, or shrinks back: its
@@ -274,8 +290,14 @@ export function useFocusMotion(
       move(
         paper,
         [
-          { clipPath: onto(from, focus ? radius : 0) },
-          { clipPath: onto(to, focus ? 0 : radius) },
+          {
+            clipPath: focus ? onto(from, radius, was.view) : onto(from, 0),
+          },
+          {
+            clipPath: focus
+              ? onto(to, 0)
+              : onto(to, radius, sheet.parentElement!.getBoundingClientRect()),
+          },
         ],
         "forwards",
       ),
