@@ -523,69 +523,86 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
   await page.locator(".tiptap").fill("A quiet focused paragraph.");
-  // Where each panel is drawn, frame by frame from the next F, and how
-  // far the app itself has scrolled.
-  const watch = () =>
-    page.evaluate(() => {
-      const w = window as unknown as { seen: string[] };
-      w.seen = [];
-      let start = 0;
-      const tick = () => {
-        const app = document.querySelector(".app")!;
-        for (const el of document.querySelectorAll<HTMLElement>(
-          ".main > :is(.history-panel, .document-find)",
-        ))
-          w.seen.push(
-            `${el.classList.contains("focus-copy") ? "copy" : "panel"} ${Math.round(el.getBoundingClientRect().left)} ${getComputedStyle(el).opacity}`,
-          );
-        w.seen.push(`scroll ${app.scrollLeft}`);
-        if (performance.now() - start < 700) requestAnimationFrame(tick);
-      };
-      // From the F of the shortcut, not the modifiers pressed before it.
-      const go = (e: KeyboardEvent) => {
-        if (e.key.toLowerCase() !== "f") return;
-        removeEventListener("keydown", go, true);
-        start = performance.now();
-        requestAnimationFrame(tick);
-      };
-      addEventListener("keydown", go, true);
-    });
+  // Each panel (or a copy of it) as it is put on the page, with where its
+  // move goes from and to, and how far the app itself is scrolled in any
+  // frame drawn meanwhile.
+  await page.evaluate(() => {
+    const w = window as unknown as { seen: string[] };
+    w.seen = [];
+    const main = document.querySelector(".main")!;
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (
+            node instanceof HTMLElement &&
+            node.matches(".history-panel, .document-find")
+          )
+            // Once its move is set up, just after.
+            queueMicrotask(() => {
+              const move = node
+                .getAnimations()
+                .find((a) => a.id === "focus-motion");
+              const frames = (move?.effect as KeyframeEffect | null)
+                ?.getKeyframes()
+                .map((k) => k.translate);
+              const kind = node.classList.contains("focus-copy")
+                ? "copy"
+                : "panel";
+              const real = main.querySelector(
+                ":scope > .history-panel:not(.focus-copy)",
+              );
+              w.seen.push(
+                `${kind} ${frames?.join(" to ")}` +
+                  (kind === "copy" && real
+                    ? ` real ${getComputedStyle(real).opacity}`
+                    : ""),
+              );
+            });
+    }).observe(main, { childList: true });
+    const app = document.querySelector(".app")!;
+    const frame = () => {
+      if (app.scrollLeft) w.seen.push(`scroll ${app.scrollLeft}`);
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
   const seen = () =>
     page.evaluate(() => (window as unknown as { seen: string[] }).seen);
-  const lefts = (list: string[], kind: string) =>
-    list.filter((x) => x.startsWith(kind + " ")).map((x) => +x.split(" ")[1]);
 
   await page.keyboard.press("ControlOrMeta+Alt+Shift+h");
   await expect(page.locator(".history-panel")).toBeVisible();
   await animationsDone(page);
-  await watch();
+  const forget = () =>
+    page.evaluate(() => {
+      (window as unknown as { seen: string[] }).seen = [];
+    });
+  await forget();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-  await animationsDone(page);
-  await page.waitForTimeout(100);
-  let frames = await seen();
   // A copy of version history goes off to the right; the panel itself,
   // closing, isn't seen on the way.
-  const out = lefts(frames, "copy");
-  expect(out.length).toBeGreaterThan(3);
-  expect(out.at(-1)!).toBeGreaterThan(1280);
-  expect(frames.filter((x) => /^panel .* 1$/.test(x))).toEqual([]);
+  await expect.poll(seen).toEqual([expect.stringMatching(/^copy /)]);
+  const [copy] = await seen();
+  const [from, after] = copy.replace(/^copy /, "").split(" to ");
+  const [to, real] = after.split(" real ");
+  expect(parseFloat(from)).toBe(0);
+  expect(parseFloat(to)).toBeGreaterThan(300);
+  expect(real).toBe("0");
+  await animationsDone(page);
+  await expect(page.locator(".history-panel")).toHaveCount(0);
 
   // Find, opened from focus mode, ends it and comes in from the right,
   // without the app scrolling to it on the way.
-  await watch();
+  await forget();
   await page.keyboard.press("ControlOrMeta+f");
   await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
   await expect(page.locator(".document-find input").first()).toBeFocused();
   await animationsDone(page);
-  await page.waitForTimeout(100);
-  frames = await seen();
-  const coming = lefts(frames, "panel");
-  expect(coming[0]).toBeGreaterThan(1200);
-  expect(coming.at(-1)!).toBeLessThan(1000);
-  expect(
-    frames.filter((x) => x.startsWith("scroll ") && x !== "scroll 0"),
-  ).toEqual([]);
+  const [found, ...rest] = await seen();
+  expect(rest).toEqual([]);
+  const [start, end] = found.replace(/^panel /, "").split(" to ");
+  expect(parseFloat(start)).toBeGreaterThan(300);
+  expect(parseFloat(end)).toBe(0);
 });
 
 test("the formatting bar fades once the mouse rests and comes back when it moves", async ({
