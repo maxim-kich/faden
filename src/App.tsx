@@ -1441,6 +1441,8 @@ export default function App() {
     focusWriting();
   }
   function openFind(replace = false) {
+    // Opening a panel leaves focus mode, in the same move.
+    setFocus(false);
     setFindVisible(true);
     setFindRequest((r) => ({ replace, n: r.n + 1 }));
   }
@@ -1544,8 +1546,9 @@ export default function App() {
     if (viewsCard && otherPanel) showProofreadPanel(false);
   }, [otherPanel, viewsCard]);
   // Focus mode shows only the writing: entering it puts the side panels
-  // away, and opening one (by its shortcut) leaves focus mode.
-  useEffect(() => {
+  // away, and opening one (by its shortcut) leaves focus mode. Both before
+  // the page is drawn, as part of the same move (focusMotion.ts).
+  useLayoutEffect(() => {
     if (!focus) return;
     const inPanel = document.activeElement?.closest(
       ".history-panel, .document-find, .comments-panel, .proofread-panel",
@@ -1563,7 +1566,7 @@ export default function App() {
     if (inPanel || noting) focusWriting();
   }, [focus]);
   const sidePanel = otherPanel || proofreadShown;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (sidePanel && focus) setFocus(false);
   }, [sidePanel]);
   /** Between a Scroll and its Markdown view, at the same place. */
@@ -1729,6 +1732,7 @@ export default function App() {
     flushTyping();
     // A fresh panel each time, even over one still sliding out.
     if (!historyOpen) setHistoryRound((n) => n + 1);
+    setFocus(false);
     setHistoryOpen(true);
     setMenu(null);
   }

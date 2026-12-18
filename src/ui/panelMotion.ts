@@ -127,15 +127,25 @@ export function usePanelMotion(
   const shown = panels.join();
   const last = useRef<string | null>(null);
   const before = useRef<Place | null>(null);
+  // Whether the strips showed last time: as they come back (leaving focus
+  // mode), focusMotion.ts brings everything in, panels included.
+  const wasOn = useRef(on);
   // Measured while rendering, before the change reaches the page: the one
   // moment the old places can still be read.
-  if (on && last.current !== null && last.current !== shown && !before.current)
+  if (
+    on &&
+    wasOn.current &&
+    last.current !== null &&
+    last.current !== shown &&
+    !before.current
+  )
     before.current = measure(app.current);
   useLayoutEffect(() => {
     const was = before.current;
     const changed = last.current !== null && last.current !== shown;
     before.current = null;
     last.current = shown;
+    wasOn.current = on;
     const page = app.current;
     if (!page || !changed) return;
     // Whatever happens next, a panel shown again doesn't keep the faded

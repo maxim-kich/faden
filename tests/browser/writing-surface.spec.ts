@@ -517,6 +517,77 @@ test("focus mode moves everything else off the screen and the paper fills it, th
   );
 });
 
+test("panels beside the sheet leave focus mode's way with the views card, and come back that way", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openWriter(page);
+  await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  // Where each panel is drawn, frame by frame from the next key, and how
+  // far the app itself has scrolled.
+  const watch = () =>
+    page.evaluate(() => {
+      const w = window as unknown as { seen: string[] };
+      w.seen = [];
+      let start = 0;
+      const tick = () => {
+        const app = document.querySelector(".app")!;
+        for (const el of document.querySelectorAll<HTMLElement>(
+          ".main > :is(.history-panel, .document-find)",
+        ))
+          w.seen.push(
+            `${el.classList.contains("focus-copy") ? "copy" : "panel"} ${Math.round(el.getBoundingClientRect().left)} ${getComputedStyle(el).opacity}`,
+          );
+        w.seen.push(`scroll ${app.scrollLeft}`);
+        if (performance.now() - start < 700) requestAnimationFrame(tick);
+      };
+      addEventListener(
+        "keydown",
+        () => {
+          start = performance.now();
+          requestAnimationFrame(tick);
+        },
+        { capture: true, once: true },
+      );
+    });
+  const seen = () =>
+    page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+  const lefts = (list: string[], kind: string) =>
+    list.filter((x) => x.startsWith(kind + " ")).map((x) => +x.split(" ")[1]);
+
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+h");
+  await expect(page.locator(".history-panel")).toBeVisible();
+  await animationsDone(page);
+  await watch();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  await animationsDone(page);
+  await page.waitForTimeout(100);
+  let frames = await seen();
+  // A copy of version history goes off to the right; the panel itself,
+  // closing, isn't seen on the way.
+  const out = lefts(frames, "copy");
+  expect(out.length).toBeGreaterThan(3);
+  expect(out.at(-1)!).toBeGreaterThan(1280);
+  expect(frames.filter((x) => /^panel .* 1$/.test(x))).toEqual([]);
+
+  // Find, opened from focus mode, ends it and comes in from the right,
+  // without the app scrolling to it on the way.
+  await watch();
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+  await expect(page.locator(".document-find input").first()).toBeFocused();
+  await animationsDone(page);
+  await page.waitForTimeout(100);
+  frames = await seen();
+  const coming = lefts(frames, "panel");
+  expect(coming[0]).toBeGreaterThan(1200);
+  expect(coming.at(-1)!).toBeLessThan(1000);
+  expect(
+    frames.filter((x) => x.startsWith("scroll ") && x !== "scroll 0"),
+  ).toEqual([]);
+});
+
 test("the formatting bar fades once the mouse rests and comes back when it moves", async ({
   page,
 }) => {
