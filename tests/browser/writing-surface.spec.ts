@@ -523,7 +523,7 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
   await page.locator(".tiptap").fill("A quiet focused paragraph.");
-  // Where each panel is drawn, frame by frame from the next key, and how
+  // Where each panel is drawn, frame by frame from the next F, and how
   // far the app itself has scrolled.
   const watch = () =>
     page.evaluate(() => {
@@ -541,14 +541,14 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
         w.seen.push(`scroll ${app.scrollLeft}`);
         if (performance.now() - start < 700) requestAnimationFrame(tick);
       };
-      addEventListener(
-        "keydown",
-        () => {
-          start = performance.now();
-          requestAnimationFrame(tick);
-        },
-        { capture: true, once: true },
-      );
+      // From the F of the shortcut, not the modifiers pressed before it.
+      const go = (e: KeyboardEvent) => {
+        if (e.key.toLowerCase() !== "f") return;
+        removeEventListener("keydown", go, true);
+        start = performance.now();
+        requestAnimationFrame(tick);
+      };
+      addEventListener("keydown", go, true);
     });
   const seen = () =>
     page.evaluate(() => (window as unknown as { seen: string[] }).seen);
