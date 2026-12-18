@@ -99,7 +99,7 @@ export function confirmationEmail(link) {
     "",
     "Someone, hopefully you, asked to join Faden’s waitlist for accounts and sync with this address.",
     "",
-    "To confirm, open this link and press Confirm:",
+    "To confirm, open this link:",
     link,
     "",
     "The link is valid for 7 days. If you didn’t ask, ignore this email: without confirmation the address is deleted after 7 days.",
