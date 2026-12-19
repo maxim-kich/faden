@@ -293,8 +293,8 @@ export type View = {
 
 /** A card at the desk's right edge, level with the sheet's
     top, that switches the writing's views (version history, find,
-    Markdown, formatting) and, under a divider, its modes (typewriter,
-    focus) and, under another, the writing's helpers (comments and
+    Markdown, formatting) and, under a divider, its mode (focus)
+    and, under another, the writing's helpers (comments and
     proofreading), whose panels open there too. Each button says whether
     it is on. */
 export function ViewsCard({

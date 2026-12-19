@@ -340,6 +340,10 @@ test("focus mode and a narrow screen leave the manuscript usable without horizon
     .toMatch(/^(0|gone)$/);
   await expect(page.locator(".tiptap")).toBeVisible();
   await page.keyboard.press("Escape");
+  // Full screen goes after focus mode's move; then the window can resize.
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("dialog", { name: "Files" })).toHaveCount(0);
   await expect(page.locator(".tiptap")).toBeVisible();

@@ -375,7 +375,7 @@ export const phoneWide = (page: Page) =>
   (page.viewportSize()?.width ?? 1280) < 760;
 
 /** Clicks a view's button in the views card: "Version history", "Find",
- *  "Markdown", "Formatting", "Typewriter mode", "Focus mode", "Comments"
+ *  "Markdown", "Formatting", "Focus mode", "Comments"
  *  or "Proofreading". Its name may go on with a shortcut. */
 export async function viewButton(page: Page, name: string) {
   await viewsCard(page)
@@ -388,7 +388,6 @@ const VIEWS = [
   "Find",
   "Markdown",
   "Formatting",
-  "Typewriter mode",
   "Focus mode",
 ];
 /** Whether `item`, a File menu item's name on phones, is a view the
@@ -396,18 +395,37 @@ const VIEWS = [
 export const inViewsCard = (page: Page, item: string) =>
   !phoneWide(page) && VIEWS.includes(item);
 
-/** Switches Typewriter mode: by the views card, or on a phone by its
- *  switch in the File menu, closing the menu, which the switch leaves
- *  open. */
-export async function switchTypewriter(page: Page) {
-  if (!phoneWide(page)) return viewButton(page, "Typewriter mode");
-  await expect(page.getByRole("menu")).toHaveCount(0);
-  await page.getByRole("button", { name: "File menu", exact: true }).click();
-  await page
-    .getByRole("menuitemcheckbox", { name: "Typewriter mode", exact: true })
-    .click();
+/** Enters focus mode, with hyper focus (typewriter scrolling and fading)
+ *  unless Settings turned it off: by the views card, or on a phone by its
+ *  row in the File menu, which closes the menu. */
+export async function enterFocusMode(page: Page) {
+  if (!phoneWide(page)) await viewButton(page, "Focus mode");
+  else {
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.getByRole("button", { name: "File menu", exact: true }).click();
+    await page
+      .getByRole("menuitemcheckbox", { name: "Focus mode", exact: true })
+      .click();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  }
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+}
+
+/** Turns off focus mode's full screen in Settings → Appearance, for tests
+ *  that resize the window in focus mode: a browser can't resize a window
+ *  that fills the screen. */
+export async function focusWithoutFullScreen(page: Page) {
+  await page.keyboard.press("ControlOrMeta+,");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  await dialog.getByRole("tab", { name: "Appearance" }).click();
+  const full = dialog.getByRole("switch", { name: "Full screen" });
+  // Not offered where the screen can't be filled.
+  if (await full.count()) {
+    await full.click();
+    await expect(full).not.toBeChecked();
+  }
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(dialog).toBeHidden();
 }
 
 /** Switches the open file between the visual editor and its Markdown

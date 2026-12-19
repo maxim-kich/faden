@@ -2,9 +2,9 @@ import { test, expect, type Page } from "./test";
 import {
   keys,
   waitForSave,
-  replaceKeys,
   switchSource,
-  switchTypewriter,
+  enterFocusMode,
+  focusWithoutFullScreen,
 } from "./helpers";
 
 async function start(page: Page) {
@@ -63,17 +63,6 @@ const scrollTrace = (page: Page, ms = 700) =>
       }),
     ms,
   );
-/** Whether a scroll changed direction: a jump back is a fight. */
-const reverses = (trace: number[]) => {
-  let direction = 0;
-  for (let i = 1; i < trace.length; i++) {
-    const d = Math.sign(trace[i] - trace[i - 1]);
-    if (!d) continue;
-    if (direction && d !== direction) return true;
-    direction = d;
-  }
-  return false;
-};
 /**
  * Trackpad momentum as a page sees it: a wheel event every frame, each
  * moving the page a little less, on its own clock while the writer types.
@@ -235,33 +224,15 @@ const find = (page: Page) =>
 test.describe("writing focus", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 
-  test("typewriter scrolling keeps the caret line in the middle, start to end", async ({
+  test("hyper focus keeps the caret line in the middle, start to end", async ({
     page,
   }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    await expect(page.locator(".focus-notice")).toHaveText(
-      "Typewriter mode on",
-    );
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
-    // Said once to screen readers, from outside the writing area.
-    await expect(
-      page.locator("[aria-live]", { hasText: "Typewriter mode on" }),
-    ).toHaveCount(1);
-    await expect(
-      page.locator(".main [aria-live]", { hasText: "Typewriter mode" }),
-    ).toHaveCount(0);
-    // The note centres on the writing area, like the formatting bar.
-    const centre = async (selector: string) => {
-      const box = (await page.locator(selector).boundingBox())!;
-      return box.x + box.width / 2;
-    };
-    expect(
-      Math.abs(
-        (await centre(".focus-notice-text")) - (await centre(".formatbar")),
-      ),
-    ).toBeLessThan(2);
 
     // At the very end of the document.
     await page.locator(".tiptap p").last().click();
@@ -312,16 +283,79 @@ test.describe("writing focus", () => {
     // stops and the page follows the wheel. WebKit on macOS used to drop it.
     await wheelDuringGlide(page);
 
-    // It is remembered.
-    await waitForSave(page);
-    await page.reload();
-    await expect(page.locator(".tiptap")).toBeVisible();
-    await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+    // Leaving focus mode ends it.
+    await page.getByRole("button", { name: /^Exit focus/ }).click();
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
   });
 
-  test("without typewriter scrolling, typing doesn't recenter", async ({
+  test("the Focus mode button leaves the caret in the writing, its line in the middle", async ({
     page,
   }) => {
+    await start(page);
+    await importFile(page, "Long.md", paragraphs(40));
+    await page.locator(".tiptap p").nth(20).click();
+    await enterFocusMode(page);
+    await expect(page.locator(".tiptap")).toBeFocused();
+    await expect
+      .poll(async () => Math.abs(await caretOffset(page)))
+      .toBeLessThan(20);
+    await page.keyboard.type("Typed at once ");
+    await expect(page.locator(".tiptap p").nth(20)).toContainText(
+      "Typed at once",
+    );
+  });
+
+  test("without a caret on screen, the Focus mode button puts it at the end of the paragraph in the middle", async ({
+    page,
+  }) => {
+    await start(page);
+    await importFile(page, "Long.md", paragraphs(40));
+    await page.locator(".tiptap p").first().click();
+    // Scrolled on, away from the caret.
+    await page.evaluate(() => {
+      document.querySelector(".document-scroll")!.scrollTop = 2000;
+    });
+    await page.mouse.move(5, 400);
+    await enterFocusMode(page);
+    await expect(page.locator(".tiptap")).toBeFocused();
+    const at = await page.evaluate(() => {
+      const range = getSelection()!.getRangeAt(0);
+      const p = (
+        range.startContainer.nodeType === 1
+          ? (range.startContainer as Element)
+          : range.startContainer.parentElement
+      )!.closest("p")!;
+      return {
+        index: [...p.parentElement!.children].indexOf(p),
+        end:
+          range.startOffset === (range.startContainer.textContent ?? "").length,
+      };
+    });
+    expect(at.index).toBeGreaterThan(5);
+    expect(at.end).toBe(true);
+    await expect
+      .poll(async () => Math.abs(await caretOffset(page)))
+      .toBeLessThan(20);
+  });
+
+  test("a caret at the very start, where a file opens, goes to the end of the paragraph in the middle", async ({
+    page,
+  }) => {
+    await start(page);
+    await importFile(page, "Long.md", paragraphs(40));
+    await page.locator(".tiptap p").first().click();
+    await page.keyboard.press(keys.documentStart);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    const offset = await page.evaluate(() => getSelection()!.focusOffset);
+    expect(offset).toBeGreaterThan(0);
+    await expect
+      .poll(async () => Math.abs(await caretOffset(page)))
+      .toBeLessThan(20);
+  });
+
+  test("outside focus mode, typing doesn't recenter", async ({ page }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
     await page.locator(".tiptap p").first().click();
@@ -330,7 +364,7 @@ test.describe("writing focus", () => {
     expect(await scrollTop(page)).toBe(0);
   });
 
-  test("typewriter mode fades every paragraph but the current one, from the top bar too", async ({
+  test("hyper focus fades every paragraph but the current one, only in focus mode", async ({
     page,
   }) => {
     await start(page);
@@ -350,16 +384,18 @@ test.describe("writing focus", () => {
       .locator(".tiptap p")
       .nth(1)
       .click({ position: { x: 5, y: 5 } });
-    // The old dimming shortcut does nothing now.
-    await page.keyboard.press("ControlOrMeta+Shift+D");
-    await expect(page.locator(".tiptap")).not.toHaveAttribute("data-fade");
+    // The old dimming and typewriter shortcuts do nothing now.
+    for (const old of ["ControlOrMeta+Shift+D", "ControlOrMeta+Shift+L"]) {
+      await page.keyboard.press(old);
+      await expect(page.locator(".tiptap")).not.toHaveAttribute("data-fade");
+      await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+    }
+    // Typewriter mode is no longer a view of its own.
+    await expect(
+      page.getByRole("button", { name: /^Typewriter mode/ }),
+    ).toHaveCount(0);
 
-    const button = page.getByRole("button", {
-      name: /^Typewriter mode/,
-    });
-    await expect(button).toHaveAttribute("aria-pressed", "false");
-    await button.click();
-    await expect(button).toHaveAttribute("aria-pressed", "true");
+    await enterFocusMode(page);
     await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
     await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
     await page
@@ -380,50 +416,156 @@ test.describe("writing focus", () => {
     await expect.poll(() => color(0)).not.toBe(normal);
     expect(await color(1)).toBe(normal);
 
-    // The shortcut turns both off together.
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    await expect(page.locator(".focus-notice")).toHaveText(
-      "Typewriter mode off",
-    );
-    await expect(button).toHaveAttribute("aria-pressed", "false");
+    // Leaving focus mode turns both off together.
+    await page.getByRole("button", { name: /^Exit focus/ }).click();
     await expect(page.locator(".tiptap")).not.toHaveAttribute("data-fade");
     await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
     await expect.poll(() => color(0)).toBe(normal);
   });
 
-  test("typewriter mode is set in Settings and fullscreen enters and leaves", async ({
+  test("hyper focus and full screen are on to start with, come and go with focus mode, and can be turned off in Settings", async ({
     page,
   }) => {
     await start(page);
+    const fullscreen = () => page.evaluate(() => !!document.fullscreenElement);
+    const exit = page.getByRole("button", { name: /^Exit focus/ });
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+    await expect.poll(fullscreen).toBe(true);
+    await expect(page.locator("html")).toHaveClass(/margin-fullscreen/);
+    await exit.click();
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+    await expect.poll(fullscreen).toBe(false);
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+
+    // Leaving full screen (Esc, which the browser keeps for itself) leaves
+    // focus mode too.
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect.poll(fullscreen).toBe(true);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+    // The old full screen shortcut does nothing now.
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    await page.waitForTimeout(300);
+    expect(await fullscreen()).toBe(false);
+
     await page.keyboard.press("ControlOrMeta+,");
     const dialog = page.getByRole("dialog", { name: "Settings" });
     await dialog.getByRole("tab", { name: "Appearance" }).click();
-    await dialog.getByRole("switch", { name: "Typewriter mode" }).click();
-    await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
-    await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
+    const hyper = dialog.getByRole("switch", { name: "Hyper focus" });
+    const full = dialog.getByRole("switch", { name: "Full screen" });
+    await expect(hyper).toBeChecked();
+    await expect(full).toBeChecked();
     await expect(
-      dialog.getByRole("combobox", { name: "Dim text" }),
+      dialog.getByRole("switch", { name: "Typewriter mode" }),
     ).toHaveCount(0);
-    await dialog.getByRole("button", { name: "Enter full screen" }).click();
-    await expect
-      .poll(() => page.evaluate(() => !!document.fullscreenElement))
-      .toBe(true);
-    await dialog.getByRole("button", { name: "Leave full screen" }).click();
-    await expect
-      .poll(() => page.evaluate(() => !!document.fullscreenElement))
-      .toBe(false);
-    // Esc itself belongs to the browser while in full screen, so the
-    // shortcut is tested from the writing.
+    await hyper.click();
+    await full.click();
+    await expect(hyper).not.toBeChecked();
+    await expect(full).not.toBeChecked();
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
-    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    await page.waitForTimeout(300);
+    expect(await fullscreen()).toBe(false);
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+    await expect(page.locator(".tiptap")).not.toHaveAttribute("data-fade");
+    await exit.click();
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+
+    // Remembered.
+    await waitForSave(page);
+    await page.reload();
+    await expect(page.locator(".tiptap")).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+,");
+    await dialog.getByRole("tab", { name: "Appearance" }).click();
+    await expect(hyper).not.toBeChecked();
+    await expect(full).not.toBeChecked();
+  });
+
+  test("focus mode started again while the screen is still being left fills it again", async ({
+    page,
+  }) => {
+    // At once, without waiting for the move.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start(page);
+    await importFile(page, "Long.md", paragraphs(10));
+    await page.locator(".tiptap p").nth(3).click();
+    const full = () => page.evaluate(() => !!document.fullscreenElement);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect.poll(full).toBe(true);
+    // Left and started again before the window has left full screen.
+    await page.evaluate(() => {
+      const key = (init: KeyboardEventInit) =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", { bubbles: true, ...init }),
+        );
+      key({ key: "Escape" });
+      key({
+        key: "F",
+        code: "KeyF",
+        shiftKey: true,
+        ctrlKey: true,
+        metaKey: true,
+      });
+    });
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    await expect.poll(full).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await full()).toBe(true);
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  });
+
+  test("focus mode left and started again just after the browser left full screen stays on", async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await start(page);
+    await importFile(page, "Long.md", paragraphs(10));
+    await page.locator(".tiptap p").nth(3).click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
     await expect
       .poll(() => page.evaluate(() => !!document.fullscreenElement))
       .toBe(true);
-    await page.keyboard.press("ControlOrMeta+Shift+Enter");
-    await expect
-      .poll(() => page.evaluate(() => !!document.fullscreenElement))
-      .toBe(false);
+    // The browser leaves full screen (Esc); before the window has settled,
+    // focus mode is left and started again.
+    await page.evaluate(async () => {
+      // Its own news, not a late one of filling it.
+      const left = new Promise<void>((resolve) => {
+        const heard = () => {
+          if (document.fullscreenElement) return;
+          document.removeEventListener("fullscreenchange", heard);
+          resolve();
+        };
+        document.addEventListener("fullscreenchange", heard);
+      });
+      await document.exitFullscreen();
+      await left;
+      // As a key press would come: after the app has heard of it.
+      await new Promise((resolve) => setTimeout(resolve));
+      const key = () =>
+        document.activeElement!.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            bubbles: true,
+            key: "F",
+            code: "KeyF",
+            shiftKey: true,
+            ctrlKey: true,
+            metaKey: true,
+          }),
+        );
+      key();
+      key();
+    });
+    await page.waitForTimeout(600);
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
   });
 
   test("typing while a flick still coasts lands the line in the middle at once", async ({
@@ -431,7 +573,8 @@ test.describe("writing focus", () => {
   }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await page.locator(".tiptap p").nth(20).click();
     expect(await typeWhileCoasting(page, 60, 20)).toBeLessThan(20);
 
@@ -450,8 +593,9 @@ test.describe("writing focus", () => {
   test("the same in the source view", async ({ page }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
     await switchSource(page);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await page.getByRole("textbox", { name: "Markdown source editor" }).click();
     await page.keyboard.press(keys.documentEnd);
     // Upwards, away from the caret at the end.
@@ -464,7 +608,8 @@ test.describe("writing focus", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await start(page);
     await importFile(page, "Long.md", paragraphs(30));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await page.locator(".tiptap p").first().click();
     await page.keyboard.press(keys.documentEnd);
     await page.keyboard.type("z");
@@ -478,8 +623,9 @@ test.describe("writing focus", () => {
   test("typewriter scrolling works in the source view", async ({ page }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
     await switchSource(page);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     const source = page.getByRole("textbox", {
       name: "Markdown source editor",
     });
@@ -492,153 +638,9 @@ test.describe("writing focus", () => {
       .toBeLessThan(24);
   });
 
-  test("fading leaves find matches readable, and the current one marked", async ({
-    page,
-  }) => {
-    await start(page);
-    await importFile(
-      page,
-      "Find.md",
-      "The lamp was lit. Nothing else.\n\nShe climbed the stairs to the lamp room. The lamp was there.\n\nThe lamp turned all night.\n",
-    );
-    await page.locator(".tiptap p").first().click();
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
-    await page.keyboard.press("ControlOrMeta+F");
-    await find(page).fill("lamp");
-    await expect(page.locator(".tiptap .find-match")).toHaveCount(4);
-    // The third match: the other matches lie in faded paragraphs.
-    const status = page.locator(".document-find [role=status]");
-    await expect(status).toHaveText(/of 4/);
-    await expect(async () => {
-      if ((await status.textContent()) !== "3 of 4")
-        await find(page).press("Enter");
-      await expect(status).toHaveText("3 of 4", { timeout: 500 });
-    }).toPass({ timeout: 10000 });
-    const colors = () =>
-      page.evaluate(() => {
-        const css = getComputedStyle(document.documentElement);
-        const resolve = (v: string) => {
-          const probe = document.createElement("span");
-          probe.style.color = css.getPropertyValue(v);
-          document.body.append(probe);
-          const c = getComputedStyle(probe).color;
-          probe.remove();
-          return c;
-        };
-        return {
-          current: getComputedStyle(
-            document.querySelector(".tiptap .find-match.current")!,
-          ).color,
-          others: [
-            ...document.querySelectorAll(".tiptap .find-match:not(.current)"),
-          ].map((el) => getComputedStyle(el).color),
-          matchText: resolve("--search-match-foreground"),
-          text: resolve("--foreground"),
-        };
-      });
-    await expect
-      .poll(async () => {
-        const c = await colors();
-        return c.current === c.matchText && c.others.every((o) => o === c.text);
-      })
-      .toBe(true);
-  });
-
-  test("stepping through matches and replacing don't fight typewriter scrolling", async ({
-    page,
-  }) => {
-    await start(page);
-    const text = Array.from({ length: 40 }, (_, i) =>
-      i % 8 === 3
-        ? `Paragraph ${i + 1} mentions the beacon once, then goes on so that it wraps across more than one line in the column.`
-        : `Paragraph ${i + 1} has a few sentences in it. It goes on a little so that it wraps across more than one line in the column.`,
-    ).join("\n\n");
-    await importFile(page, "Beacon.md", text);
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    await page.locator(".tiptap p").first().click();
-    await page.keyboard.type("A");
-    await page.keyboard.press(await replaceKeys(page));
-    await find(page).fill("beacon");
-    for (let i = 0; i < 4; i++) {
-      await find(page).press("Enter");
-      const trace = await scrollTrace(page);
-      expect(reverses(trace), `step ${i}: ${trace.join(",")}`).toBe(false);
-      // The current match ends in view.
-      const visible = await page.evaluate(() => {
-        const area = document
-          .querySelector(".document-scroll")!
-          .getBoundingClientRect();
-        const r = document
-          .querySelector(".tiptap .find-match.current")!
-          .getBoundingClientRect();
-        return r.top >= area.top && r.bottom <= area.bottom
-          ? true
-          : `${r.top},${r.bottom} in ${area.top},${area.bottom}`;
-      });
-      expect(visible, `step ${i}: ${trace.join(",")}`).toBe(true);
-    }
-    await page
-      .getByRole("textbox", { name: "Replace with", exact: true })
-      .fill("lantern");
-    await page
-      .getByRole("textbox", { name: "Replace with", exact: true })
-      .press("Enter");
-    const trace = await scrollTrace(page);
-    expect(reverses(trace), trace.join(",")).toBe(false);
-    await expect(page.locator(".tiptap")).toContainText("lantern");
-
-    // The same in the source view.
-    await switchSource(page);
-    const source = page.getByRole("textbox", {
-      name: "Markdown source editor",
-    });
-    await source.click();
-    await page.keyboard.type("A");
-    await find(page).click();
-    await find(page).fill("beacon");
-    for (let i = 0; i < 3; i++) {
-      await find(page).press("Enter");
-      const steps = await scrollTrace(page);
-      expect(reverses(steps), `source step ${i}: ${steps.join(",")}`).toBe(
-        false,
-      );
-      await expect(
-        page.locator(".cm-editor .find-match.current"),
-      ).toBeInViewport();
-    }
-  });
-
-  test("with find and version history open, the caret line still centres and fades", async ({
-    page,
-  }) => {
-    await start(page);
-    await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    await page.keyboard.press("ControlOrMeta+F");
-    await page.keyboard.press("ControlOrMeta+Alt+Shift+H");
-    await expect(page.locator(".history-panel")).toBeVisible();
-    await page.locator(".tiptap p").nth(20).click();
-    await page.keyboard.press("End");
-    await page.keyboard.type(" More.");
-    await expect
-      .poll(async () => Math.abs(await caretOffset(page)))
-      .toBeLessThan(20);
-    // The focused paragraph is the one the caret is in, shifted or not.
-    const inFocus = await page.evaluate(() => {
-      const node = getSelection()!.focusNode!;
-      const el = node.nodeType === 1 ? (node as Element) : node.parentElement!;
-      return !!el.closest(".is-focus-block");
-    });
-    expect(inFocus).toBe(true);
-  });
-
-  test("in typewriter mode, focus mode still shows only the text, and find leaves it", async ({
-    page,
-  }) => {
+  test("find leaves focus mode, and hyper focus with it", async ({ page }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(10));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
     await page.locator(".tiptap p").nth(3).click();
     await page.keyboard.press("ControlOrMeta+F");
     await expect(find(page)).toBeVisible();
@@ -646,39 +648,13 @@ test.describe("writing focus", () => {
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await expect(page.locator(".topbar")).toHaveCount(0);
     await expect(find(page)).toHaveCount(0);
+    await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
 
     await page.keyboard.press("ControlOrMeta+F");
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
     await expect(find(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(find(page)).toBeHidden();
-    // None of that touches typewriter mode.
-    await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
-  });
-
-  test("a previewed version keeps its usual top space in typewriter mode", async ({
-    page,
-  }) => {
-    await start(page);
-    await page.keyboard.press("ControlOrMeta+Shift+L");
-    const padding = await page.evaluate(() => {
-      const scroll = document.querySelector(".document-scroll")!;
-      const probe = document.createElement("article");
-      probe.className = "document version-document";
-      scroll.append(probe);
-      const top = parseFloat(getComputedStyle(probe).paddingTop);
-      probe.remove();
-      return {
-        preview: top,
-        writing: parseFloat(
-          getComputedStyle(document.querySelector("article.document")!)
-            .paddingTop,
-        ),
-      };
-    });
-    // The writing gets half a screen; a version being read doesn't.
-    expect(padding.writing).toBeGreaterThan(300);
-    expect(padding.preview).toBeLessThan(120);
+    await expect(page.locator(".tiptap")).not.toHaveAttribute("data-fade");
+    await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
   });
 
   test("after a resize, typing brings the caret line back to the new middle", async ({
@@ -686,7 +662,9 @@ test.describe("writing focus", () => {
   }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
+    await focusWithoutFullScreen(page);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await page.locator(".tiptap p").nth(20).click();
     await page.keyboard.type("A");
     await expect
@@ -704,8 +682,9 @@ test.describe("writing focus", () => {
   }) => {
     await start(page);
     await importFile(page, "Long.md", paragraphs(40));
-    await page.keyboard.press("ControlOrMeta+Shift+L");
     await switchSource(page);
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     const source = page.getByRole("textbox", {
       name: "Markdown source editor",
     });
@@ -726,30 +705,22 @@ test.describe("writing focus", () => {
   });
 });
 
-test("on a phone, typing stays centred and the file sheet still opens", async ({
-  page,
-}) => {
+test("on a phone, typing in focus mode stays centred", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 760 });
   await page.goto("/");
   await expect(page.locator(".tiptap")).toBeVisible();
   await importFile(page, "Long.md", paragraphs(30));
-  // No keyboard on a phone: the File menu's switch.
-  await switchTypewriter(page);
+  // A browser here fills the screen at its own size, not a phone's.
+  await focusWithoutFullScreen(page);
+  // No keyboard on a phone: the File menu's row.
+  await enterFocusMode(page);
   await expect(page.locator(".tiptap")).toHaveAttribute("data-fade", "");
   await page.locator(".tiptap p").nth(10).click();
   await page.keyboard.type("A word or two.");
-  // Centred in the space above the formatting bar, so a little higher than
-  // the middle of the whole writing area.
-  const higher = await page.evaluate(
-    () =>
-      (document.querySelector(".document-scroll")!.getBoundingClientRect()
-        .bottom -
-        document.querySelector(".formatbar")!.getBoundingClientRect().top) /
-      2,
-  );
+  // Touch or not, focus mode puts the formatting bar away on a phone, so
+  // the line is centred in the whole writing area.
+  await expect(page.locator(".formatbar")).toHaveCount(0);
   await expect
-    .poll(async () => Math.abs((await caretOffset(page)) + higher))
+    .poll(async () => Math.abs(await caretOffset(page)))
     .toBeLessThan(20);
-  await page.getByRole("button", { name: "Show files", exact: true }).click();
-  await expect(page.locator('[data-slot="sheet-content"]')).toBeVisible();
 });

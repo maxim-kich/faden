@@ -386,7 +386,7 @@ export default [
   // ("Text style", "Normal text", "Heading"), or that rebind its keys. The
   // list button with its menu of list kinds is part of the bar.
   [
-    /^src\/ui\/(FormatBar|ListButton)\.tsx$|^src\/core\/lists\.ts$/,
+    /^src\/ui\/(FormatBar|ListButton)\.tsx$|^src\/ui\/useResting\.ts$|^src\/core\/lists\.ts$/,
     [
       "cloudflare",
       "comments",

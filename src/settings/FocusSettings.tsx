@@ -1,13 +1,12 @@
 import type { FocusSettings } from "../focusSettings";
-import { fullscreenAvailable, setFullscreen } from "../fullscreen";
-import { focusSettingsOf, useFullscreen } from "../useWritingFocus";
+import { fullscreenAvailable } from "../fullscreen";
+import { focusSettingsOf } from "../useWritingFocus";
 import { useShortcutLabel } from "../useKeybindings";
 import type { Settings } from "../types";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
-/** Typewriter mode and full screen, in Settings → Appearance. */
+/** Focus mode's choices, in Settings → Appearance. */
 export function FocusSettingsSection<S extends Settings>({
   settings,
   update,
@@ -16,9 +15,7 @@ export function FocusSettingsSection<S extends Settings>({
   update: (fn: (s: S) => S) => void;
 }) {
   const focus = focusSettingsOf(settings);
-  const fullscreen = useFullscreen();
-  const typewriterKeys = useShortcutLabel("typewriter");
-  const fullscreenKeys = useShortcutLabel("fullscreen");
+  const focusKeys = useShortcutLabel("focusMode");
   const set = (patch: Partial<FocusSettings>) =>
     update((s) => ({
       ...s,
@@ -27,53 +24,41 @@ export function FocusSettingsSection<S extends Settings>({
   return (
     <SettingsSection
       title="Focus"
-      description="Both work with or without focus mode."
+      description={
+        <>
+          How focus mode looks. It shows only your writing.
+          {focusKeys && (
+            <>
+              {" "}
+              <kbd>{focusKeys}</kbd>
+            </>
+          )}
+        </>
+      }
     >
       <SettingsRow
-        title="Typewriter mode"
-        htmlFor="typewriter-mode"
-        description={
-          <>
-            Keeps the line you're writing in the middle of the screen and fades
-            the other paragraphs back.
-            {typewriterKeys && (
-              <>
-                {" "}
-                <kbd>{typewriterKeys}</kbd>
-              </>
-            )}
-          </>
-        }
+        title="Hyper focus"
+        htmlFor="hyper-focus"
+        description="Highlights the paragraph you're writing and keeps it in the middle of the screen."
         control={
           <Switch
-            id="typewriter-mode"
-            checked={focus.typewriter}
-            onCheckedChange={(typewriter) => set({ typewriter })}
+            id="hyper-focus"
+            checked={focus.hyperFocus}
+            onCheckedChange={(hyperFocus) => set({ hyperFocus })}
           />
         }
       />
       {fullscreenAvailable() && (
         <SettingsRow
           title="Full screen"
-          description={
-            <>
-              Fills the screen with Faden. Esc leaves it.
-              {fullscreenKeys && (
-                <>
-                  {" "}
-                  <kbd>{fullscreenKeys}</kbd>
-                </>
-              )}
-            </>
-          }
+          htmlFor="focus-fullscreen"
+          description="Focus mode fills the screen. Esc leaves both."
           control={
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void setFullscreen(!fullscreen)}
-            >
-              {fullscreen ? "Leave full screen" : "Enter full screen"}
-            </Button>
+            <Switch
+              id="focus-fullscreen"
+              checked={focus.fullscreen}
+              onCheckedChange={(fullscreen) => set({ fullscreen })}
+            />
           }
         />
       )}

@@ -135,7 +135,7 @@ type Props = {
   /** Whether each edit is to be told at once, not after a pause. */
   urgent?: () => boolean;
   onSelection(id: string, quote: string): void;
-  /** Fades every paragraph but the one with the caret (typewriter mode). */
+  /** Fades every paragraph but the one with the caret (hyper focus, in focus mode). */
   fade?: boolean;
   /** More of the editor's own setup, fixed for its life: a Scroll's file
    *  boundaries (ui/ScrollSource.tsx). */

@@ -362,3 +362,15 @@ export function stopFollowing(scroller: HTMLElement | null) {
   pending.delete(scroller);
   glides.get(scroller)?.stop();
 }
+
+/**
+ * Puts the caret line at the typewriter line at once, in this task: as
+ * hyper focus starts with focus mode, whose move then carries the line
+ * from where it was to the middle in one go.
+ */
+export function centerNow(scroller: HTMLElement, caret: CaretBox) {
+  stopFollowing(scroller);
+  const area = visibleArea(scroller);
+  const line = area.top + (area.bottom - area.top) * TYPEWRITER_LINE;
+  scroller.scrollTop += (caret.top + caret.bottom) / 2 - line;
+}

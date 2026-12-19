@@ -1,22 +1,30 @@
-// Typewriter mode: the line being written stays at a steady height and the
-// other paragraphs fade back. Pure logic only; the editor side lives in
-// writingFocus.ts and sourceFocus.ts.
+// Focus mode's choices: hyper focus (the line being written stays in the
+// middle and the other paragraphs fade back) and full screen. Pure logic
+// only; the editor side lives in writingFocus.ts and sourceFocus.ts.
 import { contrast, mix, parseColor, rounded, toHex, type Rgb } from "./color";
 
 export type FocusSettings = {
-  /** Typewriter scrolling, with the other paragraphs faded back. */
-  typewriter: boolean;
+  /** In focus mode: typewriter scrolling, with the other paragraphs faded
+   *  back. */
+  hyperFocus: boolean;
+  /** Focus mode fills the screen. */
+  fullscreen: boolean;
 };
 
 export function defaultFocusSettings(): FocusSettings {
-  return { typewriter: false };
+  return { hyperFocus: true, fullscreen: true };
 }
 
-/** Older settings may carry a separate dimming choice; it is dropped. */
+/** Both are on unless turned off. Older settings carried `typewriter` (its
+ *  own mode, off by default) or a dimming choice; neither is read. */
 export function sanitizeFocusSettings(value: unknown): FocusSettings {
   if (!value || typeof value !== "object" || Array.isArray(value))
     return defaultFocusSettings();
-  return { typewriter: (value as Record<string, unknown>).typewriter === true };
+  const saved = value as Record<string, unknown>;
+  return {
+    hyperFocus: saved.hyperFocus !== false,
+    fullscreen: saved.fullscreen !== false,
+  };
 }
 
 /**

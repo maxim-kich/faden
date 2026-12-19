@@ -11,7 +11,7 @@
       background-color var(--motion-base) var(--motion-ease),
       box-shadow var(--motion-base) var(--motion-ease);
   }
-  /* Typewriter mode: a passage in a faded paragraph fades with it. */
+  /* Hyper focus: a passage in a faded paragraph fades with it. */
   .tiptap[data-fade]
     :is(p, h1, h2, h3, h4, h5, h6, pre):not(.is-focus-block)
     .comment-anchor {

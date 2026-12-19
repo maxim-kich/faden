@@ -348,7 +348,7 @@
     .main:has(> .comments-panel:not(.leaving)) .document-scroll > * {
       transform: translateX(-158px);
     }
-    .main:has(> .comments-panel:not(.leaving)) :is(.formatbar, .focus-notice) {
+    .main:has(> .comments-panel:not(.leaving)) .formatbar {
       transform: translateX(
         calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))
       );

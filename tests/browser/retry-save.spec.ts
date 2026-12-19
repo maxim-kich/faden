@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "./test";
 import {
   backUp,
+  focusWithoutFullScreen,
   holdSaveEnds,
   keys,
   savedWorkspace,
@@ -963,6 +964,14 @@ const breakSaving = (page: Page) => page.evaluate(fillUp);
 
 /** Types a key and waits for the page to show it. */
 async function typeKey(page: Page, key: string) {
+  // Focus mode puts the header, with the word count, away.
+  if (await page.locator(".app.focus-mode").count()) {
+    const text = await writing(page).textContent();
+    await page.keyboard.insertText(key);
+    await expect(writing(page)).not.toHaveText(text!);
+    await settle(page);
+    return;
+  }
   const words = await page.locator(".word-count").textContent();
   await page.keyboard.insertText(key);
   await expect(page.locator(".word-count")).not.toHaveText(words!);
@@ -1131,15 +1140,18 @@ test("as the error banner is dismissed while the writing scrolls, the writing ke
   expect(await caret.scroll()).toBeCloseTo(before + moved - height, 0);
 });
 
-test("in typewriter mode, the text stays still as the error banner comes and goes, and the next key glides the line to the new middle", async ({
+test("in focus mode's hyper focus, the text stays still as the error banner comes and goes, and the next key glides the line to the new middle", async ({
   page,
 }) => {
   const caret = await openLongFile(page, { middle: true });
-  // Typewriter mode moves the writing itself, frame by frame.
+  // Hyper focus moves the writing itself, frame by frame.
   await page
     .locator(".document-scroll")
     .evaluate((scroller) => (scroller.style.scrollBehavior = "auto"));
-  await page.keyboard.press("ControlOrMeta+Shift+L");
+  // In a window that keeps its size; Settings gives the caret back.
+  await focusWithoutFullScreen(page);
+  await writing(page).focus();
+  await page.keyboard.press("ControlOrMeta+Shift+F");
   await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
   /** Waits until the writing has stopped gliding: ten frames without a
    *  move, as its last steps are each less than a pixel. */

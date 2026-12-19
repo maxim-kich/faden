@@ -635,7 +635,7 @@
        scrolled to the end, the line sits 24px above the bar (46px up from
        the window's bottom, 40px high), and the sheet ends 24px above the
        window's bottom. With the bar hidden, a margin like the sides'.
-       Typewriter mode keeps its own room. */
+       Hyper focus keeps its own room. */
     :root:not(.margin-typewriter) .main .document-scroll .document {
       padding-bottom: var(--pad);
     }
@@ -1348,8 +1348,8 @@
     .main:has(> .document-find:not(.leaving)) .document-scroll > * {
       transform: translateX(-158px);
     }
-    .history-open :is(.formatbar, .focus-notice),
-    .main:has(> .document-find:not(.leaving)) :is(.formatbar, .focus-notice) {
+    .history-open .formatbar,
+    .main:has(> .document-find:not(.leaving)) .formatbar {
       /* Never past the left edge on a narrow window. */
       transform: translateX(
         calc(-50% - min(158px, max(0px, 50cqw - 50% - 12px)))

@@ -11,20 +11,26 @@ const {
 const { BUILT_IN_THEMES, variantPalette } = await loadTs("appearance.ts");
 const { contrast, parseColor } = await loadTs("color.ts");
 
-test("typewriter mode is sanitized, and older dimming choices are dropped", () => {
+test("focus mode's choices are on unless turned off, and older choices are dropped", () => {
   assert.deepEqual(sanitizeFocusSettings(undefined), defaultFocusSettings());
-  assert.deepEqual(defaultFocusSettings(), { typewriter: false });
-  assert.deepEqual(sanitizeFocusSettings({ typewriter: "yes" }), {
-    typewriter: false,
+  assert.deepEqual(defaultFocusSettings(), {
+    hyperFocus: true,
+    fullscreen: true,
   });
-  // Settings saved while dimming was its own option still load.
+  assert.deepEqual(sanitizeFocusSettings({ hyperFocus: "no" }), {
+    hyperFocus: true,
+    fullscreen: true,
+  });
   assert.deepEqual(
-    sanitizeFocusSettings({ typewriter: true, dim: "sentence" }),
-    { typewriter: true },
+    sanitizeFocusSettings({ hyperFocus: false, fullscreen: false }),
+    { hyperFocus: false, fullscreen: false },
   );
-  assert.deepEqual(sanitizeFocusSettings({ dim: "paragraph" }), {
-    typewriter: false,
-  });
+  // Settings saved while typewriter mode was its own mode (off by default)
+  // or dimming its own option still load, with focus mode's defaults.
+  assert.deepEqual(
+    sanitizeFocusSettings({ typewriter: false, dim: "sentence" }),
+    { hyperFocus: true, fullscreen: true },
+  );
 });
 
 test("dimmed text is readable but clearly quieter in every built-in theme", () => {

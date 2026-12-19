@@ -328,6 +328,26 @@ test("edit, resolve, reopen and delete; resolved comments hide until shown", asy
   await expect(writing(page)).toBeFocused();
 });
 
+test("a panel opened right after focus mode brought version history back keeps its focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page, "First line of the story.");
+  await comment(page, "First line", "Good start");
+  await viewButton(page, "Version history");
+  await expect(page.locator(".history-panel")).toBeVisible();
+  await writing(page).click();
+  await page.keyboard.press(`${mod}+Shift+KeyF`);
+  await expect(page.locator(".history-panel")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".history-panel")).toBeVisible();
+  // At once, while the writing may still take back a heading's focus.
+  await page.getByRole("button", { name: "Comments, 1 open" }).click();
+  await expect(page.locator("#comments-panel-title")).toBeFocused();
+  await page.waitForTimeout(1100);
+  await expect(page.locator("#comments-panel-title")).toBeFocused();
+});
+
 test("a deleted passage leaves its comment orphaned with the quote; undo brings it back", async ({
   page,
 }) => {

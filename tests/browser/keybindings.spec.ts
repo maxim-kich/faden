@@ -105,9 +105,13 @@ test("keys another command uses swap, refused keys can't be saved, and changed r
 }) => {
   await start(page);
   const dialog = await openKeybindings(page);
-  const typewriterKeys = label("Mod+Shift+L");
+  const historyKeys = label("Mod+Alt+Shift+H");
   const quickOpenKeys = label("Mod+O");
-  await expect(pill(page, "typewriter")).toHaveText(typewriterKeys);
+  await expect(pill(page, "history")).toHaveText(historyKeys);
+  // Typewriter mode and full screen are focus mode's choices now, in
+  // Settings → Appearance, without shortcuts of their own.
+  await expect(pill(page, "typewriter")).toHaveCount(0);
+  await expect(pill(page, "fullscreen")).toHaveCount(0);
   // No row menu, and nothing to reset yet.
   await expect(dialog.getByRole("button", { name: /^More for/ })).toHaveCount(
     0,
@@ -116,17 +120,17 @@ test("keys another command uses swap, refused keys can't be saved, and changed r
     dialog.getByRole("button", { name: /to its default$/ }),
   ).toHaveCount(0);
 
-  // Typewriter mode's keys, given to Go to file, swap with its ⌘O.
+  // Version history's keys, given to Go to file, swap with its ⌘O.
   await pill(page, "quickOpen").click();
-  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+H");
   await expect(row(page, "quickOpen").getByRole("status")).toHaveText(
-    `${typewriterKeys} is the shortcut for Typewriter mode. Saving swaps them: Typewriter mode gets ${quickOpenKeys}.`,
+    `${historyKeys} is the shortcut for Version history. Saving swaps them: Version history gets ${quickOpenKeys}.`,
   );
   await row(page, "quickOpen").getByRole("button", { name: "Save" }).click();
-  await expect(pill(page, "quickOpen")).toHaveText(typewriterKeys);
-  await expect(pill(page, "typewriter")).toHaveText(quickOpenKeys);
+  await expect(pill(page, "quickOpen")).toHaveText(historyKeys);
+  await expect(pill(page, "history")).toHaveText(quickOpenKeys);
   await expect(row(page, "quickOpen").getByText("Custom")).toBeVisible();
-  await expect(row(page, "typewriter").getByText("Custom")).toBeVisible();
+  await expect(row(page, "history").getByText("Custom")).toBeVisible();
 
   // The editor's own keys and keys that type are refused.
   await pill(page, "link").click();
@@ -148,31 +152,29 @@ test("keys another command uses swap, refused keys can't be saved, and changed r
   // Both swapped shortcuts work at once.
   await closeSettings(page);
   await page.locator(".tiptap").click();
-  await page.keyboard.press("ControlOrMeta+Shift+L");
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+H");
   await expect(
     page.getByRole("combobox", { name: "Find file", exact: true }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+  await expect(page.locator(".history-panel")).toHaveCount(0);
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+o");
-  await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
+  await expect(page.locator(".history-panel")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+o");
-  await expect(page.locator("html")).not.toHaveClass(/margin-typewriter/);
+  await expect(page.locator(".history-panel")).toHaveCount(0);
 
   // Resetting one swaps the keys back, so both are defaults again.
   await openKeybindings(page);
-  const reset = row(page, "typewriter").getByRole("button", {
-    name: "Reset Typewriter mode to its default",
+  const reset = row(page, "history").getByRole("button", {
+    name: "Reset Version history to its default",
   });
   await reset.hover();
-  await expect(page.getByRole("tooltip")).toHaveText(
-    `Reset to ${typewriterKeys}`,
-  );
+  await expect(page.getByRole("tooltip")).toHaveText(`Reset to ${historyKeys}`);
   await reset.click();
-  await expect(pill(page, "typewriter")).toHaveText(typewriterKeys);
-  await expect(pill(page, "typewriter")).toBeFocused();
+  await expect(pill(page, "history")).toHaveText(historyKeys);
+  await expect(pill(page, "history")).toBeFocused();
   await expect(pill(page, "quickOpen")).toHaveText(quickOpenKeys);
   await expect(dialog.getByText("Custom", { exact: true })).toHaveCount(0);
 
@@ -190,7 +192,7 @@ test("keys another command uses swap, refused keys can't be saved, and changed r
 
   // Search narrows the list; Esc clears it first, then closes Settings.
   const search = dialog.getByRole("searchbox", { name: "Search keybindings" });
-  await search.fill("typewriter");
+  await search.fill("version history");
   await expect(dialog.locator("[data-keybinding]")).toHaveCount(1);
   await search.press("Escape");
   await expect(search).toHaveValue("");

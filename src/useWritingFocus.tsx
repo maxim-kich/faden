@@ -1,26 +1,25 @@
-// Typewriter mode and full screen in the app: applies typewriter mode,
-// handles the shortcuts and full screen, and briefly names what a shortcut
-// changed.
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+// Focus mode's choices in the app: hyper focus (typewriter scrolling, with
+// the other paragraphs faded back) while focus mode is on, and full screen
+// that comes and goes with it.
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import {
   defaultFocusSettings,
   sanitizeFocusSettings,
   type FocusSettings,
 } from "./focusSettings";
 import {
+  changeFullscreen,
+  fullscreenAvailable,
   isFullscreen,
   setFullscreen,
   subscribeFullscreen,
-  toggleFullscreen,
 } from "./fullscreen";
 import { TYPEWRITER_CLASS, TYPEWRITER_EVENT } from "./typewriter";
-import { isCommand } from "./keybindings";
 import type { Settings } from "./types";
 import "./writingFocus.css";
 
-/** Menus and dialogs close on Esc themselves; Esc is theirs then. */
-const OPEN_LAYER =
-  '[data-state="open"][data-slot$="-content"], [role="dialog"][data-state="open"], .settings-dialog';
+/** Focus mode's move (focusMoves.ts) takes 460ms in, 420ms out. */
+const AFTER_MOVE_MS = 480;
 
 export function useFullscreen(): boolean {
   return useSyncExternalStore(subscribeFullscreen, isFullscreen);
@@ -34,15 +33,14 @@ export function focusSettingsOf(settings: Settings | undefined): FocusSettings {
 
 export function useWritingFocus(
   settings: Settings | undefined,
-  update: (apply: (settings: Settings) => Settings) => void,
-  /** Writing shortcuts wait while Settings is open. */
-  paused: boolean,
+  /** Whether focus mode is on. */
+  focus: boolean,
+  /** Leaves focus mode: when the full screen it filled is left (Esc in the
+   *  browser), focus mode ends with it. */
+  leaveFocus: () => void,
 ) {
-  const focus = focusSettingsOf(settings);
+  const choices = focusSettingsOf(settings);
   const fullscreen = useFullscreen();
-  const [notice, setNotice] = useState<{ text: string; key: number } | null>(
-    null,
-  );
 
   useEffect(() => {
     // Named before the rename to Faden and kept on purpose: a writer's custom
@@ -50,105 +48,127 @@ export function useWritingFocus(
     document.documentElement.classList.toggle("margin-fullscreen", fullscreen);
   }, [fullscreen]);
 
-  const typewriter = focus.typewriter;
+  const hyperFocus = focus && choices.hyperFocus;
   const first = useRef(true);
   useEffect(() => {
-    document.documentElement.classList.toggle(TYPEWRITER_CLASS, typewriter);
+    // The room hyper focus makes above the writing comes or goes without
+    // moving the text; then the editor with the caret puts its line in the
+    // middle (focus mode's move carries the text to its new place).
+    const writing = document.querySelector(
+      ".document-scroll > .document:not([hidden]) > *",
+    );
+    const scroller = writing?.closest<HTMLElement>(".document-scroll");
+    const before = writing?.getBoundingClientRect().top ?? 0;
+    document.documentElement.classList.toggle(TYPEWRITER_CLASS, hyperFocus);
+    if (writing && scroller)
+      scroller.scrollTop += writing.getBoundingClientRect().top - before;
     if (first.current) first.current = false;
     else window.dispatchEvent(new Event(TYPEWRITER_EVENT));
-  }, [typewriter]);
+  }, [hyperFocus]);
   useEffect(
     () => () => document.documentElement.classList.remove(TYPEWRITER_CLASS),
     [],
   );
 
-  const state = useRef({ focus, paused, update });
-  state.current = { focus, paused, update };
-  const toggle = useRef(() => {});
-  useEffect(() => {
-    let key = 0;
-    const announce = (text: string) => setNotice({ text, key: ++key });
-    /** Changes the newest settings, so quick presses don't read a stale render. */
-    const change = (fn: (focus: FocusSettings) => Partial<FocusSettings>) => {
-      let next: FocusSettings | null = null;
-      state.current.update((s) => {
-        const current = focusSettingsOf(s);
-        const changed = { ...current, ...fn(current) };
-        next ??= changed;
-        return { ...s, writingFocus: changed };
-      });
-      return next ?? state.current.focus;
-    };
-    toggle.current = () => {
-      const { typewriter } = change((f) => ({ typewriter: !f.typewriter }));
-      announce(typewriter ? "Typewriter mode on" : "Typewriter mode off");
-    };
-    const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || state.current.paused) return;
-      if (isCommand(event, "typewriter")) {
-        event.preventDefault();
-        event.stopPropagation();
-        toggle.current();
-      } else if (
-        isCommand(event, "fullscreen") &&
-        // A field's own Ctrl/⌘+Enter (replace all in Find) comes first.
-        !(
-          event.key === "Enter" &&
-          event.target instanceof Element &&
-          event.target.closest("input, textarea")
-        )
-      ) {
-        event.preventDefault();
-        event.stopPropagation();
-        void toggleFullscreen();
+  // Full screen that focus mode asked for: "asked" until the screen is
+  // filled, then "held"; "cancel" when focus mode ended before it was;
+  // "leaving" while the window leaves it as focus mode ends, "again" when
+  // focus mode started again meanwhile. Full screen the writer was already
+  // in is theirs, and stays when focus mode ends.
+  const held = useRef<"asked" | "held" | "cancel" | "leaving" | "again" | null>(
+    null,
+  );
+  const latest = useRef({ choices, focus, leaveFocus });
+  latest.current = { choices, focus, leaveFocus };
+  // Counts focus mode's starts and ends.
+  const session = useRef(0);
+  const fill = useRef(() => {});
+  const release = useRef(() => {});
+  fill.current = () => {
+    if (!latest.current.choices.fullscreen) return;
+    // Filled again once the window has left (a Mac animates it); at once
+    // when it has, even if that went unheard.
+    if (held.current === "leaving" || held.current === "again") {
+      if (isFullscreen()) {
+        held.current = "again";
+        return;
       }
-    };
-    // Esc leaves fullscreen first; the next Esc leaves focus mode. The
-    // browser handles Esc itself; the desktop window needs this.
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || !isFullscreen()) return;
-      if (document.querySelector(OPEN_LAYER)) return;
-      event.stopPropagation();
+      held.current = null;
+    }
+    if (!fullscreenAvailable() || isFullscreen()) return;
+    held.current = "asked";
+    // In the browser, once the screen is filled (or the browser said no).
+    void setFullscreen(true).then(() => {
+      // Filled, also if the news of it went unheard.
+      if (held.current === "asked" && isFullscreen()) held.current = "held";
+      if (held.current !== "cancel") return;
+      held.current = null;
       void setFullscreen(false);
-    };
-    // Before the editors, which would take Ctrl/⌘+Shift+Enter as a line break.
-    window.addEventListener("keydown", keydown, true);
-    window.addEventListener("keydown", escape, true);
-    return () => {
-      window.removeEventListener("keydown", keydown, true);
-      window.removeEventListener("keydown", escape, true);
-    };
-  }, []);
-
+    });
+  };
+  release.current = () => {
+    if (held.current === "asked") held.current = "cancel";
+    if (held.current === "again") held.current = "leaving";
+    if (held.current !== "held") return;
+    held.current = "leaving";
+    void setFullscreen(false);
+  };
+  // The screen fills or empties once focus mode's move is done, so the
+  // window doesn't change size under it.
+  const waiting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const afterMove = (change: () => void) => {
+    clearTimeout(waiting.current);
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) change();
+    else waiting.current = setTimeout(change, AFTER_MOVE_MS);
+  };
+  useEffect(() => () => clearTimeout(waiting.current), []);
   useEffect(() => {
-    if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 1600);
-    return () => clearTimeout(timer);
-  }, [notice]);
+    // WebKit tells of one change twice at once: the second is not news.
+    let told: boolean | null = null;
+    return subscribeFullscreen(() => {
+      if (isFullscreen() === told) return;
+      told = isFullscreen();
+      setTimeout(() => (told = null));
+      if (isFullscreen()) {
+        if (held.current === "asked") held.current = "held";
+        // Focus mode ended while the screen was still filling.
+        if (held.current === "cancel") {
+          held.current = null;
+          void setFullscreen(false);
+        }
+        return;
+      }
+      // Left, also before its arrival was heard (a browser may say both
+      // at once, or the writer pressed Esc as it filled).
+      const had = held.current;
+      held.current = null;
+      if (had === "again") fill.current();
+      // Once the window has its size back (a Mac animates it), unless
+      // focus mode has been left and started again meanwhile.
+      const now = session.current;
+      if (had === "held" || had === "asked")
+        void changeFullscreen(false).then(() => {
+          if (session.current === now) latest.current.leaveFocus();
+        });
+    });
+  }, []);
+  // Switched in Settings while focus mode is on.
+  useEffect(() => {
+    if (!latest.current.focus) return;
+    if (choices.fullscreen) fill.current();
+    else release.current();
+  }, [choices.fullscreen]);
 
   return {
-    settings: focus,
-    /** For the top bar's button; the shortcut does the same. */
-    toggleTypewriter: () => toggle.current(),
+    settings: choices,
+    /** Whether the writing fades and keeps the caret line in the middle. */
+    hyperFocus,
     fullscreen,
-    /** Says the change to screen readers. Kept outside the writing area: a
-     *  dialog hides what is behind it from screen readers, except where a
-     *  live region is. */
-    announcement: (
-      <div className="sr-only" aria-live="polite">
-        {notice?.text}
-      </div>
-    ),
-    /** Shows the change, centred on the writing area like the formatting
-     *  bar. The announcement above says it. */
-    notice: (
-      <div className="focus-notice" aria-hidden="true">
-        {notice && (
-          <span key={notice.key} className="focus-notice-text">
-            {notice.text}
-          </span>
-        )}
-      </div>
-    ),
+    /** Called as focus mode starts or ends, within the key press or click:
+     *  a browser fills the screen only for a few seconds after one. */
+    focusModeChanged: (on: boolean) => {
+      session.current++;
+      afterMove(() => (on ? fill.current() : release.current()));
+    },
   };
 }

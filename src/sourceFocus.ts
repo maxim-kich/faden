@@ -1,4 +1,4 @@
-// The source view's side of typewriter mode: typewriter scrolling and the
+// The source view's side of hyper focus (focus mode): typewriter scrolling and the
 // paragraphs around the caret faded back, as in the visual editor. A
 // paragraph here is a run of lines without a blank line between them.
 import type { EditorState, Extension } from "@codemirror/state";
@@ -12,6 +12,7 @@ import {
 import { roomForBar } from "./phoneBars";
 import {
   TYPEWRITER_EVENT,
+  centerNow,
   followCaret,
   stopFollowing,
   typewriterOn,
@@ -72,9 +73,12 @@ export function sourceFocus(fade: boolean): Extension {
     // Clear of the formatting bar on phones.
     EditorView.scrollMargins.of((view) => ({ bottom: roomForBar(view.dom) })),
     ViewPlugin.define((view) => {
+      // At once, so focus mode's move carries the line to the middle.
       const toggled = () => {
-        if (typewriterOn() && view.hasFocus)
-          centerCaret(view, view.state.selection.main.head);
+        if (!typewriterOn() || !view.hasFocus) return;
+        const scroller = writingScroller(view.dom);
+        const rect = view.coordsAtPos(view.state.selection.main.head);
+        if (scroller && rect) centerNow(scroller, rect);
       };
       // See stopFollowing: another scroll may follow the focus elsewhere.
       const blurred = () => stopFollowing(writingScroller(view.dom));

@@ -5,7 +5,8 @@ import {
   pressTab,
   settle,
   switchSource,
-  switchTypewriter,
+  enterFocusMode,
+  focusWithoutFullScreen,
 } from "./helpers";
 
 const UPRIGHT = { width: 390, height: 800 };
@@ -439,10 +440,10 @@ for (const { name, size, heights } of [
   },
 ])
   for (const source of [false, true])
-    test.describe(`typewriter mode, ${name}`, () => {
+    test.describe(`focus mode, ${name}`, () => {
       test.use({ viewport: size, hasTouch: true });
 
-      test(`the caret's line is in the middle of the space above the bar in the ${source ? "Markdown source" : "visual editor"}`, async ({
+      test(`the caret's line is in the middle of the space above the keyboard in the ${source ? "Markdown source" : "visual editor"}`, async ({
         page,
       }) => {
         await open(page);
@@ -450,7 +451,11 @@ for (const { name, size, heights } of [
           await switchSource(page);
           await expect(page.locator(".cm-content")).toBeVisible();
         }
-        await switchTypewriter(page);
+        // A browser here fills the screen at its own size, not a phone's.
+        await focusWithoutFullScreen(page);
+        // Hyper focus is on to start with; the formatting bar goes.
+        await enterFocusMode(page);
+        await expect(page.locator(".formatbar")).toHaveCount(0);
         const text = source ? page.locator(".cm-content") : writing(page);
         await text.focus();
         for (const height of heights) {
@@ -460,20 +465,27 @@ for (const { name, size, heights } of [
             await page.keyboard.press(key);
             await page.keyboard.type("Words ");
             const where = `${height} px visible, after ${key}`;
-            const offMiddle = () =>
+            const place = () =>
               page.evaluate(() => {
                 const line = getSelection()!.getRangeAt(0).getClientRects()[0];
-                const top = document
+                const area = document
                   .querySelector(".document-scroll")!
-                  .getBoundingClientRect().top;
-                const bar = document
-                  .querySelector(".formatbar")!
-                  .getBoundingClientRect().top;
-                return Math.abs((line.top + line.bottom) / 2 - (top + bar) / 2);
+                  .getBoundingClientRect();
+                const vv = window.visualViewport!;
+                const top = Math.max(area.top, vv.offsetTop);
+                const bottom = Math.min(area.bottom, vv.offsetTop + vv.height);
+                return {
+                  off: Math.abs(
+                    (line.top + line.bottom) / 2 - (top + bottom) / 2,
+                  ),
+                  room: bottom - line.bottom,
+                };
               });
-            await expect.poll(offMiddle, where).toBeLessThan(6);
+            await expect
+              .poll(async () => (await place()).off, where)
+              .toBeLessThan(6);
             // Only now: the line also passes clear places on its way.
-            expect(await caretRoom(page), where).toBeGreaterThanOrEqual(0);
+            expect((await place()).room, where).toBeGreaterThanOrEqual(0);
           }
         }
       });
@@ -796,28 +808,21 @@ for (const width of [390, 320])
       await expect(dialog).toHaveCount(0);
     });
 
-    test("typewriter and focus mode are rows in the File menu, not buttons in the header", async ({
+    test("focus mode is a row in the File menu, not a button in the header", async ({
       page,
     }) => {
       await open(page);
       for (const name of [/^Typewriter mode/, /^Focus mode/])
         await expect(topbar(page).getByRole("button", { name })).toHaveCount(0);
       await page.getByRole("button", { name: "File menu" }).click();
-      const typewriter = page.getByRole("menuitemcheckbox", {
-        name: "Typewriter mode",
-      });
+      // Typewriter mode is focus mode's hyper focus now, set in Settings.
+      await expect(
+        page.getByRole("menuitemcheckbox", { name: "Typewriter mode" }),
+      ).toHaveCount(0);
       const focus = page.getByRole("menuitemcheckbox", { name: "Focus mode" });
-      for (const row of [typewriter, focus]) {
-        await expect(row).toHaveCSS("height", "44px");
-        await expect(row).toHaveCSS("font-size", "15px");
-        await expect(row).toHaveAttribute("aria-checked", "false");
-      }
-      // The switch keeps the menu open, so it shows the new state.
-      await typewriter.click();
-      await expect(typewriter).toHaveAttribute("aria-checked", "true");
-      await expect(page.locator("html")).toHaveClass(/typewriter/);
-      await typewriter.click();
-      await expect(page.locator("html")).not.toHaveClass(/typewriter/);
+      await expect(focus).toHaveCSS("height", "44px");
+      await expect(focus).toHaveCSS("font-size", "15px");
+      await expect(focus).toHaveAttribute("aria-checked", "false");
       // Focus mode closes the menu and hides the header.
       await focus.click();
       await expect(page.getByRole("menu")).toHaveCount(0);
@@ -825,6 +830,7 @@ for (const width of [390, 320])
         page.getByRole("button", { name: /^Exit focus/ }),
       ).toBeVisible();
       await expect(topbar(page)).toHaveCount(0);
+      await expect(page.locator("html")).toHaveClass(/margin-typewriter/);
     });
 
     test("version history, its banner and find are 44px to tap, in 15px text with 16px fields", async ({

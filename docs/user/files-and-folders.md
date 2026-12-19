@@ -49,10 +49,11 @@ the window's left edge; **Show files** there brings it back.
   visual editor can't show, and **Formatting**, which shows or hides the
   formatting bar. Each file remembers its own view on this device. On a
   phone, these are in the file menu (⋯, top right).
-- **Focus mode** (Ctrl+Shift+F), **Typewriter** (Ctrl+Shift+L), which keeps
-  the line you are writing in the middle of the screen, and **Full screen**
-  (Ctrl+Shift+Enter). The first two are in the views card too, or on a
-  phone in the file menu.
+- **Focus mode** (Ctrl+Shift+F) shows only your writing. It is in the views
+  card too, or on a phone in the file menu, and Esc leaves it. Settings →
+  Appearance → Focus sets how it looks: **Hyper focus** highlights the
+  paragraph you are writing and keeps it in the middle of the screen, and
+  **Full screen** fills the screen. Both are on to start with.
 - Click the word count for the file's reading time and a word target with an
   optional deadline. The statistics button shows the words you wrote today, a
   daily goal and the last 14 days.
@@ -69,8 +70,6 @@ the window's left edge; **Show files** there brings it back.
 | Replace in all files  | Ctrl+Shift+H          |
 | Insert link           | Ctrl+K                |
 | Focus mode            | Ctrl+Shift+F          |
-| Typewriter            | Ctrl+Shift+L          |
-| Full screen           | Ctrl+Shift+Enter      |
 | Version history       | Ctrl+Alt+Shift+H      |
 | Turn off your own CSS | Ctrl+Shift+,          |
 

@@ -130,7 +130,7 @@ test("defaults differ only where a Mac needs it", () => {
   assert.equal(macKeys.replace, "mod+alt+f");
   assert.equal(other.replace, "mod+h");
   assert.equal(other.find, "mod+f");
-  assert.equal(other.typewriter, "mod+shift+l");
+  assert.equal(other.focusMode, "mod+shift+f");
   // No two commands share a default.
   for (const resolved of [macKeys, other]) {
     const keys = Object.values(resolved);
@@ -192,6 +192,10 @@ test("settings from a backup or another version are read with care", () => {
       find: "Shift+Mod+J",
       link: null,
       unknown: "mod+u",
+      // Typewriter mode and full screen had their own shortcuts before they
+      // became focus mode's choices.
+      typewriter: "mod+shift+u",
+      fullscreen: null,
       save: "mod+",
       history: 4,
     }),

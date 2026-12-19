@@ -21,8 +21,6 @@ export type CommandId =
   | "link"
   | "comment"
   | "focusMode"
-  | "typewriter"
-  | "fullscreen"
   | "history"
   | "previousFile"
   | "nextFile";
@@ -111,18 +109,6 @@ export const COMMANDS: CommandInfo[] = [
     label: "Focus mode",
     group: "Writing",
     defaults: same("mod+shift+f"),
-  },
-  {
-    id: "typewriter",
-    label: "Typewriter mode",
-    group: "Writing",
-    defaults: same("mod+shift+l"),
-  },
-  {
-    id: "fullscreen",
-    label: "Full screen",
-    group: "Writing",
-    defaults: same("mod+shift+enter"),
   },
   {
     id: "history",

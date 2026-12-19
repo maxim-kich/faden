@@ -12,6 +12,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
+import { Selection, TextSelection } from "@tiptap/pm/state";
 import {
   Clock,
   FileText,
@@ -84,7 +85,6 @@ import {
 import { clearCustomCss, safeMode, useAppearance } from "./applyAppearance";
 import { holdRestoredCss } from "./appearance";
 import { useWritingFocus } from "./useWritingFocus";
-import { AlignVerticalSpaceAround } from "lucide-react";
 import { desktop, type DesktopFile } from "./desktop";
 import { makeDoc, workspaceSave, readBackup } from "./workspace";
 import { sourceOnlyReason } from "./markdownPolicy";
@@ -182,6 +182,7 @@ import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { usePanelMotion } from "./ui/panelMotion";
 import { useFocusMotion } from "./ui/focusMotion";
 import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
+import { useResting } from "./ui/useResting";
 import { useDeskWheel } from "./ui/deskWheel";
 import {
   ProofreadSelectionButton,
@@ -329,6 +330,19 @@ export default function App() {
     const on = typeof next === "function" ? next(focusNow.current) : next;
     if (on === focusNow.current) return;
     focusNow.current = on;
+    // Full screen comes and goes with it, once focus mode's move is done.
+    writingFocus.focusModeChanged(on);
+    // The writing takes the focus from the button or menu row that
+    // started it (or keeps it), so the caret is there to type at and is
+    // put in the middle. (Panels and notes hand it back themselves.)
+    const from = document.activeElement;
+    if (
+      on &&
+      (!from ||
+        from === document.body ||
+        from.closest("button, [role^=menuitem], .tiptap"))
+    )
+      focusForFocusMode.current();
     if (!on) panelsAgain.current(refocus);
     setFocusOn(on);
   }
@@ -366,10 +380,10 @@ export default function App() {
     workspace?.settings.fontSize,
     !!settingsOpen,
   );
-  const writingFocus = useWritingFocus(
-    workspace?.settings,
-    updateSettings,
-    !!settingsOpen,
+  // The formatting bar and Exit focus fade while the mouse rests.
+  const resting = useResting(focus);
+  const writingFocus = useWritingFocus(workspace?.settings, focus, () =>
+    setFocus(false),
   );
   // The writer's shortcuts drive the key handlers and every label below,
   // set before the browser handles the next key press.
@@ -853,7 +867,7 @@ export default function App() {
   useDeskWheel(app, documentScroll, !mobile && !!workspace && !!doc);
   /** Version history, find, Markdown and formatting are switched in a card
    *  at the desk's right edge; on a phone they are in the File menu, with
-   *  typewriter and focus mode. */
+   *  focus mode. */
   const viewsCard = !mobile;
   // With the card, Undo and Redo move from the formatting bar to the header.
   const headerHistory = viewsCard;
@@ -1432,6 +1446,44 @@ export default function App() {
    * focus back from wherever it had gone meanwhile. Never while rendering or
    * in an effect.
    */
+  /** The writing takes the focus as focus mode starts: the caret stays
+   *  where it was when that line is on screen, or goes to the end of the
+   *  paragraph in the middle of the screen. */
+  const focusForFocusMode = useRef(() => {});
+  focusForFocusMode.current = () => {
+    if (showingSource || !writing || writing.isDestroyed) {
+      focusText.current();
+      return;
+    }
+    const view = writing.view;
+    const area = view.dom.closest(".document-scroll")?.getBoundingClientRect();
+    const { selection, doc } = view.state;
+    // At the very start, where a file opens: never placed by the writer.
+    const unplaced =
+      selection.empty && selection.head === Selection.atStart(doc).head;
+    if (area) {
+      const head = view.coordsAtPos(selection.head);
+      if (unplaced || head.bottom < area.top || head.top > area.bottom) {
+        const sheet = view.dom.getBoundingClientRect();
+        const middle = (area.top + area.bottom) / 2;
+        // A short file ends above the middle: its last paragraph.
+        const at = view.posAtCoords({
+          left: (sheet.left + sheet.right) / 2,
+          top: Math.max(sheet.top + 1, Math.min(middle, sheet.bottom - 1)),
+        });
+        if (at) {
+          const place = view.state.doc.resolve(at.pos);
+          const end = place.parent.isTextblock ? place.end() : at.pos;
+          view.dispatch(
+            view.state.tr.setSelection(
+              TextSelection.near(view.state.doc.resolve(end), -1),
+            ),
+          );
+        }
+      }
+    }
+    view.focus();
+  };
   function focusWriting(close = () => {}) {
     flushSync(close);
     focusText.current();
@@ -1617,9 +1669,32 @@ export default function App() {
     }
     if (was.comments) comments?.setPanelOpen(true);
     if (was.proofread) showProofreadPanel(true);
-    // Version history and the comments list take the focus as they open.
-    if (refocus && writing && (was.history || was.comments))
+    // Version history and the comments list take the focus to their
+    // heading as they open, which can be late (their code loads, or focus
+    // mode ended with the browser's full screen): the writing takes it
+    // back for a moment.
+    // Only the panels brought back, and only until the writer clicks or
+    // presses a key (opening a panel themselves).
+    if (refocus && writing && (was.history || was.comments)) {
       setTimeout(() => focusText.current());
+      const headings = [
+        was.history && "#history-panel-title",
+        was.comments && "#comments-panel-title",
+      ].filter(Boolean);
+      const back = (event: FocusEvent) => {
+        if ((event.target as Element).matches(headings.join(", ")))
+          focusText.current();
+      };
+      const stop = () => {
+        document.removeEventListener("focusin", back);
+        document.removeEventListener("pointerdown", stop, true);
+        document.removeEventListener("keydown", stop, true);
+      };
+      document.addEventListener("focusin", back);
+      document.addEventListener("pointerdown", stop, true);
+      document.addEventListener("keydown", stop, true);
+      setTimeout(stop, 1000);
+    }
   }
   panelsAgain.current = showPanelsAgain;
   const sidePanel = otherPanel || proofreadShown;
@@ -1993,8 +2068,7 @@ export default function App() {
         return;
       }
       // Each shortcut is the writer's choice (Settings → Keybindings); the
-      // defaults are in keybindings.ts. Typewriter mode and full screen are
-      // handled in useWritingFocus, comments in the editor.
+      // defaults are in keybindings.ts. Comments are handled in the editor.
       const command = (
         [
           "goBack",
@@ -2404,7 +2478,6 @@ export default function App() {
       ref={app}
       className={`app ${focus ? "focus-mode" : ""} ${sidebar ? "sidebar-open" : "sidebar-closed"}`}
     >
-      {writingFocus.announcement}
       <input
         ref={importInput}
         type="file"
@@ -2499,7 +2572,6 @@ export default function App() {
         )}
       </Sheet>
       <main className={cn("main", historyOpen && "history-open")}>
-        {writingFocus.notice}
         {!focus && (
           <header className="topbar">
             <div className="document-location">
@@ -2713,12 +2785,6 @@ export default function App() {
                       </DropdownMenuSwitchItem>
                     )}
                     <DropdownMenuSwitchItem
-                      checked={writingFocus.settings.typewriter}
-                      onCheckedChange={writingFocus.toggleTypewriter}
-                    >
-                      Typewriter mode
-                    </DropdownMenuSwitchItem>
-                    <DropdownMenuSwitchItem
                       checked={focus}
                       onCheckedChange={(on) => {
                         setFocus(on);
@@ -2760,6 +2826,7 @@ export default function App() {
           <Button
             variant="ghost"
             className="exit-focus"
+            data-resting={resting || undefined}
             onClick={() => setFocus(false)}
           >
             Exit focus <kbd>Esc</kbd>
@@ -2801,7 +2868,7 @@ export default function App() {
         )}
         {(!focus || !mobile) && toolbar && !preview && (
           <FormatBar
-            focus={focus}
+            resting={resting}
             phone={phone}
             usingSource={showingSource}
             textLevel={textLevel}
@@ -2879,7 +2946,7 @@ export default function App() {
                   folder={scroll}
                   workspace={workspace}
                   docs={() => latest.current?.docs ?? []}
-                  fade={writingFocus.settings.typewriter}
+                  fade={writingFocus.hyperFocus}
                   at={scrollAt}
                   onOpenLink={openLink}
                   onReady={(ready) => {
@@ -2908,7 +2975,7 @@ export default function App() {
                 folder={scroll}
                 workspace={workspace}
                 docs={() => latest.current?.docs ?? []}
-                fade={writingFocus.settings.typewriter}
+                fade={writingFocus.hyperFocus}
                 onOpenLink={openLink}
                 onReady={setScrollEditor}
                 onSave={saveFromScroll}
@@ -2937,7 +3004,7 @@ export default function App() {
                       ? switched.current.anchors
                       : doc.sourceAnchors
                   }
-                  fade={writingFocus.settings.typewriter}
+                  fade={writingFocus.hyperFocus}
                   onOpenLink={openLink}
                   onReady={(handle) => {
                     setSource(handle);
@@ -2966,7 +3033,7 @@ export default function App() {
               <WritingEditor
                 key={`${doc.id}-${editorEpoch}`}
                 doc={doc}
-                fade={writingFocus.settings.typewriter}
+                fade={writingFocus.hyperFocus}
                 commentHub={comments?.hub ?? commentTracker}
                 onOpenLink={openLink}
                 onReady={(ready) => {
@@ -3102,12 +3169,6 @@ export default function App() {
             },
           ]}
           modes={[
-            {
-              title: titled("Typewriter mode", "typewriter"),
-              icon: <AlignVerticalSpaceAround size={16} />,
-              on: writingFocus.settings.typewriter,
-              toggle: writingFocus.toggleTypewriter,
-            },
             {
               title: titled("Focus mode", "focusMode"),
               icon: <Focus size={16} />,

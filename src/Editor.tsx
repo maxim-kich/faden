@@ -205,7 +205,7 @@ export default function WritingEditor({
   commentHub,
 }: {
   doc: WritingDoc;
-  /** Fades every paragraph but the one with the caret (typewriter mode). */
+  /** Fades every paragraph but the one with the caret (hyper focus, in focus mode). */
   fade?: boolean;
   /** Comment highlights report here; fixed for the editor's life. */
   commentHub?: CommentHub;

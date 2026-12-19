@@ -169,7 +169,7 @@ export type Settings = {
   fontSize: number;
   /** Missing in workspaces from before the Settings page. */
   appearance?: AppearanceSettings;
-  /** Typewriter mode; missing in older workspaces. */
+  /** Focus mode's choices; missing in older workspaces. */
   writingFocus?: FocusSettings;
   /** Shortcuts the writer changed; missing ones use the defaults. */
   keybindings?: KeybindingOverrides;

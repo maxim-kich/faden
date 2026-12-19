@@ -248,7 +248,11 @@ export function play(
     // window's top through the move, and is closed off as the header
     // comes, then put in its place.
     const rise = Math.round(was.view.top - view.top);
+    // Taller for the while, a scroller at the writing's end scrolls back
+    // a little; it scrolls on again as it is put in its place.
+    const top = scroller.scrollTop;
     if (rise < 0) scroller.style.marginTop = `${rise}px`;
+    const held = scroller.scrollTop;
     const placed = rise < 0 ? sheet.getBoundingClientRect() : now;
     const clip = (top: number) => `inset(${Math.max(0, top)}px 0 0 0)`;
     if (Math.abs(rise) >= 1) {
@@ -257,7 +261,11 @@ export function play(
         { clipPath: clip(-rise) },
       ]);
       if (rise < 0)
-        edge.onfinish = edge.oncancel = () => (scroller.style.marginTop = "");
+        edge.onfinish = edge.oncancel = () => {
+          scroller.style.marginTop = "";
+          if (held !== top && scroller.scrollTop === held)
+            scroller.scrollTop = top;
+        };
     }
     const dx = was.sheet.left - placed.left;
     const dy = was.sheet.top - placed.top;

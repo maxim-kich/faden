@@ -2025,7 +2025,7 @@ test("exports save through the save dialog: Word as a file, PDF printed by Chrom
   }
 });
 
-test("full screen fills the window; Esc leaves it, then focus mode, and find leaves focus mode", async () => {
+test("focus mode fills the screen; Esc leaves both, and find leaves both", async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "faden-fullscreen-"));
   let app: Awaited<ReturnType<typeof launch>> | undefined;
   try {
@@ -2050,7 +2050,9 @@ test("full screen fills the window; Esc leaves it, then focus mode, and find lea
     await page.locator(".tiptap").click();
     await page.keyboard.press("ControlOrMeta+Shift+F");
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-    // Find leaves focus mode; focus mode puts find away again.
+    await expect.poll(fullScreen).toBe(true);
+    await expect(page.locator("html")).toHaveClass(/margin-fullscreen/);
+    // Find leaves focus mode, and full screen with it.
     await page.keyboard.press("ControlOrMeta+F");
     const find = page.getByRole("textbox", {
       name: "Find in document",
@@ -2058,18 +2060,25 @@ test("full screen fills the window; Esc leaves it, then focus mode, and find lea
     });
     await expect(find).toBeVisible();
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
-    // Back in the text: in a field, Ctrl/⌘+Shift+Enter is the field's.
+    await expect.poll(fullScreen).toBe(false);
+    // Back in the text: focus mode puts find away again.
     await page.locator(".tiptap").click();
     await page.keyboard.press("ControlOrMeta+Shift+F");
     await expect(page.locator(".app")).toHaveClass(/focus-mode/);
     await expect(find).toBeHidden();
-    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await expect.poll(fullScreen).toBe(true);
-    await expect(page.locator("html")).toHaveClass(/margin-fullscreen/);
+    // One Esc leaves both.
     await page.keyboard.press("Escape");
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
     await expect.poll(fullScreen).toBe(false);
-    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-    await page.keyboard.press("Escape");
+    await expect(page.locator("html")).not.toHaveClass(/margin-fullscreen/);
+    // Leaving full screen by the window (the green button on a Mac) leaves
+    // focus mode too.
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect.poll(fullScreen).toBe(true);
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0].setFullScreen(false),
+    );
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
   } finally {
     await closeApp(app);

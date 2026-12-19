@@ -2,6 +2,7 @@ import { test, expect, type Locator, type Page } from "./test";
 import {
   animationsDone,
   appOnMac,
+  focusWithoutFullScreen,
   holdFrames,
   keys,
   switchSource,
@@ -438,6 +439,11 @@ test("focus mode removes the top bar, and find returns to the text", async ({
   await expect(page.locator(".document-status")).toHaveCount(0);
   await exit.click();
   await expect(page.locator(".topbar")).toBeVisible();
+  // Full screen goes after focus mode's move; until then a browser keeps
+  // Esc to itself.
+  await expect
+    .poll(() => page.evaluate(() => !!document.fullscreenElement))
+    .toBe(false);
 
   await page.keyboard.press("ControlOrMeta+f");
   await page.getByRole("textbox", { name: "Find in document" }).fill("quiet");
@@ -452,6 +458,8 @@ test("focus mode moves everything else off the screen and the paper fills it, th
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
+  // The move itself, in a window that keeps its size.
+  await focusWithoutFullScreen(page);
   await page.locator(".tiptap").fill("A quiet focused paragraph.");
   // Each copy is noted as it comes and goes.
   await page.evaluate(() => {
@@ -522,6 +530,8 @@ test("going into focus mode and out, the writing starts the move where it was, a
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
+  // The move itself, in a window that keeps its size.
+  await focusWithoutFullScreen(page);
   // Long enough to scroll, and scrolled: the sheet runs up under the header.
   await page
     .locator(".tiptap")
@@ -722,7 +732,7 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
   }
 });
 
-test("the formatting bar fades once the mouse rests and comes back when it moves", async ({
+test("the formatting bar, and Exit focus in focus mode, fade once the mouse rests and come back when it moves", async ({
   page,
 }) => {
   await openWriter(page);
@@ -737,13 +747,17 @@ test("the formatting bar fades once the mouse rests and comes back when it moves
   await expect(bar).not.toHaveAttribute("data-resting");
   await expect(bar).toHaveCSS("opacity", "1");
 
-  // Focus mode starts with it away; the mouse brings it back.
+  // Focus mode starts with it and Exit focus away; the mouse brings them
+  // back.
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+Shift+f");
+  const exit = page.getByRole("button", { name: /^Exit focus/ });
   await expect(bar).toHaveAttribute("data-resting", "true");
+  await expect(exit).toHaveCSS("opacity", "0");
   await page.mouse.move(340, 320);
   await expect(bar).not.toHaveAttribute("data-resting");
   await expect(bar).toHaveCSS("opacity", "1");
+  await expect(exit).toHaveCSS("opacity", "1");
 });
 
 test("browser Ctrl/⌘+S confirms the device save instead of downloading", async ({

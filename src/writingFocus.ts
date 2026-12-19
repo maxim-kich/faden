@@ -1,4 +1,4 @@
-// The visual editor's side of typewriter mode: typewriter scrolling, and the
+// The visual editor's side of hyper focus (focus mode): typewriter scrolling, and the
 // paragraphs around the caret faded back.
 //
 // The focused paragraph carries a class (a node decoration, so the element
@@ -16,6 +16,7 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { roomForBar } from "./phoneBars";
 import {
   TYPEWRITER_EVENT,
+  centerNow,
   followCaret,
   stopFollowing,
   typewriterOn,
@@ -123,8 +124,12 @@ export const WritingFocus = Extension.create<{ fade: boolean }>({
           scrollMargin: margin,
         },
         view(view) {
+          // At once, so focus mode's move carries the line to the middle.
           const toggled = () => {
-            if (typewriterOn() && view.hasFocus()) centerCaret(view, true);
+            if (!typewriterOn() || !view.hasFocus()) return;
+            const scroller = writingScroller(view.dom);
+            const rect = view.coordsAtPos(view.state.selection.head);
+            if (scroller) centerNow(scroller, rect);
           };
           // The on-screen keyboard opening or closing moves the middle.
           const resized = () => {

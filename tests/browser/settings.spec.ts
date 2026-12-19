@@ -3098,9 +3098,9 @@ test("Settings has square controls, underlined fields and quiet fills", async ({
     await tab.evaluate((el) => getComputedStyle(el).backgroundColor),
   ).not.toBe("rgba(0, 0, 0, 0)");
   // Every switch is the square one from version history.
-  const typewriter = dialog.getByRole("switch", { name: "Typewriter mode" });
-  await expect(typewriter).toHaveCSS("width", "28px");
-  await expect(typewriter).toHaveCSS("border-radius", "2px");
+  const hyper = dialog.getByRole("switch", { name: "Hyper focus" });
+  await expect(hyper).toHaveCSS("width", "28px");
+  await expect(hyper).toHaveCSS("border-radius", "2px");
   // Lists and fields are underlined only.
   const font = dialog.getByRole("combobox", { name: "Writing font" });
   await expect(font).toHaveCSS("border-top-width", "0px");
@@ -3158,8 +3158,8 @@ test("Settings keeps versions under space used, puts switches on their title's l
   let dialog = await openSettings(page);
   const middle = (box: { y: number; height: number } | null) =>
     box!.y + box!.height / 2;
-  const title = dialog.getByText("Typewriter mode", { exact: true });
-  const typewriter = dialog.getByRole("switch", { name: "Typewriter mode" });
+  const title = dialog.getByText("Hyper focus", { exact: true });
+  const typewriter = dialog.getByRole("switch", { name: "Hyper focus" });
   await typewriter.scrollIntoViewIfNeeded();
   expect(
     Math.abs(

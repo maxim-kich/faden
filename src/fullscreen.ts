@@ -45,6 +45,38 @@ export async function setFullscreen(on: boolean): Promise<void> {
   }
 }
 
+/**
+ * Fills the screen or leaves it, and resolves once the window has finished
+ * changing size (a Mac animates it for a while, and the desktop app hears
+ * of it only as it ends), or at once when the browser says no.
+ */
+export function changeFullscreen(on: boolean): Promise<void> {
+  return new Promise((resolve) => {
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      clearTimeout(quiet);
+      clearTimeout(limit);
+      removeEventListener("resize", resized);
+      unsubscribe();
+      resolve();
+    };
+    // Changed, then no more resizing for a moment.
+    const resized = () => {
+      if (isFullscreen() !== on) return;
+      clearTimeout(quiet);
+      quiet = setTimeout(done, 120);
+    };
+    const limit = setTimeout(done, 1500);
+    addEventListener("resize", resized);
+    const unsubscribe = subscribeFullscreen(resized);
+    void setFullscreen(on).then(() => {
+      // Refused in the browser.
+      if (!desktop && isFullscreen() !== on) done();
+      else resized();
+    });
+  });
+}
+
 export const toggleFullscreen = () => setFullscreen(!isFullscreen());
 
 export function subscribeFullscreen(listener: () => void): () => void {

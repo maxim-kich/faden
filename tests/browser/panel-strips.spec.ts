@@ -45,7 +45,6 @@ test("closed panels leave strips of buttons that open them", async ({
     "Find",
     "Markdown",
     "Formatting",
-    "Typewriter mode",
     "Focus mode",
   ]);
   // A divider between the views and the modes; the header keeps neither.
@@ -242,13 +241,7 @@ test("the views card switches version history, find, Markdown and formatting, an
   await view("Formatting").click();
   await expect(page.locator(".formatbar")).toBeVisible();
 
-  // Typewriter mode switches on and off; focus mode hides the card, and
-  // Esc brings it back.
-  const typewriter = card.getByRole("button", { name: /^Typewriter mode/ });
-  await typewriter.click();
-  await expect(typewriter).toHaveAttribute("aria-pressed", "true");
-  await typewriter.click();
-  await expect(typewriter).toHaveAttribute("aria-pressed", "false");
+  // Focus mode hides the card, and Esc brings it back.
   await card.getByRole("button", { name: /^Focus mode/ }).click();
   await expect(card).toHaveCount(0);
   await page.keyboard.press("Escape");

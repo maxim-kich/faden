@@ -347,8 +347,12 @@ test("responsive navigation switches to a dismissible shadcn sheet after focus m
   await page.locator(".tiptap").fill("A mobile manuscript.");
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  // Esc, once the screen is filled, leaves both.
+  const fullscreen = () => page.evaluate(() => !!document.fullscreenElement);
+  await expect.poll(fullscreen).toBe(true);
   await page.keyboard.press("Escape");
   await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+  await expect.poll(fullscreen).toBe(false);
   await page.setViewportSize({ width: 390, height: 844 });
   // Phones keep the manuscript in view; files are one tap away.
   await expect(
@@ -600,7 +604,6 @@ test("on a phone the File menu holds the views and formatting, menus show no sho
     "Find",
     "Formatting",
     "Markdown",
-    "Typewriter mode",
     "Focus mode",
     "Version history",
     "Delete file",

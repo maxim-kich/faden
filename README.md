@@ -15,7 +15,7 @@
   <a href="docs/README.md">Documentation</a>
 </p>
 
-![Faden with its Welcome file open in typewriter mode](docs/images/screenshot.png)
+![Faden with its Welcome file open in focus mode](docs/images/screenshot.png)
 
 Faden is German for "thread": the thread that runs through your writing.
 There are no accounts and no server that holds your text. The web app saves
@@ -23,8 +23,9 @@ in your browser; the desktop app saves on your computer.
 
 ## What it does
 
-- **A quiet editor.** Write in Markdown or in a visual editor, with focus
-  mode, typewriter mode, full screen and a word count.
+- **A quiet editor.** Write in Markdown or in a visual editor, with a focus
+  mode that fills the screen and keeps your line in the middle, and a word
+  count.
 - **Files and folders.** Keep a project in one place, search it, and drag
   files into the order you want.
 - **Links between files**, written as ordinary Markdown links, which Faden

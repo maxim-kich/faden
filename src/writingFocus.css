@@ -1,12 +1,12 @@
 @layer components {
-  /* Typewriter mode: room above the first line and below the last, so
+  /* Hyper focus (typewriter scrolling): room above the first line and below the last, so
      both can reach the middle of the screen. Not around a version being
      previewed: nothing is typed there. */
   .margin-typewriter .document:not(.version-document) {
     padding-top: calc(50dvh - 1em);
     padding-bottom: 50dvh;
   }
-  /* Typewriter mode places the text itself. The browser's own anchoring
+  /* Hyper focus places the text itself. The browser's own anchoring
      (moving the page when lines above change height, as the source view
      measures them) would read as someone else scrolling and stop it. */
   .margin-typewriter .document-scroll {
@@ -37,19 +37,6 @@
     opacity: 0.45;
     transition: opacity var(--motion-slow) var(--motion-ease);
   }
-  /* Find matches stay at full strength, so a search reads the same with or
-     without fading; the current match keeps its own colors. */
-  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match,
-  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match *,
-  .cm-editor[data-fade] .find-match {
-    color: var(--foreground);
-  }
-  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match.current,
-  .tiptap[data-fade] :is(p, h1, h2, h3, h4, h5, h6, pre) .find-match.current *,
-  .cm-editor[data-fade] .find-match.current {
-    color: var(--search-match-foreground);
-  }
-
   /* Focus mode: the sheet's paper fills the window, with nothing around
      it (focusMotion.ts spreads it out as focus mode starts). */
   .focus-mode .main {
@@ -60,7 +47,7 @@
   }
 
   /* With a mouse, the formatting bar fades once the mouse rests, unless
-     the pointer is on it or the focus is in it (FormatBar.tsx). Touch
+     the pointer is on it or the focus is in it (useResting.ts). Touch
      screens have no mouse to bring it back: there it stays away in focus
      mode. */
   :root .formatbar {
@@ -71,43 +58,18 @@
   :root .formatbar[data-resting]:not(:hover, :focus-within) {
     opacity: 0;
   }
+  /* Exit focus fades with it, and comes back with the mouse. */
+  :root .exit-focus {
+    transition:
+      color var(--motion-fast) var(--motion-ease),
+      opacity var(--motion-slow) var(--motion-ease);
+  }
+  :root .exit-focus[data-resting]:not(:hover, :focus-visible) {
+    opacity: 0;
+  }
   @media not ((hover: hover) and (pointer: fine)) {
     .focus-mode .formatbar {
       display: none;
-    }
-  }
-
-  /* What a focus shortcut just changed, shown briefly, centred on the
-     writing area like the formatting bar. */
-  .focus-notice {
-    position: absolute;
-    left: 50%;
-    bottom: calc(100px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    z-index: 30;
-    pointer-events: none;
-  }
-  .focus-notice-text {
-    display: block;
-    padding: 6px 12px;
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--muted-foreground);
-    border: 1px solid var(--line);
-    font-size: 12px;
-    white-space: nowrap;
-    animation: focus-notice 1.6s ease forwards;
-  }
-  @keyframes focus-notice {
-    0% {
-      opacity: 0;
-    }
-    12%,
-    75% {
-      opacity: 1;
-    }
-    100% {
-      opacity: 0;
     }
   }
 }
