@@ -9,8 +9,10 @@ const { validateWorkspace, initialWorkspace, makeDoc, readBackup } =
 const { saveNamedVersion, renameVersion, limitHistory } =
   await loadTs("history.ts");
 
-const at = (minutes) =>
-  new Date(Date.parse("2026-11-19T12:00:00Z") + minutes * 60_000).toISOString();
+// An hour ago: versions older than the kept period (30 days) are dropped,
+// so a fixed date would expire.
+const NOW = Date.now() - 60 * 60_000;
+const at = (minutes) => new Date(NOW + minutes * 60_000).toISOString();
 
 /**
  * An in-memory backend that behaves like the browser's: a read sees one
