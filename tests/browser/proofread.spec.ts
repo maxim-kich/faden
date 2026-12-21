@@ -3,7 +3,12 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test, expect, type Locator, type Page, type Route } from "./test";
-import { animationsDone, savedWorkspace, switchSource } from "./helpers";
+import {
+  animationsDone,
+  focusWithoutFullScreen,
+  savedWorkspace,
+  switchSource,
+} from "./helpers";
 
 // AI proofreading from the click to the result. OpenRouter is never asked
 // for real: a route answers as the model would, finding a few known slips
@@ -2117,6 +2122,43 @@ test.describe("in the views card", () => {
     await page.keyboard.press("Escape");
     await expect(views(page)).toBeVisible();
     await expect(card(page)).toContainText("1 of 3 suggestions");
+  });
+
+  test("version history and the review, both open in a narrow window, come back when focus mode ends in a wide one", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 700, height: 900 });
+    await fakeModel(page);
+    await start(page);
+    await focusWithoutFullScreen(page);
+    await threeSlips(page);
+    await editor(page).focus();
+    await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");
+    // Not the copy that slides out as it closes.
+    const history = page.locator(".history-panel:not(.leaving)");
+    await expect(history).toBeVisible();
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+Shift+KeyF");
+    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+    await expect(history).toHaveCount(0);
+    // As focus mode's full screen does, which the tests' browsers don't
+    // all resize the page for. In focus mode the formatting bar shows only
+    // once the app knows the window is wide.
+    await expect(page.locator(".formatbar")).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(page.locator(".formatbar")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(views(page)).toBeVisible();
+    // There is room for one: version history, as when a window widens.
+    await expect(
+      views(page).getByRole("button", { name: "Version history" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(history).toBeVisible();
+    await expect(proofreadPanel(page)).toHaveCount(0);
+    // Narrow again, both are there as before.
+    await page.setViewportSize({ width: 700, height: 900 });
+    await expect(history).toBeVisible();
+    await expect(card(page)).toBeVisible();
   });
 
   test("the button beside a selection stays while its proofread runs, disabled", async ({
