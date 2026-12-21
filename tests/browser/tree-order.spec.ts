@@ -712,13 +712,20 @@ test("a folder edit that would lose or merge files is refused, and the tree stay
     await expect(dialog.getByRole("alert")).toHaveText(message);
     await page.keyboard.press("Escape");
     await dialogClosed(page);
+    // What it said goes with it.
+    await expect(page.getByRole("alert")).toHaveCount(0);
     await expect(names(page)).toHaveText(tree);
   };
 
-  // A folder with a file in it isn't deleted.
+  // A folder with a file in it can't be deleted, and Delete isn't offered.
   await menu("Folder actions: Book", "Delete");
-  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-  await refused("Move or delete the files inside this folder first.");
+  await expect(dialog).toContainText(
+    "“Book” can't be deleted yet. Move or delete the files inside this folder first.",
+  );
+  await expect(dialog.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await dialogClosed(page);
+  await expect(names(page)).toHaveText(tree);
 
   // Renamed, its file would have the other file's path.
   await menu("Folder actions: Draft", "Rename");

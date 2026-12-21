@@ -103,6 +103,9 @@ test("the shadcn style dropdown closes outside and applies a heading without los
     "Heading 6",
   ]);
   await expect(page.getByRole("listbox")).toBeVisible();
+  // All of them are in view, with nothing to scroll.
+  for (const option of await page.getByRole("option").all())
+    await expect(option).toBeInViewport({ ratio: 1 });
   await page.locator(".document-title").click({ force: true });
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await style.click();
@@ -1309,6 +1312,50 @@ test("Enter links to a file only after typing or an arrow key", async ({
   await expect(files).toHaveCount(0);
   await expect(title).toHaveValue("Untitled");
 });
+
+test("a web address typed in the link search is linked", async ({ page }) => {
+  await openWriter(page);
+  const text = page.locator(".tiptap");
+  await text.fill("My page");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("ControlOrMeta+k");
+  const panel = page.getByRole("dialog", { name: "Insert link" });
+  const search = panel.getByRole("combobox");
+  await expect(search).toBeFocused();
+  // Words that match no file are no address.
+  await search.fill("no such file");
+  await expect(panel.getByText("No files found.")).toBeVisible();
+  await search.fill("example.com");
+  await expect(panel.getByRole("option")).toContainText("https://example.com");
+  await page.keyboard.press("Enter");
+  await expect(panel).toHaveCount(0);
+  await expect(text.locator("a")).toHaveText("My page");
+  await expect(text.locator("a")).toHaveAttribute(
+    "href",
+    "https://example.com",
+  );
+});
+
+for (const phone of [false, true])
+  test(`a new file is ready to type in${phone ? " on a phone, with the files panel closed" : ""}`, async ({
+    page,
+  }) => {
+    if (phone) await page.setViewportSize({ width: 390, height: 844 });
+    await openWriter(page);
+    await followDialogs(page);
+    if (phone) await page.getByRole("button", { name: "Show files" }).click();
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    await page.getByRole("textbox", { name: "File name" }).fill("Second");
+    await page.keyboard.press("Enter");
+    await dialogClosed(page);
+    await expect(
+      page.getByRole("textbox", { name: "Document title" }),
+    ).toHaveValue("Second");
+    const text = page.locator(".tiptap");
+    await expect(text).toBeFocused();
+    await page.keyboard.type("Typed at once.");
+    await expect(text).toHaveText("Typed at once.");
+  });
 
 test("every dialog has the same frame, and its buttons stay above a keyboard", async ({
   page,

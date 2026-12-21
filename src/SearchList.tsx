@@ -1,7 +1,7 @@
 // The search and list in Open a file, Insert link and Move. Loaded on demand
 // as one part (onDemand.tsx), so its rows always appear together.
 import { useState } from "react";
-import { FileText } from "lucide-react";
+import { FileText, Link2 } from "lucide-react";
 import {
   Command,
   CommandEmpty,
@@ -27,7 +27,8 @@ export default function SearchList({
 }: {
   label: string;
   placeholder: string;
-  kind: "files" | "folders";
+  /** "web": the web address typed in place of a file's name. */
+  kind: "files" | "folders" | "web";
   items: SearchListItem[];
   query: string;
   onQuery(query: string): void;
@@ -65,7 +66,7 @@ export default function SearchList({
       />
       <CommandList>
         <CommandEmpty>
-          No {kind === "files" ? "files" : words.folders} found.
+          No {kind === "folders" ? words.folders : "files"} found.
         </CommandEmpty>
         {/* The list always selects its first item. This hidden one, which
             does nothing, stands before the others until one is chosen. */}
@@ -73,7 +74,15 @@ export default function SearchList({
           <CommandItem value="unchosen" className="hidden" data-none />
         )}
         {items.length > 0 && (
-          <CommandGroup heading={kind === "files" ? "Files" : words.Folders}>
+          <CommandGroup
+            heading={
+              kind === "web"
+                ? "Web address"
+                : kind === "files"
+                  ? "Files"
+                  : words.Folders
+            }
+          >
             {items.map(({ id, name, detail }) => (
               <CommandItem
                 key={id}
@@ -81,7 +90,13 @@ export default function SearchList({
                 value={`item:${id}`}
                 onSelect={() => onPick(id)}
               >
-                {kind === "files" ? <FileText /> : <FolderIcon />}
+                {kind === "web" ? (
+                  <Link2 />
+                ) : kind === "files" ? (
+                  <FileText />
+                ) : (
+                  <FolderIcon />
+                )}
                 <span className="min-w-0">
                   <span className="block truncate">{name}</span>
                   <small className="block truncate">{detail}</small>

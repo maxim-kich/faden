@@ -6,7 +6,8 @@ links, so they keep working in other Markdown tools.
 ## Adding a link
 
 Press Ctrl+K, or use the link button. Search for one of your files, or type
-a web address (`https://…`) or a path such as `../Notes.md`. A file you pick
+a web address, with or without `https://`. A path such as `../Notes.md` goes
+in the field below the search. A file you pick
 is linked by its path relative to the current file:
 
 ```markdown
@@ -20,6 +21,10 @@ one file fits.
 Links may point to your own files, to web addresses (`https://` or
 `http://`), or to email addresses (`mailto:`). In the web app, an email link
 opens your email program; the desktop app doesn't open email links.
+
+A web or email address typed in Markdown is a link too. Once you edit the
+file outside Markdown, Faden writes that link in full, as in
+`[www.example.com](http://www.example.com)`. It opens the same page.
 
 ## Opening a link
 

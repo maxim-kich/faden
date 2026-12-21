@@ -167,6 +167,8 @@ export function FormatBar({
             styleTrigger
           )}
           <SelectContent
+            // Above the bar, where the whole list has room.
+            position="popper"
             side="top"
             onCloseAutoFocus={(event) => {
               if (stylePicked.current) event.preventDefault();

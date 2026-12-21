@@ -6,12 +6,13 @@ folders. Everything lives in one workspace.
 ## Creating, renaming and deleting
 
 - **New file** and **New folder** are at the top of the file panel. A
-  folder's **…** menu can also make a file or folder inside it.
+  folder's **…** menu can also make a file or folder inside it. A new file
+  opens ready to type in.
 - **Rename**, **Move** and **Delete** are in each file's and folder's **…**
   menu, and for the open file in the **File** menu at the top.
-- Deleting a file can't be undone. Faden asks first, and lists the files
-  whose links to it will break. Export a copy first if you might want it
-  back.
+- Deleting a file has no undo, and its version history goes with it: only a
+  backup or an export can bring it back. Faden asks first, and lists the files
+  whose links to it will break.
 - A folder can only be deleted when no file is left in it or in its
   folders. Empty folders inside it go with it.
 

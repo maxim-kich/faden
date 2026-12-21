@@ -1320,13 +1320,16 @@ for (const failed of [false, true])
       await expect(alert(page)).toContainText("no more room");
     }
     // A message that opening a dialog clears.
-    await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
-      name: "picture.png",
-      mimeType: "image/png",
-      buffer: Buffer.from("not text"),
-    });
-    await expect(alert(page)).toContainText("Choose Markdown");
-    await settle(page);
+    const message = async () => {
+      await page.locator('input[accept=".md,.markdown,.txt"]').setInputFiles({
+        name: "picture.png",
+        mimeType: "image/png",
+        buffer: Buffer.from("not text"),
+      });
+      await expect(alert(page)).toContainText("Choose Markdown");
+      await settle(page);
+    };
+    await message();
     // The dialog opens: the banner shrinks to the failure, or goes.
     await page.getByRole("button", { name: "New file", exact: true }).click();
     const dialog = page.getByRole("dialog");
@@ -1335,7 +1338,7 @@ for (const failed of [false, true])
       page.locator(".error-banner", { hasText: "Choose Markdown" }),
     ).toHaveCount(0);
     await expect(banner(page)).toHaveCount(failed ? 1 : 0);
-    // It refuses a name; closed, its message comes into the banner.
+    // It refuses a name; closed, its message goes with it.
     await dialog
       .getByRole("textbox", { name: "File name", exact: true })
       .fill("a/b");
@@ -1345,8 +1348,11 @@ for (const failed of [false, true])
     );
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await expect(alert(page)).toContainText("without slashes");
     await settle(page);
+    await expect(page.getByText("without slashes")).toHaveCount(0);
+    await expect(banner(page)).toHaveCount(failed ? 1 : 0);
+    // The banner comes back with another message, and is dismissed.
+    await message();
     await page
       .getByRole("button", { name: "Dismiss message", exact: true })
       .click();
