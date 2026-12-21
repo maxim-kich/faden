@@ -360,7 +360,7 @@ export default [
   // spec that tests them and the ones that open those panels.
   [
     /^src\/ui\/(PanelStrips\.tsx|panelMotion\.ts|deskWheel\.ts|keyboardRings\.ts)$/,
-    specs("history offline panel-strips tree-order writing-surface"),
+    specs("history lazy-parts offline panel-strips tree-order writing-surface"),
   ],
   // Focus mode's way in and out: the specs that enter it.
   [
