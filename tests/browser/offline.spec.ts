@@ -18,7 +18,12 @@ import type { Server } from "node:http";
 import { startServer } from "../../server/index.js";
 import { writeServiceWorker } from "../../pwa/vite-plugin";
 import { built, ensureBuilt, root } from "./built";
-import { keys, switchSource, viewButton } from "./helpers";
+import {
+  focusWithoutFullScreen,
+  keys,
+  switchSource,
+  viewButton,
+} from "./helpers";
 import { NEWEST_WAIT, TAKE_OVER_WAIT } from "../../src/platform/newestUpdate";
 
 let dist = "";
@@ -356,6 +361,15 @@ test("on a wide window, the update shows as the file panel's button or, closed, 
     "right",
   );
   await expect(notice).toHaveCount(0);
+
+  // Focus mode shows only the writing; the button is back as it ends.
+  await focusWithoutFullScreen(page);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app.focus-mode")).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await expect(notice).toHaveCount(0);
+  await page.getByRole("button", { name: "Exit focus" }).click();
+  await expect(update).toBeVisible();
 
   // Phones keep the note.
   await page.setViewportSize({ width: 390, height: 844 });
