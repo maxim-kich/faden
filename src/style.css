@@ -1372,15 +1372,14 @@
 }
 
 /* Forced colors: the section marks are drawn with backgrounds, which the
-   system would paint as canvas. */
+   system would paint as canvas. As specific as the marks' own colors above,
+   which would win otherwise. */
 @media (forced-colors: active) {
-  .section-mark > span {
+  :root .section-mark > span {
     forced-color-adjust: none;
     background: CanvasText;
   }
-  .section-mark[aria-current] > span,
-  .section-mark:hover > span,
-  .section-mark:focus-visible > span {
+  :root .section-mark:is([aria-current], :hover, :focus-visible) > span {
     background: Highlight;
   }
   .section-mark:focus-visible {

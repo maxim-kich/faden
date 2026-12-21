@@ -1218,6 +1218,26 @@ test("in forced colors, section marks and color tabs stay visible", async ({
     canvas: getComputedStyle(document.body).backgroundColor,
   }));
   expect(colors.mark).not.toBe(colors.canvas);
+  // The system's colors, not the theme's: the current section's mark stands
+  // out from the rest.
+  const system = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.cssText = "forced-color-adjust: none";
+    document.body.append(probe);
+    const [text, highlight] = ["CanvasText", "Highlight"].map((color) => {
+      probe.style.backgroundColor = color;
+      return getComputedStyle(probe).backgroundColor;
+    });
+    probe.remove();
+    return { text, highlight };
+  });
+  await expect(
+    page.locator(".section-mark:not([aria-current]) > span"),
+  ).toHaveCSS("background-color", system.text);
+  await expect(page.locator(".section-mark[aria-current] > span")).toHaveCSS(
+    "background-color",
+    system.highlight,
+  );
   // Firefox doesn't treat focus() after a click as :focus-visible.
   if (browserName === "chromium") {
     await keysMode(page);
