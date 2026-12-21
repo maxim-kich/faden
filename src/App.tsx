@@ -905,9 +905,48 @@ export default function App() {
   // the writing's area changes size, which is when a banner can wrap anew
   // without one (the window resized, a phone turned). Not when the writing
   // has only just appeared.
+  // As the writing's area gets wider or narrower, the lines above the one
+  // being typed wrap anew and move it. The browser doesn't make up for that:
+  // it stops keeping the text still when the size of what it scrolls is
+  // worked out anew, as the sheet's is. So the line's place is noted while
+  // the width stays, and the writing scrolls by as much as it moved.
   const errorBanner = useRef<HTMLDivElement>(null);
   const restoreBanner = useRef<HTMLDivElement>(null);
-  const banners = useRef({ height: 0, top: 0, scroller: null as unknown });
+  const banners = useRef({
+    height: 0,
+    width: 0,
+    top: 0,
+    line: null as number | null,
+    scroller: null as unknown,
+  });
+  /** How far down the writing the line being typed is, if it has a place. In
+   *  whole pixels, as the banners' height below. */
+  const lineAt = (scroller: HTMLElement) => {
+    const at = caret.current();
+    if (!at || at.bottom <= at.top) return null;
+    const edge = scroller.getBoundingClientRect().top;
+    return Math.round(at.top - edge + scroller.scrollTop);
+  };
+  /** Notes where the writing is, and the line being typed if it is on
+   *  screen. Not once a new width has moved them, before they are put
+   *  back. */
+  const notePlace = useCallback(() => {
+    const scroller = documentScroll.current;
+    const last = banners.current;
+    if (!scroller || scroller.clientWidth !== last.width) return;
+    last.top = scroller.scrollTop;
+    const line = lineAt(scroller);
+    const seen =
+      line !== null &&
+      line >= last.top &&
+      line < last.top + scroller.clientHeight;
+    last.line = seen ? line : null;
+  }, []);
+  const noting = useRef(0);
+  const notePlaceSoon = useCallback(() => {
+    cancelAnimationFrame(noting.current);
+    noting.current = requestAnimationFrame(notePlace);
+  }, [notePlace]);
   const keepTextStill = useCallback(() => {
     const scroller = documentScroll.current;
     const last = banners.current;
@@ -920,7 +959,26 @@ export default function App() {
     const same = scroller === last.scroller;
     last.height = height;
     last.scroller = scroller;
-    if (!scroller || !same || !by) return;
+    if (!scroller) return;
+    const rewrapped = scroller.clientWidth !== last.width;
+    last.width = scroller.clientWidth;
+    notePlaceSoon();
+    if (!same) return;
+    // Not where something else places the text: hyper focus, and focus
+    // mode's move.
+    if (
+      rewrapped &&
+      last.line !== null &&
+      getComputedStyle(scroller).overflowAnchor !== "none"
+    ) {
+      const line = lineAt(scroller);
+      if (line !== null) {
+        last.top += line - last.line;
+        last.line = line;
+        scroller.scrollTo({ top: last.top, behavior: "instant" });
+      }
+    }
+    if (!by) return;
     // As the writing grows, the browser may already have cut its scroll
     // short at the end: it goes on from where the writer had it. Elsewhere
     // it goes on from where the browser has it now, which may have kept the
@@ -934,21 +992,18 @@ export default function App() {
     const edge = scroller.getBoundingClientRect().top + 8;
     if (at && by > 0 && at.bottom > edge) by = Math.min(by, at.top - edge);
     scroller.scrollTo({ top: top + by, behavior: "instant" });
-  }, []);
+  }, [notePlaceSoon]);
   useLayoutEffect(keepTextStill);
-  // A banner closed by hand: where the writing is now, with a scroll in the
-  // same frame that the page hasn't heard of yet, before the banner goes
-  // and the browser may cut the scroll short at the end.
-  const noteScroll = () => {
-    if (documentScroll.current)
-      banners.current.top = documentScroll.current.scrollTop;
-  };
   useEffect(() => {
     if (!documentScroll.current) return;
     const sizes = new ResizeObserver(keepTextStill);
     sizes.observe(documentScroll.current);
-    return () => sizes.disconnect();
-  }, [opened, keepTextStill]);
+    document.addEventListener("selectionchange", notePlaceSoon);
+    return () => {
+      sizes.disconnect();
+      document.removeEventListener("selectionchange", notePlaceSoon);
+    };
+  }, [opened, keepTextStill, notePlaceSoon]);
   useEffect(() => {
     if (!phone || !app.current || !documentScroll.current) return;
     return followPhoneBars(app.current, documentScroll.current, () =>
@@ -2870,7 +2925,10 @@ export default function App() {
             openStorage={() => openSettings("storage")}
             retrySave={save}
             dismiss={() => {
-              noteScroll();
+              // With a scroll in the same frame that the page hasn't heard
+              // of yet, before the banner goes and the browser may cut the
+              // scroll short at the end.
+              notePlace();
               setError("");
               setSaveFailed("");
             }}
@@ -2881,7 +2939,7 @@ export default function App() {
             ref={restoreBanner}
             undo={() => restoreFromCopy(undoCopy)}
             dismiss={() => {
-              noteScroll();
+              notePlace();
               setUndoCopy(null);
             }}
           />
@@ -2929,7 +2987,7 @@ export default function App() {
         <div
           className="document-scroll"
           ref={documentScroll}
-          onScroll={(e) => (banners.current.top = e.currentTarget.scrollTop)}
+          onScroll={notePlace}
         >
           {preview && (
             <VersionPreview
