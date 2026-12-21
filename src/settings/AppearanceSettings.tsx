@@ -22,6 +22,7 @@ import {
   defaultAppearance,
   derivePalette,
   exportTheme,
+  isWorkedOn,
   parseThemeFile,
   themeById,
   variantPalette,
@@ -56,15 +57,6 @@ import {
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { cn } from "@/lib/utils";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
-
-/** Whether a custom theme differs from an untouched copy of a built-in. */
-function isWorkedOn(custom: ThemeDefinition): boolean {
-  const { label: _b, ...current } = custom;
-  return !BUILT_IN_THEMES.some((t) => {
-    const { label: _a, ...copy } = customThemeFrom(t);
-    return JSON.stringify(copy) === JSON.stringify(current);
-  });
-}
 
 /** Moves focus once React has rendered the element, e.g. after a prompt. */
 function focusSoon(selector: string) {
@@ -588,7 +580,7 @@ export function AppearanceSettingsPanel({
   const [confirmCustomize, setConfirmCustomize] = useState(false);
   // A custom theme someone has worked on is only replaced after asking.
   // An untouched copy of a built-in theme doesn't count, whatever its name.
-  const customChanged = isWorkedOn(appearance.custom);
+  const customChanged = isWorkedOn(appearance);
   // The latest settings, for decisions made after an async file read.
   const latestAppearance = useRef(appearance);
   latestAppearance.current = appearance;
@@ -722,10 +714,7 @@ export function AppearanceSettingsPanel({
                 throw new Error("This file is too large for a theme.");
               const imported = parseThemeFile(await file.text());
               if (run !== importRun.current) return;
-              if (
-                imported.css.trim() ||
-                isWorkedOn(latestAppearance.current.custom)
-              )
+              if (imported.css.trim() || isWorkedOn(latestAppearance.current))
                 setPendingImport(imported);
               else applyImport(imported, false);
             } catch (err) {

@@ -30,6 +30,7 @@ const {
   derivePalette,
   exportTheme,
   fontStack,
+  isWorkedOn,
   paletteVariables,
   parseThemeFile,
   sanitizeAppearance,
@@ -894,4 +895,40 @@ test("the open thread's passage keeps its words at 4.5:1 in every theme, and its
     const { C, h } = color.rgbToOklch(ink);
     assert.ok(C < 0.004 || h < 100 || h > 175, `${name} marker ${h}`);
   }
+});
+
+test("only a custom theme the writer worked on counts as worked on", () => {
+  const workedOn = (custom, theme = "margin") => isWorkedOn({ theme, custom });
+  const { custom } = defaultAppearance();
+  assert.equal(workedOn(custom), false);
+  assert.equal(workedOn({ ...custom, label: "Renamed" }), false);
+  assert.equal(
+    workedOn({ ...custom, light: { ...custom.light, accent: "#224466" } }),
+    true,
+  );
+  // As saved by a workspace from before Faden's own colors changed.
+  const old = sanitizeAppearance({
+    custom: {
+      id: "custom",
+      label: "Custom",
+      light: { canvas: "#fcfbf8", accent: "#42694a", colors: {} },
+      dark: { canvas: "#1b1d1a", accent: "#8fbf98", colors: {} },
+    },
+  }).custom;
+  assert.equal(workedOn(old), false);
+  // In use, the old colors are the writer's choice; today's can be had again.
+  assert.equal(workedOn(old, "custom"), true);
+  assert.equal(workedOn(custom, "custom"), false);
+  // Made with Customize, or changed in any color: its base is gone.
+  assert.equal(workedOn({ ...old, label: "Faden custom" }), true);
+  for (const scheme of ["light", "dark"])
+    for (const change of [
+      { canvas: "#ffffff" },
+      { accent: "#224466" },
+      { colors: { text: "#000000" } },
+    ])
+      assert.equal(
+        workedOn({ ...old, [scheme]: { ...old[scheme], ...change } }),
+        true,
+      );
 });

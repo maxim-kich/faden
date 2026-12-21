@@ -715,6 +715,35 @@ export function customThemeFrom(
 }
 
 /**
+ * The custom theme every workspace started with before Faden's own colors
+ * changed. Older workspaces still have it saved, never touched.
+ */
+const OLD_DEFAULT_CUSTOM = customThemeFrom({
+  id: DEFAULT_THEME_ID,
+  label: "Faden",
+  light: { canvas: "#fcfbf8", accent: "#42694a" },
+  dark: { canvas: "#1b1d1a", accent: "#8fbf98" },
+});
+
+/**
+ * Whether replacing a custom theme would lose something: it is no untouched
+ * copy of a built-in theme, whatever its name. The old default's colors can't
+ * be had again, so it counts as untouched only under its first name (not a
+ * copy the writer made or named) and while another theme is in use.
+ */
+export function isWorkedOn({
+  theme,
+  custom,
+}: Pick<AppearanceSettings, "theme" | "custom">): boolean {
+  const same = (copy: ThemeDefinition) =>
+    JSON.stringify(copy) === JSON.stringify(custom);
+  return !(
+    (theme !== CUSTOM_THEME_ID && same(OLD_DEFAULT_CUSTOM)) ||
+    BUILT_IN_THEMES.some((t) => same(customThemeFrom(t, custom.label)))
+  );
+}
+
+/**
  * What saved appearance settings without a usable mode mean. New writers
  * start in light, but writing saved before there was a choice followed the
  * system, and still does.
