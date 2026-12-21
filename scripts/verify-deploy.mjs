@@ -87,8 +87,9 @@ const swStamp = (body) => /const VERSION = "([^"]*)"/.exec(body)?.[1] ?? null;
  * - `waiting`: every check ran, and the only failures are ones a deploy
  *   still spreading explains: the site serves a whole, older build (status
  *   200, a stamp as the build writes it, a version no newer than
- *   expected), or the page and sw.js are two such builds, one of them the
- *   expected one. A later check may pass;
+ *   expected), or a mix of such a build and the expected one, across the
+ *   page's addresses, sw.js and the page's script (a 404 when the build
+ *   that answers for it is the other one). A later check may pass;
  * - `sameBuild`: the page and sw.js are from one build;
  * - `version` and `commit`: what the page names; `page`: its text.
  */
@@ -137,7 +138,7 @@ export async function verify(
   }
   /** The result. `waiting` only when every failure is a spreading one,
    *  decided after every check has run. */
-  const result = (page, named, sameBuild, spreadingSeen) => {
+  const result = (page, named, sameBuild) => {
     log(
       `\nThe site runs version ${/^\d+\.\d+\.\d+$/.test(named.version ?? "") ? named.version : "(not named)"}.`,
     );
@@ -148,7 +149,7 @@ export async function verify(
     );
     return {
       failed,
-      waiting: spreadingSeen && failed > 0 && failed === spreading,
+      waiting: failed > 0 && failed === spreading,
       sameBuild,
       ...named,
       page: page.body,
@@ -158,12 +159,12 @@ export async function verify(
   /**
    * A file's own checks: it answers 200 (nothing else about it counts
    * otherwise), sends every header _headers gives it as written, and, on
-   * any site but staging, neither of staging's headers. Returns whether it
-   * answered 200.
+   * any site but staging, neither of staging's headers. `spread`: a deploy
+   * still spreading explains it not answering 200. Returns whether it did.
    */
-  function served(answer, file, label, headersFrom = file) {
+  function served(answer, file, label, { headersFrom = file, spread } = {}) {
     const ok = answer?.status === 200;
-    check(ok, `${label} answers 200`, status(answer));
+    check(ok, `${label} answers 200`, status(answer), { spread });
     if (!ok) return false;
     asWritten(answer, headersFrom);
     if (!staging) {
@@ -179,6 +180,35 @@ export async function verify(
     return true;
   }
 
+  /**
+   * The build a page's answer names. `whole`: as the build writes one.
+   * With an expected commit, a whole build can be `current`, the expected
+   * one, or `older`: what a deploy still spreading serves. Whether to wait
+   * for it is decided at the end, when every check has run.
+   */
+  function buildOf({ status, body }) {
+    const named = pageInfo(body);
+    const stamp = pageStamp(body);
+    const whole =
+      status === 200 &&
+      STAMP.test(stamp ?? "") &&
+      /^\d+\.\d+\.\d+$/.test(named.version ?? "") &&
+      /^[0-9a-f]{40}$/.test(named.commit ?? "");
+    const current =
+      whole &&
+      named.commit === expected &&
+      (!expectedBuild || stamp === expectedBuild) &&
+      (!expectedVersion || named.version === expectedVersion);
+    const older =
+      !!expected &&
+      whole &&
+      named.commit !== expected &&
+      (!expectedBuild || stamp !== expectedBuild) &&
+      (!expectedVersion ||
+        compareVersions(named.version, expectedVersion) <= 0);
+    return { named, stamp, whole, current, older };
+  }
+
   const page = await fetchFrom("/", visit);
   // An address this deploy has just attached may not answer yet: its DNS
   // record and certificate are new. Only then is no answer worth waiting
@@ -190,26 +220,11 @@ export async function verify(
       "no answer yet: a new address can take a few minutes to reach",
       { spread: true },
     );
-    return result(page, pageInfo(""), false, true);
+    return result(page, pageInfo(""), false);
   }
-  const named = pageInfo(page.body);
-  const stamp = pageStamp(page.body);
+  const first = buildOf(page);
+  const { named, stamp, whole, older } = first;
   const goodStamp = STAMP.test(stamp ?? "");
-  // The page is a whole build, as the build writes one.
-  const whole =
-    page.status === 200 &&
-    goodStamp &&
-    /^\d+\.\d+\.\d+$/.test(named.version ?? "") &&
-    /^[0-9a-f]{40}$/.test(named.commit ?? "");
-  // A whole build, older than the one expected: what a deploy still
-  // spreading serves. Whether to wait for it is decided at the end, when
-  // every check has run.
-  const older =
-    !!expected &&
-    whole &&
-    named.commit !== expected &&
-    (!expectedBuild || stamp !== expectedBuild) &&
-    (!expectedVersion || compareVersions(named.version, expectedVersion) <= 0);
   check(
     goodStamp,
     "the page names its build as the build writes it (16 hexadecimal digits)",
@@ -254,15 +269,28 @@ export async function verify(
     }
   }
 
+  // Whether two answers came from the expected build and an older one.
+  let mixed = false;
   for (const path of ["/", "/index.html", "/some/where"]) {
     const answer = path === "/" ? page : await fetchFrom(path, visit);
     // Every page address serves /index.html (cloudflare/worker.js), with
     // the headers _headers gives that file.
-    if (!served(answer, path, `the app at ${path}`, "/index.html")) continue;
+    if (
+      !served(answer, path, `the app at ${path}`, {
+        headersFrom: "/index.html",
+      })
+    )
+      continue;
     const h = answer.headers;
+    const build = buildOf(answer);
+    const otherBuild =
+      (first.current && build.older) || (first.older && build.current);
+    mixed ||= otherBuild;
     check(
       answer.body === page.body && page.body !== "",
       "  it is the app's page",
+      otherBuild ? "two builds" : undefined,
+      { spread: otherBuild },
     );
     check(
       cache(answer) === "no-cache, no-transform",
@@ -302,7 +330,6 @@ export async function verify(
   const sw = await fetchFrom("/sw.js");
   const swStampServed = swStamp(sw.body);
   let sameBuild = false;
-  let twoBuilds = false;
   if (served(sw, "/sw.js", "sw.js")) {
     check(/javascript/.test(type(sw)), "  sw.js is served as JavaScript");
     check(cache(sw) === "no-cache", "  sw.js is never cached for long");
@@ -313,7 +340,7 @@ export async function verify(
     );
     sameBuild = goodStamp && swStampServed === stamp;
     // Two whole builds, one of them (if known) the expected one.
-    twoBuilds =
+    const twoBuilds =
       whole &&
       swGood &&
       swStampServed !== stamp &&
@@ -324,6 +351,7 @@ export async function verify(
       twoBuilds ? "two builds" : undefined,
       { spread: twoBuilds },
     );
+    mixed ||= twoBuilds;
   }
 
   const manifest = await fetchFrom("/manifest.webmanifest");
@@ -352,7 +380,10 @@ export async function verify(
   check(!!chunk, "the page loads a built script");
   if (chunk) {
     const asset = await fetchFrom(chunk);
-    if (served(asset, chunk, "a built script"))
+    // Each build has only its own scripts, so while two are served the
+    // page's script can be missing.
+    const spread = asset.status === 404 && (older || mixed);
+    if (served(asset, chunk, "a built script", { spread }))
       check(
         /javascript/.test(type(asset)) &&
           cache(asset) === "public, max-age=31536000, immutable",
@@ -373,7 +404,7 @@ export async function verify(
       status(api),
     );
   }
-  return result(page, named, sameBuild, older || twoBuilds);
+  return result(page, named, sameBuild);
 }
 
 /** The options of the command; npm must not have taken any of them. */
