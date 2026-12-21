@@ -261,8 +261,8 @@ export default [
   ],
   // Where proofreads are kept across a reload, loaded with proofreading.
   [/^src\/platform\/proofreadStore\.ts$/, ["proofread"]],
-  // Which files open in their Markdown source: every spec that switches.
-  [/^src\/platform\/sourceViews\.ts$/, ALL],
+  // Whether the writing shows as Markdown: every spec that switches.
+  [/^src\/platform\/markdownView\.ts$/, ALL],
   // The review of a proofread's suggestions: its card at the text's edge
   // is placed with the phone's formatting bar and beside comment cards.
   [
@@ -466,9 +466,6 @@ export default [
     /^src\/core\/scrollSource\.ts$|^src\/ui\/(ScrollSource\.tsx|scrollPlace\.ts)$/,
     ["scrolls"],
   ],
-  // Which Scrolls open in their Markdown view, read whenever one opens and
-  // when a folder moves.
-  [/^src\/platform\/scrollSourceViews\.ts$/, ["scrolls", "ui-components"]],
   // Which folders are Scrolls, read by every file panel's folder rows, and
   // when a folder moves or is deleted; which Scroll is open, read as the
   // app starts; a file's content for the visual editor, read whenever one

@@ -34,7 +34,8 @@ See [Links between files](links.md).
   snippet of each match.
 - **Go to file** (Ctrl+O) jumps to a file by name.
 - **Find** (Ctrl+F) and **Find and replace** (Ctrl+H; ⌘⌥F on a Mac) work in
-  the open file.
+  the open file or Scroll. Find stays open, with its search, as you go to
+  another one.
 - **Replace in all files** (Ctrl+Shift+H) shows every change before you make
   it. Each changed file keeps its earlier text in version history.
 
@@ -47,8 +48,9 @@ the window's left edge; **Show files** there brings it back.
   window's right edge switches what you see: **Version history**, **Find**,
   **Markdown**, which shows the Markdown text instead, for anything the
   visual editor can't show, and **Formatting**, which shows or hides the
-  formatting bar. Each file remembers its own view on this device. On a
-  phone, these are in the file menu (⋯, top right).
+  formatting bar. What you open stays open as you move between files and
+  Scrolls, until you close it. On a phone, these are in the file menu (⋯,
+  top right).
 - **Focus mode** (Ctrl+Shift+F) shows only your writing. It is in the views
   card too, or on a phone in the file menu, and Esc leaves it. Settings →
   Appearance → Focus sets how it looks: **Hyper focus** highlights the

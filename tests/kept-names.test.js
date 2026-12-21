@@ -62,12 +62,14 @@ test("kept proofreads keep their names on this device", async () => {
   assert.match(text, /PROOFREADS_STORE = "proofreads";/);
 });
 
-test("each file's view keeps its key on this device", () => {
+test("the Markdown choice keeps its keys on this device, the old ones too", () => {
   const text = readFileSync(
-    new URL("../src/platform/sourceViews.ts", import.meta.url),
+    new URL("../src/platform/markdownView.ts", import.meta.url),
     "utf8",
   );
+  assert.match(text, /MARKDOWN_VIEW_KEY = "faden.markdownView";/);
   assert.match(text, /SOURCE_VIEWS_KEY = "faden.sourceViews";/);
+  assert.match(text, /SCROLL_SOURCE_VIEWS_KEY = "faden.scrollSourceViews";/);
 });
 
 test("the open Scroll keeps its key on this device", () => {
@@ -84,14 +86,6 @@ test("who joined the waitlist keeps its key on this device", () => {
     "utf8",
   );
   assert.match(text, /WAITLIST_KEY = "faden.waitlist";/);
-});
-
-test("each Scroll's view keeps its key on this device", () => {
-  const text = readFileSync(
-    new URL("../src/platform/scrollSourceViews.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(text, /SCROLL_SOURCE_VIEWS_KEY = "faden.scrollSourceViews";/);
 });
 
 test("records keep their keys, made and read back by the code's own builders", () => {

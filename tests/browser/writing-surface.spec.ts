@@ -224,7 +224,7 @@ test("links open from the keyboard and from a touch-friendly action, and typing 
   await expect(page.locator(".tiptap a")).toHaveText("the notes");
 });
 
-test("each file keeps its own view, switched in the File menu", async ({
+test("Markdown, once switched on, shows in every file, also after a reload, until it is switched off", async ({
   page,
 }) => {
   await openWriter(page);
@@ -241,7 +241,7 @@ test("each file keeps its own view, switched in the File menu", async ({
   await switchSource(page);
   await expect(source).toContainText("Draft text.");
   await openFile("Notes");
-  await expect(page.locator(".tiptap")).toHaveText("Notes.");
+  await expect(source).toContainText("Notes.");
   await openFile("Draft");
   await expect(source).toContainText("Draft text.");
   await waitForSave(page);
@@ -253,6 +253,8 @@ test("each file keeps its own view, switched in the File menu", async ({
   ).toHaveAttribute("aria-pressed", "true");
   await switchSource(page);
   await expect(page.locator(".tiptap")).toHaveText("Draft text.");
+  await openFile("Notes");
+  await expect(page.locator(".tiptap")).toHaveText("Notes.");
 });
 
 test("prices stay in the visual editor and Source-only files say why", async ({

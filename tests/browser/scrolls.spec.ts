@@ -1022,7 +1022,7 @@ async function selectInSource(page: Page, from: string, to: string) {
   );
 }
 
-test("a Scroll's Markdown view edits one file, leaves the others, and stays a setting of the Scroll", async ({
+test("a Scroll's Markdown view edits one file, leaves the others, and stays on after a reload", async ({
   page,
 }) => {
   await openWithScrolls(page);
@@ -1061,7 +1061,7 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
     "Middle",
   ]);
   expect(JSON.stringify(await savedWorkspace(page))).not.toContain(
-    "scrollSourceViews",
+    "markdownView",
   );
 
   // Off: the Scroll as usual, with the edit.
@@ -1084,6 +1084,90 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
       ),
     )
     .toBe("Middle");
+});
+
+test("version history, find and Markdown stay open between files and Scrolls until closed, and leave the focus alone", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page);
+  const find = page.getByRole("textbox", { name: "Find in document" });
+  const status = page.locator(".find-status");
+  const title = page.getByRole("textbox", { name: "Document title" });
+  // In the file list: a Scroll's rail names its files too.
+  const file = (name: string) =>
+    page
+      .getByRole("navigation", { name: "Documents" })
+      .getByRole("button", { name, exact: true });
+  const pressed = (name: string) =>
+    viewsCard(page).getByRole("button", { name: new RegExp(`^${name}`) });
+  await file("Middle").click();
+  await expect(title).toHaveValue("Middle");
+  await viewButton(page, "Version history");
+  await expect(history(page)).toBeVisible();
+  await viewButton(page, "Find");
+  await find.fill("a");
+  await expect(status).toHaveText("1 of 1");
+  // The same panel all along: one closed and opened again would be new.
+  await history(page).evaluate((el) => ((el as any).kept = true));
+
+  // To another file: the same search there, with no match current yet.
+  await file("Beginning").click();
+  await expect(title).toHaveValue("Beginning");
+  await expect(find).toHaveValue("a");
+  await expect(status).toHaveText("0 of 3");
+  await expect(find).not.toBeFocused();
+  await expect(page.locator("#history-panel-title")).not.toBeFocused();
+  await button(page, "Next match").click();
+  await expect(status).toHaveText("1 of 3");
+
+  // Into the Scroll, and in Markdown there, then back to a file.
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await expect(status).toHaveText("0 of 6");
+  await expect(find).not.toBeFocused();
+  await expect(historyFile(page)).toHaveText("Later/Ending");
+  expect(await history(page).evaluate((el) => (el as any).kept)).toBe(true);
+  await markdownSwitch(page);
+  await expect(boundaries(page)).toHaveCount(3);
+  await file("Middle").click();
+  await expect(title).toHaveValue("Middle");
+  await expect(source(page)).toContainText("# Storm");
+  await expect(status).toHaveText("0 of 1");
+  for (const name of ["Version history", "Find", "Markdown"])
+    await expect(pressed(name)).toHaveAttribute("aria-pressed", "true");
+
+  // Closed, they stay closed.
+  await markdownSwitch(page);
+  await viewButton(page, "Find");
+  await viewButton(page, "Version history");
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await file("Beginning").click();
+  await expect(page.locator(".tiptap")).toContainText("It was a dark night.");
+  for (const name of ["Version history", "Find", "Markdown"])
+    await expect(pressed(name)).toHaveAttribute("aria-pressed", "false");
+  await expect(find).toHaveCount(0);
+  await expect(history(page)).toHaveCount(0);
+});
+
+test("a file only Markdown can show leaves the other files in the visual editor, and stays in Markdown while open", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importNovel(page, { "Notes.md": "[[Middle]]" });
+  await button(page, "Notes").click();
+  await expect(source(page)).toHaveText("[[Middle]]");
+  // Its syntax gone, it stays: the view never changes under the typing.
+  await source(page).click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("Plain.");
+  await expect(page.locator(".source-notice")).toHaveCount(0);
+  await expect(source(page)).toHaveText("Plain.");
+  await button(page, "Middle").click();
+  await expect(page.locator(".tiptap")).toContainText("Rain fell.");
+  await button(page, "Notes").click();
+  await expect(page.locator(".tiptap")).toHaveText("Plain.");
 });
 
 test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps each file's own text", async ({

@@ -270,6 +270,7 @@ export default function FindBar({
   source,
   usingSource,
   text,
+  place,
   inScroll,
   request,
   onClose,
@@ -282,6 +283,9 @@ export default function FindBar({
   usingSource: boolean;
   /** The document's Markdown; counts refresh when it changes. */
   text: string;
+  /** The open file or Scroll. The bar stays open from one to the next, with
+   *  its search, and leaves the focus and the caret where they are. */
+  place: string;
   /** A Scroll is open: `editor` is its editor, and Find goes through every
    *  file in it. */
   inScroll?: boolean;
@@ -376,9 +380,15 @@ export default function FindBar({
     const current = targetRef.current;
     if (leavingRef.current) return;
     const p = findPattern(optionsRef.current);
-    if (!current || !p || typeof p === "string") {
+    if (!current) {
+      // Its editor is still opening: counted once it has.
       matches.current = [];
-      current?.mark([]);
+      setCount(0);
+      return;
+    }
+    if (!p || typeof p === "string") {
+      matches.current = [];
+      current.mark([]);
       setCount(0);
       setIndex(0);
       return;
@@ -398,6 +408,14 @@ export default function FindBar({
     current.mark(list, next);
     if (list[next]) current.select(list[next]);
   }
+  // In another file no match is current yet: Next goes to its first one.
+  const lastPlace = useRef(place);
+  useEffect(() => {
+    if (lastPlace.current === place) return;
+    lastPlace.current = place;
+    setIndex((indexRef.current = -1));
+    setNotice("");
+  }, [place]);
   // A new search starts from the caret; edits only recount.
   useEffect(() => {
     refresh(targetRef.current?.selection().from ?? 0);
@@ -444,7 +462,8 @@ export default function FindBar({
     refresh();
     const list = matches.current;
     if (!list.length || !target) return;
-    const at = Math.min(index, list.length - 1);
+    // Back from no current match: the last one.
+    const at = Math.min(index < 0 && step < 0 ? 0 : index, list.length - 1);
     const next = (((at + step) % list.length) + list.length) % list.length;
     setIndex(next);
     target.mark(list, next);
@@ -453,7 +472,7 @@ export default function FindBar({
   function replaceOne() {
     refresh();
     const list = matches.current;
-    const match = list[Math.min(index, list.length - 1)];
+    const match = list[Math.max(0, Math.min(index, list.length - 1))];
     if (!target || !match) return;
     // A first press on a match that is not selected yet only shows it.
     const selected = target.selection();

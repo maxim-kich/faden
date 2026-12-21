@@ -26,13 +26,8 @@ import {
 } from "lucide-react";
 import WritingEditor, { getBlocks, anchorsForSource, linkAt } from "./Editor";
 import type { SourceHandle } from "./SourceEditor";
-import { setShowsSource, showsSource } from "./platform/sourceViews";
+import { setShowsMarkdown, showsMarkdown } from "./platform/markdownView";
 import { openScroll, setOpenScroll } from "./platform/openScroll";
-import {
-  remapScrollSources,
-  setShowsScrollSource,
-  showsScrollSource,
-} from "./platform/scrollSourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
@@ -443,12 +438,17 @@ export default function App() {
   const [scrollAt, setScrollAt] = useState<ScrollPlace | null>(null);
   // Where its caret goes once its files are read again (a restore).
   const [scrollJump, setScrollJump] = useState<ScrollJump | null>(null);
-  // The id of the Scroll's file the caret is in, as its views tell it.
-  const [scrollFileId, setScrollFileId] = useState<string | null>(null);
+  // The id of the Scroll's file the caret is in, as its views tell it:
+  // undefined until the first one has.
+  const [scrollFileId, setScrollFileId] = useState<string | null>();
 
   const [source, setSource] = useState<SourceHandle | null>(null);
-  /** Counts changes to which files show their source (sourceViews.ts). */
-  const [, setSourceViews] = useState(0);
+  /** Counts changes to whether Markdown shows (markdownView.ts). */
+  const [, setMarkdownViews] = useState(0);
+  /** The open file whose syntax opened its source. It stays there until
+   *  the writer goes elsewhere, also once that syntax is gone, so the view
+   *  never changes under their typing. */
+  const [heldInSource, setHeldInSource] = useState<string | null>(null);
   const [editorEpoch, setEditorEpoch] = useState(0);
   // Backups restored: an open Scroll reads its files again, as a file's
   // own editor does with `editorEpoch`. (That one changes for renames and
@@ -827,8 +827,24 @@ export default function App() {
           d.id === scrollFileId && folderInScroll(scroll, d.folder) !== null,
       )
     : undefined;
-  // The file whose versions show: the open file, or the Scroll's.
-  const historyDoc = scroll ? scrollFile : doc;
+  // The open Scroll's files, in page order.
+  const scrollFiles = useMemo(
+    () =>
+      scroll && workspace
+        ? treeDocs(workspace).filter(
+            (d) => folderInScroll(scroll, d.folder) !== null,
+          )
+        : null,
+    [scroll, workspace?.docs, workspace?.folders, workspace?.order],
+  );
+  // The file whose versions show: the open file, or the Scroll's. While a
+  // Scroll opens that is its first one, where its caret starts, so version
+  // history stays in view meanwhile.
+  const historyDoc = !scroll
+    ? doc
+    : scrollFileId === undefined
+      ? scrollFiles?.[0]
+      : scrollFile;
   useEffect(() => {
     if (!doc?.fileHandle || !doc.fileHash) {
       setFileDirty(false);
@@ -850,12 +866,23 @@ export default function App() {
       current = false;
     };
   }, [doc?.id, doc?.markdown, doc?.fileHandle, doc?.fileHash]);
-  // Each file keeps its own choice of view, on this device.
+  // Markdown is one choice for every file and Scroll of the workspace, on
+  // this device. A file only Markdown can show shows it either way.
+  const markdownOn = !!doc && showsMarkdown(workspace?.id ?? "", doc.id);
   const usingSource =
-    !scroll && ((!!doc && showsSource(doc.id)) || !!doc?.sourceOnlyReason);
-  // And each Scroll its own (scrollSourceViews.ts).
-  const scrollSource =
-    !!scroll && showsScrollSource(workspace?.id ?? "", scroll);
+    !scroll &&
+    !!doc &&
+    (markdownOn || !!doc.sourceOnlyReason || heldInSource === doc.id);
+  const scrollSource = !!scroll && markdownOn;
+  useEffect(
+    () => setHeldInSource((id) => (!scroll && id === doc?.id ? id : null)),
+    [doc?.id, scroll],
+  );
+  function setMarkdownOn(on: boolean) {
+    setShowsMarkdown(workspace?.id ?? "", on);
+    setHeldInSource(null);
+    setMarkdownViews((n) => n + 1);
+  }
   // Markdown shows, of a file or a Scroll: the writing tools go to `source`.
   const showingSource = usingSource || scrollSource;
   const ready = showingSource ? !!source : !!writing;
@@ -988,7 +1015,6 @@ export default function App() {
     }
     if (record && previous && previous !== id)
       setNavigation((old) => [...old, previous]);
-    setFindVisible(false);
     setWorkspace((w) => (w ? { ...w, activeId: id } : w));
     setEditor(null);
     setSource(null);
@@ -1004,8 +1030,7 @@ export default function App() {
     if (scroll === folder) return;
     setScroll(folder);
     setScrollAt(null);
-    setFindVisible(false);
-    if (historyOpen) closeHistory(false);
+    setScrollFileId(undefined);
     setPreviewId(null);
     setEditor(null);
     setSource(null);
@@ -1188,7 +1213,6 @@ export default function App() {
     setWorkspace(plan.workspace);
     setCollapsed((old) => old.map(remap));
     setScroll((open) => open && remap(open));
-    remapScrollSources(workspace.id ?? "", remap);
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
@@ -1550,16 +1574,6 @@ export default function App() {
     () => latest.current?.docs ?? [],
     patchComments,
   );
-  // The open Scroll's files, in page order, for their comments.
-  const scrollFiles = useMemo(
-    () =>
-      scroll && workspace
-        ? treeDocs(workspace).filter(
-            (d) => folderInScroll(scroll, d.folder) !== null,
-          )
-        : null,
-    [scroll, workspace?.docs, workspace?.folders, workspace?.order],
-  );
   const comments = Comments?.useComments({
     doc,
     scroll:
@@ -1714,8 +1728,7 @@ export default function App() {
           ? visualPlace(scrollEditor)
           : null,
     );
-    setShowsScrollSource(workspace?.id ?? "", scroll, !scrollSource);
-    setSourceViews((n) => n + 1);
+    setMarkdownOn(!scrollSource);
     setScrollEditor(null);
     setSource(null);
     setSelection("");
@@ -1737,20 +1750,20 @@ export default function App() {
             anchors: anchorsForSource(editor, markdown),
           }
         : null;
-    setShowsSource(doc.id, !showsSource(doc.id));
+    setMarkdownOn(!usingSource);
     setEditor(null);
     setSource(null);
     setBlocks([]);
     setEditorEpoch((v) => v + 1);
   }
   /** Proofreading's way to the Markdown source, for fixes the visual
-   *  editor can't make: from a Scroll, the file opens on its own there. */
+   *  editor can't make, as the Markdown switch does: from a Scroll, the file
+   *  opens on its own there. */
   function openProofreadSource() {
     if (scroll) {
       if (!scrollFile) return;
       flushTyping();
-      setShowsSource(scrollFile.id, true);
-      setSourceViews((n) => n + 1);
+      setMarkdownOn(true);
       selectDoc(scrollFile.id);
     } else if (!usingSource) toggleSource();
   }
@@ -2763,9 +2776,8 @@ export default function App() {
                     >
                       Formatting
                     </DropdownMenuSwitchItem>
-                    {/* Kept for each file and each Scroll: each opens as it was
-                        left. A Scroll with a file only Markdown can show stays
-                        in Markdown. */}
+                    {/* One switch for every file and Scroll. A Scroll with a
+                        file only Markdown can show stays in Markdown. */}
                     {scroll && (
                       <DropdownMenuSwitchItem
                         checked={scrollSource}
@@ -2890,7 +2902,7 @@ export default function App() {
         )}
         {(findVisible || findLeaving) && (
           <FindBar
-            key={scroll ? `scroll-${scroll}` : doc.id}
+            place={scroll ? `scroll-${scroll}` : doc.id}
             leaving={!findVisible}
             editor={writing}
             source={source}
@@ -3008,12 +3020,7 @@ export default function App() {
                   onOpenLink={openLink}
                   onReady={(handle) => {
                     setSource(handle);
-                    // A file that opened in the source for its syntax
-                    // stays there once the syntax is gone.
-                    if (!showsSource(doc.id)) {
-                      setShowsSource(doc.id, true);
-                      setSourceViews((n) => n + 1);
-                    }
+                    setHeldInSource(doc.id);
                     editorReady(handle);
                   }}
                   hold={holdTyping}
