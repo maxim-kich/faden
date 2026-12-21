@@ -2757,7 +2757,8 @@ test("the current row opens with its kind and icons to accept and reject at its 
   expect(at.top).toBeLessThan(8);
   expect(at.right).toBeLessThan(8);
   expect(at.apart).toBeGreaterThanOrEqual(0);
-  expect(at.clear).toBeGreaterThanOrEqual(0);
+  // The kind's line ends exactly where Accept starts, give or take rounding.
+  expect(at.clear).toBeGreaterThanOrEqual(-0.1);
   // Only the changed letters, with the whole change for screen readers.
   await expect(first.locator(".proofread-word del")).toHaveText("ie");
   await expect(first.locator(".proofread-word ins")).toHaveText("ei");
