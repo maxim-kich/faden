@@ -3149,6 +3149,8 @@ export default function App() {
             {
               title: "Markdown",
               icon: <Hash size={16} />,
+              // It opens without a wait.
+              preload: scroll ? ScrollSource.preload : SourceEditor.preload,
               ...(scroll
                 ? {
                     on: scrollSource,

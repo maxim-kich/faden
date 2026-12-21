@@ -288,6 +288,8 @@ export type View = {
   blocked?: string;
   /** A small number on the icon: open comments, say. */
   count?: number;
+  /** Starts loading what it opens, when the pointer or focus reaches it. */
+  preload?: () => void;
   toggle: () => void;
 };
 
@@ -316,6 +318,8 @@ export function ViewsCard({
       aria-pressed={view.on}
       disabled={view.disabled}
       aria-disabled={view.blocked ? true : undefined}
+      onPointerEnter={view.preload}
+      onFocus={view.preload}
       onClick={view.blocked ? undefined : view.toggle}
     >
       {view.icon}
