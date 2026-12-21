@@ -62,6 +62,10 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      # Nothing here comes from Microsoft's package source, and when it answers
+      # with an error, installing the browser's system libraries fails.
+      - name: Remove the runner's Microsoft package source
+        run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
       - run: npx playwright install --with-deps ${{ matrix.browser }}
       - name: Browser tests
         run: >-
