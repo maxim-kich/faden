@@ -3,6 +3,7 @@ import {
   expect,
   type Page,
   type Download,
+  startEmpty,
   startFollowingSystem,
 } from "./test";
 import {
@@ -16,6 +17,7 @@ import {
   settle,
   waitForSave,
 } from "./helpers";
+import { defaultAppearance } from "../../src/appearance";
 import { buildInfo } from "../../scripts/web-version.mjs";
 
 async function start(page: Page) {
@@ -695,6 +697,51 @@ test("custom CSS that hides things can be switched off by shortcut or safe mode"
   await expect(
     again.getByRole("switch", { name: "Apply custom CSS" }),
   ).not.toBeChecked();
+});
+
+test("an older workspace's untouched custom theme is replaced without asking, unless it is in use", async ({
+  page,
+  baseURL,
+}) => {
+  // The custom theme it was saved with, from before Faden's colors changed.
+  const appearance = defaultAppearance();
+  appearance.custom.light = {
+    canvas: "#fcfbf8",
+    accent: "#42694a",
+    colors: {},
+  };
+  appearance.custom.dark = {
+    canvas: "#1b1d1a",
+    accent: "#8fbf98",
+    colors: {},
+  };
+  await startEmpty(page, baseURL!, appearance);
+  await start(page);
+  const dialog = await openSettings(page);
+  // While it is the theme in use, its colors were chosen: importing asks.
+  await dialog.getByRole("radio", { name: /^Custom/ }).check();
+  await page.getByLabel("Import theme file").setInputFiles({
+    name: "plain.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({ name: "Plain", canvas: "#ffffff", accent: "#225588" }),
+    ),
+  });
+  await expect(
+    dialog.getByText(/replaces your custom theme “Custom”/),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // So does starting it again from another theme.
+  await dialog.getByRole("combobox", { name: "Copy colors from" }).click();
+  await page.getByRole("option", { name: "Iris" }).click();
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  // With another theme in use, nobody chose it.
+  await dialog.getByRole("radio", { name: "Faden", exact: true }).check();
+  await dialog.getByRole("button", { name: "Customize" }).click();
+  await expect(
+    dialog.getByRole("radio", { name: /Faden custom/ }),
+  ).toBeChecked();
 });
 
 test("importing over a worked-on custom theme asks first", async ({ page }) => {
