@@ -130,6 +130,9 @@ test("save a named version, preview it with changes, restore it and undo the res
   });
   await expect(checkpoint).toBeVisible();
 
+  // Reloading before the restore is saved would leave without it: the app
+  // warns then, but Playwright's reload answers the warning by leaving.
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await page.reload();
   await expect(writing(page)).toHaveText("The first draft of my opening.");
   await page.keyboard.press(
