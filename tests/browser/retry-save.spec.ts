@@ -1061,8 +1061,7 @@ const bannerHeight = (page: Page) =>
     );
   });
 
-// The line moves with the new look's banner: #126.
-test.fixme("as the error banner wraps anew while the files are hidden and shown, and the writing above re-wraps too, the line being typed moves by nothing of the banner's change", async ({
+test("as the error banner wraps anew while the files are hidden and shown, and the writing above re-wraps too, the line being typed stays where it is", async ({
   page,
 }) => {
   // Narrow enough that both the banner's message and the writing take fewer
@@ -1084,8 +1083,7 @@ test.fixme("as the error banner wraps anew while the files are hidden and shown,
   await expect(files("Show files")).toBeVisible();
   await settle(page);
   expect(await bannerHeight(page)).toBeLessThan(beside);
-  const lost = long - (await length());
-  expect(lost).toBeGreaterThan(0);
+  expect(await length()).toBeLessThan(long);
   await files("Show files").click();
   await expect(files("Hide files")).toBeVisible();
   await settle(page);
@@ -1096,12 +1094,38 @@ test.fixme("as the error banner wraps anew while the files are hidden and shown,
     .click();
   await expect(alert(page)).toHaveCount(0);
   await settle(page);
-  // Chromium and Firefox keep the text still themselves as the paragraphs
-  // above the window get shorter. WebKit doesn't here, though it knows
-  // overflow-anchor: there the line moves up by just what they lost while
-  // the files are hidden, as it would with no banner. Either way, nothing
-  // of the banner's change shows.
-  expect([[top], [top, top - lost, top]]).toContainEqual(await caret.tops());
+  stays(await caret.tops(), top);
+});
+
+test("with no message shown, the line being typed stays where it is as the files are hidden and shown and the window widens and narrows", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 720 });
+  const caret = await openLongFile(page, { middle: true, wrapping: true });
+  const [top] = await caret.tops();
+  const length = () =>
+    page.locator(".document-scroll").evaluate((el) => el.scrollHeight);
+  const long = await length();
+  const files = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await files("Hide files").click();
+  await expect(files("Show files")).toBeVisible();
+  await expect.poll(length).toBeLessThan(long);
+  await settle(page);
+  await files("Show files").click();
+  await expect(files("Hide files")).toBeVisible();
+  await expect.poll(length).toBe(long);
+  await settle(page);
+  // The page draws nothing in between: the line never moved.
+  stays(await caret.tops(), top);
+  await page.setViewportSize({ width: 1200, height: 720 });
+  await expect.poll(length).toBeLessThan(long);
+  await settle(page);
+  stays([(await caret.tops()).at(-1)!], top);
+  await page.setViewportSize({ width: 900, height: 720 });
+  await expect.poll(length).toBe(long);
+  await settle(page);
+  stays([(await caret.tops()).at(-1)!], top);
 });
 
 test("as the error banner is dismissed while the writing scrolls, the writing keeps the scroll", async ({
@@ -1216,8 +1240,7 @@ test("in focus mode's hyper focus, the text stays still as the error banner come
   expect(moved.tops.at(-1)).toBeCloseTo(top, -0.5);
 });
 
-// The line moves with the new look's banner: #126.
-test.fixme("as the error banner wraps anew while the window narrows and widens, the line being typed ends where it was", async ({
+test("as the error banner wraps anew while the window narrows and widens, the line being typed ends where it was", async ({
   page,
 }) => {
   const caret = await openLongFile(page, { middle: true });
