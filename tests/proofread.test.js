@@ -305,10 +305,11 @@ test("the English sample keeps its front matter, code, address, formatting and t
   const { provider } = fakeProvider(() => answers.english);
   const after = applyEdits(md, (await P.proofread(provider, md)).edits);
   assert.ok(after.includes("# The garden in spring"));
-  // A word right beside a formatting mark is left alone, even a slip:
-  // "gude" ends at the link's "]".
+  // The last word of a link's text, beside its "]".
   const { provider: link } = fakeProvider(fixing([["gude]", "guide]"]]));
-  assert.deepEqual((await P.proofread(link, md)).edits, []);
+  assert.deepEqual(pairsOf((await P.proofread(link, md)).edits), [
+    ["gude", "guide"],
+  ]);
 });
 
 test("sentences are sent with their exact place in the block, and a sentence with nothing to correct is left out", () => {
@@ -683,8 +684,10 @@ test("nothing in code, addresses, HTML or front matter is edited, and formatting
   );
   assert.deepEqual(
     kept.map((e) => [md.slice(e.from - 1, e.to + 5), e.replacement]),
-    // "teh" right after the link's "[" borders a mark: left alone.
-    [[" teh end.", "the"]],
+    [
+      ["[teh link", "the"],
+      [" teh end.", "the"],
+    ],
   );
   assert.ok(protect.some((r) => r.from === 0));
   // Front matter is never sent, so an answer about it has nowhere to go.
@@ -2259,10 +2262,13 @@ test("text with accents written as a letter and a mark is compared in either for
   );
 });
 
-test('a word in "_…_" or "*…*" is left alone, and a selection in it takes in only the word', () => {
+test('a word in "_…_" or "*…*" is corrected, and a selection in it takes in only the word', () => {
   for (const md of ["Look at _teh_ house.", "Look at *teh* house."]) {
-    // Right beside a formatting mark: never corrected.
-    assert.deepEqual(pairsOf(answer(md, [["teh", "the"]])), [], md);
+    assert.deepEqual(
+      pairsOf(answer(md, [["teh", "the"]])),
+      [["teh", "the"]],
+      md,
+    );
     // A selection inside the word widens to the word, not the marks.
     const at = md.indexOf("teh");
     const w = P.wholeWords(md, { from: at + 1, to: at + 2 });
@@ -2358,7 +2364,7 @@ test("emoji, flags, joiners and parts of a syllable are never edited, with or wi
 
 // --- Changes in one returned sentence ---
 
-test("slips with a space between them are separate suggestions, and a mark beside one drops only that one", () => {
+test('slips with a space between them are separate suggestions, and a "~" beside one drops only that one', () => {
   assert.deepEqual(
     pairsOf(answer("I recieve teh letter.", [["recieve teh", "receive the"]])),
     [
@@ -2368,7 +2374,7 @@ test("slips with a space between them are separate suggestions, and a mark besid
   );
   assert.deepEqual(
     pairsOf(
-      answer("* I recieve _teh_ letter.", [["recieve _teh_", "receive _the_"]]),
+      answer("* I recieve ~teh~ letter.", [["recieve ~teh~", "receive ~the~"]]),
     ),
     [["recieve", "receive"]],
   );
@@ -2639,4 +2645,190 @@ test('changes too large to place are said only when nothing else is, without a n
   const result = await P.proofread(provider, md);
   assert.deepEqual(result.edits, []);
   assert.equal(result.dropped, 2);
+});
+
+// --- One word changed for another beside * _ [ ] ---
+
+/** The changes offered for `md` when the model corrects only the word at
+ *  `at`, one of `words`. */
+const wordFixes = (md, words) => {
+  const sentences = P.proofreadSentences(P.proofreadBlocks(md));
+  const protect = P.protectedRanges(md);
+  return [...md.matchAll(/[\p{L}\p{M}\p{N}]+/gu)].flatMap(
+    ({ index, 0: word }) => {
+      const right = words.get(word);
+      const n = sentences.findIndex(({ block, at, text }) => {
+        const from = block.from + at;
+        return from <= index && index + word.length <= from + text.length;
+      });
+      if (right === undefined || n < 0) return [];
+      const { block, at, text } = sentences[n];
+      const k = index - block.from - at;
+      const fixed = text.slice(0, k) + right + text.slice(k + word.length);
+      return P.readFixes({ fixes: [{ n: n + 1, text: fixed }] }, sentences, [
+        ...protect,
+      ]).edits;
+    },
+  );
+};
+
+test("one word changed for another is offered beside * _ [ and ]; everything else there is left out", () => {
+  for (const [md, wrong, right] of [
+    ["See [the old gude](a.md) first.", "gude", "guide"],
+    ["See [teh old guide](a.md) first.", "teh", "the"],
+    ["See [**teh** guide](a.md) first.", "teh", "the"],
+    ["See [the gude](https://example.org/teh).", "gude", "guide"],
+    ["It was *a long wrod*.", "wrod", "word"],
+    ["It was __teh end__, almost.", "teh", "the"],
+    ["We *dont* know.", "dont", "don't"],
+    ["Ein *shcönes* Haus.", "shcönes", "schönes"],
+    ["Весь *мри* спит.", "мри", "мир"],
+    ["A \\*teh\\* end.", "teh", "the"],
+  ])
+    assert.deepEqual(
+      pairsOf(answer(md, [[wrong, right]], { protect: P.protectedRanges(md) })),
+      [[wrong, right]],
+      md,
+    );
+  for (const [md, wrong, right] of [
+    // A space or a mark that comes or goes, or something but letters.
+    ["We had *alot* of it.", "alot", "a lot"],
+    ["We had *a lot* of it.", "a lot", "lots"],
+    ["The *2th* of May.", "2th", "2nd"],
+    ["It was *teh end.* So.", "end.", "end"],
+    ["An *old* , end.", "* ,", "*,"],
+    // Part of a word.
+    ["It was **te**h end.", "te", "th"],
+    ["It was snake_csae here.", "csae", "case"],
+    // Beside another mark, on either side.
+    ["It was ~teh~ end.", "teh", "the"],
+    ["It was *~teh~* end.", "teh", "the"],
+    ["It was *teh~ end.", "teh", "the"],
+    [">teh* end", "teh", "the"],
+    // In brackets that aren't a link with its address: a name of one, a
+    // task's box, a callout.
+    ["See [teh] first.\n\n[the]: /url", "teh", "the"],
+    ["See [*teh*] first.\n\n[*the*]: /url", "teh", "the"],
+    ["See [the gude][one] first.\n\n[one]: /url", "gude", "guide"],
+    ["- [y] done", "y", "x"],
+    ["> [!NTOE]\n> Read it.", "NTOE", "NOTE"],
+    // A web address once the marks aren't shown.
+    ["See example.*cmo* first.", "cmo", "com"],
+    ["See https://example.org/*teh* first.", "teh", "the"],
+  ])
+    assert.deepEqual(
+      pairsOf(answer(md, [[wrong, right]], { protect: P.protectedRanges(md) })),
+      [],
+      md,
+    );
+});
+
+test("over many small texts, no correction beside a mark, alone or with the others, makes or removes formatting", async () => {
+  const { marked } = await import("marked");
+  const { parser: source } = await import("@lezer/markdown");
+  const words = new Map([
+    ["teh", "the"],
+    ["dont", "don't"],
+    ["y", "x"],
+    ["cmo", "com"],
+    ["ntoe", "note"],
+    ["мри", "мир"],
+    ["cfaé", "café"],
+    ["日夲", "日本"],
+    ["हिदी", "हिंदी"],
+    ["2th", "2nd"],
+    ["𝐭𝐞", "𝐡𝐞"],
+  ]);
+  const wrongs = [...words.keys()];
+  const wrongOf = new Map([...words].map(([a, b]) => [b, a]));
+  const rights = new RegExp([...words.values()].join("|"), "gu");
+  const undone = (text) => text.replace(rights, (w) => wrongOf.get(w));
+  /** The text's structure as the app reads it, its words as they were. */
+  const shape = (tokens) => {
+    const out = [];
+    for (const t of tokens) {
+      const inner = t.type === "list" ? t.items : t.tokens;
+      const cells = t.type === "table" ? [t.header, ...t.rows].flat() : [];
+      const value = inner
+        ? shape(inner)
+        : cells.length
+          ? cells.map((c) => shape(c.tokens))
+          : undone(t.text ?? t.raw);
+      const last = out.at(-1);
+      if (t.type === "text" && !inner && last?.[0] === "text" && !last[4])
+        last[3] += value;
+      else out.push([t.type, t.href, t.checked, value, !!inner]);
+    }
+    return out;
+  };
+  /** And as the Markdown source view colours it. */
+  const coloured = (text) => {
+    const names = [];
+    source.parse(text).iterate({
+      // It takes "&_teh;" for a character's code, which none is.
+      enter: (n) => void (n.name !== "Entity" && names.push(n.name)),
+    });
+    return names.join(" ");
+  };
+  const read = (text) => [
+    shape(marked.lexer(text, { gfm: true })),
+    coloured(text),
+  ];
+  const between =
+    "* * * ** _ _ _ __ [ [ ] ] ](u) ](u) ][the] ` ~ ~~ ( ) ! . , : - # > | \\ < & ;"
+      .split(" ")
+      .concat([" ", " ", " ", " ", "\n"]);
+  const definitions = [
+    "",
+    "\n\n[the]: /u",
+    "\n\n[*the*]: /u\n[_the_ x]: /u",
+    "\n\n[don't]: /u",
+  ];
+  const around = [
+    ["*", "*"],
+    ["_", "_"],
+    ["**", "**"],
+    ["[", "]"],
+    ["[", "](u)"],
+    ["[*", "*]"],
+    ["[_", "_ x]"],
+    ["*", "](u)"],
+  ];
+  // The same texts on every run.
+  let seed = 64;
+  const next = (n) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  };
+  const pick = () => between[next(between.length)];
+  let offered = 0;
+  const kinds = new Set();
+  for (let i = 0; i < 400; i++) {
+    let md = "";
+    for (let k = 2 + next(5); k > 0; k--) {
+      const word = wrongs[next(wrongs.length)];
+      const [open, close] = around[next(around.length)];
+      md += next(2) ? open + word + close : next(3) ? pick() : word;
+      if (next(2)) md += " ";
+    }
+    md = md.trim() + definitions[next(definitions.length)];
+    // Those away from a mark were offered before, by other rules.
+    const edits = P.withoutOverlaps(wordFixes(md, words)).filter((e) =>
+      P.touchesMark(md, e.from, e.to, e.replacement),
+    );
+    if (!edits.length) continue;
+    offered += edits.length;
+    for (const e of edits) kinds.add(md[e.from - 1]).add(md[e.to]);
+    const before = read(md);
+    const some = edits.filter(() => next(2));
+    for (const made of [...edits.map((e) => [e]), edits, some])
+      assert.deepEqual(
+        read(applyEdits(md, made)),
+        before,
+        JSON.stringify([md, pairsOf(made)]),
+      );
+  }
+  // The texts do reach the rule, beside each of the four marks.
+  assert.ok(offered > 150, `${offered} offered`);
+  for (const mark of "*_[]") assert.ok(kinds.has(mark), mark);
 });

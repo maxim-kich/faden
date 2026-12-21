@@ -341,7 +341,7 @@ test("a paragraph with spaces at its start or end, as typing or pasting leaves, 
   ]);
 });
 
-test("a fixed word keeps its link or comment, at the end, the start or the middle of it, and Undo puts it back", async (t) => {
+test("a fixed word keeps its link, italics or comment, at the end, the start or the middle of it or all of it, and Undo puts it back", async (t) => {
   const { open, applyWithUndo, undoInEditor } = await setup(t);
   const marked = (editor, type) => {
     const found = [];
@@ -353,12 +353,14 @@ test("a fixed word keeps its link or comment, at the end, the start or the middl
   };
   for (const [type, attrs] of [
     ["link", { href: "https://x.y" }],
+    ["italic", {}],
     ["comment", { id: "c1" }],
   ])
     for (const [words, fixed] of [
       ["link teh", "link the"],
       ["teh link", "the link"],
       ["one teh link", "one the link"],
+      ["teh", "the"],
     ]) {
       const editor = open("see x after", (json) => {
         json.content[0].content = [

@@ -1742,8 +1742,6 @@ test("the diff and accepting work in a file written in its own Markdown style", 
   const source = page.locator(".cm-content");
   await source.click();
   // As an imported file: `*` bullets, `_` for italic, a final line break.
-  // The slips have words on both sides: a proofread never touches a word
-  // beside a formatting mark.
   await page.keyboard.type("* I recieve _my teh old_ letter.");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Backspace");

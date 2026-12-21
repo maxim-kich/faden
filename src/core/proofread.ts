@@ -840,7 +840,8 @@ export async function proofreadPiece(
  * placed in the Markdown: split word by word (smallEdits), each one kept
  * only when it stays out of protected parts, takes in whole characters,
  * changes no Markdown syntax and neither touches nor borders a formatting
- * mark (touchesMark). `whole`: one edit as it is, not split, when it is
+ * mark (touchesMark), save one word changed beside * _ [ or ]
+ * (wordBesideMark). `whole`: one edit as it is, not split, when it is
  * small enough. Its kind is guessed (guessKind).
  */
 function placeSmall(
@@ -902,10 +903,15 @@ function placeSmall(
     // Nor one that touches or borders a formatting mark: beside one, a
     // change of a space or a letter can make or unmake emphasis, code or
     // a link ("[A] (url)" → "[A](url)"), alone or with another change.
-    if (touchesMark(where.text, edit.from, edit.to, edit.replacement)) continue;
+    // One word changed for another there is safe (wordBesideMark).
     // Nor one that makes a web or mail address, or changes one: the
     // visual editor turns text that looks like one into a link.
-    if (touchesAddress(where.text, edit.from, edit.to, edit.replacement))
+    const place = [where.text, edit.from, edit.to, edit.replacement] as const;
+    if (
+      touchesMark(...place)
+        ? !wordBesideMark(...place)
+        : touchesAddress(...place)
+    )
       continue;
     found.push({
       from,
@@ -936,7 +942,8 @@ const fits = (was: string, insert: string) =>
  * just before or after it. Marks: * _ ` ~ [ ], "(" just after "]", "|"
  * on a line that is a table row, and what starts a line as a heading,
  * quote or list item (# > - + or "1."). One rule, like wholeCharacters;
- * it refuses some corrections beside a mark, and that is the price.
+ * it refuses some corrections beside a mark, and that is the price
+ * (wordBesideMark lets one kind through).
  */
 export function touchesMark(
   text: string,
@@ -971,6 +978,70 @@ export function touchesMark(
   // just before a "(" in the text is caught here.
   if (replacement.endsWith("]") && text[to] === "(") return true;
   return isMark(text, from - 1, true) || isMark(text, to, true);
+}
+
+// One word of letters alone, with any apostrophes inside it.
+const LETTERS = /^\p{L}+(?:['’]\p{L}+)*$/u;
+const MARKS = /[*_[\]]/g;
+// A link's address, from its "](" to its ")".
+const LINK_ADDRESS = /\]\([^\s()<>\\]+\)/g;
+
+/**
+ * Whether replacing `from`–`to` of `text`, beside a formatting mark, only
+ * changes one word of letters for another, beside no mark but * _ [ ].
+ * Whether * and _ make emphasis depends on whether a space, a punctuation
+ * mark or anything else is beside them, and a letter stays a letter, so
+ * no such change can make or unmake it, alone or with others. Letters in
+ * brackets can name an address given elsewhere (`[name]: address`), so
+ * there it must be a link with its address right after it. Refused, too:
+ * part of a word ("**te**h"), and a word that is in a web address, or makes
+ * one, with those beside it, marks shown or not.
+ */
+function wordBesideMark(
+  text: string,
+  from: number,
+  to: number,
+  replacement: string,
+) {
+  if (!LETTERS.test(text.slice(from, to)) || !LETTERS.test(replacement))
+    return false;
+  const before = text.slice(0, from);
+  const after = text.slice(to);
+  const start = before.replace(/[*_[\]]+$/, "");
+  const end = after.replace(/^[*_[\]]+/, "");
+  if (/[\p{L}\p{N}\p{M}]$/u.test(start) || /^[\p{L}\p{N}\p{M}]/u.test(end))
+    return false;
+  // A side with none of the four must not border another mark.
+  if (
+    (start === before && touchesMark(text, from, from, "")) ||
+    (end === after && touchesMark(text, to, to, ""))
+  )
+    return false;
+  if (
+    /\[(?:\\[^]|[^[\]\\])*$/.test(before) &&
+    !(
+      /\[[^[\]\\`<\n]*$/.test(before) &&
+      /^[^[\]\\`<\n]*\]\([^\s()<>\\]+\)/.test(after)
+    )
+  )
+    return false;
+  // The words beside it, first with the marks and then without, as the
+  // visual editor shows them; a link's own address is not among them.
+  const near = before.replace(LINK_ADDRESS, "]");
+  const rest = after.replace(LINK_ADDRESS, "]");
+  const word = text.slice(from, to);
+  return [
+    [near, rest],
+    [near.replace(MARKS, ""), rest.replace(MARKS, "")],
+  ].every(
+    ([a, z]) =>
+      !touchesAddress(
+        a + word + z,
+        a.length,
+        a.length + word.length,
+        replacement,
+      ),
+  );
 }
 
 // A web or mail address as Markdown links it by itself: with a scheme,

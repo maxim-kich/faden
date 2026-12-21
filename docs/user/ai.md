@@ -188,9 +188,11 @@ When the answer arrives:
 - If you selected only a web address or code, the note says there is
   nothing to proofread, and nothing is sent.
 
-A correction right next to a formatting mark, such as a word in `*…*` or
-the last word of a link's text, or one that would make or change a web
-address, is left out, so that a proofread can never change formatting. And a proofread can't always tell a slip from a word the
+A correction that would make or change a web address is left out, and so
+is one right next to a formatting mark, so that a proofread can never
+change formatting. The one exception: a word spelled right in place of a
+wrong one is offered next to `*` or `_`, and at the start or end of a
+link's text, because that changes only letters. And a proofread can't always tell a slip from a word the
 AI wrongly puts in place of a similar one: with **Auto**, such a word is
 made like any other small correction, so read the edits it made.
 
