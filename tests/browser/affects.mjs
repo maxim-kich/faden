@@ -151,8 +151,8 @@ export default [
   [/^scripts\/(check-queue|check-supervisor|temp-dir)\.mjs$/, NONE],
   [/^scripts\/(affected-specs)\.mjs$/, NONE],
   [/^scripts\/lint-boundaries\.js$/, NONE],
-  // A plugin of every build and of the development server.
-  [/^scripts\/licenses\.(mjs|d\.mts)$/, ALL],
+  // Plugins of every build and of the development server.
+  [/^scripts\/(licenses|look-layer)\.(mjs|d\.mts)$/, ALL],
   [/^scripts\/write-licenses\.mjs$/, NONE],
   [
     /^scripts\/(check|check-reporter|mac-remote|mac-share|run-check|spec-files|test-accounting)\.mjs$/,

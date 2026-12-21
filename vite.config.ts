@@ -5,6 +5,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { serviceWorker } from "./pwa/vite-plugin";
 import { buildInfo } from "./scripts/web-version.mjs";
 import { licenses } from "./scripts/licenses.mjs";
+import { lookLayer } from "./scripts/look-layer.mjs";
 // The browser tests' server (playwright.config.ts) neither watches files nor
 // hot-reloads: Tailwind counts every file in the checkout as a source, so
 // saving any of them (a test, the README) during a check would reload every
@@ -38,6 +39,8 @@ export default defineConfig({
     licenses(),
     serviceWorker(),
   ],
+  // The look goes below a writer's custom CSS.
+  css: { postcss: { plugins: [lookLayer()] } },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
     proxy: { "/api": "http://127.0.0.1:3001" },

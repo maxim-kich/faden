@@ -15,7 +15,7 @@ import { markKeyboardMoves } from "./ui/keyboardRings";
 import { startOfflineSupport } from "./offline/offline";
 import { UpdateStatus } from "./offline/OfflineUi";
 // The look's surfaces: after every other stylesheet the first render loads,
-// so where they are unlayered and as specific, they win.
+// so where they are as specific as others of the look, they win.
 import "./ui/strips.css";
 import "./ui/controls.css";
 import "./ui/panels.css";

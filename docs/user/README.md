@@ -51,5 +51,8 @@ Open Settings with Ctrl+, or the gear button at the bottom of the file list.
 - **About**: the version, a link to the source code, the licenses, the
   privacy and legal notice, and on the web, whether Faden works offline.
 
+Your own CSS wins over Faden's styles with a plain rule, such as
+`.dialog-panel { border-radius: 3px; }`.
+
 If your own CSS hides the way back, press Ctrl+Shift+, to turn it off, or
 open Faden with `?safe` at the end of the address.

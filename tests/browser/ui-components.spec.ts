@@ -894,13 +894,14 @@ test("search panels show keys with a mouse and a close button on small screens, 
   }
   expect(seen.size).toBe(2);
 
-  // Custom CSS still reaches the panel.
+  // Custom CSS reaches the panel, with a plain selector and with one as
+  // specific as the look's own.
   await page.keyboard.press("ControlOrMeta+,");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings
     .getByRole("textbox", { name: "Styles" })
     .fill(
-      ':root [data-slot="dialog-content"].dialog-panel { border-radius: 3px; background: rgb(1, 2, 3); } [data-slot="command-input"] { font-size: 21px; }',
+      '.dialog-panel { border-radius: 3px; } :root [data-slot="dialog-content"].dialog-panel { background: rgb(1, 2, 3); } [data-slot="command-input"] { font-size: 21px; }',
     );
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);

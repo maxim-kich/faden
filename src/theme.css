@@ -1,4 +1,6 @@
-@layer theme, base, components, utilities;
+/* "look" holds every rule written outside a layer: the build puts them there
+   (scripts/look-layer.mjs), so a writer's custom CSS wins over them. */
+@layer theme, base, components, utilities, look;
 @import "tailwindcss";
 @import "tw-animate-css";
 
