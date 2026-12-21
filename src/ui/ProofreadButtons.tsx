@@ -79,7 +79,9 @@ export function ProofreadTool({
  * The Proofreading button in the views card: shows or puts away
  * proofreading's panel while the file has notes or suggestions there, and
  * otherwise proofreads the whole page, as the formatting bar's button
- * does. Absent while AI proofreading is off and nothing waits.
+ * does. It says how many suggestions wait, as Comments does with its open
+ * ones: after a reload the panel is closed, as every panel is. Absent while
+ * AI proofreading is off and nothing waits.
  */
 export function useProofreadView(docId: string, markdown: string): View | null {
   const screen = useProofreading();
@@ -95,13 +97,16 @@ export function useProofreadView(docId: string, markdown: string): View | null {
       : online
         ? null
         : OFFLINE;
+  const waiting = screen?.waitingCount(docId) ?? 0;
   return {
-    title: "Proofreading",
+    title: waiting ? `Proofreading, ${waiting} waiting` : "Proofreading",
     icon: <ProofreadIcon size={16} aria-hidden />,
     // Pressed while a proofread runs or its suggestions wait, not for a
     // note that only reports.
     on: shown && !!screen?.hasWork(docId),
-    blocked: reason ? buttonTitle(reason) : undefined,
+    count: waiting,
+    blocked: reason ?? undefined,
+    failed: !screen && loadFailed() ? LOAD_FAILED : undefined,
     toggle: () => {
       if (items) showProofreadPanel(!shown);
       else {

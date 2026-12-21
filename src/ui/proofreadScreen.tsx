@@ -1832,3 +1832,6 @@ function ItemButton({
 export const hasItems = (docId: string) => entriesOf(docId).length > 0;
 /** Whether a proofread runs, or its suggestions wait for the writer. */
 export const hasWork = (docId: string) => proofreads.jobs(docId).length > 0;
+/** How many suggestions wait for the writer. */
+export const waitingCount = (docId: string) =>
+  proofreads.suggestions(docId).length;

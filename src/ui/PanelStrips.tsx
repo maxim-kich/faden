@@ -286,6 +286,9 @@ export type View = {
   /** Why it can't be used just now. Unlike `disabled`, it keeps its place
    *  in the Tab order and shows the reason in its tooltip. */
   blocked?: string;
+  /** Why it didn't work the last time, said in the same way; a click tries
+   *  again. */
+  failed?: string;
   /** A small number on the icon: open comments, say. */
   count?: number;
   toggle: () => void;
@@ -308,11 +311,14 @@ export function ViewsCard({
 }) {
   const button = (view: View) => (
     <Tool
-      key={view.title}
-      title={view.blocked ?? view.title}
+      // Without the count after the comma: as it changes, the button stays
+      // the same one and keeps the focus.
+      key={view.title.split(",")[0]}
+      title={view.blocked ?? view.failed ?? view.title}
       label={view.title}
       tipSide="left"
       className={view.on ? on : look}
+      aria-description={view.blocked ?? view.failed}
       aria-pressed={view.on}
       disabled={view.disabled}
       aria-disabled={view.blocked ? true : undefined}
