@@ -48,9 +48,10 @@
           visibility var(--motion-base);
       }
       /* Find starts at the top and scrolls inside, off the formatting bar
-         or, in use, down to the keyboard. */
+         or, in use, down to the keyboard. Important, to beat its place
+         beside the views card (strips.css, unlayered). */
       .document-find {
-        top: 4px;
+        top: 4px !important;
         flex: none;
         max-height: calc(100% - 64px);
         margin-top: 0;
