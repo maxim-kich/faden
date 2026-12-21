@@ -1180,37 +1180,39 @@ test("with very little room above a keyboard, the panels' buttons stay in view",
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);
 
-  // Replacing: the search stays put, and the rest scrolls between it and
-  // the buttons. The question is scrolled to when it opens.
+  // Replacing: the rest scrolls between the search and the buttons. The
+  // question is scrolled to when it opens, and takes the search's room.
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+Shift+h");
   const find = panel.getByRole("textbox", { name: "Find in all files" });
   await find.fill("harbour");
   await expect(panel.getByRole("status")).toHaveText(/^12 /);
   await animationsDone(page);
-  await fits(145, ["Cancel", "Replace"]);
-  const searchTop = (await find.boundingBox())!.y;
-  await panel.getByRole("button", { name: "Replace", exact: true }).click();
   const question = panel.getByText("12 matches in 12 files will change.");
-  // (At 120px the search and the buttons leave the list less than a line.)
-  for (const visible of [145]) {
+  const body = panel.locator(".project-replace-body");
+  /** All of it is in view between the top and the buttons. */
+  const inBody = async (what: import("@playwright/test").Locator) => {
+    const box = (await what.boundingBox())!;
+    const room = (await body.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(room.y);
+    expect(box.y + box.height).toBeLessThanOrEqual(room.y + room.height);
+  };
+  for (const visible of [145, 120]) {
+    await fits(visible, ["Cancel", "Replace"]);
+    await expect(find).toBeVisible();
+    await panel.getByRole("button", { name: "Replace", exact: true }).click();
     await fits(visible, ["Back", "Replace 12 matches"]);
-    await expect(question).toBeInViewport();
-    // In view between the search and the buttons, not behind them.
-    const box = (await question.boundingBox())!;
-    const footer = (await panel.locator(".panel-footer").boundingBox())!;
-    expect(box.y).toBeGreaterThan(searchTop);
-    expect(box.y).toBeLessThan(footer.y);
+    await inBody(question);
+    await panel.getByRole("button", { name: "Back", exact: true }).click();
   }
-  expect((await find.boundingBox())!.y).toBeCloseTo(searchTop, 0);
+  await expect(find).toHaveValue("harbour");
+  await panel.getByRole("button", { name: "Replace", exact: true }).click();
   // The replacement field can still be scrolled to.
   const replacement = panel.getByRole("textbox", {
     name: "Replace in all files with",
   });
   await replacement.scrollIntoViewIfNeeded();
-  expect((await replacement.boundingBox())!.y).toBeGreaterThanOrEqual(
-    searchTop,
-  );
+  await inBody(replacement);
   // Upright, on a short phone.
   await page.setViewportSize({ width: 320, height: 568 });
   await fits(230, ["Back", "Replace 12 matches"]);
