@@ -535,8 +535,6 @@ for (const size of [
     test("every control can be reached above the keyboard", async ({
       page,
     }) => {
-      // The desktop panel is too tall here: #128.
-      test.fixme(size.width > 760);
       await open(page);
       await writing(page).locator("p").first().click();
       await page.keyboard.press("ControlOrMeta+f");
