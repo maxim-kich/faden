@@ -78,6 +78,8 @@ export function useWritingFocus(
   const held = useRef<"asked" | "held" | "cancel" | "leaving" | "again" | null>(
     null,
   );
+  // While the browser is still answering a request to fill the screen.
+  const filling = useRef(false);
   const latest = useRef({ choices, focus, leaveFocus });
   latest.current = { choices, focus, leaveFocus };
   // Counts focus mode's starts and ends.
@@ -97,8 +99,10 @@ export function useWritingFocus(
     }
     if (!fullscreenAvailable() || isFullscreen()) return;
     held.current = "asked";
+    filling.current = true;
     // In the browser, once the screen is filled (or the browser said no).
     void setFullscreen(true).then(() => {
+      filling.current = false;
       // Filled, also if the news of it went unheard.
       if (held.current === "asked" && isFullscreen()) held.current = "held";
       if (held.current !== "cancel") return;
@@ -111,7 +115,13 @@ export function useWritingFocus(
     if (held.current === "again") held.current = "leaving";
     if (held.current !== "held") return;
     held.current = "leaving";
-    void setFullscreen(false);
+    void setFullscreen(false).then(() => {
+      // Left, also when no news of it comes: WebKit tells of nothing when
+      // the screen is filled and left again quickly.
+      if (held.current !== "again" || isFullscreen()) return;
+      held.current = null;
+      fill.current();
+    });
   };
   // The screen fills or empties once focus mode's move is done, so the
   // window doesn't change size under it.
@@ -138,6 +148,8 @@ export function useWritingFocus(
         }
         return;
       }
+      // Late news of the last time it was left; it is being filled again.
+      if (filling.current) return;
       // Left, also before its arrival was heard (a browser may say both
       // at once, or the writer pressed Esc as it filled).
       const had = held.current;

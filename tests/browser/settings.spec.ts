@@ -202,6 +202,8 @@ test("a custom theme derives readable colors, takes overrides and exports", asyn
   await start(page);
   const dialog = await openSettings(page);
   await dialog.getByRole("button", { name: "Customize" }).click();
+  // Customize puts the focus in Name a frame later.
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
   await expect(
     dialog.getByRole("radio", { name: /Faden custom/ }),
   ).toBeChecked();
@@ -319,7 +321,9 @@ test("custom CSS, fonts and text settings apply to the editor and persist", asyn
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await dialog.getByRole("combobox", { name: "Interface font" }).click();
   await page.getByRole("option", { name: "Custom…" }).click();
-  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("combobox", { name: "Interface font" }),
+  ).toBeFocused();
   await dialog
     .getByRole("textbox", { name: /Font family/ })
     .fill("Fira Sans; color: red");
@@ -675,6 +679,8 @@ test("importing over a worked-on custom theme asks first", async ({ page }) => {
   await start(page);
   const dialog = await openSettings(page);
   await dialog.getByRole("button", { name: "Customize" }).click();
+  // Customize puts the focus in Name a frame later.
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
   await dialog
     .getByRole("textbox", { name: "Accent (light)", exact: true })
     .fill("#aa2266");
@@ -1161,6 +1167,8 @@ test("a three-digit color typed just before Escape is kept", async ({
   await start(page);
   const dialog = await openSettings(page);
   await dialog.getByRole("button", { name: "Customize" }).click();
+  // Customize puts the focus in Name a frame later.
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
   const field = dialog.getByRole("textbox", {
     name: "Accent (light)",
     exact: true,
@@ -1182,6 +1190,8 @@ test("a three-digit color survives a reload while its field has focus", async ({
   await start(page);
   const dialog = await openSettings(page);
   await dialog.getByRole("button", { name: "Customize" }).click();
+  // Customize puts the focus in Name a frame later.
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
   const field = dialog.getByRole("textbox", {
     name: "Accent (light)",
     exact: true,

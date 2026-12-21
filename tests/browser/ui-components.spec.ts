@@ -964,6 +964,9 @@ test.describe("on a touch screen", () => {
     // A custom theme that has been worked on, so it is only replaced after
     // asking.
     await button("Customize").click();
+    // Customize puts the focus in Name a frame later: typed before that, the
+    // color would land there.
+    await expect(settings.getByRole("textbox", { name: "Name" })).toBeFocused();
     await settings
       .getByRole("textbox", { name: "Accent (light)", exact: true })
       .fill("#224466");

@@ -480,7 +480,9 @@ test.describe("writing focus", () => {
     await exit.click();
     await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
 
-    // Remembered.
+    // Remembered. The header's moving copy, with a "Saved" of its own, is
+    // gone first.
+    await expect(page.locator(".focus-copy")).toHaveCount(0);
     await waitForSave(page);
     await page.reload();
     await expect(page.locator(".tiptap")).toBeVisible();
@@ -490,38 +492,66 @@ test.describe("writing focus", () => {
     await expect(full).not.toBeChecked();
   });
 
-  test("focus mode started again while the screen is still being left fills it again", async ({
-    page,
-  }) => {
-    // At once, without waiting for the move.
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await start(page);
-    await importFile(page, "Long.md", paragraphs(10));
-    await page.locator(".tiptap p").nth(3).click();
-    const full = () => page.evaluate(() => !!document.fullscreenElement);
-    await page.keyboard.press("ControlOrMeta+Shift+F");
-    await expect.poll(full).toBe(true);
-    // Left and started again before the window has left full screen.
-    await page.evaluate(() => {
-      const key = (init: KeyboardEventInit) =>
-        document.activeElement!.dispatchEvent(
-          new KeyboardEvent("keydown", { bubbles: true, ...init }),
+  // WebKit sometimes tells of neither change when the screen is filled and
+  // left again quickly; the second test makes sure of it, in every browser.
+  for (const told of [true, false])
+    test(`focus mode started again while the screen is still being left fills it again${told ? "" : ", also when the browser doesn't say it was left"}`, async ({
+      page,
+    }) => {
+      if (!told)
+        await page.addInitScript(() =>
+          window.addEventListener(
+            "fullscreenchange",
+            (event) => event.stopImmediatePropagation(),
+            true,
+          ),
         );
-      key({ key: "Escape" });
-      key({
-        key: "F",
-        code: "KeyF",
-        shiftKey: true,
-        ctrlKey: true,
-        metaKey: true,
+      // Counts the times the browser says it has filled or left the screen.
+      await page.addInitScript(() => {
+        const answered = { filled: 0, left: 0 };
+        Object.assign(window, { answered });
+        const fill = Element.prototype.requestFullscreen;
+        Element.prototype.requestFullscreen = async function (options) {
+          await fill.call(this, options);
+          answered.filled++;
+        };
+        const leave = Document.prototype.exitFullscreen;
+        Document.prototype.exitFullscreen = async function () {
+          await leave.call(this);
+          answered.left++;
+        };
       });
+      const answered = () => page.evaluate(() => (window as any).answered);
+      // At once, without waiting for the move.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await start(page);
+      await importFile(page, "Long.md", paragraphs(10));
+      await page.locator(".tiptap p").nth(3).click();
+      const full = () => page.evaluate(() => !!document.fullscreenElement);
+      await page.keyboard.press("ControlOrMeta+Shift+F");
+      await expect.poll(answered).toEqual({ filled: 1, left: 0 });
+      // Left and started again before the window has left full screen.
+      await page.evaluate(() => {
+        const key = (init: KeyboardEventInit) =>
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", { bubbles: true, ...init }),
+          );
+        key({ key: "Escape" });
+        key({
+          key: "F",
+          code: "KeyF",
+          shiftKey: true,
+          ctrlKey: true,
+          metaKey: true,
+        });
+      });
+      await expect.poll(answered).toEqual({ filled: 2, left: 1 });
+      expect(await full()).toBe(true);
+      await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+      // Still focus mode's own, so it goes with it.
+      await page.getByRole("button", { name: /^Exit focus/ }).click();
+      await expect.poll(full).toBe(false);
     });
-    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-    await expect.poll(full).toBe(true);
-    await page.waitForTimeout(500);
-    expect(await full()).toBe(true);
-    await expect(page.locator(".app")).toHaveClass(/focus-mode/);
-  });
 
   test("focus mode left and started again just after the browser left full screen stays on", async ({
     page,
