@@ -91,6 +91,9 @@ export type ProofreadNotice = {
   /** The text it was about, in the document's Markdown now. */
   range: TextRange;
   whole: boolean;
+  /** The id of the visual editor's paragraph it lies at, where the
+   *  selection has no place in the Markdown. */
+  paragraph?: string;
   /** Reviewed: the writer decided each suggestion; `message` says how.
    *  Ended: a change of view ended the file's running proofreads, or
    *  kept suggestions were dropped. */
@@ -950,7 +953,26 @@ export function startProofread({
   const now = current(doc.id);
   if (!now) return;
   const range = whole ? null : selectionOf(here, now.text);
-  if (!whole && !range) return;
+  if (!whole && !range) {
+    // Selected, but none of it is words in the Markdown (only a web
+    // address): said at its paragraph.
+    if (here?.kind !== "visual" || here.editor.state.selection.empty) return;
+    follow(doc.id, now.text, now.form);
+    addNotice(
+      {
+        docId: doc.id,
+        range: { from: 0, to: now.text.length },
+        whole: true,
+      },
+      {
+        kind: "failed",
+        message: REFUSAL_TEXT.empty,
+        paragraph: here.editor.state.selection.$from.parent.attrs.id,
+      },
+    );
+    notify();
+    return;
+  }
   begin(doc.id, now, range);
 }
 
@@ -1120,6 +1142,21 @@ function placeOf(
   }
   const editor = view.editor;
   if (editor.isDestroyed) return null;
+  const id = entry.notice?.paragraph;
+  if (id) {
+    let at: number | null = null;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.attrs.id === id) at = pos + 1;
+      return at === null;
+    });
+    const box =
+      at !== null && blockElement(editor, at)?.getBoundingClientRect();
+    if (box) {
+      const top = box.top - origin;
+      const bottom = box.bottom - origin;
+      return { top, bottom, blockTop: top, blockBottom: bottom };
+    }
+  }
   if (entry.whole) {
     // From the first block to the last, not the editor's empty space below.
     const dom = editor.view.dom;

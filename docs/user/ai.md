@@ -184,6 +184,8 @@ When the answer arrives:
 - If it failed (the key was refused, the account is out of credit, there
   is no connection), the note says so, with **Try again** where that can
   help.
+- If you selected only a web address or code, the note says there is
+  nothing to proofread, and nothing is sent.
 
 A correction right next to a formatting mark, such as a word in `*…*` or
 the last word of a link's text, or one that would make or change a web
