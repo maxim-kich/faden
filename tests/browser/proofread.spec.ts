@@ -792,7 +792,9 @@ test("with no key the button opens Settings → AI and sends nothing; offline it
 
   await context.setOffline(true);
   await expect(pageButton(page)).toHaveAttribute("aria-disabled", "true");
-  await expect(await tooltipOf(page, pageButton(page))).toHaveText("Offline");
+  const reason = "Proofreading needs an internet connection.";
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(reason);
+  await expect(pageButton(page)).toHaveAttribute("aria-description", reason);
   await context.setOffline(false);
   await expect(pageButton(page)).not.toHaveAttribute("aria-disabled");
 });
@@ -1213,6 +1215,12 @@ test("when proofreading can't be loaded, the page stays and the next try works",
   // The page and the writing are still there; no button beside the text.
   await expect(editor(page)).toHaveText("I recieve teh letter.");
   await expect(selectionButton(page)).toHaveCount(0);
+  // The views card's button says what went wrong, and still works.
+  const failed =
+    "Proofreading couldn’t be loaded. Check your internet connection and try again.";
+  await expect(pageButton(page)).toHaveAttribute("aria-description", failed);
+  await expect(pageButton(page)).not.toHaveAttribute("aria-disabled");
+  await expect(await tooltipOf(page, pageButton(page))).toHaveText(failed);
 
   // Once they can load, the next try works.
   await page.unroute(blocked, block);
@@ -1220,6 +1228,7 @@ test("when proofreading can't be loaded, the page stays and the next try works",
   await expect(selectionButton(page)).toBeVisible();
   await pageButton(page).click();
   await expect(item(page)).toContainText("2 edits made");
+  await expect(pageButton(page)).not.toHaveAttribute("aria-description");
 });
 
 test("after an item's button is used from the keyboard, the focus goes back to the writing", async ({
@@ -1956,12 +1965,16 @@ test.describe("in the views card", () => {
     const button = views(page).getByRole("button", { name: "Proofreading" });
     await expect(button).toHaveAttribute("aria-pressed", "false");
     const release = model.hold();
-    await button.click();
+    await button.focus();
+    await page.keyboard.press("Enter");
     await expect(item(page)).toHaveText(/Proofreading/);
     await expect(button).toHaveAttribute("aria-pressed", "true");
     release();
     await expect(card(page)).toContainText("1 of 3 suggestions");
     await expect(button).toHaveAttribute("aria-pressed", "true");
+    // Its count came, and it is still the button the writer pressed.
+    await expect(button).toHaveAccessibleName("Proofreading, 3 waiting");
+    await expect(button).toBeFocused();
     await card(page).getByRole("button", { name: "Accept all" }).click();
     await expect(card(page)).toHaveCount(0);
     await expect(button).toHaveAttribute("aria-pressed", "false");
@@ -3279,8 +3292,14 @@ test("waiting suggestions come back after a reload and a resize, and nothing is 
   expect(JSON.stringify(await kept(page))).not.toContain(KEY);
 
   await page.reload();
-  // Back in the text; the views card's button shows their panel.
+  // Back in the text; the views card's button says how many wait, and
+  // shows their panel.
   await expect(going(page, "teh")).toBeVisible();
+  await expect(pageButton(page)).toHaveAccessibleName(
+    "Proofreading, 2 waiting",
+  );
+  await expect(pageButton(page).locator(".views-count")).toHaveText("2");
+  await expect(pageButton(page)).toHaveAttribute("aria-pressed", "false");
   await pageButton(page).click();
   await expect(card(page)).toContainText("2 suggestions");
   await expect(going(page, "wierd")).toBeVisible();
@@ -3301,6 +3320,7 @@ test("waiting suggestions come back after a reload and a resize, and nothing is 
   await page.reload();
   await expect(editor(page)).toHaveText("I recieve the letter.A weird day.");
   await expect(card(page)).toHaveCount(0);
+  await expect(pageButton(page)).toHaveAccessibleName("Proofreading");
   expect(model.asked).toHaveLength(1);
 });
 

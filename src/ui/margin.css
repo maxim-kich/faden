@@ -1,7 +1,7 @@
-/* In the views card, the open comments' count: small and quiet in the
-   button's top right corner, clear of the icon. Comments themselves are
-   styled in commentsMargin.css, loaded with them, and proofreading in
-   proofreadMargin.css. */
+/* In the views card, the count of open comments or waiting suggestions:
+   small and quiet in the button's top right corner, clear of the icon.
+   Comments themselves are styled in commentsMargin.css, loaded with them,
+   and proofreading in proofreadMargin.css. */
 :root .views-card .icon-button {
   position: relative;
 }

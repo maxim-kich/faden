@@ -157,7 +157,8 @@ Settings → AI says which provider receives the text. Until a provider is
 set up (a key for OpenRouter; an address and a model for an
 OpenAI-compatible one), the buttons open Settings → AI instead and send
 nothing. While a proofread can't start, its button is dimmed, and a screen
-reader says why.
+reader says why. If proofreading couldn't be loaded, the button says so on
+hover; click it to try again.
 
 While a proofread runs, a note beside the text says that an AI proofread
 is in progress. While the whole page is being proofread, a soft moving shade
@@ -210,8 +211,9 @@ note says so, with **Proofread again**.
 
 Suggestions waiting for your decision are kept on this device until you
 accept or reject each one, so they are back after a reload or when you
-open Faden again. Each comes back only onto the very line of text it was
-made for. If that line changed in any way while Faden was closed, or now
+open Faden again. They are marked in the text; their list stays closed until
+you click **Proofreading** in the views card, which shows how many wait.
+Each comes back only onto the very line of text it was made for. If that line changed in any way while Faden was closed, or now
 appears twice in the file, the suggestion is dropped, and one line says
 how many were dropped. A proofread still running when you reload is gone,
 and nothing is sent again; you can start it again. Notes about finished
