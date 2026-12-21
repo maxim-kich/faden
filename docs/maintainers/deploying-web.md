@@ -185,10 +185,12 @@ check still running then is stopped, its requests aborted, and counts as
 failed. They try again only when every check has run and the only failures
 are ones a deploy still spreading explains: the site serves a whole, older
 build (answering 200, with a build stamp as the build writes it, and no
-newer version), or its page and `sw.js` come from two such builds. On the
-first publish to an address, which the deploy attaches then, they also wait
-while the address doesn't answer at all: its DNS record and certificate are
-new, and can take a few minutes. Any other failure ends it at once.
+newer version), or a mix of such a build and the new one. In a mix the
+page's addresses and `sw.js` can differ, and the page's script can be
+missing (404). On the first publish to an address, which the deploy attaches
+then, they also wait while the address doesn't answer at all: its DNS record
+and certificate are new, and can take a few minutes. Any other failure ends
+it at once.
 
 **If the Live job itself is stopped** (cancelled, killed at its time
 limit, or its runner lost), no rollback is attempted, and no job can say

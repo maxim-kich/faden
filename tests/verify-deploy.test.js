@@ -13,7 +13,7 @@ import {
   parseRules,
 } from "../scripts/headers.mjs";
 import { stagingHeaders } from "../scripts/staging.mjs";
-import { waitForCheck } from "../scripts/release.mjs";
+import { WAIT, waitForCheck } from "../scripts/release.mjs";
 
 const SITE = "https://writer.fdn.md";
 const STAGING = "https://staging.writer.fdn.md";
@@ -24,15 +24,16 @@ const OTHER = "d".repeat(40);
 const BUILD = "0123456789abcdef";
 const OLD = "fedcba9876543210";
 
-const page = ({ build, version, commit, extra }) =>
+const page = ({ build, version, commit, extra, script = "index-abc123.js" }) =>
   `<!doctype html><html><head><meta name="build" content="${build}" />` +
   `<meta name="version" content="${version}" /><meta name="commit" content="${commit}" />` +
-  `<script type="module" src="/assets/index-abc123.js"></script>${extra}</head></html>`;
+  `<script type="module" src="/assets/${script}"></script>${extra}</head></html>`;
 
 /**
  * A site that answers as the live site should (or as staging, with
  * `staging`). The other options change it: `drop` leaves headers out
- * everywhere, `dropOn` at one address; `headers` adds or replaces some.
+ * everywhere, `dropOn` at one address; `headers` adds or replaces some;
+ * `pageOn` serves another page at one address.
  */
 async function standIn(t, site = {}) {
   const {
@@ -49,6 +50,7 @@ async function standIn(t, site = {}) {
     dropOn = {},
     statusOn = {},
     headersOn = {},
+    pageOn = {},
   } = site;
   const text = committedHeaders();
   const rules = parseRules(staging ? stagingHeaders(text) : text);
@@ -91,7 +93,7 @@ async function standIn(t, site = {}) {
     send(
       pageStatus,
       "text/html",
-      page({ build, version, commit, extra }),
+      page({ build, version, commit, extra, ...pageOn[asked] }),
       "/index.html",
     );
   });
@@ -353,6 +355,103 @@ test("a page and sw.js from two whole builds are waited for, but only when nothi
     assert.equal(result.waiting, false, JSON.stringify(site));
     assert.ok(result.failed >= 1);
   }
+});
+
+// Issue #139: each request may be answered by either build. The older page's
+// script is gone from the new build.
+const OLDER = {
+  build: OLD,
+  commit: OTHER,
+  version: "0.1.8",
+  script: "index-old456.js",
+};
+
+test("a mix of the expected build and an older whole one is waited for", async (t) => {
+  // As in the deploy that stopped: "/" is the older page, its script is
+  // gone, and everything else is the new build.
+  const seen = await run(await standIn(t, { pageOn: { "/": OLDER } }), expect);
+  assert.deepEqual(
+    seen.fails.map((l) => l.replace(/^FAIL +/, "")),
+    [
+      `the site runs commit ${COMMIT} (it serves the older commit ${OTHER})`,
+      "the site runs version 0.1.9",
+      `the page is build ${BUILD}`,
+      "it is the app's page (two builds)",
+      "it is the app's page (two builds)",
+      "the page and sw.js are from the same build (two builds)",
+      "a built script answers 200 (404)",
+    ],
+  );
+  assert.equal(seen.waiting, true);
+  // The other way round: "/" is new, the other addresses and sw.js older.
+  const others = { "/index.html": OLDER, "/some/where": OLDER };
+  for (const [failed, site] of [
+    [2, { pageOn: others }],
+    [3, { pageOn: others, swBuild: OLD }],
+    // The older build answered for the new page's script.
+    [3, { pageOn: others, statusOn: { "/assets/index-abc123.js": 404 } }],
+  ]) {
+    const result = await run(await standIn(t, site), expect);
+    assert.equal(result.failed, failed);
+    assert.equal(result.waiting, true);
+  }
+});
+
+test("a mix is not waited for when it explains only some of the failures", async (t) => {
+  const script = "/assets/index-abc123.js";
+  const other = (page) => ({ pageOn: { "/index.html": page } });
+  for (const [what, site] of [
+    ["a cookie as well", { ...other(OLDER), headers: { "Set-Cookie": "a=b" } }],
+    [
+      "a header missing as well",
+      { ...other(OLDER), dropOn: { "/index.html": ["permissions-policy"] } },
+    ],
+    [
+      "the script fails, not missing",
+      { ...other(OLDER), statusOn: { [script]: 500 } },
+    ],
+    ["an address fails", { ...other(OLDER), statusOn: { "/some/where": 404 } }],
+    ["a newer build", other({ ...OLDER, version: "0.1.10" })],
+    ["a page that isn't a whole build", other({ ...OLDER, build: "junk" })],
+    ["the expected build, changed on the way", other({ extra: "<b></b>" })],
+    [
+      "no mix: the new page's script is missing",
+      { statusOn: { [script]: 404 } },
+    ],
+  ]) {
+    const result = await run(await standIn(t, site), expect);
+    assert.ok(result.failed >= 1, what);
+    assert.equal(result.waiting, false, what);
+  }
+  // Nothing says which build is expected.
+  const unknown = await run(await standIn(t, other(OLDER)));
+  assert.equal(unknown.waiting, false);
+});
+
+test("a site that stays mixed fails at the wait's limit; one that settles passes", async (t) => {
+  const mixed = await standIn(t, { pageOn: { "/": OLDER } });
+  const settled = await standIn(t);
+  // The real limit, on a made-up clock.
+  const wait = async (address) => {
+    let clock = 0;
+    let checks = 0;
+    const result = await waitForCheck(
+      (signal) =>
+        verify(address(++checks), { ...expect, signal, log: () => {} }),
+      {
+        now: () => clock,
+        sleep: async (ms) => void (clock += ms),
+        log: () => {},
+      },
+    );
+    return { ok: result.ok, checks, clock };
+  };
+  const never = await wait(() => mixed);
+  assert.equal(never.ok, false);
+  assert.equal(never.checks, WAIT.limit / WAIT.every);
+  assert.ok(never.clock < WAIT.limit);
+  const later = await wait((n) => (n < 3 ? mixed : settled));
+  assert.deepEqual([later.ok, later.checks], [true, 3]);
 });
 
 test("anything else that fails is not waited for", async (t) => {
