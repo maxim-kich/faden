@@ -9,6 +9,7 @@ const {
   incomingLinks,
   isExternalLink,
   allowedLinkScheme,
+  webAddress,
 } = await loadTs("documentLinks.ts");
 const doc = (id, title, folder = "", markdown = "") => ({
   id,
@@ -163,4 +164,23 @@ test("links may use no scheme, or https, http or mailto", () => {
     "tel:+123",
   ])
     assert.equal(allowedLinkScheme(value), false, value);
+});
+
+test("a typed web address is known without its https://, and a file name isn't taken for one", () => {
+  for (const [typed, address] of [
+    ["example.com", "https://example.com"],
+    [" www.example.co.uk/a?b=1 ", "https://www.example.co.uk/a?b=1"],
+    ["http://example.com", "http://example.com"],
+    ["mailto:me@example.com", "mailto:me@example.com"],
+    ["Notes.md", null],
+    ["../Plans/Outline.md", null],
+    ["me@example.com", null],
+    ["the red door", null],
+    ["Chapter 2.5", null],
+    ["Mr. Smith", null],
+    ["https://", null],
+    ["javascript:alert(1)", null],
+    ["", null],
+  ])
+    assert.equal(webAddress(typed), address, typed);
 });

@@ -113,6 +113,7 @@ import {
   isExternalLink,
   relativeDocumentLink,
   resolveDocumentLink,
+  webAddress,
 } from "./documentLinks";
 import {
   folderName,
@@ -241,9 +242,12 @@ function focusMovedOn() {
 }
 function DeleteFileSummary({
   target,
+  onComputer,
   docs,
 }: {
   target?: WritingDoc;
+  /** It is linked to a file on the computer (the desktop app). */
+  onComputer: boolean;
   docs: WritingDoc[];
 }) {
   if (!target) return null;
@@ -251,8 +255,10 @@ function DeleteFileSummary({
   return (
     <div className="grid gap-2 text-sm">
       <p>
-        “{target.title}” will be removed from this app. Selected files on your
-        computer stay unchanged. Export a copy first if needed.
+        “{target.title}” and its version history will be removed from Faden.{" "}
+        {onComputer
+          ? "The file on your computer stays as it is."
+          : "Only a backup or an export can bring it back."}
       </p>
       {linking.length > 0 && (
         <p className="text-muted-foreground">
@@ -513,6 +519,8 @@ export default function App() {
    *  or a file's id, as in `data-tree-path`. */
   const dialogReturnRow = useRef<string | null>(null);
   const resumeWritingAfterDialog = useRef(false);
+  /** Whether the open dialog refused what it was asked. */
+  const dialogRefused = useRef(false);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 759px)");
     const update = () => {
@@ -524,6 +532,7 @@ export default function App() {
   }, []);
   function openWriterDialog(next: Dialog) {
     resumeWritingAfterDialog.current = false;
+    dialogRefused.current = false;
     dialogReturnRow.current = null;
     const active = document.activeElement as HTMLElement | null;
     const menuContent = active?.closest('[data-slot="dropdown-menu-content"]');
@@ -531,6 +540,11 @@ export default function App() {
     dialogReturnFocus.current =
       (triggerId ? document.getElementById(triggerId) : null) || active;
     setDialog(next);
+  }
+  /** Closes the dialog without doing what it asked; what it said goes too. */
+  function cancelDialog() {
+    if (dialogRefused.current) setError("");
+    setDialog(null);
   }
   const cssOffBeforeLoad = useRef(false);
   /** An escape hatch for custom CSS that hides the way back to Settings. */
@@ -1220,9 +1234,13 @@ export default function App() {
     );
     const d = revisions?.length ? { ...made, revisions } : made;
     setWorkspace((w) => (w ? addFile(w, d, folder, revisions) : w));
-    // A new file in the open Scroll shows there; any other opens alone.
-    if (scroll && folder !== scroll && !folder.startsWith(`${scroll}/`))
+    // A new file in the open Scroll shows there, and the caret stays; any
+    // other opens alone, ready to type in.
+    if (!scroll || (folder !== scroll && !folder.startsWith(`${scroll}/`))) {
       setScroll(null);
+      focusWhenReady.current = resumeWritingAfterDialog.current = true;
+    }
+    if (mobile) setSidebar(false);
     setTitleDraft(d.title);
     setEditor(null);
     setSource(null);
@@ -1433,6 +1451,7 @@ export default function App() {
     if (!doc || !href.trim()) return;
     const value = href.trim();
     if (!allowedLinkScheme(value)) {
+      dialogRefused.current = true;
       setError("Use a document link, an https address, or an email link.");
       return;
     }
@@ -2028,8 +2047,6 @@ export default function App() {
         ? `Duplicated ${versionTitle(version)} as a new file, with its ${history.length === 1 ? "earlier version" : `${history.length} earlier versions`}.`
         : `Duplicated ${versionTitle(version)} as a new file.`,
     );
-    // In a Scroll the new file shows there, and the caret stays.
-    if (!scroll) focusWhenReady.current = true;
   }
   function editorReady(focusable: { focus(): void }) {
     if (!focusWhenReady.current) return;
@@ -2199,6 +2216,7 @@ export default function App() {
     event.preventDefault();
     if (!dialog || !workspace || !doc) return;
     setError("");
+    dialogRefused.current = true;
     const value = dialog.value.trim();
     if (dialog.type === "newFile") {
       if (!validTitle(value))
@@ -2246,6 +2264,7 @@ export default function App() {
   function moveInto(destination: string) {
     if (!dialog || !workspace) return;
     setError("");
+    dialogRefused.current = true;
     const file = workspace.docs.find((d) => d.id === dialog.id);
     const path = inFolder(destination, folderName(dialog.folder ?? ""));
     const moved =
@@ -2431,6 +2450,12 @@ export default function App() {
   const naming = namesFolder || creating || dialog?.type === "renameFile";
   const deleting =
     dialog?.type === "deleteFile" || dialog?.type === "deleteFolder";
+  /** Why the dialog's folder can't be deleted, said before Delete is offered. */
+  const undeletable =
+    dialog?.type === "deleteFolder" &&
+    deleteFolder(workspace, dialogFolder, dialogWords);
+  const keepsFolder =
+    undeletable && !undeletable.ok ? undeletable.error : undefined;
   /** Where the dialog's file or folder could move. */
   const destinations = () =>
     ["", ...[...folders].sort((a, b) => a.localeCompare(b))].filter((f) =>
@@ -2444,9 +2469,14 @@ export default function App() {
   const searchList = (value: string, label: string, placeholder: string) => {
     const found = (text: string) =>
       text.toLowerCase().includes(value.toLowerCase());
+    const files = workspace.docs.filter(
+      (d) => !(linking && d.id === doc.id) && found(documentPath(d)),
+    );
+    // A web address typed here is linked, when it names no file.
+    const address = linking && !files.length && webAddress(value);
     return (
       <SearchList
-        kind={moving ? "folders" : "files"}
+        kind={moving ? "folders" : address ? "web" : "files"}
         label={label}
         placeholder={placeholder}
         query={value}
@@ -2464,12 +2494,9 @@ export default function App() {
                     ? parentOf(f) || "Top level"
                     : `Not in a ${words.folder}`,
                 }))
-            : workspace.docs
-                .filter(
-                  (d) =>
-                    !(linking && d.id === doc.id) && found(documentPath(d)),
-                )
-                .map((d) => ({
+            : address
+              ? [{ id: address, name: address, detail: "Link to this address" }]
+              : files.map((d) => ({
                   id: d.id,
                   name: d.title,
                   detail: d.folder || "Top level",
@@ -2477,6 +2504,7 @@ export default function App() {
         }
         onPick={(id) => {
           if (moving) return moveInto(id);
+          if (address) return insertLink(address);
           const file = workspace.docs.find((d) => d.id === id);
           if (!file) return;
           if (linking)
@@ -3282,7 +3310,7 @@ export default function App() {
       <UiDialog
         open={!!dialog}
         onOpenChange={(open) => {
-          if (!open) setDialog(null);
+          if (!open) cancelDialog();
         }}
       >
         {dialog && (
@@ -3445,10 +3473,13 @@ export default function App() {
                   {dialog.type === "deleteFile" ? (
                     <DeleteFileSummary
                       target={dialogFile}
+                      onComputer={!!desktop && !!dialogFile?.fileHandle}
                       docs={workspace.docs}
                     />
                   ) : dialog.type === "deleteFolder" ? (
-                    <p>{`“${folderName(dialogFolder)}” will be removed if it contains no files.`}</p>
+                    <p>
+                      {`“${folderName(dialogFolder)}” ${keepsFolder ? `can't be deleted yet. ${keepsFolder}` : "will be removed."}`}
+                    </p>
                   ) : (
                     // What the field is for, as there is no visible title.
                     !error && (
@@ -3491,11 +3522,11 @@ export default function App() {
                     size="sm"
                     type="button"
                     data-dialog-cancel
-                    onClick={() => setDialog(null)}
+                    onClick={cancelDialog}
                   >
                     Cancel
                   </Button>
-                  {deleting ? (
+                  {keepsFolder ? null : deleting ? (
                     <Button variant="destructive" size="sm" data-confirm>
                       Delete
                     </Button>

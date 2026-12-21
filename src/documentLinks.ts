@@ -20,6 +20,16 @@ export function allowedLinkScheme(value: string): boolean {
     /^[a-z][a-z0-9+.-]*:/i.test(value) && !/^(https?:|mailto:)/i.test(value)
   );
 }
+/** The web address in what was typed, also without its "https://", as in
+ *  "example.com/page"; an email link stays as it is. Null for anything else. */
+export function webAddress(value: string): string | null {
+  const text = value.trim();
+  if (/^(https?:\/\/|mailto:)[^\s/]\S*$/i.test(text)) return text;
+  return /^[^\s/.@:]+(\.[^\s/.@:]+)*\.[a-z]{2,}([/?#]\S*)?$/i.test(text) &&
+    !/\.md$/i.test(text)
+    ? `https://${text}`
+    : null;
+}
 function cleanPath(value: string): string | null {
   const parts: string[] = [];
   for (const part of value.split("/")) {
