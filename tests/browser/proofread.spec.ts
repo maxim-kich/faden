@@ -363,6 +363,50 @@ test("a selection in a paragraph with a web address is proofread from the button
   );
 });
 
+test("a selection of only a web address says there is nothing to proofread, and sends nothing", async ({
+  page,
+}) => {
+  const model = await fakeModel(page);
+  await start(page);
+  await editor(page).fill("See https://example.com with more text.");
+  await select(page, "https://example.com");
+  await selectionButton(page).click();
+  await expect(item(page)).toContainText("There is nothing here to proofread.");
+  expect(model.asked).toEqual([]);
+});
+
+test("on a phone, the note about a selection of only a web address lies just below its own paragraph", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const model = await fakeModel(page);
+  await start(page);
+  await switchSource(page);
+  await page
+    .locator(".cm-content")
+    .fill(
+      "Some text.\n\n- First.\n- See https://example.com here.\n- Third.\n- Fourth.\n\n> A quote.\n>\n> From https://example.org today.\n\nThe end.\n",
+    );
+  await switchSource(page);
+  for (const address of ["https://example.com", "https://example.org"]) {
+    await select(page, address);
+    await selectionButton(page).click();
+    const note = item(page);
+    await expect(note).toContainText("There is nothing here to proofread.");
+    const paragraph = editor(page).locator("p", { hasText: address }).last();
+    await expect
+      .poll(async () => {
+        const text = (await paragraph.boundingBox())!;
+        const gap = (await note.boundingBox())!.y - text.y - text.height;
+        return gap >= 0 && gap < 12;
+      })
+      .toBe(true);
+    await note.getByRole("button", { name: "Dismiss" }).click();
+    await expect(note).toHaveCount(0);
+  }
+  expect(model.asked).toEqual([]);
+});
+
 test("a selection in a list item with a web address is proofread alone, not the whole list", async ({
   page,
 }) => {
