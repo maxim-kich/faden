@@ -225,7 +225,10 @@ export default [
   ],
   [/^src\/goals\.css$/, ALL],
   [/^src\/fullscreen\.ts$/, [...FOCUS, ...CORE]],
-  [/^src\/HistoryPanel\.tsx$|^src\/versions\.ts$/, [...HISTORY, ...CORE]],
+  [
+    /^src\/HistoryPanel\.tsx$|^src\/(versions|ui\/versionFind)\.ts$/,
+    [...HISTORY, ...CORE],
+  ],
   [/^src\/(lazyPart|onDemand)\.tsx$|^src\/lib\//, ALL],
   [/^src\/(main\.tsx|markdownPolicy\.ts)$/, ALL],
   [/^src\/offline\/offline\.ts$/, ALL],

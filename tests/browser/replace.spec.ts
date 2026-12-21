@@ -790,7 +790,7 @@ for (const [kind, markdown] of [
   ["visual editor", "Anna met Bo.\n"],
   ["source view", "Anna met [[Bo]].\n"],
 ] as const)
-  test(`previewing an old version rests find, so nothing in the current text changes (${kind})`, async ({
+  test(`find searches a version from version history, and nothing in the current text changes (${kind})`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -817,17 +817,79 @@ for (const [kind, markdown] of [
     await history.getByRole("button", { name: /^Original/ }).click();
     const preview = page.getByRole("region", { name: "Version preview" });
     await expect(preview).toBeVisible();
-    // Find stays in view but rests while the version is shown, also when
-    // asked for again.
-    await expect(bar(page)).toHaveClass(/paused/);
+    // Find searches the version, where the later Anna isn't.
+    await expect(bar(page).getByRole("status")).toHaveText("1 of 1");
+    // A version can't be changed: no Replace, also when asked for.
     await page.keyboard.press(await replaceKeys(page));
+    await expect(replaceWith(page)).toHaveCount(0);
+    await expect(
+      bar(page).getByRole("button", { name: /replace/i }),
+    ).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+f");
-    await expect(bar(page)).toHaveClass(/paused/);
+    await expect(find(page)).toBeFocused();
+    await find(page).fill("met");
+    await expect(bar(page).getByRole("status")).toHaveText("1 of 1");
+    await find(page).fill("Later");
+    await expect(bar(page).getByRole("status")).toHaveText("0 of 0");
+
+    // With its changes shown, what was added since is found too.
+    await history.getByRole("switch", { name: "Show changes" }).click();
+    await expect(bar(page).getByRole("status")).toHaveText("1 of 1");
+    // A new search goes on from the last match, once it was gone to: in the
+    // frame after the version shows.
+    await settle(page);
+    await find(page).fill("Anna");
+    await expect(bar(page).getByRole("status")).toHaveText("2 of 2");
+    await find(page).press("Enter");
+    await expect(bar(page).getByRole("status")).toHaveText("1 of 2");
+    expect(
+      await page.evaluate(() =>
+        ["find-match", "find-match-current"].map((name) =>
+          [...CSS.highlights.get(name)!].map(String),
+        ),
+      ),
+    ).toEqual([["Anna"], ["Anna"]]);
+
+    // Esc closes find first, and then the version.
+    await page.keyboard.press("Escape");
+    await expect(bar(page)).toHaveCount(0);
+    await expect(preview).toBeVisible();
+    expect(await page.evaluate(() => CSS.highlights.size)).toBe(0);
 
     await preview.getByRole("button", { name: "Back to current" }).click();
     await expect(preview).toHaveCount(0);
     await expect(surface).toHaveText(current);
   });
+
+test("a long version opens at its first match, and Next goes through the rest under the banner", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await start(page);
+  const filler = "Nothing to see here.\n\n".repeat(60);
+  await upload(
+    page,
+    "Long.md",
+    `${filler}Mira one.\n\n${filler}**Mi**ra two.\n\n${filler}`,
+  );
+  await page.keyboard.press("ControlOrMeta+f");
+  await find(page).fill("Mira");
+  await fromFileMenu(page, /^Version history/);
+  await page
+    .getByRole("dialog", { name: "Version history" })
+    .getByRole("button", { name: /^Original/ })
+    .click();
+  const version = page.locator(".version-document");
+  const current = version.locator(".find-match.current").first();
+  await expect(bar(page).getByRole("status")).toHaveText("1 of 2");
+  await expect(version.getByText("Mira one.")).toBeInViewport();
+  await expect(current).toHaveText("Mira");
+  await find(page).press("Enter");
+  await expect(bar(page).getByRole("status")).toHaveText("2 of 2");
+  await expect(version.getByText("ra two.")).toBeInViewport();
+  await find(page).press("Shift+Enter");
+  await expect(version.getByText("Mira one.")).toBeInViewport();
+});
 
 test("find is a panel in the right column: close at the top right, arrows by the count, the replace toggle on the bottom row", async ({
   page,

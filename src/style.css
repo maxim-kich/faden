@@ -1013,6 +1013,14 @@
     box-shadow: 0 0 0 1px
       color-mix(in srgb, var(--search-match-foreground) 35%, transparent);
   }
+  /* The same marks in a version's changes (ui/versionFind.ts). */
+  ::highlight(find-match) {
+    background-color: color-mix(in srgb, var(--search-match) 55%, transparent);
+  }
+  ::highlight(find-match-current) {
+    background-color: var(--search-match);
+    color: var(--search-match-foreground);
+  }
   .document-find .find-row {
     display: flex;
     align-items: center;

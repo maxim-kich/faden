@@ -33,7 +33,7 @@ import {
   setShowsScrollSource,
   showsScrollSource,
 } from "./platform/scrollSourceViews";
-import FindBar, { type ReplaceOptions } from "./FindBar";
+import FindBar, { type FindTarget, type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import ScrollRail, { stepScroll } from "./ui/ScrollRail";
 import {
@@ -479,6 +479,8 @@ export default function App() {
   const [historyRound, setHistoryRound] = useState(0);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [showChanges, setShowChanges] = useState(false);
+  // The previewed version's text, for find to search.
+  const [versionText, setVersionText] = useState<FindTarget | null>(null);
   const importInput = useRef<HTMLInputElement>(null),
     folderInput = useRef<HTMLInputElement>(null),
     // The folder the New file or New folder dialog imports into.
@@ -1512,7 +1514,9 @@ export default function App() {
   }
   function closeFind() {
     setFindVisible(false);
-    focusWriting();
+    if (preview)
+      document.querySelector<HTMLElement>(".version-banner-title")?.focus();
+    else focusWriting();
   }
   function openFind(replace = false) {
     // Opening a panel leaves focus mode, in the same move.
@@ -1528,9 +1532,6 @@ export default function App() {
     setProjectReplace({ query: "", replacement: "", ...options });
   }
   const preview = historyDoc && findVersion(historyDoc, previewId);
-  // While a version is shown, find stays in view but rests, at any width,
-  // so it can never change the hidden text.
-  const findPaused = !!preview;
   // Find and version history slide out before they go (useLeaving.ts).
   const findLeaving = useLeaving(findVisible ? true : null);
   const historyLeaving = useLeaving(historyOpen ? historyRound : null);
@@ -1853,9 +1854,6 @@ export default function App() {
     if (!previewId && scroller)
       scrollBeforePreview.current = scroller.scrollTop;
     setPreviewId(id);
-    // A preview is read only: find would count and replace the hidden text.
-    // With the views card it stays in view but rests (findPaused).
-    if (!viewsCard) setFindVisible(false);
     requestAnimationFrame(() => documentScroll.current?.scrollTo(0, 0));
   }
   function openHistory() {
@@ -1977,7 +1975,6 @@ export default function App() {
     openProjectReplace,
     goBack,
     findVisible,
-    findPaused: false,
     focus,
     toggleHistory: () => {},
     escapeHistory,
@@ -1997,7 +1994,6 @@ export default function App() {
     openProjectReplace,
     goBack,
     findVisible,
-    findPaused,
     focus,
     toggleHistory: () => (historyOpen ? closeHistory() : openHistory()),
     escapeHistory,
@@ -2030,16 +2026,15 @@ export default function App() {
           setFocus(false);
           return;
         }
-        // Find sits above version history, so it closes first; resting
-        // while a version is shown, it waits for the preview to close.
-        if (actions.current.findVisible && !actions.current.findPaused) {
+        // Find sits above version history, so it closes first, also while a
+        // version is shown.
+        if (actions.current.findVisible) {
           actions.current.closeFind();
           return;
         }
         if (actions.current.escapeHistory()) return;
         setDialog(null);
         setMenu(null);
-        if (actions.current.findVisible) actions.current.closeFind();
         setFocus(false);
         return;
       }
@@ -2095,9 +2090,10 @@ export default function App() {
       // What the command reads or changes includes the text as typed.
       session.flush();
       // A previewed version is read only; editing shortcuts wait for it.
+      // Find searches the version.
       if (
         actions.current.previewing &&
-        ["link", "replace", "replaceAll", "find"].includes(command)
+        ["link", "replace", "replaceAll"].includes(command)
       )
         return;
       if (command === "goBack") actions.current.goBack();
@@ -2899,7 +2895,7 @@ export default function App() {
             inScroll={!!scroll}
             request={findRequest}
             onClose={closeFind}
-            paused={findPaused}
+            version={preview ? versionText : undefined}
             onReplaceInFiles={(options) => {
               // Find stays open behind the dialog.
               openProjectReplace(options);
@@ -2920,6 +2916,7 @@ export default function App() {
               onRestore={restore}
               onDuplicate={duplicateVersion}
               onExit={() => exitPreview()}
+              onText={setVersionText}
             />
           )}
           {/* The editor stays mounted under a preview to keep its undo history. */}
@@ -3139,11 +3136,6 @@ export default function App() {
               title: "Find",
               icon: <TextSearch size={16} />,
               on: findVisible,
-              // Find searches the text, not a version shown in its place
-              // (issue #112).
-              blocked: findPaused
-                ? "Find isn't available while viewing a version"
-                : undefined,
               toggle: () => (findVisible ? closeFind() : openFind()),
             },
             {

@@ -1252,7 +1252,7 @@ test("version history has a square switch, a quiet save button and a label over 
   await expect(history.locator(".history-label")).toHaveCSS("display", "block");
 });
 
-test("a named version is edited, never unnamed; the preview banner lies on the sheet; and find rests while a version is shown", async ({
+test("a named version is edited, never unnamed; the preview banner lies on the sheet; and find stays open while a version is shown", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -1297,26 +1297,20 @@ test("a named version is edited, never unnamed; the preview banner lies on the s
   await page.keyboard.press("Escape");
   await expect(menu).toBeHidden();
 
-  // Viewing it: find stays in view but rests, its toggle says why, and
-  // the shortcut does nothing.
+  // Viewing it: find searches the version, and offers no replacing.
   await history.locator(".history-row.named .history-row-main").click();
   const banner = page.getByRole("region", { name: "Version preview" });
   await expect(banner).toBeVisible();
-  await expect(find).toBeVisible();
-  await expect(find).toHaveAttribute("inert", "");
+  await expect(find.getByRole("status")).toHaveText("1 of 1");
+  await expect(find.getByRole("button", { name: /replace/i })).toHaveCount(0);
   const toggle = page
     .getByRole("complementary", { name: "Views" })
     .getByRole("button", { name: "Find", exact: true });
-  await expect(toggle).toHaveAttribute("aria-disabled", "true");
-  await toggle.hover();
-  await expect(page.getByRole("tooltip")).toHaveText(
-    "Find isn't available while viewing a version",
-  );
-  // A press does nothing (forced: the button says it can't be used).
-  await toggle.click({ force: true });
-  await expect(find).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+f");
-  await expect(find).toHaveAttribute("inert", "");
+  await toggle.click();
+  await expect(find).toHaveCount(0);
+  await expect(banner.locator(".version-banner-title")).toBeFocused();
+  await toggle.click();
+  await expect(find.getByRole("status")).toHaveText("1 of 1");
   // As wide as the sheet below it and in line with it, its close button
   // inside.
   const edges = await banner.evaluate((b) => {
@@ -1335,19 +1329,15 @@ test("a named version is edited, never unnamed; the preview banner lies on the s
   });
   expect(edges).toEqual({ left: 0, right: 0, closeInside: true });
 
-  // At phone width find still rests: Replace all can't change the hidden
-  // text.
+  // At phone width there is no replacing either.
   await page.setViewportSize({ width: 390, height: 740 });
-  await expect(find).toHaveAttribute("inert", "");
-  await find
-    .locator("button", { hasText: /^Replace all$/ })
-    .click({ force: true });
+  await expect(find.getByRole("status")).toHaveText("1 of 1");
+  await expect(find.getByRole("button", { name: /replace/i })).toHaveCount(0);
   await page.setViewportSize({ width: 1280, height: 800 });
 
-  // Leaving the preview wakes find again.
+  // Leaving the preview brings Replace back.
   await banner.getByRole("button", { name: "Back to current" }).click();
   await expect(banner).toBeHidden();
-  await expect(find).not.toHaveAttribute("inert", "");
+  await expect(find.getByRole("button", { name: /^Replace/ })).toBeVisible();
   await expect(writing(page)).toHaveText("The first draft. The second line.");
-  await expect(toggle).not.toHaveAttribute("aria-disabled", "true");
 });

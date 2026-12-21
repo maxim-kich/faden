@@ -106,8 +106,8 @@
 }
 
 @media (min-width: 760px) {
-  /* Find in the views card, resting while a version is shown: dimmed, and
-     no hover fill; its tooltip says why. */
+  /* A views card button that can't be used just now: dimmed, and no hover
+     fill; its tooltip says why. */
   :root .views-card .icon-button[aria-disabled="true"] {
     opacity: 0.5;
     cursor: default;
@@ -117,9 +117,4 @@
     .icon-button[aria-disabled="true"]:not(.panel-strip-on):hover {
     background: transparent;
   }
-}
-
-/* While a version is shown, find stays in view but rests, at any width. */
-:root .document-find.paused {
-  opacity: 0.5;
 }

@@ -3,7 +3,9 @@
  * Markdown source view. Matching lives in replace.ts; each Replace and each
  * Replace all is one undo step in the editor that is showing. In a Scroll
  * it searches the Scroll's editor: only the files' text, never their names,
- * and the Scroll saves each file a replacement changed on its own.
+ * and the Scroll saves each file a replacement changed on its own. While a
+ * version is shown in place of the text, it searches that version, and
+ * offers no Replace.
  */
 import {
   forwardRef,
@@ -54,7 +56,7 @@ let remembered: ReplaceOptions = {
 };
 
 /** Matches beyond this many are found and replaced but not marked. */
-const MARK_LIMIT = 5000;
+export const MARK_LIMIT = 5000;
 const marksKey = new PluginKey<DecorationSet>("findMarks");
 const marksPlugin = () =>
   new Plugin<DecorationSet>({
@@ -66,7 +68,7 @@ const marksPlugin = () =>
     props: { decorations: (state) => marksKey.getState(state) },
   });
 
-type Target = {
+export type FindTarget = {
   /**
    * Softly marks every match, the current one more strongly; an empty list
    * clears the marks.
@@ -86,9 +88,14 @@ const OBJECT = "￼";
  * the top or under the floating formatting bar, it moves to a little above
  * the middle. A match already in clear view stays where it is.
  */
-function reveal(scroller: HTMLElement, top: number, bottom: number) {
+export function reveal(scroller: HTMLElement, top: number, bottom: number) {
   const box = scroller.getBoundingClientRect();
-  if (top >= box.top + 24 && bottom <= box.bottom - 140) return;
+  // A version's banner stays at the top, over its text, and on a phone
+  // version history covers the foot.
+  const banner = scroller.querySelector(".version-banner");
+  const start = banner ? banner.getBoundingClientRect().bottom : box.top;
+  const foot = banner ? Math.max(140, box.height * 0.45) : 140;
+  if (top >= start + 24 && bottom <= box.bottom - foot) return;
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   scroller.scrollTo({
     top: Math.max(0, scroller.scrollTop + top - (box.top + box.height * 0.4)),
@@ -96,7 +103,7 @@ function reveal(scroller: HTMLElement, top: number, bottom: number) {
   });
 }
 
-function visualTarget(editor: Editor): Target {
+export function visualTarget(editor: Editor): FindTarget {
   return {
     mark(matches, current = -1) {
       if (editor.isDestroyed) return;
@@ -170,7 +177,7 @@ function visualTarget(editor: Editor): Target {
   };
 }
 
-function sourceTarget(source: SourceHandle): Target {
+function sourceTarget(source: SourceHandle): FindTarget {
   return {
     mark: (matches, current = -1) =>
       source.markMatches(matches.slice(0, MARK_LIMIT), current),
@@ -275,7 +282,7 @@ export default function FindBar({
   onClose,
   onReplaceInFiles,
   leaving,
-  paused,
+  version,
 }: {
   editor: Editor | null;
   source: SourceHandle | null;
@@ -293,15 +300,18 @@ export default function FindBar({
   onReplaceInFiles(options: ReplaceOptions): void;
   /** Closed, and sliding out: its marks go at once, and it can't be used. */
   leaving?: boolean;
-  /** Stays in view but can't be used, such as while a version is shown in
-   *  place of the text it searches. */
-  paused?: boolean;
+  /** The version shown in place of the text: it is searched instead, and
+   *  never replaced in. Null until it is ready; undefined when none is. */
+  version?: FindTarget | null;
 }) {
-  const target = usingSource
-    ? source && sourceTarget(source)
-    : editor && !editor.isDestroyed
-      ? visualTarget(editor)
-      : null;
+  const readOnly = version !== undefined;
+  const target = readOnly
+    ? version
+    : usingSource
+      ? source && sourceTarget(source)
+      : editor && !editor.isDestroyed
+        ? visualTarget(editor)
+        : null;
   const targetRef = useRef(target);
   targetRef.current = target;
   const [options, setOptions] = useState<ReplaceOptions>(() => {
@@ -316,7 +326,8 @@ export default function FindBar({
       };
     return remembered;
   });
-  const [showReplace, setShowReplace] = useState(request.replace);
+  const [replaceOpen, setShowReplace] = useState(request.replace);
+  const showReplace = replaceOpen && !readOnly;
   const replaceKeys = useShortcutLabel("replace");
   const [count, setCount] = useState(0);
   const [index, setIndex] = useState(0);
@@ -394,6 +405,7 @@ export default function FindBar({
     }
     let next = list.findIndex((m) => m.from >= from);
     if (next < 0) next = 0;
+    indexRef.current = next;
     setIndex(next);
     current.mark(list, next);
     if (list[next]) current.select(list[next]);
@@ -409,15 +421,23 @@ export default function FindBar({
   }, [text]);
   // A new editor (another view, or one that just loaded) is searched and
   // marked again; marks go when the bar closes or the editor changes.
-  const handle = usingSource ? source : editor;
+  const handle = readOnly ? version : usingSource ? source : editor;
   useEffect(() => {
-    if (!target) return;
+    // A version opens at its first match, gone to only once the page has
+    // scrolled to the version's top (showPreview in App.tsx).
+    if (readOnly) indexRef.current = 0;
     refresh();
+    if (!target) return;
     const current = target;
+    const frame = requestAnimationFrame(() => {
+      const match = matches.current[indexRef.current];
+      if (readOnly && match) current.select(match);
+    });
     return () => {
+      cancelAnimationFrame(frame);
       try {
         current.mark([]);
-        if (!usingSource && editor && !editor.isDestroyed)
+        if (!readOnly && !usingSource && editor && !editor.isDestroyed)
           editor.unregisterPlugin(marksKey);
       } catch {
         /* That editor is already gone, and its marks with it. */
@@ -499,9 +519,8 @@ export default function FindBar({
         "document-find",
         showReplace && "replacing",
         leaving && "leaving",
-        paused && "paused",
       )}
-      inert={leaving || paused || undefined}
+      inert={leaving || undefined}
       aria-label="Find and replace"
       // On phones pressing a button leaves the focus in the field, so the
       // keyboard stays up and the panel doesn't move from under the finger.
@@ -517,7 +536,13 @@ export default function FindBar({
           className="h-7 rounded-none border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
           aria-label="Find in document"
           aria-invalid={!!invalid || undefined}
-          placeholder={inScroll ? "Find in this Scroll…" : "Find in this file…"}
+          placeholder={
+            readOnly
+              ? "Find in this version…"
+              : inScroll
+                ? "Find in this Scroll…"
+                : "Find in this file…"
+          }
           value={options.query}
           spellCheck={false}
           onChange={(e) => update({ query: e.target.value })}
@@ -611,22 +636,26 @@ export default function FindBar({
       <div className="find-row find-options">
         <FindToggles options={options} onChange={update} />
         {/* A text button needs no tooltip. */}
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="find-show-replace"
-          aria-label={
-            showReplace ? "Hide replace" : withShortcut("Replace", replaceKeys)
-          }
-          aria-expanded={showReplace}
-          onClick={() => {
-            setShowReplace((v) => !v);
-            if (!showReplace) setTimeout(() => replaceInput.current?.focus());
-          }}
-        >
-          {showReplace ? "Hide replace" : "Replace"}
-        </Button>
+        {!readOnly && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="find-show-replace"
+            aria-label={
+              showReplace
+                ? "Hide replace"
+                : withShortcut("Replace", replaceKeys)
+            }
+            aria-expanded={showReplace}
+            onClick={() => {
+              setShowReplace((v) => !v);
+              if (!showReplace) setTimeout(() => replaceInput.current?.focus());
+            }}
+          >
+            {showReplace ? "Hide replace" : "Replace"}
+          </Button>
+        )}
       </div>
     </form>
   );

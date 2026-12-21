@@ -34,7 +34,8 @@ See [Links between files](links.md).
   snippet of each match.
 - **Go to file** (Ctrl+O) jumps to a file by name.
 - **Find** (Ctrl+F) and **Find and replace** (Ctrl+H; ⌘⌥F on a Mac) work in
-  the open file.
+  the open file. While you view an earlier version, Find searches that
+  version.
 - **Replace in all files** (Ctrl+Shift+H) shows every change before you make
   it. Each changed file keeps its earlier text in version history.
 

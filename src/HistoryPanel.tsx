@@ -43,6 +43,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { visualTarget, type FindTarget } from "./FindBar";
+import { shownText } from "./ui/versionFind";
 import "./ui/history.css";
 
 export {
@@ -442,7 +444,15 @@ export default function HistoryPanel({
 const lowerDay = (date: string) =>
   date.replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
 
-function RichPreview({ markdown }: { markdown: string }) {
+type OnText = (text: FindTarget | null) => void;
+
+function RichPreview({
+  markdown,
+  onText,
+}: {
+  markdown: string;
+  onText: OnText;
+}) {
   const [imagesAllowed, setImagesAllowed] = useState(false);
   const editor = useEditor(
     {
@@ -464,6 +474,10 @@ function RichPreview({ markdown }: { markdown: string }) {
     },
     [markdown],
   );
+  useEffect(() => {
+    onText(editor && visualTarget(editor));
+    return () => onText(null);
+  }, [editor]);
   return (
     <div className="writing-editor">
       <ImagePermission.Provider
@@ -483,6 +497,7 @@ export function VersionPreview({
   onRestore,
   onDuplicate,
   onExit,
+  onText,
 }: {
   doc: WritingDoc;
   version: Version;
@@ -491,9 +506,11 @@ export function VersionPreview({
   onRestore: (v: Version) => void;
   onDuplicate: (v: Version) => void;
   onExit: () => void;
+  /** The text shown, for find to search; null as it goes. */
+  onText: OnText;
 }) {
   const heading = useRef<HTMLParagraphElement>(null);
-  const changes = useRef<HTMLDivElement>(null);
+  const plain = useRef<HTMLDivElement & HTMLPreElement>(null);
   const same = version.markdown === doc.markdown;
   const comparison = useMemo(
     () =>
@@ -507,9 +524,16 @@ export function VersionPreview({
   useEffect(() => {
     // In a long text, start at the first change.
     if (comparison)
-      changes.current
+      plain.current
         ?.querySelector("ins, del")
         ?.scrollIntoView({ block: "center" });
+  }, [comparison]);
+  // The changes, or a version only Markdown can show; the formatted view
+  // hands over its own text.
+  useEffect(() => {
+    if (!plain.current) return;
+    onText(shownText(plain.current));
+    return () => onText(null);
   }, [comparison]);
   const words = (n: number) =>
     `${n.toLocaleString()} ${n === 1 ? "word" : "words"}`;
@@ -576,7 +600,7 @@ export function VersionPreview({
                 </span>
               )}
             </p>
-            <div className="version-diff" ref={changes}>
+            <div className="version-diff" ref={plain}>
               {comparison.parts.map((p, i) =>
                 p.added ? (
                   <ins key={i}>
@@ -595,9 +619,15 @@ export function VersionPreview({
             </div>
           </>
         ) : sourceOnlyReason(version.markdown) ? (
-          <pre className="version-diff">{version.markdown}</pre>
+          <pre className="version-diff" ref={plain}>
+            {version.markdown}
+          </pre>
         ) : (
-          <RichPreview key={version.id} markdown={version.markdown} />
+          <RichPreview
+            key={version.id}
+            markdown={version.markdown}
+            onText={onText}
+          />
         )}
       </article>
     </>
