@@ -1668,7 +1668,12 @@ export default function App() {
       setFindVisible(true);
     }
     if (was.comments) comments?.setPanelOpen(true);
-    if (was.proofread) showProofreadPanel(true);
+    // The review and another panel are open together only on a phone's
+    // width. Where they take turns (focus mode's full screen makes the
+    // window wide), the other one stays, as when a window widens: both at
+    // once would put each other away.
+    const other = was.history || was.find || was.comments;
+    if (was.proofread && !(viewsCard && other)) showProofreadPanel(true);
     // Version history and the comments list take the focus to their
     // heading as they open, which can be late (their code loads, or focus
     // mode ended with the browser's full screen): the writing takes it
