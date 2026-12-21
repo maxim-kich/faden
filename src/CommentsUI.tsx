@@ -720,13 +720,20 @@ export function CommentsPanel({
   );
   const resolved = c.comments.filter((x) => x.resolved).length;
   const panel = !leaving;
+  const shown = useRef(false);
   useEffect(() => {
+    const opening = panel && !shown.current;
+    shown.current = panel;
     if (!panel) return;
     if (c.active)
       document
         .querySelector(`[data-comment-card="${CSS.escape(c.active)}"]`)
         ?.scrollIntoView({ block: "nearest" });
-    else heading.current?.focus({ preventScroll: true });
+    // The heading takes the focus as the list opens, and when the focused
+    // card goes. Selecting text also ends the active comment: the focus
+    // stays in the text then.
+    else if (opening || document.activeElement === document.body)
+      heading.current?.focus({ preventScroll: true });
   }, [panel, c.active]);
   return (
     <>
