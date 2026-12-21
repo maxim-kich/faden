@@ -12,12 +12,13 @@ import { parseArgs } from "node:util";
 
 // The budget, in kB (1,000 bytes) after gzip. Raise it only on purpose: a
 // new feature that must be there from the start, not one that could load
-// when it is first used. JavaScript set to 420 kB in December 2026 to leave
-// room, by the owner's decision; CSS raised to 18.9 kB the same month, also
-// by the owner's decision, for the dialog changes and the text style picker.
+// when it is first used. JavaScript set to 430 kB in December 2026, by the
+// owner's decision, when main had reached 419.9 kB of the 420 before; CSS
+// raised to 18.9 kB the same month, also by the owner's decision, for the
+// dialog changes and the text style picker.
 // CSS set to 22 kB, also by the owner's decision, while the redesign
 // shipped two looks; with the old one removed it is 21.9 kB.
-export const BUDGET = { js: 420, css: 22 };
+export const BUDGET = { js: 430, css: 22 };
 
 const kB = (bytes) => (bytes / 1000).toFixed(1);
 const gzip = (file) => gzipSync(readFileSync(file)).length;
