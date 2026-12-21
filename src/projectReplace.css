@@ -215,3 +215,10 @@
   background: var(--toggle-on);
   color: var(--foreground);
 }
+/* A phone on its side: above a keyboard, the question needs the search's
+   room. Back, or a change to what is replaced, brings the search back. */
+@media (max-height: 500px) {
+  :root .project-replace:has(.project-replace-confirm) .panel-search {
+    display: none;
+  }
+}
