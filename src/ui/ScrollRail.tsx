@@ -68,21 +68,17 @@ const titleAt = (doc: PMNode, at: number) => {
     : "";
 };
 
-/** Where the caret is among the files: where its file's line starts and
- *  ends, the names of the files before and after it ("" at an end), and
- *  how many files there are. */
+/** Where the caret is among the files: its file's id, the names of the files
+ *  before and after it ("" at an end), and how many files there are. */
 function caretFile(editor: Editor) {
-  const none = { from: 0, to: 0, before: "", after: "" };
-  if (editor.isDestroyed) return { ...none, files: 0 };
+  if (editor.isDestroyed) return { file: "", before: "", after: "", files: 0 };
   const { doc } = editor.state;
   const starts = fileStarts(doc);
   const index = fileIndexAt(starts, editor.state.selection.head);
-  const file = starts[index];
   const before = starts[index - 1],
     after = starts[index + 1];
   return {
-    from: file?.at ?? 0,
-    to: file ? file.at + (doc.nodeAt(file.at)?.nodeSize ?? 0) : 0,
+    file: starts[index]?.id ?? "",
     before: before ? titleAt(doc, before.at) : "",
     after: after ? titleAt(doc, after.at) : "",
     files: starts.length,
@@ -141,16 +137,7 @@ export default function ScrollRail({
   const place = useEditorState({
     editor,
     selector: ({ editor: e }) => caretFile(e),
-    equalityFn: (a, b) =>
-      !!a &&
-      !!b &&
-      a.from === b.from &&
-      a.to === b.to &&
-      a.before === b.before &&
-      a.after === b.after &&
-      a.files === b.files,
   });
-  const range = { from: place?.from ?? 0, to: place?.to ?? 0 };
   return (
     <>
       {place && place.files > 1 && (
@@ -166,7 +153,7 @@ export default function ScrollRail({
           />
         </nav>
       )}
-      <SectionNav editor={editor} scroller={scroller} range={range} />
+      <SectionNav editor={editor} scroller={scroller} file={place?.file} />
     </>
   );
 }

@@ -491,6 +491,81 @@ test("the rail's arrows and their keys go from file to file, named after it, and
   await expect.poll(lines).toEqual(alone);
 });
 
+test("typing in a Scroll's text leaves the rail's marks alone, and they still follow the headings", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  const parts = Array.from({ length: 30 }, (_, i) => `## Part ${i}\n\nText.`);
+  await importScroll(page, {
+    "Middle.md": `Start here.\n\n${parts.join("\n\n")}\n`,
+  });
+  await folderName(page, "Novel").click();
+  const sections = page.getByRole("navigation", { name: "Sections" });
+  const marks = sections.locator(".section-mark");
+  const mark = (name: string) =>
+    sections.getByRole("button", { name, exact: true });
+  await scroll(page).getByText("Start here.").click();
+  await page.keyboard.press("End");
+  await expect(marks).toHaveCount(30);
+
+  // Counted, not timed: the headings measured and the marks rebuilt by
+  // letters typed above every heading.
+  await page.evaluate(() => {
+    const work = { measured: 0, rebuilt: 0 };
+    (window as any).railWork = work;
+    const measure = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      if (this.matches(".scroll-editor h2")) work.measured++;
+      return measure.call(this);
+    };
+    new MutationObserver((changes) => {
+      work.rebuilt += changes.length;
+    }).observe(document.querySelector(".section-nav")!, { childList: true });
+  });
+  await page.keyboard.type(" Go on.");
+  await expect(scroll(page)).toContainText("Start here. Go on.");
+  expect(await page.evaluate(() => (window as any).railWork)).toEqual({
+    measured: 0,
+    rebuilt: 0,
+  });
+
+  // A mark goes to its heading's place now, not where it was before.
+  await mark("Part 12").click();
+  await expect(mark("Part 12")).toHaveAttribute("aria-current", "location");
+  await page.keyboard.type("b");
+  await expect(mark("Part 12b")).toBeVisible();
+  await expect(mark("Part 12")).toHaveCount(0);
+
+  // Lines added above a heading move it down the page without a scroll, and
+  // the current mark follows. A browser may scroll along instead, to keep
+  // the text in place: turned off where it can be, and the mark is held
+  // against where the headings are, whichever happened.
+  await page
+    .locator(".document-scroll")
+    .evaluate((e) => (e.style.overflowAnchor = "none"));
+  await page.keyboard.press("Home");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Enter");
+  await expect(scroll(page).locator("h2 + p + p + p + p + p + h2")).toHaveText(
+    "Part 12b",
+  );
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const top = document
+          .querySelector(".document-scroll")!
+          .getBoundingClientRect().top;
+        const passed = [...document.querySelectorAll(".scroll-editor h2")]
+          .filter((h) => h.textContent)
+          .filter((h) => h.getBoundingClientRect().top <= top + 96);
+        const current = document.querySelector(".section-mark[aria-current]");
+        return (
+          current?.getAttribute("aria-label") === passed.at(-1)?.textContent
+        );
+      }),
+    )
+    .toBe(true);
+});
+
 test("a selection across two files is deleted from both, keeps both, and comes back with undo", async ({
   page,
 }) => {
