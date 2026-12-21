@@ -530,18 +530,40 @@ test("About links to the source code, opened in a new tab", async ({
   await expect(dialog).toBeVisible();
 });
 
-test("a change saves even when the page reloads right away", async ({
+test("a reload right after a change warns first, and staying saves the change", async ({
   page,
 }) => {
-  await page.emulateMedia({ colorScheme: "light" });
+  await page.clock.install();
   await start(page);
   const dialog = await openSettings(page);
-  await dialog.getByRole("radio", { name: "Dark" }).check();
+  const savedSize = async () => (await savedWorkspace(page))?.settings.fontSize;
+  // A slider's change waits for a pause; with time stopped, none comes.
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await dialog.getByRole("slider", { name: "Text size" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator("html")).toHaveAttribute("data-settings-waiting");
+  expect(await savedSize()).toBe(20);
+  // The browser asks before leaving, and the change's save starts as it
+  // asks. The writer stays: leaving anyway can cut that save off (seen in
+  // WebKit).
+  const warned = page.waitForEvent("dialog").then(async (dialog) => {
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+  });
+  // Leaving ends the evaluation.
+  const reload = page.evaluate(() => location.reload()).catch(() => {});
+  await warned;
+  await reload;
+  // Saved with time still stopped: not by the pause.
+  await expect.poll(savedSize).toBe(21);
+  await page.clock.resume();
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await page.reload();
-  await expect(page.locator(".tiptap")).toBeVisible();
-  await expect(page.locator("html")).toHaveClass(/dark/);
+  await expect(page.locator(".writing-editor")).toHaveCSS("font-size", "21px");
   const again = await openSettings(page);
-  await expect(again.getByRole("radio", { name: "Dark" })).toBeChecked();
+  await expect(
+    again.getByRole("slider", { name: "Text size" }),
+  ).toHaveAttribute("aria-valuenow", "21");
 });
 
 test("a restored backup wins over a settings edit still waiting to save, and its CSS stays off", async ({
