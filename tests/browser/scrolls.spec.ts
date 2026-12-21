@@ -1513,8 +1513,7 @@ test.describe("comments in a Scroll", () => {
     await expect(page.locator(".tiptap .comment-anchor")).toHaveText("Rain");
   });
 
-  // The comment list closes as it opens after Settings: #127.
-  test.fixme("a backup restored while a Scroll is open shows its own comments there", async ({
+  test("a backup restored while a Scroll is open shows its own comments there", async ({
     page,
   }) => {
     await openWithScrolls(page);
@@ -1526,9 +1525,10 @@ test.describe("comments in a Scroll", () => {
     await expect(highlights).toHaveText(["Rain"]);
     const backup = await backUp(page);
 
-    // A deleted, B added, with no change to the text.
-    await page.getByRole("button", { name: "Comments, 1 open" }).click();
+    // A deleted, B added, with no change to the text. The list is still
+    // open from adding A: its button would close it.
     const panel = page.getByRole("dialog", { name: "Comments" });
+    await expect(panel).toBeVisible();
     const card = panel.getByRole("article", { name: "Comment: Wet" });
     await card
       .getByRole("button", { name: "More actions", exact: true })
