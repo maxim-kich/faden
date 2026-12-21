@@ -5,6 +5,7 @@ import {
   switchSource,
   enterFocusMode,
   focusWithoutFullScreen,
+  settle,
 } from "./helpers";
 
 async function start(page: Page) {
@@ -552,6 +553,111 @@ test.describe("writing focus", () => {
       await page.getByRole("button", { name: /^Exit focus/ }).click();
       await expect.poll(full).toBe(false);
     });
+
+  test("Esc just after find ended focus mode closes find, also when the browser takes it to leave full screen", async ({
+    page,
+  }) => {
+    await start(page);
+    await page.locator(".tiptap").click();
+    await page.keyboard.press("ControlOrMeta+Shift+F");
+    await expect
+      .poll(() => page.evaluate(() => !!document.fullscreenElement))
+      .toBe(true);
+    // Find's shortcut, then the browser leaving full screen on Esc before
+    // the app does: the page never hears that key.
+    const opened = await page.evaluate(async () => {
+      // The app leaves full screen once focus mode's move is done: held back
+      // here, so the browser is first on a slow machine too.
+      const wait = window.setTimeout;
+      window.setTimeout = ((run: () => void, ms = 0) =>
+        wait(run, ms > 400 ? ms + 60_000 : ms)) as typeof setTimeout;
+      let opened = false;
+      new MutationObserver(() => {
+        opened ||= !!document.querySelector(".document-find:not(.leaving)");
+      }).observe(document.body, { childList: true, subtree: true });
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "f",
+          code: "KeyF",
+          ctrlKey: true,
+          metaKey: true,
+          bubbles: true,
+        }),
+      );
+      await document.exitFullscreen();
+      return opened;
+    });
+    expect(opened).toBe(true);
+    await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+    await expect(
+      page.getByRole("textbox", { name: "Find in document" }),
+    ).toHaveCount(0);
+    await expect(page.locator(".tiptap")).toBeFocused();
+  });
+
+  test.describe("with comments", () => {
+    test.use({ flags: "comments" });
+
+    for (const [ended, end] of [
+      [
+        "the button",
+        (page: Page) =>
+          page.getByRole("button", { name: /^Exit focus/ }).click(),
+      ],
+      ["find", (page: Page) => page.keyboard.press("ControlOrMeta+F")],
+    ] as const)
+      test(`a comment being written stays as the browser leaves full screen just after ${ended} ended focus mode`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await start(page);
+        await importFile(page, "Boats.md", "Mara counted the boats twice.");
+        await page.locator(".tiptap").click();
+        await page.keyboard.press("ControlOrMeta+Shift+F");
+        await expect
+          .poll(() => page.evaluate(() => !!document.fullscreenElement))
+          .toBe(true);
+        // The app leaves full screen once focus mode's move is done: held
+        // back, so the comment is written before that.
+        await page.evaluate(() => {
+          const wait = window.setTimeout;
+          window.setTimeout = ((run: () => void, ms = 0) =>
+            wait(run, ms > 400 ? ms + 60_000 : ms)) as typeof setTimeout;
+        });
+        await end(page);
+        await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+        const find = page.getByRole("textbox", { name: "Find in document" });
+        if (ended === "find") await expect(find).toBeFocused();
+        await page
+          .locator(".tiptap p")
+          .first()
+          .dblclick({ position: { x: 12, y: 12 } });
+        await page.getByRole("button", { name: /^Add comment/ }).click();
+        const note = page.getByRole("textbox", {
+          name: "Comment",
+          exact: true,
+        });
+        await expect(note).toBeFocused();
+        await note.pressSequentially("Too soon?");
+        const full = await page.evaluate(async () => {
+          const full = !!document.fullscreenElement;
+          // Heard by the page before this goes on.
+          const left = new Promise((heard) =>
+            document.addEventListener("fullscreenchange", heard, {
+              once: true,
+            }),
+          );
+          await document.exitFullscreen();
+          await left;
+          return full;
+        });
+        expect(full).toBe(true);
+        await settle(page);
+        await expect(note).toHaveValue("Too soon?");
+        await expect(note).toBeFocused();
+        if (ended === "find") await expect(find).toBeVisible();
+      });
+  });
 
   test("focus mode left and started again just after the browser left full screen stays on", async ({
     page,

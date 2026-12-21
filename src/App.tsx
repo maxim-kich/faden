@@ -318,6 +318,8 @@ export default function App() {
   // Whether focus mode is on, as of the last change asked for (several can
   // come in one event, before it renders).
   const focusNow = useRef(false);
+  // Whether opening Find is what ended focus mode last.
+  const findEndedFocus = useRef(false);
   // The latest showPanelsAgain, for handlers made in an earlier render.
   const panelsAgain = useRef((_refocus: boolean) => {});
   /** Focus mode, on or off. Leaving it shows again the panels it put
@@ -330,6 +332,7 @@ export default function App() {
     const on = typeof next === "function" ? next(focusNow.current) : next;
     if (on === focusNow.current) return;
     focusNow.current = on;
+    findEndedFocus.current = false;
     // Full screen comes and goes with it, once focus mode's move is done.
     writingFocus.focusModeChanged(on);
     // The writing takes the focus from the button or menu row that
@@ -382,8 +385,23 @@ export default function App() {
   );
   // The formatting bar and Exit focus fade while the mouse rests.
   const resting = useResting(focus);
-  const writingFocus = useWritingFocus(workspace?.settings, focus, () =>
-    setFocus(false),
+  const writingFocus = useWritingFocus(
+    workspace?.settings,
+    focus,
+    () => setFocus(false),
+    // The browser may have kept an Esc for itself that was for Find. Only
+    // while the writer is in Find or the writing (which has the focus until
+    // Find takes it): a comment being written, or anything else, stays.
+    () => {
+      const { findVisible, findPaused, closeFind } = actions.current;
+      if (
+        findEndedFocus.current &&
+        findVisible &&
+        !findPaused &&
+        document.activeElement?.closest(".document-find, .tiptap, .cm-editor")
+      )
+        closeFind();
+    },
   );
   // The writer's shortcuts drive the key handlers and every label below,
   // set before the browser handles the next key press.
@@ -1516,7 +1534,9 @@ export default function App() {
   }
   function openFind(replace = false) {
     // Opening a panel leaves focus mode, in the same move.
+    const inFocus = focusNow.current;
     setFocus(false, false);
+    if (inFocus) findEndedFocus.current = true;
     setFindVisible(true);
     setFindRequest((r) => ({ replace, n: r.n + 1 }));
   }

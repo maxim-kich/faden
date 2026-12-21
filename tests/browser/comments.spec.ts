@@ -425,7 +425,20 @@ test("comments follow a file through rename and the source view, and go with bac
   await expect(margin(page).getByText("Ask an editor")).toBeVisible();
 });
 
-test("the comment button beside a selection, an empty note that goes when left, threads, and Esc", async ({
+/** "One passage to discuss." with a note on it, typed and then left. */
+async function startWithNote(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await start(page, "One passage to discuss.\nAnother line below.");
+  await select(page, "passage to discuss");
+  await page.getByRole("button", { name: /^Add comment/ }).click();
+  const field = page.getByRole("textbox", { name: "Comment", exact: true });
+  await field.fill("Is this the right word?");
+  await caretBefore(page, "Another");
+  await expect(field).toHaveCount(0);
+  await expect(highlight(page)).toHaveText("passage to discuss");
+}
+
+test("the comment button beside a selection, an empty note that goes when left, and a typed one that stays", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -462,8 +475,12 @@ test("the comment button beside a selection, an empty note that goes when left, 
   await caretBefore(page, "Another");
   await expect(field).toHaveCount(0);
   await expect(highlight(page)).toHaveText("passage to discuss");
+});
 
-  // The thread: replies under the note, edited and deleted one by one.
+test("a comment's thread: replies, deleted one by one, resolved and reopened", async ({
+  page,
+}) => {
+  await startWithNote(page);
   await highlight(page).click();
   const card = margin(page).getByRole("article", {
     name: "Comment: Is this the right word?",
@@ -552,8 +569,15 @@ test("the comment button beside a selection, an empty note that goes when left, 
   await expect(listed.locator(".comment-reply")).toHaveCount(2);
   await panel(page).getByRole("button", { name: "Close comments" }).click();
   await expect(panel(page)).toHaveCount(0);
+});
 
-  // Esc closes an open card; it slides out, then is gone.
+test("Esc closes an open card, and focus mode shows no comment button and no card", async ({
+  page,
+}) => {
+  await startWithNote(page);
+  const add = page.getByRole("button", { name: /^Add comment/ });
+
+  // It slides out, then is gone.
   await highlight(page).click();
   await expect(margin(page)).toHaveCount(1);
   await page.keyboard.press("Escape");

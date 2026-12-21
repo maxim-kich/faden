@@ -81,6 +81,20 @@ async function deploy(page: Page) {
     navigator.serviceWorker.getRegistration().then((r) => r!.update()),
   );
 }
+/** Waits until a new version is installed and waiting. (Not with
+ *  waitForFunction, which takes a promise itself for a yes.) */
+const installed = (page: Page) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(() =>
+          navigator.serviceWorker
+            .getRegistration()
+            .then((r) => r?.waiting?.state),
+        ),
+      { timeout: 20000 },
+    )
+    .toBe("installed");
 /** The update button beside Writing statistics, at the foot of the file
  *  panel; its name says when it tries again. */
 const updateButton = (page: Page) =>
@@ -324,6 +338,42 @@ test("a new deploy waits for the writer, then reloads into it with the writing k
   await expect(notice).toHaveCount(0);
 });
 
+test("a first visit offers no update, also when the browser tells of the install late; the next version is offered", async ({
+  page,
+}) => {
+  // As Safari sometimes does: "installed" is heard once the first worker
+  // already controls the page.
+  await page.addInitScript(() => {
+    const sw = navigator.serviceWorker;
+    sw.addEventListener(
+      "controllerchange",
+      () => {
+        const worker = sw.controller!;
+        Object.defineProperty(worker, "state", {
+          value: "installed",
+          configurable: true,
+        });
+        worker.dispatchEvent(new Event("statechange"));
+        delete (worker as { state?: string }).state;
+        (window as any).toldLate = true;
+      },
+      { once: true },
+    );
+  });
+  await firstVisit(page);
+  await page.waitForFunction(() => (window as any).toldLate);
+  await type(page, " Kept.");
+  await expect(updateButton(page)).toHaveCount(0);
+
+  await deploy(page);
+  await expect(updateButton(page)).toBeVisible({ timeout: 20000 });
+  await updateButton(page).click();
+  await expect(page.locator('meta[name="faden-build"]')).toHaveCount(1, {
+    timeout: 20000,
+  });
+  await expect(page.locator(".tiptap")).toContainText(" Kept.");
+});
+
 test("on a wide window, the update shows as the file panel's button or, closed, above Settings in its strip, never as a note", async ({
   page,
 }) => {
@@ -547,9 +597,7 @@ for (const outcome of ["works", "fails"])
     await page.evaluate(() =>
       navigator.serviceWorker.getRegistration().then((r) => r!.update()),
     );
-    await page.waitForFunction(() =>
-      navigator.serviceWorker.getRegistration().then((r) => !!r!.waiting),
-    );
+    await installed(page);
     await page.evaluate(() => {
       navigator.serviceWorker.addEventListener(
         "controllerchange",
@@ -653,9 +701,7 @@ test("when saving never finishes, Reload can be used again and says why", async 
   await page.evaluate(() =>
     navigator.serviceWorker.getRegistration().then((r) => r!.update()),
   );
-  await page.waitForFunction(() =>
-    navigator.serviceWorker.getRegistration().then((r) => !!r!.waiting),
-  );
+  await installed(page);
   await updateButton(page).click();
 
   // Once after the new version took over, once as Reload is first pressed.
@@ -798,11 +844,7 @@ async function waitingFound(page: Page) {
   await page.evaluate(() =>
     navigator.serviceWorker.getRegistration().then((r) => r!.update()),
   );
-  await page.waitForFunction(
-    () => navigator.serviceWorker.getRegistration().then((r) => !!r!.waiting),
-    null,
-    { timeout: 20000 },
-  );
+  await installed(page);
   await expect(updateButton(page)).toBeVisible();
 }
 /** The server goes away: its port refuses, or takes connections and never

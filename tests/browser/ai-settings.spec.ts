@@ -354,6 +354,29 @@ test("turning AI proofreading off with a key saved asks first, then deletes ever
   await expect(ask).toHaveCount(0);
   await expect(dialog).toBeVisible();
   await expect(on).toBeChecked();
+  // Also an Escape pressed while the question was being drawn, which the
+  // browser hands over as soon as the page is done with the click.
+  await on.evaluate(
+    (button: HTMLElement) =>
+      new Promise<void>((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = () => {
+          document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Escape",
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+          done();
+        };
+        port2.postMessage(null);
+        button.click();
+      }),
+  );
+  await expect(ask).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(on).toBeChecked();
   // Confirmed: off, and no key left.
   await on.click();
   await ask.getByRole("button", { name: "Turn off and delete keys" }).click();
@@ -695,6 +718,7 @@ test("the model, the choice of edits and the order of providers work from the ke
 test("providers are put in order by dragging one by its handle, closed or open; the first set up is in use", async ({
   page,
 }) => {
+  await page.route("https://beta.example/**", (route) => route.abort());
   await start(page);
   const dialog = await openAi(page);
   const first = await openProvider(dialog, "OpenRouter");
@@ -761,6 +785,46 @@ test("providers are put in order by dragging one by its handle, closed or open; 
   );
   await alpha.getByLabel("Name").click();
   await expectKey(alpha, "alpha-key");
+  // Let go in the same moment as the last move, before that is drawn; taken
+  // away by the browser instead, it goes back where it was.
+  const betaHandle = dialog.getByRole("button", { name: "Move Beta" });
+  const drag = async (end: "pointerup" | "pointercancel") => {
+    await betaHandle.hover();
+    await page.mouse.down();
+    await expect(providerItem(dialog, "Beta")).toHaveClass(/bg-accent/);
+    const drawn = await betaHandle.evaluate(async (handle, end) => {
+      const list = handle.closest("ul")!;
+      const last = () =>
+        [...list.querySelectorAll("[data-handle]")].at(-1) === handle;
+      const clientY = list.getBoundingClientRect().bottom + 20;
+      const send = (type: string) =>
+        handle.dispatchEvent(
+          new PointerEvent(type, { bubbles: true, clientY }),
+        );
+      send("pointermove");
+      // Drawn before the browser takes it away: there is a move to undo.
+      while (end === "pointercancel" && !last())
+        await new Promise(requestAnimationFrame);
+      const drawn = last();
+      send(end);
+      return drawn;
+    }, end);
+    await expect(providerItem(dialog, "Beta")).not.toHaveClass(/bg-accent/);
+    await page.mouse.up();
+    return drawn;
+  };
+  expect(await drag("pointercancel")).toBe(true);
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["Alpha", "Beta", "OpenRouter"]);
+  expect(await drag("pointerup")).toBe(false);
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["Alpha", "OpenRouter", "Beta"]);
+  await betaHandle.press("ArrowUp");
+  await expect
+    .poll(() => order(dialog))
+    .toEqual(["Alpha", "Beta", "OpenRouter"]);
   // And its arrow keys move it.
   await alphaHandle.focus();
   await page.keyboard.press("ArrowDown");
@@ -771,6 +835,9 @@ test("providers are put in order by dragging one by its handle, closed or open; 
   // A provider removed goes, with its key.
   const beta = await openProvider(dialog, "Beta");
   await typeKey(beta, "beta-key");
+  // What Connect says moves the buttons under it: said before the click, or
+  // the button could move from under the pointer as it is pressed.
+  await expect(stateOf(beta)).toHaveText("Can’t reach it");
   const id = await beta.getAttribute("data-provider");
   await beta.getByRole("button", { name: "Remove provider" }).click();
   await beta.getByRole("button", { name: "Remove Beta and its key" }).click();

@@ -856,9 +856,16 @@ test("version history and find come in from the card's side, glide as they stack
 }) => {
   const moves = await recordMoves(page);
   await closeFiles(page);
+  const card = viewsCard(page);
+  // Opened and closed once first: version history's code loads apart, and a
+  // panel whose code is still on its way shows without gliding in.
+  const history = card.getByRole("button", { name: "Version history" });
+  await history.click();
+  await expect(page.locator(".main > .history-panel")).toBeVisible();
+  await history.click();
+  await expect(page.locator(".main > .history-panel")).toHaveCount(0);
   await animationsDone(page);
   await moves();
-  const card = viewsCard(page);
 
   // Find comes in from the card's side, unseen at first, as the sheet
   // moves aside; the card's button is pressed at once.
