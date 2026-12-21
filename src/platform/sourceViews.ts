@@ -7,6 +7,8 @@ export const SOURCE_VIEWS_KEY = "faden.sourceViews";
 
 /** The ids of the files shown as source, as last read or set here. */
 let shown: Set<string> | null = null;
+/** Choices storage refused (it may be full), on or off, laid over each read. */
+const unsaved = new Map<string, boolean>();
 /** Reads the list again, as another tab may have changed it. */
 function load() {
   const ids = new Set<string>();
@@ -20,6 +22,9 @@ function load() {
     // Unreadable or refused: what this page knows stands.
     return shown ?? ids;
   }
+  for (const [id, on] of unsaved)
+    if (on) ids.add(id);
+    else ids.delete(id);
   return ids;
 }
 const read = () => (shown ??= load());
@@ -34,10 +39,12 @@ export function setShowsSource(id: string, on: boolean) {
   if (ids.has(id) === on) return;
   if (on) ids.add(id);
   else ids.delete(id);
+  unsaved.set(id, on);
   try {
     localStorage.setItem(SOURCE_VIEWS_KEY, JSON.stringify([...ids]));
+    unsaved.clear();
   } catch {
-    // Private windows may refuse storage: the choice holds until the page
-    // closes. No writing is in it.
+    // Private windows or full storage may refuse: the choice holds until
+    // the page closes. No writing is in it.
   }
 }

@@ -42,3 +42,27 @@ test("a choice made in another tab stays when this one changes another file", ()
     "d",
   ]);
 });
+
+test("choices refused by full storage outlast the next change, on and off", () => {
+  stored.set(SOURCE_VIEWS_KEY, JSON.stringify(["was-on"]));
+  refuse = true;
+  setShowsSource("turned-on", true);
+  setShowsSource("was-on", false);
+  setShowsSource("next", true);
+  assert.equal(showsSource("turned-on"), true);
+  assert.equal(showsSource("was-on"), false);
+  // Another tab's choice, then room again: everything is kept.
+  stored.set(SOURCE_VIEWS_KEY, JSON.stringify(["was-on", "other-tab"]));
+  refuse = false;
+  setShowsSource("last", true);
+  assert.deepEqual(JSON.parse(stored.get(SOURCE_VIEWS_KEY)), [
+    "other-tab",
+    "turned-on",
+    "next",
+    "last",
+  ]);
+  // Once stored, another tab's later change counts again.
+  stored.set(SOURCE_VIEWS_KEY, "[]");
+  setShowsSource("b", true);
+  assert.equal(showsSource("turned-on"), false);
+});
