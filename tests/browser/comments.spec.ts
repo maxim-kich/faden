@@ -1351,6 +1351,37 @@ test("the comment list keeps the focus when it takes the place of version histor
   await expect(heading).toBeFocused();
 });
 
+test("with the comment list open, selecting other words keeps the focus in the text for the next comment", async ({
+  page,
+}) => {
+  await start(page, "Someone counted the boats twice.");
+  await comment(page, "the boats", "Three or four?");
+  const list = panel(page);
+  await expect(list.locator(".comment-card.active")).toHaveCount(1);
+  // A key pressed while the list has the focus, however briefly, never
+  // reaches the text.
+  const heading = list.getByRole("heading", { name: "Comments" });
+  await heading.evaluate((el) =>
+    el.addEventListener("focus", () => el.setAttribute("data-took-focus", "")),
+  );
+  await select(page, "twice");
+  await expect(list.locator(".comment-card.active")).toHaveCount(0);
+  await settle(page);
+  await expect(heading).not.toHaveAttribute("data-took-focus");
+  await expect(writing(page)).toBeFocused();
+  await comment(page, "Someone", "Who?");
+  await expect(list.locator(".comments-list > li")).toHaveCount(2);
+
+  // A comment deleted in the list still leaves the focus there.
+  const card = list.locator(".comment-card", { hasText: "Who?" });
+  await fromMenu(page, card, "Delete");
+  await card
+    .getByRole("button", { name: "Delete", exact: true })
+    .press("Enter");
+  await expect(card).toHaveCount(0);
+  await expect(heading).toBeFocused();
+});
+
 test("focus mode taken while a note is being written leaves its passage unselected", async ({
   page,
 }) => {
