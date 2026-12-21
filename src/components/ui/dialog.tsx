@@ -1,4 +1,5 @@
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { XIcon } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -64,6 +65,17 @@ function DialogContent({
     () => (content && panel ? followVisibleArea(content) : undefined),
     [content, panel],
   );
+  // The dialog under this one stops listening for Esc only a moment after
+  // this one shows: until then, an Esc would close both. Radix is told at
+  // once, in the event its layers send each other as they come and go.
+  React.useLayoutEffect(() => {
+    if (content)
+      queueMicrotask(() =>
+        flushSync(() =>
+          document.dispatchEvent(new CustomEvent("dismissableLayer.update")),
+        ),
+      );
+  }, [content]);
   const setRef = React.useCallback(
     (el: HTMLDivElement | null) => {
       setContent(el);

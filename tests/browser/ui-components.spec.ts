@@ -103,6 +103,8 @@ test("the shadcn style dropdown closes outside and applies a heading without los
     "Heading 6",
   ]);
   await expect(page.getByRole("listbox")).toBeVisible();
+  // The list listens for clicks outside it a moment after it shows.
+  await settle(page);
   await page.locator(".document-title").click({ force: true });
   await expect(page.getByRole("listbox")).toHaveCount(0);
   await style.click();

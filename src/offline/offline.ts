@@ -127,8 +127,14 @@ async function register() {
   const reg = registration;
   const watch = (worker: ServiceWorker | null) =>
     worker?.addEventListener("statechange", () => {
-      // With no controller this is the first install, not an update.
-      if (worker.state === "installed" && sw.controller) set({ update: true });
+      // With no controller this is the first install, not an update. Safari
+      // can tell of that one only once it controls this page already.
+      if (
+        worker.state === "installed" &&
+        sw.controller &&
+        sw.controller !== worker
+      )
+        set({ update: true });
     });
   if (reg.waiting && sw.controller) set({ update: true });
   watch(reg.installing);

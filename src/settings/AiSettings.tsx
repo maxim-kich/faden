@@ -309,8 +309,8 @@ function AiSetup() {
     (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
     setDragging({ id: which, order: providers.map((p) => p.id) });
   };
-  const dragTo = (event: ReactPointerEvent) => {
-    if (!dragging || !list.current) return;
+  const orderAt = (event: ReactPointerEvent) => {
+    if (!dragging || !list.current) return null;
     const items = [
       ...list.current.querySelectorAll<HTMLElement>("[data-provider]"),
     ];
@@ -321,12 +321,17 @@ function AiSetup() {
     }).length;
     const rest = dragging.order.filter((p) => p !== dragging.id);
     rest.splice(at, 0, dragging.id);
-    if (rest.join() !== dragging.order.join())
-      setDragging({ ...dragging, order: rest });
+    return rest;
   };
-  const endDrag = () => {
+  const dragTo = (event: ReactPointerEvent) => {
+    const to = orderAt(event);
+    if (dragging && to && to.join() !== dragging.order.join())
+      setDragging({ ...dragging, order: to });
+  };
+  // Where the pointer is as it lets go: the last move may not be drawn yet.
+  const endDrag = (event: ReactPointerEvent) => {
     if (!dragging) return;
-    const to = dragging.order.indexOf(dragging.id);
+    const to = (orderAt(event) ?? dragging.order).indexOf(dragging.id);
     setDragging(null);
     if (to !== providers.findIndex((p) => p.id === dragging.id))
       move(dragging.id, to, false);

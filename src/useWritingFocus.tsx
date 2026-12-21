@@ -38,6 +38,9 @@ export function useWritingFocus(
   /** Leaves focus mode: when the full screen it filled is left (Esc in the
    *  browser), focus mode ends with it. */
   leaveFocus: () => void,
+  /** The full screen it filled was left just after focus mode ended, before
+   *  the app left it. */
+  leftAfter: () => void,
 ) {
   const choices = focusSettingsOf(settings);
   const fullscreen = useFullscreen();
@@ -80,8 +83,8 @@ export function useWritingFocus(
   );
   // While the browser is still answering a request to fill the screen.
   const filling = useRef(false);
-  const latest = useRef({ choices, focus, leaveFocus });
-  latest.current = { choices, focus, leaveFocus };
+  const latest = useRef({ choices, focus, leaveFocus, leftAfter });
+  latest.current = { choices, focus, leaveFocus, leftAfter };
   // Counts focus mode's starts and ends.
   const session = useRef(0);
   const fill = useRef(() => {});
@@ -155,6 +158,12 @@ export function useWritingFocus(
       const had = held.current;
       held.current = null;
       if (had === "again") fill.current();
+      // Focus mode has ended already, and the screen was about to be left
+      // with it.
+      if ((had === "held" || had === "asked") && !latest.current.focus) {
+        latest.current.leftAfter();
+        return;
+      }
       // Once the window has its size back (a Mac animates it), unless
       // focus mode has been left and started again meanwhile.
       const now = session.current;

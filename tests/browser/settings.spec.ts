@@ -1434,6 +1434,8 @@ test("turning off CSS while the workspace loads sticks", async ({ page }) => {
   await holdWorkspaceReads(page);
   await page.reload();
   await expect(page.getByText("Opening your writing…")).toBeVisible();
+  // The line shows before the first read starts, which is then held.
+  await page.waitForFunction(() => !!(window as any).__release);
   await page.keyboard.press("ControlOrMeta+Shift+Comma");
   await page.evaluate(() => (window as any).__release());
   await expect(page.locator(".tiptap")).toBeVisible();
