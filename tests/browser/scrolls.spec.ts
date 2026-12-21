@@ -509,8 +509,19 @@ test("typing in a Scroll's text leaves the rail's marks alone, and they still fo
   await expect(marks).toHaveCount(30);
 
   // Counted, not timed: the headings measured and the marks rebuilt by
-  // letters typed above every heading.
-  await page.evaluate(() => {
+  // letters typed above every heading. The rail watches the text's size, and
+  // a browser calls such a watcher once, in a frame after it starts: that
+  // call measures the headings too. Watchers are called in the order they
+  // were made, so once this later one is, the rail's has been.
+  await page.evaluate(async () => {
+    const text = document.querySelector(".scroll-editor .tiptap")!;
+    await new Promise<void>((resolve) => {
+      const watcher = new ResizeObserver(() => {
+        watcher.disconnect();
+        resolve();
+      });
+      watcher.observe(text);
+    });
     const work = { measured: 0, rebuilt: 0 };
     (window as any).railWork = work;
     const measure = Element.prototype.getBoundingClientRect;
