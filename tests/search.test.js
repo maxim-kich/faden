@@ -1,27 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
+import { loadTs } from "./load-ts.js";
 
-const source = readFileSync(
-  new URL("../src/search.ts", import.meta.url),
-  "utf8",
-);
-const compiled = ts.transpileModule(source, {
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2022,
-    module: ts.ModuleKind.ES2022,
-  },
-}).outputText;
 const {
   searchTerms,
   highlightSearchText,
   searchParagraphs,
   buildSearchSnippet,
   searchDocuments,
-} = await import(
-  `data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`
-);
+} = await loadTs("search.ts");
 
 const doc = (id, title, markdown) => ({
   id,
@@ -96,6 +83,33 @@ test("presentation removes block markers without changing canonical Markdown", (
   const original = doc("1", "Example", markdown);
   searchDocuments([original], "quoted");
   assert.equal(original.markdown, markdown);
+});
+
+test("results show the text as read, without Markdown marks", () => {
+  const markdown =
+    "The **red** door, _ajar_, ~~gone~~ and `code` 5 \\* 3 &amp; [a link](http://a.com).\nSee <http://b.com>, www.c.com, [[Notes]] and [[Notes|the notes]].![a picture](p.png)[^1]\n\n- one *item*\n\n| *cell* | b |\n| --- | --- |";
+  assert.deepEqual(searchParagraphs(markdown), [
+    "The red door, ajar, gone and code 5 * 3 & a link. See http://b.com, www.c.com, Notes and the notes.",
+    "one item",
+    "cell",
+    "b",
+  ]);
+  assert.equal(
+    searchDocuments([doc("1", "Door", markdown)], "red door")[0].snippet,
+    "The red door, ajar, gone and code 5 * 3 & a link. See http://b.com, www.c.com, Notes and the notes.",
+  );
+});
+
+test("an emoji before an address or wikilink keeps it in the result", () => {
+  assert.deepEqual(
+    searchParagraphs("😀 See [[Notes]].\n\n😀 See https://example.com end"),
+    ["😀 See Notes.", "😀 See https://example.com end"],
+  );
+  const found = searchDocuments(
+    [doc("1", "Emoji", "😀 See [[Notes]].")],
+    "notes",
+  );
+  assert.equal(found[0]?.snippet, "😀 See Notes.");
 });
 
 test("highlight parts preserve text and treat markup and regex syntax literally", () => {

@@ -255,6 +255,158 @@ test("each file keeps its own view, switched in the File menu", async ({
   await expect(page.locator(".tiptap")).toHaveText("Draft text.");
 });
 
+test("after a switch to Markdown and back the text has the focus", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Draft.md": "Draft text." });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await switchSource(page);
+  await expect(source).toBeFocused();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" Typed in Markdown.");
+  await expect(source).toContainText("Draft text. Typed in Markdown.");
+  await switchSource(page);
+  const visual = page.locator(".tiptap");
+  await expect(visual).toBeFocused();
+  // Enter goes into the text, not to the switch.
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Typed after.");
+  await expect(visual.locator("p")).toHaveText([
+    "Draft text. Typed in Markdown.",
+    "Typed after.",
+  ]);
+});
+
+test("the caret stays at the same words across a switch to Markdown and back", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Draft.md": "First paragraph.\n\nOne **two** three.",
+  });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  const visual = page.locator(".tiptap");
+  await visual.click();
+  await page.keyboard.press(keys.documentEnd);
+  // Just after "two", in the second paragraph.
+  for (let i = 0; i < 7; i++) await page.keyboard.press("ArrowLeft");
+  await switchSource(page);
+  await expect(source).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(source).toContainText("One **two**X three.");
+  await switchSource(page);
+  await expect(visual).toBeFocused();
+  await page.keyboard.type("Y");
+  await expect(visual.locator("p")).toHaveText([
+    "First paragraph.",
+    "One twoXY three.",
+  ]);
+});
+
+test("the caret at a paragraph's end stays there across a switch to Markdown and back", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, {
+    "Draft.md": "First paragraph.\n\nSecond paragraph.",
+  });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  const visual = page.locator(".tiptap");
+  // The end of the last paragraph.
+  await visual.click();
+  await page.keyboard.press(keys.documentEnd);
+  await switchSource(page);
+  await expect(source).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(source).toContainText("Second paragraph.X");
+  await switchSource(page);
+  await expect(visual).toBeFocused();
+  await page.keyboard.type("Y");
+  await expect(visual.locator("p").last()).toHaveText("Second paragraph.XY");
+  // The end of an earlier one.
+  // Once the typing is told: the editor's redraw then can't put back the
+  // caret it had over the move by keys.
+  await waitForSave(page);
+  await page.keyboard.press(keys.documentStart);
+  await page.keyboard.press("End");
+  await switchSource(page);
+  await expect(source).toBeFocused();
+  await page.keyboard.type("A");
+  await expect(source).toContainText("First paragraph.A");
+  await switchSource(page);
+  await expect(visual).toBeFocused();
+  await page.keyboard.type("B");
+  await expect(visual.locator("p")).toHaveText([
+    "First paragraph.AB",
+    "Second paragraph.XY",
+  ]);
+});
+
+test("a switch to Markdown still loading is dropped when another file opens", async ({
+  page,
+}) => {
+  // The part that keeps the caret's place loads on the first switch: held
+  // back here, as on a slow connection.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/src\/ui\/proofreadPlaces\.ts/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openWriter(page);
+  await importFiles(page, { "Draft.md": "Draft text.", "Notes.md": "Notes." });
+  const title = page.getByRole("textbox", { name: "Document title" });
+  const files = page.getByRole("navigation", { name: "Documents" });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await switchSource(page);
+  await files.getByRole("button", { name: "Notes", exact: true }).click();
+  await expect(title).toHaveValue("Notes");
+  release();
+  // Notes switches once, by its own press, and Draft not at all.
+  await switchSource(page);
+  await expect(source).toContainText("Notes.");
+  await files.getByRole("button", { name: "Draft", exact: true }).click();
+  await expect(title).toHaveValue("Draft");
+  await expect(page.locator(".tiptap")).toHaveText("Draft text.");
+});
+
+test("a selection made as the view opens after a switch stays", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Draft.md": "Draft text here." });
+  await switchSource(page);
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await expect(source).toBeFocused();
+  // The view takes the focus at the next frame: held back here, so the
+  // selection is made before it.
+  await page.evaluate(() => {
+    const held: FrameRequestCallback[] = ((window as any).held = []);
+    (window as any).frame = window.requestAnimationFrame;
+    window.requestAnimationFrame = (callback) => held.push(callback);
+  });
+  await switchSource(page);
+  const visual = page.locator(".tiptap");
+  await expect(visual).toHaveText("Draft text here.");
+  await page.evaluate(() => {
+    const root = document.querySelector(".tiptap") as HTMLElement;
+    root.focus();
+    const text = root.querySelector("p")!.firstChild!;
+    const range = document.createRange();
+    range.setStart(text, 6);
+    range.setEnd(text, 10);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+    window.requestAnimationFrame = (window as any).frame;
+    for (const callback of (window as any).held) callback(performance.now());
+  });
+  await expect
+    .poll(() => page.evaluate(() => getSelection()!.toString()))
+    .toBe("text");
+});
+
 test("prices stay in the visual editor and Source-only files say why", async ({
   page,
 }) => {

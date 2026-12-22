@@ -414,7 +414,8 @@ export default function ScrollSource({
       });
     return true;
   }
-  function place(): ScrollPlace | null {
+  /** Where the caret is: its block, and with `exact` its offset too. */
+  function place(exact = false): ScrollPlace | null {
     const v = view.current;
     if (!v) return null;
     const boundaries = v.state.field(boundaryField);
@@ -429,7 +430,9 @@ export default function ScrollSource({
     blocks.forEach((b, i) => {
       if (b.pos <= found.offset) block = i;
     });
-    return { id: found.id, block };
+    return exact
+      ? { id: found.id, block, offset: found.offset }
+      : { id: found.id, block };
   }
   /** Tells the app the file the caret is in. */
   function reportFile() {
@@ -441,7 +444,8 @@ export default function ScrollSource({
     );
     onFile(at?.id ?? null);
   }
-  /** Puts the caret at the start of a block of a file, or of the file. */
+  /** Puts the caret at its offset in a file, or at the start of a block of
+   *  the file, or of the file. */
   function goTo(where: ScrollPlace) {
     const v = view.current;
     if (!v) return;
@@ -452,7 +456,11 @@ export default function ScrollSource({
       i + 1 < boundaries.length ? boundaries[i + 1].from : v.state.doc.length;
     const blocks = parseSourceBlocks(v.state.sliceDoc(boundaries[i].to, end));
     const block = blocks[Math.min(where.block, blocks.length - 1)];
-    const pos = boundaries[i].to + (block?.pos ?? 0);
+    const pos =
+      boundaries[i].to +
+      (where.offset !== undefined
+        ? Math.min(where.offset, end - boundaries[i].to)
+        : (block?.pos ?? 0));
     v.dispatch({
       selection: EditorSelection.cursor(pos),
       effects: EditorView.scrollIntoView(pos, { y: "start", yMargin: 80 }),
@@ -507,7 +515,7 @@ export default function ScrollSource({
                     );
                 },
               },
-              place,
+              place: () => place(true),
             });
             // Kept until the view is drawn again: a view made twice for the
             // same drawing (React's checks while developing) goes there too.

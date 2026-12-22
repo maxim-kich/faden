@@ -1,8 +1,9 @@
 // Proofreads are placed in a document's Markdown (core/proofreadJobs.ts).
 // This finds those places in the visual editor, to draw them and to turn the
 // writer's selection into a Markdown range, and makes a proofread's changes
-// there as one undoable step. Loaded with the rest of the proofreading
-// screen, on first use.
+// there as one undoable step. It also keeps the caret's place in the words
+// across a switch to the Markdown view and back. Loaded with the rest of
+// the proofreading screen, or by that switch, on first use.
 import type { Editor } from "@tiptap/react";
 import { Fragment, Mark, type Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
@@ -927,4 +928,47 @@ export function whyNotPlaced(
   const around = (text: string) =>
     visible(text.slice(Math.max(0, d - 30), d + 30));
   return { rule, editor: around(shown), markdown: around(read) };
+}
+
+/** The caret as the page shows it: a native move (End, Ctrl+Home) can
+ *  come before the browser's selectionchange tells the editor. */
+function shownHead(editor: Editor): number {
+  const { view } = editor;
+  const selection = view.dom.ownerDocument.getSelection();
+  if (selection?.focusNode && view.dom.contains(selection.focusNode))
+    try {
+      return view.posAtDOM(selection.focusNode, selection.focusOffset);
+    } catch {
+      /* A transient DOM selection: the editor's own. */
+    }
+  return editor.state.selection.head;
+}
+
+/** Where the caret is, as an offset in `markdown` (the Markdown the editor
+ *  shows: in a Scroll, the caret's file's), by its paragraph and words;
+ *  null where that can't be known. For a switch to the Markdown view. */
+export function caretInMarkdown(
+  editor: Editor,
+  markdown: string,
+): number | null {
+  const pos = shownHead(editor);
+  const map = editorMap(editor, markdown);
+  const e = map.blocks.findIndex(
+    (b) => pos > b.pos && pos <= b.pos + 1 + b.node.content.size,
+  );
+  if (e < 0) return null;
+  const b = map.blocks[e];
+  const i = b.at.findIndex((p) => p >= pos);
+  const k = i < 0 ? b.text.length : i;
+  const place =
+    map.align[e] >= 0 ? { block: map.align[e], offset: k } : map.back(e, k);
+  return place && map.places.toMarkdown(place);
+}
+
+/** The editor position of `offset` in `markdown`, or null: the way back
+ *  from the Markdown view. At a paragraph's end there is nothing after it
+ *  to find: then by what is before it. */
+export function editorPosOf(editor: Editor, markdown: string, offset: number) {
+  const map = editorMap(editor, markdown);
+  return map.pos(offset, 1) ?? map.pos(offset, -1);
 }

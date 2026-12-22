@@ -1,3 +1,5 @@
+import { OBJECT, readingText } from "./readingText";
+import { markdownSpans } from "./replace";
 import type { WritingDoc } from "./types";
 
 export type SearchTextPart = { text: string; match: boolean };
@@ -44,25 +46,43 @@ export function highlightSearchText(
   return parts;
 }
 
-/** Presentation text only; the stored Markdown is never rewritten. */
+/** How an address or wikilink reads in a result; images and footnote
+ *  marks show no text. */
+function objectText(source: string): string {
+  if (source.startsWith("![") || source.startsWith("[^")) return "";
+  const wikilink = /^\[\[([^\]|]*)\]\]$/.exec(source);
+  if (wikilink) return wikilink[1];
+  return source.replace(/^<(.*)>$/, "$1");
+}
+
+/**
+ * The text of each block as the writer reads it, without Markdown marks.
+ * Presentation text only; the stored Markdown is never rewritten.
+ */
 export function searchParagraphs(markdown: string): string[] {
-  return markdown
-    .replace(/\r\n?/g, "\n")
-    .split(/\n\s*\n/)
-    .map((paragraph) =>
-      paragraph
-        .split("\n")
-        .filter((line) => !/^\s*(?:`{3,}|~{3,})/.test(line))
-        .filter((line) => !/^\s*(?:[-*_]\s*){3,}$/.test(line))
-        .map((line) =>
-          line
-            .replace(/^\s{0,3}(?:>\s*)+/, "")
-            .replace(/^\s{0,3}#{1,6}\s+/, "")
-            .replace(/^\s*(?:[-+*]|\d+[.)])\s+/, "")
-            .replace(/^\[[ xX]\]\s+/, "")
-            .trim(),
-        )
-        .join(" ")
+  const objects = new Map(
+    markdownSpans(markdown)
+      .hidden.filter((span) => span.object)
+      .map((span) => [span.from, span.to]),
+  );
+  // An address inside `<…>` is found twice: it shows once.
+  let shown = 0;
+  return readingText(markdown)
+    .map((block) =>
+      // By UTF-16 unit, as `block.from` counts.
+      block.text
+        .split("")
+        .map((char, i) => {
+          if (char !== OBJECT) return char;
+          const from = block.from[i];
+          const to = objects.get(from);
+          // Not an object but a hard line break.
+          if (to === undefined) return " ";
+          if (from < shown) return "";
+          shown = to;
+          return objectText(markdown.slice(from, to));
+        })
+        .join("")
         .replace(/\s+/g, " ")
         .trim(),
     )

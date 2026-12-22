@@ -6,7 +6,13 @@ import type { Editor } from "@tiptap/core";
 import { SCROLL_FILE } from "../core/scroll";
 
 /** A file of the Scroll, and the index of a block of its own. */
-export type ScrollPlace = { id: string; block: number };
+export type ScrollPlace = {
+  id: string;
+  block: number;
+  /** The caret's offset in the file's Markdown, when known: on a switch
+   *  between the views, the caret goes there rather than to the block. */
+  offset?: number;
+};
 
 /** Where the caret is in the Scroll's editor. */
 export function visualPlace(editor: Editor): ScrollPlace | null {

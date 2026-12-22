@@ -31,8 +31,8 @@ See [Links between files](links.md).
 
 ## Finding things
 
-- **Search** at the top of the file panel finds files by their text, with a
-  snippet of each match.
+- **Search** at the top of the file panel finds files by their text as you
+  read it, without Markdown marks, with a snippet of each match.
 - **Go to file** (Ctrl+O) jumps to a file by name.
 - **Find** (Ctrl+F) and **Find and replace** (Ctrl+H; ⌘⌥F on a Mac) work in
   the open file.

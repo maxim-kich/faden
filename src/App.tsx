@@ -480,6 +480,14 @@ export default function App() {
   const [restores, setRestores] = useState(0);
   /** The blocks of the file switched to its Markdown source. */
   const switched = useRef<{ id: string; anchors: Block[] } | null>(null);
+  // The caret's place in the words across a switch between the views: an
+  // offset in its file's Markdown, found by proofreading's map of the
+  // visual editor (proofreadPlaces.ts, loaded by the first switch; false
+  // if it couldn't load).
+  const caretPlaces = useRef<
+    typeof import("./ui/proofreadPlaces") | false | null
+  >(null);
+  const switchCaret = useRef<{ id: string; offset: number } | null>(null);
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [selection, setSelection] = useState("");
   const [sourceBlockId, setSourceBlockId] = useState("");
@@ -1801,18 +1809,91 @@ export default function App() {
     // The panel just opened keeps the focus it takes.
     if (sidePanel && focus) setFocus(false, false);
   }, [sidePanel]);
+  /** With the caret's map loaded: false while it loads, and `then` runs
+   *  once it has (or couldn't). */
+  function caretPlacesReady(then: () => void): boolean {
+    if (caretPlaces.current !== null) return true;
+    // Only for what is still open: not once the writer has moved on.
+    const asked = openView.current;
+    import("./ui/proofreadPlaces")
+      .then(
+        (places) => places,
+        () => false as const,
+      )
+      .then((places) => {
+        caretPlaces.current = places;
+        if (openView.current === asked) then();
+      });
+    return false;
+  }
+  /** The visual editor's caret as an offset in `markdown`, or null. */
+  function caretOffset(visual: Editor, markdown: string): number | null {
+    return caretPlaces.current
+      ? caretPlaces.current.caretInMarkdown(visual, markdown)
+      : null;
+  }
+  /** Puts the caret of a visual editor just made back where it was in the
+   *  other view, if a switch to it was for this file. */
+  function caretBack(visual: Editor, id: string) {
+    const caret = switchCaret.current;
+    if (caret?.id !== id || !caretPlaces.current) return;
+    if (scroll) proofreadInScroll(visual, id);
+    const pos = caretPlaces.current.editorPosOf(
+      visual,
+      markdownOf(id),
+      caret.offset,
+    );
+    // No edit of the writer's: nothing to save or undo.
+    if (pos !== null)
+      visual
+        .chain()
+        .setMeta("addToHistory", false)
+        .setTextSelection(pos)
+        .scrollIntoView()
+        .run();
+    forgetCaret(caret);
+  }
+  /** Kept until the view is drawn: a view made twice in a row (React's
+   *  checks while developing) goes there too. */
+  function forgetCaret(caret: { id: string; offset: number }) {
+    requestAnimationFrame(() => {
+      if (switchCaret.current === caret) switchCaret.current = null;
+    });
+  }
+  const markdownOf = (id: string) =>
+    latest.current?.docs.find((d) => d.id === id)?.markdown ??
+    workspace?.docs.find((d) => d.id === id)?.markdown ??
+    "";
+  const toggles = useRef({ toggleSource, toggleScrollSource });
+  /** The file or Scroll open now, and in which view. */
+  const openView = useRef("");
+  openView.current = scroll
+    ? `scroll:${scroll}:${scrollSource}`
+    : `file:${doc?.id}:${usingSource}`;
   /** Between a Scroll and its Markdown view, at the same place. */
   function toggleScrollSource() {
     if (!scroll) return;
+    if (!caretPlacesReady(() => toggles.current.toggleScrollSource())) return;
     // The other view opens on the text as typed so far.
     flushTyping();
-    setScrollAt(
-      scrollSource
-        ? scrollSourcePlace.current()
-        : scrollEditor && !scrollEditor.isDestroyed
-          ? visualPlace(scrollEditor)
-          : null,
-    );
+    // And takes the focus, so typing goes on in it.
+    focusWhenReady.current = true;
+    let place = scrollSource
+      ? scrollSourcePlace.current()
+      : scrollEditor && !scrollEditor.isDestroyed
+        ? visualPlace(scrollEditor)
+        : null;
+    if (place && scrollEditor && !scrollSource) {
+      proofreadInScroll(scrollEditor, place.id);
+      const offset = caretOffset(scrollEditor, markdownOf(place.id));
+      place = offset === null ? place : { ...place, offset };
+    }
+    // Back in the usual view, the caret goes to its words once it's made.
+    switchCaret.current =
+      scrollSource && place?.offset !== undefined
+        ? { id: place.id, offset: place.offset }
+        : null;
+    setScrollAt(place);
     setShowsScrollSource(workspace?.id ?? "", scroll, !scrollSource);
     setSourceViews((n) => n + 1);
     setScrollEditor(null);
@@ -1820,13 +1901,24 @@ export default function App() {
     setSelection("");
   }
   /** Between the visual editor and the Markdown source. */
-  function toggleSource() {
+  function toggleSource(focusText = true) {
     if (!doc) return;
+    if (!caretPlacesReady(() => toggles.current.toggleSource(focusText)))
+      return;
     // The source opens on the text as typed so far.
     flushTyping();
+    // And takes the focus, so typing goes on in it.
+    focusWhenReady.current = focusText;
     const markdown =
       latest.current?.docs.find((d) => d.id === doc.id)?.markdown ??
       doc.markdown;
+    // With the caret at the same words.
+    const offset = usingSource
+      ? (source?.getSelection().from ?? null)
+      : editor
+        ? caretOffset(editor, markdown)
+        : null;
+    switchCaret.current = offset === null ? null : { id: doc.id, offset };
     // The blocks as the visual editor has them, for the source
     // to keep: held here, not written, until the writer edits.
     switched.current =
@@ -1842,6 +1934,7 @@ export default function App() {
     setBlocks([]);
     setEditorEpoch((v) => v + 1);
   }
+  toggles.current = { toggleSource, toggleScrollSource };
   /** Proofreading's way to the Markdown source, for fixes the visual
    *  editor can't make: from a Scroll, the file opens on its own there. */
   function openProofreadSource() {
@@ -1851,7 +1944,7 @@ export default function App() {
       setShowsSource(scrollFile.id, true);
       setSourceViews((n) => n + 1);
       selectDoc(scrollFile.id);
-    } else if (!usingSource) toggleSource();
+    } else if (!usingSource) toggleSource(false);
   }
   const proofreadApp = useRef({
     view: proofreadView,
@@ -1925,6 +2018,8 @@ export default function App() {
   const [historyNotice, setHistoryNotice] = useState("");
   // The new file's text takes focus once its editor is ready (duplicate).
   const focusWhenReady = useRef(false);
+  type Focusable = { focus(): void; hasFocus(): boolean };
+  const readyToFocus = useRef<Focusable | null>(null);
   useEffect(() => setPreviewId(null), [historyDoc?.id]);
   useEffect(() => {
     // The previewed version was removed (its name taken off an old one).
@@ -2053,10 +2148,19 @@ export default function App() {
         : `Duplicated ${versionTitle(version)} as a new file.`,
     );
   }
-  function editorReady(focusable: { focus(): void }) {
+  function editorReady(focusable: Focusable) {
     if (!focusWhenReady.current) return;
-    focusWhenReady.current = false;
-    requestAnimationFrame(() => focusable.focus());
+    // An editor can be made twice in a row (React's development checks
+    // do): the focus goes to the last one made.
+    readyToFocus.current = focusable;
+    requestAnimationFrame(() => {
+      if (readyToFocus.current !== focusable) return;
+      readyToFocus.current = null;
+      focusWhenReady.current = false;
+      // Taken already (a click, or assistive technology): taking it again
+      // would put back the editor's caret over a selection just made.
+      if (!focusable.hasFocus()) focusable.focus();
+    });
   }
   function saveShortcut() {
     flushTyping();
@@ -2887,7 +2991,7 @@ export default function App() {
                       <DropdownMenuSwitchItem
                         checked={usingSource}
                         disabled={!!doc.sourceOnlyReason}
-                        onCheckedChange={toggleSource}
+                        onCheckedChange={() => toggleSource()}
                       >
                         Markdown
                       </DropdownMenuSwitchItem>
@@ -3088,7 +3192,13 @@ export default function App() {
                 docs={() => latest.current?.docs ?? []}
                 fade={writingFocus.hyperFocus}
                 onOpenLink={openLink}
-                onReady={setScrollEditor}
+                onReady={(ready) => {
+                  setScrollEditor(ready);
+                  if (!ready) return;
+                  if (switchCaret.current)
+                    caretBack(ready, switchCaret.current.id);
+                  editorReady(ready.view);
+                }}
                 onSave={saveFromScroll}
                 onSelection={setSelection}
                 onFile={setScrollFileId}
@@ -3119,6 +3229,11 @@ export default function App() {
                   onOpenLink={openLink}
                   onReady={(handle) => {
                     setSource(handle);
+                    const caret = switchCaret.current;
+                    if (caret?.id === doc.id) {
+                      handle.select(caret.offset, caret.offset);
+                      forgetCaret(caret);
+                    }
                     // A file that opened in the source for its syntax
                     // stays there once the syntax is gone.
                     if (!showsSource(doc.id)) {
@@ -3149,6 +3264,7 @@ export default function App() {
                 onOpenLink={openLink}
                 onReady={(ready) => {
                   setEditor(ready);
+                  caretBack(ready, doc.id);
                   editorReady(ready.view);
                 }}
                 onUnsafe={(reason) => {
@@ -3271,7 +3387,7 @@ export default function App() {
                 : {
                     on: usingSource,
                     disabled: !!doc.sourceOnlyReason,
-                    toggle: toggleSource,
+                    toggle: () => toggleSource(),
                   }),
             },
             {

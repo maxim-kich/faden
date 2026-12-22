@@ -1125,6 +1125,8 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
     "Middle",
   ]);
   await expect(source(page)).toContainText("# Storm");
+  // The view takes the focus.
+  await expect(source(page)).toBeFocused();
 
   await source(page).getByText("Rain fell.").click();
   await page.keyboard.press("End");
@@ -1170,6 +1172,40 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
       ),
     )
     .toBe("Middle");
+  // And has the focus: typing goes on there.
+  await page.keyboard.type("Lightning");
+  await expect(scroll(page)).toContainText("Lightning");
+});
+
+test("in a Scroll, the caret stays at the same words across a switch to Markdown and back", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await scroll(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  // Just before "fell".
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await markdownSwitch(page);
+  await expect(source(page)).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(source(page)).toContainText("Rain Xfell.");
+  await markdownSwitch(page);
+  await expect(scroll(page)).toBeFocused();
+  await page.keyboard.type("Y");
+  await expect(scroll(page)).toContainText("Rain XYfell.");
+  // At the paragraph's end too.
+  await page.keyboard.press("End");
+  await markdownSwitch(page);
+  await expect(source(page)).toBeFocused();
+  await page.keyboard.type("Z");
+  await expect(source(page)).toContainText("Rain XYfell.Z");
+  await markdownSwitch(page);
+  await expect(scroll(page)).toBeFocused();
+  await page.keyboard.type("W");
+  await expect(scroll(page)).toContainText("Rain XYfell.ZW");
 });
 
 test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps each file's own text", async ({
