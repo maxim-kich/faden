@@ -337,8 +337,8 @@
   :root
     :is(.document-find, .document-find .find-replace)
     > .find-row:first-child {
-    margin: 0 4px 0 12px;
-    padding: 0;
+    margin: 0 10px;
+    padding: 0 0 0 2px;
   }
   :root .document-find [data-slot="input"] {
     height: 44px;
@@ -353,11 +353,15 @@
     padding: 6px;
     background-clip: content-box !important;
   }
+  /* The lines under the fields end 10px in from each side, where the
+     icon buttons' fills start: the × overhangs its line by the 6px of its
+     tap area outside the fill, and the text buttons stop at 10px too. */
   :root .document-find .find-close {
     margin-left: 0;
+    margin-right: -6px;
   }
   :root .document-find :is(.find-actions, .find-options) {
-    padding: 0 4px;
+    padding: 0 10px 0 4px;
   }
   :root
     .document-find
