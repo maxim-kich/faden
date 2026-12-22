@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "./test";
 import {
+  animationsDone,
   backUp,
   holdFrames,
   keys,
@@ -946,8 +947,10 @@ for (const { width, height } of [
       { markdown: "An outline", at: daysAgo(45), name: "Old outline" },
     ]);
     await openFromFileMenu(page, "Version history");
-    // Each button is inside the panel's box and the panel inside the screen.
+    // Each button is inside the panel's box and the panel inside the screen,
+    // once the panel has finished sliding up into place.
     const inside = async (names: string[]) => {
+      await animationsDone(page);
       const box = (await panel(page).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);

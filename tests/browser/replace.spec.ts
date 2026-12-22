@@ -626,6 +626,9 @@ test("Enter on a button that closes a panel adds nothing to the text", async ({
   await page.locator(".tiptap").fill("Draft");
   const closeFind = bar(page).getByRole("button", { name: /^Close/ });
   await page.keyboard.press("ControlOrMeta+f");
+  // As a writer would reach Close: once Find has taken the focus. Before
+  // that, the bar's own move of the focus to its field is still to come.
+  await expect(find(page)).toBeFocused();
   await closeFind.press("Enter");
   await expect(page.locator(".tiptap")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+Alt+Shift+KeyH");

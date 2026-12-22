@@ -921,6 +921,19 @@ async function openLongFile(
     });
     await text.getByText(line!, { exact: true }).click();
     await page.keyboard.press("End");
+    // Firefox scrolls to the caret a moment after typing, and can do so
+    // after the scroll above: the line could be anywhere by now. With the
+    // caret on it, put it in the middle.
+    await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".document-scroll")!;
+      const node = getSelection()!.getRangeAt(0).startContainer;
+      const line = (
+        node instanceof Element ? node : node.parentElement
+      )!.closest("p, .cm-line")!;
+      const box = scroller.getBoundingClientRect();
+      const { top, bottom } = line.getBoundingClientRect();
+      scroller.scrollTop += (top + bottom) / 2 - (box.top + box.bottom) / 2;
+    });
   }
   await expect(status(page)).toHaveText("Saved");
   await settle(page);
