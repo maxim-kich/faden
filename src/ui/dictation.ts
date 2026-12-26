@@ -38,6 +38,7 @@ import {
   voiceInView,
   type PanelPlace,
 } from "./dictationPlace";
+import { readVisibleCaret } from "./visibleCaret";
 
 /** After a key at the voice, new words leave the caret where it is for this
  *  long: the writer may be in the middle of a word. Longer after a deletion
@@ -533,6 +534,8 @@ class Dictation {
     const { key, code, ctrlKey, metaKey, shiftKey } = event;
     const command = ctrlKey || metaKey;
     const enter = key === "Enter" && !command && !shiftKey;
+    if (this.live && this.here && this.pending && !this.view.composing)
+      readVisibleCaret(this.view);
     if (this.live && this.here && this.pending) {
       // Keys that write at the voice, or go back into its words. With the
       // caret held before them, only those that go on into them.

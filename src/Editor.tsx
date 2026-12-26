@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
-import { TextSelection, type EditorState } from "@tiptap/pm/state";
+import type { EditorState } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import {
   EditorContent,
@@ -18,6 +18,7 @@ import type { Block, WritingDoc } from "./types";
 import { WritingFocus, setWritingFade } from "./writingFocus";
 import { useTypingPause, type HoldTyping } from "./ui/typingPause";
 import { contentWithAnchors } from "./ui/editorContent";
+import { readVisibleCaret } from "./ui/visibleCaret";
 import { flagged } from "./flagged";
 /** The link destination when the caret is inside one link, or a selection lies within it. */
 export function linkAt(state: EditorState): string | null {
@@ -114,13 +115,29 @@ export function getSelectedBlocks(editor: TiptapEditor): Block[] {
 export function writingEditorProps(linkCallback: {
   current?: (href: string) => void;
 }): EditorProps {
+  // A press on the text is about to give it the focus.
+  let pressed = false;
   return {
     handleDOMEvents: {
+      // No timer here: in Firefox one lets ProseMirror's own put the old
+      // caret back over the press.
+      mousedown(view) {
+        pressed = !view.hasFocus();
+        return false;
+      },
       // A click inside the text places the caret; it must never follow a
       // link (WebKit can act on target="_blank" inside editable content).
       click(_view, event) {
         if ((event.target as Element | null)?.closest?.("a"))
           event.preventDefault();
+        return false;
+      },
+      // The focus comes back, as from a dialog: the caret stays where it was.
+      // The browser puts it at the start of the text, which ProseMirror only
+      // mends if it hears of it within 200 ms. A press places its own caret.
+      focus(view) {
+        if (!pressed) view.focus();
+        pressed = false;
         return false;
       },
     },
@@ -151,37 +168,7 @@ export function writingEditorProps(linkCallback: {
         !["Backspace", "Delete", "Enter"].includes(event.key)
       )
         return false;
-      const selection = view.dom.ownerDocument.getSelection();
-      if (
-        !selection?.anchorNode ||
-        !selection.focusNode ||
-        !view.dom.contains(selection.anchorNode) ||
-        !view.dom.contains(selection.focusNode)
-      )
-        return false;
-      try {
-        // Native caret movement (for example Home) can precede the browser's
-        // asynchronous selectionchange event. Mutation keys must use the
-        // visible selection, not a previous ProseMirror caret position.
-        const anchor = view.posAtDOM(
-          selection.anchorNode,
-          selection.anchorOffset,
-        );
-        const head = view.posAtDOM(selection.focusNode, selection.focusOffset);
-        if (
-          view.state.doc.resolve(anchor).parent.isTextblock &&
-          view.state.doc.resolve(head).parent.isTextblock &&
-          (view.state.selection.anchor !== anchor ||
-            view.state.selection.head !== head)
-        )
-          view.dispatch(
-            view.state.tr.setSelection(
-              TextSelection.create(view.state.doc, anchor, head),
-            ),
-          );
-      } catch {
-        /* Leave non-text and transient DOM selections to ProseMirror. */
-      }
+      readVisibleCaret(view);
       return false;
     },
     attributes: {

@@ -218,6 +218,8 @@ export default [
     ALL,
   ],
   [/^src\/(Editor|FindBar|Panel|SourceEditor)\.tsx$/, ALL],
+  // Read by the visual editor at Enter, Backspace and Delete.
+  [/^src\/ui\/visibleCaret\.ts$/, ALL],
   [/^src\/ExportDialog\.tsx$|^src\/export\//, EXPORT],
   [
     /^src\/(flagged|flags|focusSettings|goals|history|historyStorage|id|keybindings)\.ts$/,

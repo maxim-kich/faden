@@ -1445,3 +1445,27 @@ test("the title shows a pencil, every underlined field has the same stroke, togg
   await expect.poll(() => surface(styles)).toEqual(look);
   await page.keyboard.press("Escape");
 });
+
+test("the caret stays where it was when a dialog closes, on a slow machine too", async ({
+  page,
+  browserName,
+}) => {
+  await page.goto("/");
+  const writing = page.getByRole("textbox", { name: "Document text" });
+  await writing.click();
+  await page.keyboard.insertText("Written before.");
+  // Slow enough for the browser to tell of the caret late, after the focus.
+  if (browserName === "chromium") {
+    const session = await page.context().newCDPSession(page);
+    await session.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  }
+  await page.keyboard.press("ControlOrMeta+o");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(writing).toBeFocused();
+  // Once the browser has told of it.
+  await page.waitForTimeout(700);
+  await page.keyboard.type(" And after.");
+  await expect(writing).toHaveText("Written before. And after.");
+});

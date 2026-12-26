@@ -65,8 +65,9 @@ async function dictate(page: Page, before = "") {
   await microphone(page).click();
   await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
 }
-/** Clicks a word twice, as a writer does to select it. */
-const select = async (page: Page, word: string) => {
+/** Clicks a word twice, as a writer does to select it. `atOnce`: the next key
+ *  comes before the browser has told the editor of it. */
+const select = async (page: Page, word: string, atOnce = false) => {
   const at = await writing(page).evaluate((root, word) => {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
@@ -81,6 +82,7 @@ const select = async (page: Page, word: string) => {
     throw new Error(`No ${word}`);
   }, word);
   await page.mouse.dblclick(at.x, at.y);
+  if (atOnce) return;
   await expect
     .poll(() => page.evaluate(() => getSelection()!.toString().trim()))
     .toBe(word);
@@ -120,7 +122,7 @@ test("a wrong word is put right by hand while the voice goes on", async ({
   await dictate(page);
   await hear(page, "onFinal", "A loaf of bred under her arm,");
   await hear(page, "onInterim", "and nobody");
-  await select(page, "bred");
+  await select(page, "bred", true);
   await page.keyboard.type("bre");
   await hear(page, "onFinal", "And nobody asked.");
   await page.keyboard.type("ad");
