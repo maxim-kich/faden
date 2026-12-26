@@ -65,6 +65,9 @@ const cache = (answer) => answer.headers["cache-control"];
 /** A status for a message: the number, or that no answer came. */
 const status = (answer) => (answer?.status ? `${answer.status}` : "no answer");
 
+/** The license beside dictation's files: the smallest of them. */
+export const SPEECH_LICENSE = "/speech/1/LICENSE.txt";
+
 /** The build stamp, exactly as the build writes it (pwa/vite-plugin.ts). */
 export const STAMP = /^[0-9a-f]{16}$/;
 const pageStamp = (body) =>
@@ -403,6 +406,32 @@ export async function verify(
       `${path} answers "not available", uncached, not the app`,
       status(api),
     );
+  }
+  // Dictation's files (cloudflare/speech.js), by a small one of them. A site
+  // may have none, and an older build doesn't know the address.
+  if (rules) {
+    const license = await fetchFrom(SPEECH_LICENSE);
+    const h = license.headers;
+    const none = license.status === 503;
+    check(
+      none || license.status === 200,
+      none
+        ? "dictation's files aren't set up here (503)"
+        : "dictation's files answer 200",
+      status(license),
+      { spread: license.status === 404 && (older || mixed) },
+    );
+    if (none || license.status === 200)
+      check(
+        h["access-control-allow-origin"] === "*" &&
+          cache(license) ===
+            (none
+              ? "no-store"
+              : "public, max-age=31536000, immutable, no-transform"),
+        none
+          ? "  the desktop app may read that, uncached"
+          : "  the desktop app may read them, and they are kept for a year",
+      );
   }
   return result(page, named, sameBuild);
 }

@@ -7,6 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   ALLOWED,
+  DOWNLOADED,
   EMBEDDED,
   NOTICES,
   UPSTREAM,
@@ -181,4 +182,23 @@ test("copied source code: each path exists, with an allowed license and its text
     assert.match(v.text, /Copyright/);
     assert.ok(notices.includes(v.text), v.origin);
   }
+});
+
+test("what dictation downloads: tinyasr is the only exception, with its license, source and credits", () => {
+  const exceptions = DOWNLOADED.filter((d) => !allowedLicense(d.license));
+  assert.deepEqual(
+    exceptions.map((d) => [d.name, d.license, d.exception]),
+    [["tinyasr", "GPL-3.0-or-later", true]],
+  );
+  for (const d of DOWNLOADED) {
+    assert.ok(notices.includes(d.origin), d.name);
+    assert.ok(notices.includes(d.note ?? d.text), d.name);
+  }
+  assert.match(notices, /speech\/1\/LICENSE\.txt/);
+  assert.match(notices, /speech\/1\/tinyasr-source\.tar\.gz/);
+  assert.match(notices, /YODAS v3[^]*Attribution 3\.0/);
+  assert.match(
+    readFileSync(path.join(ROOT, "speech/LICENSE"), "utf8"),
+    /GNU GENERAL PUBLIC LICENSE\s+Version 3/,
+  );
 });

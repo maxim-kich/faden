@@ -91,8 +91,13 @@ server that holds your text.
 - Speech stays on the device: it is turned into words there, and neither
   sound nor words are sent anywhere. The browser's own speech recognition
   isn't used, because it may send the sound to its maker.
-- It stays behind the `dictation` flag, off, until speech works on the
-  device. After that it is still off until the writer turns it on in
+- The engine is [tinyasr](https://github.com/dkaraush/tinyasr), under the GPL.
+  Each language is a download of 30 to 40 MB that the writer asks for
+  ([speech/](../speech/README.md)). It can be exchanged for another engine
+  without touching the rest.
+- It stays behind the `dictation` flag, off, until its files are on the
+  server and it has been tried with a real microphone, also on a Mac. After
+  that it is still off until the writer turns it on in
   Settings → Dictation; until then nothing of it is loaded.
 - Words go straight into the page and are ordinary, saved writing from the
   moment they settle. The writer accepts what was said, or takes all of it

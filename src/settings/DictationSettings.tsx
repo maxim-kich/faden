@@ -298,6 +298,20 @@ function Languages({
           </DropdownMenu>
         </div>
       </SettingsRow>
+      {voice.madeWith && (
+        <p className="px-4 py-3 text-xs text-muted-foreground">
+          Speech is recognised by {voice.madeWith.name}, free software under the{" "}
+          {voice.madeWith.license}.{" "}
+          <a
+            href={voice.madeWith.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline decoration-border underline-offset-4 hover:text-foreground"
+          >
+            License and source
+          </a>
+        </p>
+      )}
     </SettingsSection>
   );
 }

@@ -229,6 +229,10 @@ test("a download that fails says why and is tried again, and a language taken of
   await button(row(page, "English"), "Download English").click();
   await expect(row(page, "English")).toHaveText(READY.English);
 
+  await expect(
+    settings(page).getByRole("link", { name: "License and source" }),
+  ).toHaveAttribute("href", /\/speech#readme$/);
+
   const kept = () =>
     page.evaluate(async () =>
       (await (await caches.open("faden-speech")).keys()).map(({ url }) => url),

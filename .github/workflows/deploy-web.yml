@@ -73,6 +73,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # This environment's waitlist database; unset, none is bound.
           WAITLIST_DATABASE_ID: ${{ vars.WAITLIST_DATABASE_ID }}
+          # The bucket with dictation's files; unset, /speech/* answers 503.
+          SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
           GITHUB_TOKEN: ${{ github.token }}
       # The build staging serves, for the Live job to publish as it is. Its
       # name is this run's and attempt's; the Live job takes it by its id.
@@ -139,6 +141,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # This environment's waitlist database; unset, none is bound.
           WAITLIST_DATABASE_ID: ${{ vars.WAITLIST_DATABASE_ID }}
+          # The bucket with dictation's files; unset, /speech/* answers 503.
+          SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
 
   outcome:
     name: Outcome

@@ -2,7 +2,7 @@
 
 Faden is released under the MIT license (see LICENSE). It includes software
 from the packages below, each under its own license, and source code copied
-from elsewhere, listed at the end.
+from elsewhere and what dictation downloads, both listed at the end.
 
 The desktop app also includes Electron. Its own license (LICENSE.electron.txt)
 and the licenses of Chromium and its components (LICENSES.chromium.html) are
@@ -2577,6 +2577,59 @@ The UI components in src/components/ui/, the cn() helper in src/lib/utils.ts and
 MIT License
 
 Copyright (c) 2023 shadcn
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## What dictation downloads
+
+Not part of the app's files: only a writer who turns dictation on and asks for
+a language downloads these.
+
+### tinyasr, https://github.com/dkaraush/tinyasr
+
+The engine that turns speech into words, and its languages, under the GPL-3.0-or-later license.
+
+Commit 39021c5372df3d311c9968583c60331e03ab097b. Free software, without any
+warranty: you may pass it on and change it under the terms of the GNU General
+Public License, version 3 or any later version. Its text stands beside the
+files, at https://writer.fdn.md/speech/1/LICENSE.txt, and in Faden's
+repository, in speech/LICENSE. The exact source of the engine, with the script
+that builds it, is at https://writer.fdn.md/speech/1/tinyasr-source.tar.gz.
+
+Its languages were trained mainly on YODAS v3 by ESPnet
+(https://huggingface.co/datasets/espnet/yodas3), under the Creative Commons
+Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). They
+are also published at https://huggingface.co/TelegramMessenger/TinyASR.
+
+Faden's own code is under the MIT license, also where it uses tinyasr. Faden
+together with tinyasr, as dictation runs it and as a build with these files
+in it would be, is under the GPL, version 3 or any later version.
+
+### Silero VAD, https://github.com/snakers4/silero-vad
+
+Tells speech from silence, under the MIT license.
+
+```text
+MIT License
+
+Copyright (c) 2020-present Silero Team
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

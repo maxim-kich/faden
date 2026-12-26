@@ -51,6 +51,8 @@ async function standIn(t, site = {}) {
     statusOn = {},
     headersOn = {},
     pageOn = {},
+    speech = 503,
+    speechHeaders = {},
   } = site;
   const text = committedHeaders();
   const rules = parseRules(staging ? stagingHeaders(text) : text);
@@ -73,6 +75,17 @@ async function standIn(t, site = {}) {
       return res
         .writeHead(404, { ...plain, "Content-Type": "application/json" })
         .end("{}");
+    if (asked.startsWith("/speech/"))
+      return res
+        .writeHead(speech, {
+          "Access-Control-Allow-Origin": "*",
+          "Cache-Control":
+            speech === 200
+              ? "public, max-age=31536000, immutable, no-transform"
+              : "no-store",
+          ...speechHeaders,
+        })
+        .end();
     if (asked === "/sw.js")
       return sw
         ? send(200, "text/javascript", swBody)
@@ -674,4 +687,38 @@ test("npm taking an option for itself stops the command, which says to add --", 
   assert.equal(code, 1, output);
   assert.match(output, /npm took --wait as its own setting/);
   assert.match(output, /Put "--" before the script's options/);
+});
+
+test("dictation's files may be missing from a site, but not be served wrongly", async (t) => {
+  for (const speech of [503, 200]) {
+    const good = await run(await standIn(t, { speech }), expect);
+    assert.deepEqual(good.fails, []);
+  }
+  // A bucket that is empty, or a server that fails, isn't waited for.
+  for (const speech of [404, 500]) {
+    const bad = await run(await standIn(t, { speech }), expect);
+    assert.equal(bad.failed, 1);
+    assert.equal(bad.waiting, false);
+    assert.match(bad.fails[0], /dictation's files answer 200/);
+  }
+  const closed = await run(
+    await standIn(t, {
+      speech: 200,
+      speechHeaders: { "Access-Control-Allow-Origin": "https://other" },
+    }),
+    expect,
+  );
+  assert.match(closed.fails.join(), /the desktop app may read them/);
+  // The older build a deploy is replacing doesn't know the address.
+  const older = await run(
+    await standIn(t, { speech: 404, build: OLD, commit: OTHER }),
+    expect,
+  );
+  assert.equal(older.waiting, true);
+  // Nothing is asked of a build whose headers aren't known (going back).
+  const back = await run(await standIn(t, { speech: 404 }), {
+    ...expect,
+    headers: null,
+  });
+  assert.deepEqual(back.fails, []);
 });

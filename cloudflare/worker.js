@@ -6,6 +6,7 @@
 //   (cloudflare/waitlist.js).
 // - The rest of /api/* is kept for the account and sync API to come. Until
 //   then it says that nothing is available here, never with the app.
+// - /speech/* is dictation's engine and languages (cloudflare/speech.js).
 // - "/" is the app. With html_handling "none" it has no file of its own, so
 //   the page at /index.html is served there.
 // - Any other address the build has no file for: opening it in the browser
@@ -18,6 +19,7 @@
 // Once a day (triggers in wrangler.jsonc) it deletes the waitlist's entries
 // left unconfirmed for more than 7 days.
 import { confirm, forgetUnconfirmed, status, waitlist } from "./waitlist.js";
+import { speech } from "./speech.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
@@ -35,6 +37,7 @@ export default {
         { error: "Not available: this version has no accounts or sync." },
         { status: 404, headers: plain },
       );
+    if (url.pathname.startsWith("/speech/")) return speech(request, env);
     const page =
       (request.method === "GET" || request.method === "HEAD") &&
       (url.pathname === "/" ||

@@ -13,6 +13,8 @@
     "deploy": "node scripts/deploy.mjs live",
     "deploy:staging": "node scripts/deploy.mjs staging",
     "deploy:verify": "node scripts/verify-deploy.mjs",
+    "speech:check": "node scripts/speech-files.mjs check",
+    "speech:upload": "node scripts/speech-files.mjs upload",
     "test": "node --test tests/*.test.js",
     "test:browser": "playwright test",
     "desktop": "npm run build && node --env-file-if-exists=.env node_modules/electron/cli.js .",

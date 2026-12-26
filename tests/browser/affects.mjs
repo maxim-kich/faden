@@ -105,6 +105,8 @@ export default [
   [/^LICENSE$|^THIRD_PARTY_NOTICES\.md$/, ["settings"], desktop],
   [/^assets\//, NONE, desktop],
   [/^brand\//, NONE],
+  // What stands beside dictation's files; no page reads it.
+  [/^speech\//, NONE],
   [/^cloudflare\/.+\.md$/, NONE],
   [/^cloudflare\/worker\.js$|^wrangler\.jsonc$/, ["cloudflare"]],
   // The local server's stand-in waitlist uses these too.
@@ -112,6 +114,8 @@ export default [
     /^cloudflare\/(waitlist|email|confirm-page)\.js$/,
     ["cloudflare", "offline", "welcome"],
   ],
+  // Dictation's files: the preview has no bucket, so it only says so.
+  [/^cloudflare\/speech\.js$/, ["cloudflare"]],
   // Applied by hand to the waitlist's database; no page reads it.
   [/^cloudflare\/migrations\/.+\.sql$/, NONE],
   [/^desktop\//, NONE, desktop],
@@ -141,7 +145,7 @@ export default [
   // The check's own scripts have unit tests; one small spec runs the
   // browser part of the check with them.
   [
-    /^scripts\/(budget|ci-gate|deploy|deploy-order|deploy-outcome|deploy-run|dry-run|first-steps|icon|stored-formats)\.mjs$/,
+    /^scripts\/(budget|ci-gate|deploy|deploy-order|deploy-outcome|deploy-run|dry-run|first-steps|icon|speech-files|stored-formats)\.mjs$/,
     NONE,
   ],
   // The deploy check and the staging build, which cloudflare.spec.ts runs

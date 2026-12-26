@@ -17,6 +17,8 @@ you can build from the source code.
   model on your own computer, proofreading
   a selection or a whole page, reviewing its suggestions, and what is sent
   where.
+- [Dictation](dictation.md): speaking into the page, the languages, and what
+  stays on your device. Not in the app yet.
 
 In these pages, **Ctrl** means ⌘ (Command) on a Mac, and **Alt** means ⌥
 (Option).

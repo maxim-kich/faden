@@ -55,6 +55,9 @@ export type LanguageState = {
 export type DownloadProblem = "network" | "unavailable" | "damaged" | "full";
 
 export type Voice = {
+  /** What turns the speech into words, for the writer to know: its license,
+   *  and where that and its source are. */
+  madeWith?: { name: string; license: string; url: string };
   /** Null for a language this voice doesn't know. The same object until it
    *  changes. */
   language(code: string): LanguageState | null;

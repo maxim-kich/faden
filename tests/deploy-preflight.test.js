@@ -992,7 +992,7 @@ test("the waitlist's database is bound to the site being published when WAITLIST
   const run = await runDeploy(["staging"], {
     api: cloudflare.api,
     wrangler: bound,
-    env: { WAITLIST_DATABASE_ID: id },
+    env: { WAITLIST_DATABASE_ID: id, SPEECH_BUCKET: "some-bucket" },
   });
   assert.equal(run.code, 0, run.output);
   assert.equal(bound.calls().length, 2);
@@ -1006,6 +1006,11 @@ test("the waitlist's database is bound to the site being published when WAITLIST
       },
     ]);
     assert.equal(config.d1_databases, undefined);
+    // Dictation's files, in the same way.
+    assert.deepEqual(config.env.staging.r2_buckets, [
+      { binding: "SPEECH", bucket_name: "some-bucket" },
+    ]);
+    assert.equal(config.r2_buckets, undefined);
     // Wrangler never gets the variable itself.
     assert.equal(call.env.WAITLIST_DATABASE_ID, undefined);
   }
@@ -1023,6 +1028,7 @@ test("the waitlist's database is bound to the site being published when WAITLIST
     without.output,
     /no waitlist database is bound, and \/api\/waitlist will answer 503/,
   );
+  assert.match(without.output, /\/speech\/\* will answer 503/);
   // An id of the wrong shape stops the run before Wrangler.
   const odd = stubWrangler(t);
   const refused = await runDeploy(["staging"], {

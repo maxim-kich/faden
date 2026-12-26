@@ -107,4 +107,8 @@ If your change adds or updates a library that ends up in the app, run
 `npm run licenses` and commit the updated `THIRD_PARTY_NOTICES.md`. The build
 fails until you do. Libraries the app ships must be under `MIT`, `ISC`,
 `BSD-2-Clause`, `BSD-3-Clause`, `Apache-2.0`, `BlueOak-1.0.0` or `0BSD`. An
-`OR` of licenses needs one of these, an `AND` all of them.
+`OR` of licenses needs one of these, an `AND` all of them. The one exception is
+tinyasr, dictation's engine, under the GPL: it is named in
+`scripts/licenses.mjs`, isn't part of the build, and `src/platform/speech/`
+holds all that touches it, so another engine can take its place. See
+[speech/README.md](speech/README.md).

@@ -15,7 +15,8 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
   `POST /api/waitlist` adds a writer to the [waitlist](#the-waitlist)
   (`cloudflare/waitlist.js`) and sends the email that asks them to confirm,
   whose link opens `/api/waitlist/confirm`; the rest of `/api` and `/api/*`
-  answers `404` (reserved for a future API); anything else answers a plain
+  answers `404` (reserved for a future API); `/speech/*` answers with
+  [dictation's files](#dictations-files) (`cloudflare/speech.js`); anything else answers a plain
   `404`. Once a day it deletes the waitlist's entries left unconfirmed for
   more than 7 days.
 - **`wrangler.jsonc`** holds the settings, and **`public/_headers`** the
@@ -218,7 +219,8 @@ secrets, `CLOUDFLARE_API_TOKEN` (the deploy token) and
 `CLOUDFLARE_ACCOUNT_ID`, and both require a maintainer's approval (see
 [Setting up GitHub](#setting-up-github)). Workflows for pull requests never
 see them. Each also holds the variable `WAITLIST_DATABASE_ID`, its site's
-waitlist database (see [The waitlist](#the-waitlist)).
+waitlist database (see [The waitlist](#the-waitlist)), and `SPEECH_BUCKET`,
+the bucket with [dictation's files](#dictations-files).
 
 **The live site is published only by the workflow.** From a checkout,
 `npm run deploy` refuses, except for the [first deploy](#setting-up-an-account)
@@ -530,14 +532,75 @@ when it is done. Don't copy the list anywhere it isn't needed. D1 keeps
 its own restore points for 30 days ("Time Travel"): a removed row is gone
 from them after that.
 
+## Dictation's files
+
+The speech engine and its languages, 17 files and about 420 MB together, are
+served at `/speech/1/…` from a bucket on Cloudflare R2. What they are is in
+[speech/README.md](../../speech/README.md). Both sites use one bucket: it
+holds nothing of any writer, and the Worker only reads it.
+
+| Answer | When                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------- |
+| `200`  | The file. Kept by browsers for a year; any page may read it, because the desktop app's page has to. |
+| `404`  | The bucket has no such file.                                                                        |
+| `503`  | No bucket is bound: `SPEECH_BUCKET` wasn't set for the deploy.                                      |
+
+**The order.** Every step leaves the site working and can wait for days: until
+the last one, dictation is off for everyone.
+
+1. Merge and deploy at any time. Without the variable the app is published as
+   before, and `/speech/*` answers `503`. The log says so.
+2. Create the bucket, with Wrangler logged in to the account
+   (`npx wrangler login`). Cloudflare may ask you to turn R2 on in the
+   dashboard first:
+
+   ```sh
+   npx wrangler r2 bucket create faden-speech
+   ```
+
+   Leave its public access off: only the Worker reads it.
+
+3. Put the files into `speech/files/1/` and upload them. It checks each file
+   first and uploads nothing if one is wrong. It is safe to run again:
+
+   ```sh
+   npm run speech:check
+   npm run speech:upload -- faden-speech
+   ```
+
+4. In GitHub, under Settings → Environments, add the variable (not a secret)
+   `SPEECH_BUCKET` with the value `faden-speech` to `staging`, and to
+   `production`.
+5. Deploy. The Staging job checks `/speech/1/LICENSE.txt`, so a bucket that is
+   missing or empty stops the run before the live site. Then check every
+   file, which downloads all of them:
+
+   ```sh
+   npm run speech:check -- https://staging.writer.fdn.md
+   npm run speech:check -- https://writer.fdn.md
+   ```
+
+6. Try dictation on staging with `?flags=dictation` at the end of the address.
+   The desktop app takes its languages from the live site.
+7. Only then turn the flag on, in a pull request of its own.
+
+The deploy token needs no permission for R2. To stop serving the files, remove
+the variable and deploy: languages already downloaded go on working.
+
+**A changed file** gets a new number, never the old address: see
+[speech/README.md](../../speech/README.md#changing-a-file). Upload before the
+deploy that asks for it. Going back a version works as long as the old folder
+is still in the bucket.
+
 ## How updates reach people
 
-| Files                                                 | Cache-Control                         |
-| ----------------------------------------------------- | ------------------------------------- |
-| `/assets/*` (names carry a content hash)              | `public, max-age=31536000, immutable` |
-| The page: `/`, `/index.html` and other page addresses | `no-cache, no-transform`              |
-| Everything else: `sw.js`, the manifest, icons         | `no-cache`                            |
-| `/api/*` (the waitlist too) and 404s                  | `no-store`                            |
+| Files                                                 | Cache-Control                                       |
+| ----------------------------------------------------- | --------------------------------------------------- |
+| `/assets/*` (names carry a content hash)              | `public, max-age=31536000, immutable`               |
+| The page: `/`, `/index.html` and other page addresses | `no-cache, no-transform`                            |
+| Everything else: `sw.js`, the manifest, icons         | `no-cache`                                          |
+| `/speech/*` (dictation's files)                       | `public, max-age=31536000, immutable, no-transform` |
+| `/api/*` (the waitlist too) and 404s                  | `no-store`                                          |
 
 `no-transform` on the page is there for privacy, not caching: see
 [Privacy](#privacy).
@@ -577,9 +640,11 @@ Once, in the repository's settings, under Environments:
 - **`production`**: required reviewers (a maintainer), deployment branches
   `main` only, the two secrets `CLOUDFLARE_API_TOKEN` and
   `CLOUDFLARE_ACCOUNT_ID`, and the variable `WAITLIST_DATABASE_ID` (see
-  [The waitlist](#the-waitlist)).
+  [The waitlist](#the-waitlist)) and `SPEECH_BUCKET` (see
+  [Dictation's files](#dictations-files)).
 - **`staging`**: the same: required reviewers, deployment branches `main`
-  only, the same two secrets, and staging's own `WAITLIST_DATABASE_ID`.
+  only, the same two secrets, staging's own `WAITLIST_DATABASE_ID`, and
+  `SPEECH_BUCKET`.
 - On both, **Allow administrators to bypass configured protection rules**
   off: the approvals below hold only if no one can skip them.
 

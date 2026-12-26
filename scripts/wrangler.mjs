@@ -263,6 +263,23 @@ export function waitlistBinding(config, site, env = process.env) {
   return true;
 }
 
+/**
+ * Binds the bucket with dictation's files (cloudflare/speech.js) to `site` in
+ * a read `config`, when SPEECH_BUCKET names it: a deploy before the bucket
+ * exists still goes ahead, with /speech/* answering 503. Both sites may use
+ * the same bucket: the Worker only reads it. The deploy token needs no
+ * permission for R2. Returns whether it bound one.
+ */
+export function speechBinding(config, site, env = process.env) {
+  const bucket = env.SPEECH_BUCKET;
+  if (!bucket) return false;
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket))
+    throw new Error("SPEECH_BUCKET isn't a bucket's name. Not deployed.");
+  const settings = site === "live" ? config : config.env[site];
+  settings.r2_buckets = [{ binding: "SPEECH", bucket_name: bucket }];
+  return true;
+}
+
 /** Writes `config` to a new folder outside the checkout: { file, remove }. */
 export function writeConfig(config) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "faden-wrangler-config-"));

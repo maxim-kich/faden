@@ -167,6 +167,64 @@ SOFTWARE.`,
   },
 ];
 
+/**
+ * What the app downloads when the writer turns dictation on and asks for a
+ * language: not in the build or the desktop package, but served beside the
+ * app (speech/README.md). tinyasr is the one exception to ALLOWED: named
+ * here, so that no other work under the GPL gets in with it.
+ */
+export const DOWNLOADED = [
+  {
+    name: "tinyasr",
+    what: "The engine that turns speech into words, and its languages",
+    origin: "https://github.com/dkaraush/tinyasr",
+    license: "GPL-3.0-or-later",
+    exception: true,
+    note: `Commit 39021c5372df3d311c9968583c60331e03ab097b. Free software, without any
+warranty: you may pass it on and change it under the terms of the GNU General
+Public License, version 3 or any later version. Its text stands beside the
+files, at https://writer.fdn.md/speech/1/LICENSE.txt, and in Faden's
+repository, in speech/LICENSE. The exact source of the engine, with the script
+that builds it, is at https://writer.fdn.md/speech/1/tinyasr-source.tar.gz.
+
+Its languages were trained mainly on YODAS v3 by ESPnet
+(https://huggingface.co/datasets/espnet/yodas3), under the Creative Commons
+Attribution 3.0 license (https://creativecommons.org/licenses/by/3.0/). They
+are also published at https://huggingface.co/TelegramMessenger/TinyASR.
+
+Faden's own code is under the MIT license, also where it uses tinyasr. Faden
+together with tinyasr, as dictation runs it and as a build with these files
+in it would be, is under the GPL, version 3 or any later version.`,
+  },
+  {
+    name: "Silero VAD",
+    what: "Tells speech from silence",
+    origin: "https://github.com/snakers4/silero-vad",
+    license: "MIT",
+    text: `MIT License
+
+Copyright (c) 2020-present Silero Team
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.`,
+  },
+];
+
 /** The package folder (relative, with `node_modules/`) of a module id. */
 export function packageOfModule(id) {
   const embedded = EMBEDDED.find((e) => e.ids.test(id));
@@ -412,7 +470,7 @@ const HEADER = `# Third-party notices
 
 Faden is released under the MIT license (see LICENSE). It includes software
 from the packages below, each under its own license, and source code copied
-from elsewhere, listed at the end.
+from elsewhere and what dictation downloads, both listed at the end.
 
 The desktop app also includes Electron. Its own license (LICENSE.electron.txt)
 and the licenses of Chromium and its components (LICENSES.chromium.html) are
@@ -491,6 +549,17 @@ ${texts.join("\n\n")}
 ${VENDORED.map(
   (v) =>
     `### ${v.origin}\n\n${v.what}: adapted from ${v.origin}, under the ${v.license} license.\n\n\`\`\`text\n${v.text}\n\`\`\``,
+).join("\n\n")}
+
+## What dictation downloads
+
+Not part of the app's files: only a writer who turns dictation on and asks for
+a language downloads these.
+
+${DOWNLOADED.map(
+  (d) =>
+    `### ${d.name}, ${d.origin}\n\n${d.what}, under the ${d.license} license.\n\n` +
+    (d.note ?? `\`\`\`text\n${d.text}\n\`\`\``),
 ).join("\n\n")}
 `;
 }

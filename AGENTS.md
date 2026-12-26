@@ -134,7 +134,10 @@ changes that would make it seem to disappear:
   `public/manifest.webmanifest`.
 - A save that fails must say so. Never swallow a storage error.
 - Don't log, upload or send writing anywhere. The app makes no requests of
-  its own beyond its own files, with two exceptions: a request to the AI
+  its own beyond its own files (dictation's engine and languages are among
+  them, at `/speech/`: downloaded only when the writer asks for a language,
+  and by the desktop app from the web app's address; sound and spoken words
+  never leave the device), with two exceptions: a request to the AI
   provider the writer set up in Settings → AI, and only when the writer
   starts it (`src/platform/ai.ts`), and joining the waitlist, which sends
   only the name and email the writer typed and a random key

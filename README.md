@@ -73,7 +73,10 @@ describes, and follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 Faden is released under the [MIT license](LICENSE). The libraries it ships
 are listed with their licenses in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The name and logo are not
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Dictation downloads
+[tinyasr](https://github.com/dkaraush/tinyasr), which is under the GPL 3.0 or
+later: a build of Faden with it inside is under the GPL as a whole, while
+Faden's own code stays MIT ([more](speech/README.md)). The name and logo are not
 covered by the license: see [TRADEMARK.md](TRADEMARK.md).
 
 Who provides Faden, and what it does with personal data such as the

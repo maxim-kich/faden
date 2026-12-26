@@ -145,6 +145,11 @@ function listen(first: string, events: VoiceEvents): Listening {
 }
 
 const voice: Voice = {
+  madeWith: {
+    name: "tinyasr",
+    license: "GPL 3.0 or later",
+    url: "https://github.com/maxim-kich/faden/tree/main/speech#readme",
+  },
   language: languageState,
   together: (code) =>
     (fileWith(code)?.languages ?? []).filter((other) => other !== code),
