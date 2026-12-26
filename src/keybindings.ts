@@ -166,11 +166,15 @@ export const COMMANDS: CommandInfo[] = [
   },
 ];
 
-/** Whether the command is there to use. One behind a flag that is off keeps
- *  the keys the writer gave it, but takes none from the others. */
+/** Flags that are on, whose commands the writer has turned off in Settings. */
+const turnedOff = new Set<Flag>();
+
+/** Whether the command is there to use. One behind a flag that is off, or
+ *  turned off in Settings, keeps the keys the writer gave it, but takes none
+ *  from the others. */
 export const commandOffered = (id: CommandId) => {
   const flag = info(id).flag;
-  return !flag || flagOn(flag);
+  return !flag || (flagOn(flag) && !turnedOff.has(flag));
 };
 
 const COMMAND_IDS = new Set<string>(COMMANDS.map((c) => c.id));
@@ -658,6 +662,7 @@ export function commandLabel(id: CommandId): string {
 // The bindings in use, for the key handlers and every label that shows a
 // shortcut. The app sets them from its settings.
 let activeMac = mac;
+let activeOverrides: KeybindingOverrides | undefined;
 let active: ResolvedKeybindings = resolveKeybindings(undefined, mac);
 const listeners = new Set<() => void>();
 
@@ -665,12 +670,21 @@ export function setActiveKeybindings(
   overrides: KeybindingOverrides | undefined,
   mac: boolean,
 ) {
+  activeOverrides = overrides;
   const next = resolveKeybindings(overrides, mac);
   if (activeMac === mac && JSON.stringify(next) === JSON.stringify(active))
     return;
   active = next;
   activeMac = mac;
   for (const notify of listeners) notify();
+}
+
+/** Offers the commands behind a flag, or puts them away: the writer's own
+ *  switch for them in Settings. */
+export function offerCommands(flag: Flag, offered: boolean) {
+  if (offered) turnedOff.delete(flag);
+  else turnedOff.add(flag);
+  setActiveKeybindings(activeOverrides, activeMac);
 }
 
 export const activeKeybindings = () => active;

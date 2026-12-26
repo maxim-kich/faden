@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type FormEvent,
 } from "react";
@@ -41,7 +42,7 @@ import {
   proofreadInScroll,
   scrollLabel,
 } from "./core/scrollFiles";
-import { flagged } from "./flagged";
+import { dictationPart, flagged, subscribeDictationPart } from "./flagged";
 import {
   useCommentTracking,
   useScrollCommentTracking,
@@ -298,11 +299,11 @@ function room(banner: HTMLElement | null) {
 }
 
 /** Undefined while dictation is turned off or has no voice (flagged.ts);
- *  read as the app first renders, once that has loaded. */
+ *  read anew each time the app renders. */
 let Dictation: typeof flagged.dictation;
 
 export default function App() {
-  Dictation = flagged.dictation;
+  Dictation = useSyncExternalStore(subscribeDictationPart, dictationPart);
   const [workspace, setWorkspace, latest, session] = useSession(
     saveWorkspace,
     waitForSaves,
@@ -863,7 +864,7 @@ export default function App() {
   useEffect(
     () =>
       Dictation && session.beforeFinish(flushTyping, Dictation.wordsPending),
-    [],
+    [Dictation],
   );
   // Leaving the page, and coming back to it once another tab saved.
   useEffect(() => watchLeaving(session, () => setError(NEWER_SAVED)), []);
@@ -3142,6 +3143,13 @@ export default function App() {
             resting={resting}
           />
         )}
+        {Dictation && dictates && (!viewsCard || focus) && (
+          <Dictation.DictationMicrophone
+            editor={editor}
+            at="edge"
+            resting={focus && resting}
+          />
+        )}
         {(findVisible || findLeaving) && (
           <FindBar
             key={scroll ? `scroll-${scroll}` : doc.id}
@@ -3326,7 +3334,10 @@ export default function App() {
               />
             )}
             {Dictation && dictates && editor && (
-              <Dictation.DictationLayer editor={editor} />
+              <Dictation.DictationLayer
+                editor={editor}
+                resting={focus && resting}
+              />
             )}
             {Comments && comments && <Comments.CommentMargin c={comments} />}
             {proofreadDoc && (
@@ -3468,6 +3479,12 @@ export default function App() {
               : []),
             ...(proofreadHelper ? [proofreadHelper] : []),
           ]}
+          below={
+            Dictation &&
+            dictates && (
+              <Dictation.DictationMicrophone editor={editor} at="card" />
+            )
+          }
         />
       )}
       <UiDialog

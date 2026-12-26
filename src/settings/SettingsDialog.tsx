@@ -7,7 +7,15 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { HardDrive, Info, Keyboard, Palette, Sparkles, X } from "lucide-react";
+import {
+  HardDrive,
+  Info,
+  Keyboard,
+  Mic,
+  Palette,
+  Sparkles,
+  X,
+} from "lucide-react";
 import {
   FONT_SIZE,
   LINE_HEIGHT,
@@ -51,7 +59,10 @@ import {
 import { AppearanceSettingsPanel } from "./AppearanceSettings";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { FocusSettingsSection } from "./FocusSettings";
-import { KEEP_ESCAPE, KeybindingsSettings } from "./KeybindingsSettings";
+import { flagOn } from "../flags";
+import { KEEP_ESCAPE } from "./KeybindingRow";
+import { KeybindingsSettings } from "./KeybindingsSettings";
+import { DictationSettingsSection } from "./DictationSettings";
 import { AiSettingsSection } from "./AiSettings";
 import { AppSection, BackupSection, StorageSection } from "./StorageSettings";
 import { SettingsUpdateButton, type UpdateProps } from "../offline/OfflineUi";
@@ -65,7 +76,7 @@ const webVersion =
   typeof __WEB_VERSION__ === "string" ? __WEB_VERSION__ : "dev";
 
 export type SettingsSectionId =
-  "appearance" | "storage" | "keybindings" | "ai" | "about";
+  "appearance" | "storage" | "keybindings" | "dictation" | "ai" | "about";
 /** The first one is where Settings opens, unless asked for another. */
 const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   // Appearance also holds fonts and text: everything about how Faden looks.
@@ -73,6 +84,10 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   // Where the writing is saved, storage, backups, offline use and install.
   { id: "storage", label: "Storage and backup", icon: <HardDrive /> },
   { id: "keybindings", label: "Keybindings", icon: <Keyboard /> },
+  // Speaking into the page; its choices are kept on this device only.
+  ...(flagOn("dictation")
+    ? [{ id: "dictation" as const, label: "Dictation", icon: <Mic /> }]
+    : []),
   // The writer's own AI provider, kept on this device only.
   { id: "ai", label: "AI", icon: <Sparkles /> },
   { id: "about", label: "About", icon: <Info /> },
@@ -265,6 +280,9 @@ export default function SettingsDialog({
       }, COMMIT_DELAY),
     );
   };
+  // Undefined (not deleted), so the saved patch clears it.
+  const updateKeybindings = (keybindings: Settings["keybindings"]) =>
+    update((s) => ({ ...s, keybindings }));
   const updateAppearance = (
     fn: (a: AppearanceSettings) => AppearanceSettings,
     continuous = false,
@@ -397,10 +415,14 @@ export default function SettingsDialog({
                   <KeybindingsSettings
                     keybindings={draft.keybindings}
                     desktop={desktop}
-                    // Undefined (not deleted), so the saved patch clears it.
-                    onChange={(keybindings) =>
-                      update((s) => ({ ...s, keybindings }))
-                    }
+                    onChange={updateKeybindings}
+                  />
+                </TabsContent>
+                <TabsContent value="dictation">
+                  <DictationSettingsSection
+                    keybindings={draft.keybindings}
+                    desktop={desktop}
+                    onChange={updateKeybindings}
                   />
                 </TabsContent>
                 <TabsContent value="ai">

@@ -3,11 +3,52 @@
 
 /** A language to dictate in. `code` is stored and given to the voice. */
 export type SpokenLanguage = { code: string; short: string; name: string };
-export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = [
-  { code: "en", short: "EN", name: "English" },
-  { code: "de", short: "DE", name: "Deutsch" },
-  { code: "uk", short: "UA", name: "Українська" },
-];
+const NAMES: Record<string, string> = {
+  bs: "Bosanski",
+  cs: "Čeština",
+  da: "Dansk",
+  de: "Deutsch",
+  et: "Eesti",
+  en: "English",
+  es: "Español",
+  fr: "Français",
+  hr: "Hrvatski",
+  is: "Íslenska",
+  it: "Italiano",
+  lv: "Latviešu",
+  lt: "Lietuvių",
+  hu: "Magyar",
+  nl: "Nederlands",
+  no: "Norsk",
+  pl: "Polski",
+  pt: "Português",
+  ro: "Română",
+  sq: "Shqip",
+  sk: "Slovenčina",
+  sl: "Slovenščina",
+  fi: "Suomi",
+  sv: "Svenska",
+  tr: "Türkçe",
+  el: "Ελληνικά",
+  be: "Беларуская",
+  bg: "Български",
+  mk: "Македонски",
+  ru: "Русский",
+  sr: "Српски",
+  uk: "Українська",
+};
+/** All that can be chosen, by their own names: languages that put spaces
+ *  between words and read from left to right, as `joinSpoken` does. */
+export const SPOKEN_LANGUAGES: readonly SpokenLanguage[] = Object.entries(
+  NAMES,
+).map(([code, name]) => ({
+  code,
+  // The country's letters, as Ukrainians know it.
+  short: code === "uk" ? "UA" : code.toUpperCase(),
+  name,
+}));
+export const spokenLanguage = (code: string) =>
+  SPOKEN_LANGUAGES.find((language) => language.code === code)!;
 
 /** Words that lose the capital a voice gives the start of every phrase, in
  *  the middle of a sentence. Any other word may be a name, or a German noun,

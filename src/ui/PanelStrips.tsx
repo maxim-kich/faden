@@ -306,10 +306,13 @@ export function ViewsCard({
   views,
   modes,
   helpers = [],
+  below,
 }: {
   views: View[];
   modes: View[];
   helpers?: View[];
+  /** The microphone, on a card of its own under this one. */
+  below?: ReactNode;
 }) {
   const button = (view: View) => (
     <Tool
@@ -345,6 +348,7 @@ export function ViewsCard({
         {helpers.length > 0 && <hr />}
         {helpers.map(button)}
       </div>
+      {below}
     </aside>
   );
 }

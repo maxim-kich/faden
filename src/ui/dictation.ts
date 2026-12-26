@@ -23,13 +23,17 @@ import { Slice } from "@tiptap/pm/model";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { betweenWords, joinSpoken } from "../core/spokenText";
 import type { Range } from "../core/openWords";
-import { dictationSettings } from "../platform/dictationSettings";
+import {
+  dictationSettings,
+  subscribeDictationSettings,
+} from "../platform/dictationSettings";
 import { theVoice, type Listening, type VoiceError } from "../platform/voice";
 import {
   changeDictation,
   dictationState,
   handleDictation,
   type DictationChange,
+  type DictationState,
 } from "./dictationPlugin";
 import { drawLoudness, drawSilence, voiceMark } from "./dictationMark";
 import {
@@ -106,6 +110,10 @@ function landing(state: EditorState, pos: number): number {
   return $at.start() + betweenWords(text, $at.parentOffset);
 }
 
+type Origin = Pick<EditorState, "doc" | "selection"> & {
+  open: DictationState["open"];
+};
+
 /** Dictation in one editor, from its start until nothing listens and no
  *  words are open. */
 class Dictation {
@@ -129,6 +137,8 @@ class Dictation {
   private atVoice = false;
   private inView = true;
   private ended = false;
+  /** How it was as dictation started, until the writer moves the caret. */
+  private origin: Origin | null = null;
   private undone = new AbortController();
 
   constructor(readonly view: EditorView) {
@@ -186,7 +196,8 @@ class Dictation {
     }
   }
 
-  start() {
+  start(origin: Origin) {
+    this.origin = origin;
     const { state } = this.view;
     const { open } = this.state;
     const over = selectedWords(state);
@@ -256,6 +267,21 @@ class Dictation {
     if (!session) return;
     this.end();
     session.cancel();
+  }
+
+  /** Stops as if it had never started: the caret, the selection and the
+   *  words that were open are back. False once there is something to keep. */
+  abandon(): boolean {
+    const { origin, session } = this;
+    const { state } = this.view;
+    if (!session || !origin || this.pending || state.doc !== origin.doc)
+      return false;
+    this.dispatch(state.tr.setSelection(origin.selection), {
+      open: origin.open,
+    });
+    this.end();
+    session.cancel();
+    return true;
   }
 
   private end() {
@@ -484,6 +510,7 @@ class Dictation {
 
   /** The writer put the caret somewhere. */
   private placed() {
+    this.origin = null;
     this.follow = this.here;
     if (this.here) this.hold(HOLD_FIX);
     this.refresh();
@@ -628,15 +655,18 @@ export function dictationPanel(element: HTMLElement | null) {
 export function startDictating(view: EditorView) {
   if (current && current.view !== view) current.finish();
   current?.cut();
-  // A file only just opened: at its end, not before its first word.
   const { selection, doc } = view.state;
+  const { open } = dictationState(view.state);
+  // A file only just opened: at its end, not before its first word.
   if (!view.hasFocus() && selection.eq(Selection.atStart(doc)))
     view.dispatch(view.state.tr.setSelection(Selection.atEnd(doc)));
   focusText(view);
   current ??= new Dictation(view);
-  current.start();
+  current.start({ doc, selection, open });
 }
 export const stopDictating = () => current?.stop();
+/** Stops without a trace, if nothing was heard or changed yet. */
+export const abandonDictation = () => !!current?.abandon();
 export function toggleDictation(view: EditorView) {
   if (shown.listening) stopDictating();
   else startDictating(view);
@@ -669,6 +699,15 @@ export function setDictationLanguage(language: string) {
   current?.setLanguage(language);
   show({ language });
 }
+// A new default in Settings is what dictation goes on in, and a language
+// taken off the list isn't used any more.
+let usual = shown.language;
+subscribeDictationSettings(() => {
+  const { language, languages } = dictationSettings();
+  if (language !== usual || !languages.includes(shown.language))
+    setDictationLanguage(language);
+  usual = language;
+});
 export function nextDictationLanguage() {
   const { languages } = dictationSettings();
   const at = languages.indexOf(shown.language);

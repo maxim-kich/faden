@@ -3,9 +3,11 @@
 // only when that is on and there is something to listen with (flagged.ts).
 // What listens, and where words go, is dictation.ts.
 import {
+  useCallback,
   useEffect,
   useId,
   useRef,
+  useState,
   useSyncExternalStore,
   type PointerEvent,
 } from "react";
@@ -18,10 +20,12 @@ import {
   PopoverAnchor,
   PopoverContent,
 } from "@/components/ui/popover";
-import { SPOKEN_LANGUAGES } from "../core/spokenText";
+import { spokenLanguage } from "../core/spokenText";
 import {
   dictationSettings,
   subscribeDictationSettings,
+  VOICE_KEYS,
+  type MicrophonePlace,
 } from "../platform/dictationSettings";
 import type { VoiceError } from "../platform/voice";
 import { isCommand } from "../keybindings";
@@ -42,15 +46,13 @@ import {
   subscribeDictation,
   toggleDictation,
 } from "./dictation";
+import { followVoiceKey, letGo, type Press } from "./dictationKey";
 import { BARS, voiceBars } from "./dictationMark";
+import { addDictation } from "./dictationPlugin";
 import { Tool } from "./Tool";
 import "./dictation.css";
 
-export { DictationPlugin } from "./dictationPlugin";
 export { finishDictating, keepWords, wordsPending } from "./dictation";
-
-/** Let go of sooner than this, a press is a tap. */
-const TAP = 400;
 
 const PROBLEMS: Record<VoiceError, string> = {
   blocked:
@@ -61,6 +63,22 @@ const PROBLEMS: Record<VoiceError, string> = {
 
 const useDictation = () =>
   useSyncExternalStore(subscribeDictation, dictationView);
+const useDictationSettings = () =>
+  useSyncExternalStore(subscribeDictationSettings, dictationSettings);
+
+// The margin has room for it from here on (style.css: --pad).
+const roomy = matchMedia("(min-width: 900px)");
+function subscribeRoomy(notify: () => void) {
+  roomy.addEventListener("change", notify);
+  return () => roomy.removeEventListener("change", notify);
+}
+/** Where the writer wants the microphone; with the formatting bar where a
+ *  narrow window has no margin. */
+function useMicrophonePlace(): MicrophonePlace {
+  const { place } = useDictationSettings();
+  const room = useSyncExternalStore(subscribeRoomy, () => roomy.matches);
+  return place === "line" && !room ? "bar" : place;
+}
 
 /** The microphone, with a red dot at its corner: blinking while it listens,
  *  hollow while words wait to be accepted or declined. */
@@ -100,22 +118,46 @@ function Microphone({ dot }: { dot?: "listening" | "waiting" }) {
   );
 }
 
-/** The microphone button, on a small card of its own. `at` is where the
- *  card stands (dictation.css): beside the formatting bar, or alone where
- *  the bar would be. */
-export function DictationMicrophone({
-  editor,
-  at,
-  resting,
-}: {
+type MicrophoneProps = {
   editor: Editor | null;
-  at: "bar" | "alone";
+  /** Where its card stands (dictation.css): beside the formatting bar, or
+   *  alone where the bar would be; under the views card, or at the edge
+   *  where that would be; in the margin at the line. */
+  at: "bar" | "alone" | "card" | "edge" | "line";
   resting?: boolean;
-}) {
+};
+const PLACE_OF: Record<MicrophoneProps["at"], MicrophonePlace> = {
+  bar: "bar",
+  alone: "bar",
+  card: "right",
+  edge: "right",
+  line: "line",
+};
+
+/** The microphone button, if this is where the writer wants it. */
+export function DictationMicrophone(props: MicrophoneProps) {
+  return useMicrophonePlace() === PLACE_OF[props.at] ? (
+    <MicrophoneButton {...props} />
+  ) : null;
+}
+
+/** What the microphone's tooltip says, listening or not. */
+function useMicrophoneTitle(listening: boolean) {
+  const { start, key } = useDictationSettings();
+  const shortcut = useShortcutLabel("dictation");
+  const alone = VOICE_KEYS.find(({ code }) => code === key)?.label;
+  if (listening) return withShortcut("Stop dictation", alone ?? shortcut);
+  // The shortcut can't be held.
+  if (start === "hold") return withShortcut("Hold to dictate", alone ?? "");
+  return withShortcut("Dictate", alone ?? shortcut);
+}
+
+/** The microphone button, on a small card of its own. */
+function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
   const { listening, open, error } = useDictation();
-  const keys = useShortcutLabel("dictation");
-  /** The press under way: when it began, if it started dictation. */
-  const press = useRef<number | "stops" | null>(null);
+  const title = useMicrophoneTitle(listening);
+  const side = at === "card" || at === "edge" ? "left" : "top";
+  const press = useRef<Press | null>(null);
   const down = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button || !editor) return;
     // Let go of anywhere, it is still this press.
@@ -126,11 +168,7 @@ export function DictationMicrophone({
   const up = () => {
     const began = press.current;
     press.current = null;
-    if (began === null) return;
-    const { start } = dictationSettings();
-    const long = began === "stops" || performance.now() - began >= TAP;
-    if (began === "stops" || start === "hold" || (start === "both" && long))
-      stopDictating();
+    if (began !== null) letGo(began);
   };
   return (
     <div
@@ -146,10 +184,8 @@ export function DictationMicrophone({
         <PopoverAnchor asChild>
           <span className="flex">
             <Tool
-              title={withShortcut(
-                listening ? "Stop dictation" : "Dictate",
-                keys,
-              )}
+              title={title}
+              tipSide={side}
               // The same on and off: that it is on is said as "pressed".
               label="Dictate"
               active={listening}
@@ -176,7 +212,7 @@ export function DictationMicrophone({
           </span>
         </PopoverAnchor>
         <PopoverContent
-          side="top"
+          side={side}
           sideOffset={12}
           role="alert"
           className="dictation-problem"
@@ -210,10 +246,7 @@ function Loudness() {
  *  becomes of the words. */
 function DictationPanel() {
   const { listening, ending, language, open, place } = useDictation();
-  const { languages } = useSyncExternalStore(
-    subscribeDictationSettings,
-    dictationSettings,
-  );
+  const { languages } = useDictationSettings();
   const acceptKeys = useShortcutLabel("dictationAccept");
   const declineKeys = useShortcutLabel("dictationDecline");
   return (
@@ -238,9 +271,7 @@ function DictationPanel() {
         {listening || ending ? <Loudness /> : <Mic size={15} />}
       </Tool>
       <span className="dictation-languages" role="group" aria-label="Language">
-        {SPOKEN_LANGUAGES.filter(
-          ({ code }) => languages.includes(code) || code === language,
-        ).map(({ code, short, name }) => (
+        {languages.map(spokenLanguage).map(({ code, short, name }) => (
           <button
             key={code}
             type="button"
@@ -283,16 +314,19 @@ const LAYER = ["dialog", "sheet", "select", "dropdown-menu", "popover"]
 const FIELD =
   "input, textarea, select, .cm-editor, [contenteditable]:not([contenteditable=false])";
 
+/** Whether a key pressed at `target` may be dictation's: not while the
+ *  writer types somewhere else, or a dialog is over the page. */
+const forText = (target: Element, view: EditorView) =>
+  view.dom.contains(target) || !target.closest?.(`${FIELD}, ${DIALOG}`);
+
 /** Dictation's shortcuts. Before every other handler: with words open,
  *  accept and decline go before what else has their keys. */
 function pressed(event: KeyboardEvent, view: EditorView) {
   if (event.isComposing) return;
   const target = event.target as Element;
-  const inText = view.dom.contains(target);
-  // Typing somewhere else, or a dialog over the page.
-  if (!inText && target.closest?.(`${FIELD}, ${DIALOG}`)) return;
+  if (!forText(target, view)) return;
   const writing =
-    inText ||
+    view.dom.contains(target) ||
     target === document.body ||
     !!target.closest?.(".formatbar, .dictation-mic, .dictation-panel");
   const closes = writing && dictationActive() && !document.querySelector(LAYER);
@@ -306,13 +340,89 @@ function pressed(event: KeyboardEvent, view: EditorView) {
   event.stopImmediatePropagation();
 }
 
+/** Where the text is on its sheet, whatever moves them both just now. */
+function onSheet(text: HTMLElement) {
+  let left = 0;
+  let top = 0;
+  for (
+    let el: Element | null = text;
+    el instanceof HTMLElement && el.localName !== "article";
+    el = el.offsetParent
+  ) {
+    left += el.offsetLeft;
+    top += el.offsetTop;
+  }
+  return { left, top };
+}
+
+/** The microphone in the margin, level with the caret's line, or with the
+ *  voice while it listens. */
+function LineMicrophone({
+  editor,
+  resting,
+}: {
+  editor: Editor;
+  resting?: boolean;
+}) {
+  const [at, setAt] = useState<{ left: number; top: number } | null>(null);
+  const measure = useCallback(() => {
+    if (editor.isDestroyed) return;
+    const { view } = editor;
+    const line =
+      view.dom.querySelector(".dictation-mark")?.getBoundingClientRect() ??
+      view.coordsAtPos(view.state.selection.head);
+    const text = onSheet(view.dom);
+    const middle = (line.top + line.bottom) / 2;
+    const left = Math.max(2, text.left - 42);
+    const top = Math.round(
+      text.top + middle - view.dom.getBoundingClientRect().top - 15,
+    );
+    setAt((old) =>
+      old?.left === left && old.top === top ? old : { left, top },
+    );
+  }, [editor]);
+  // As the page draws anew, too: focus mode moves the text on its sheet.
+  useEffect(measure);
+  useEffect(() => {
+    let frame = 0;
+    const look = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    };
+    const sizes = new ResizeObserver(look);
+    sizes.observe(editor.view.dom);
+    editor.on("transaction", look);
+    return () => {
+      cancelAnimationFrame(frame);
+      sizes.disconnect();
+      editor.off("transaction", look);
+    };
+  }, [editor, measure]);
+  return (
+    <div className="dictation-line" style={at ?? { visibility: "hidden" }}>
+      <DictationMicrophone editor={editor} at="line" resting={resting} />
+    </div>
+  );
+}
+
 /** What lies on the sheet, in step with the text as it scrolls. Dictation
  *  ends as it goes. */
-export function DictationLayer({ editor }: { editor: Editor }) {
+export function DictationLayer({
+  editor,
+  resting,
+}: {
+  editor: Editor;
+  /** Focus mode has put everything around the text away. */
+  resting?: boolean;
+}) {
+  const inMargin = useMicrophonePlace() === "line";
   const { listening, open, language, ending, place } = useDictation();
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const { view } = editor;
+    const removePlugin = addDictation(editor);
+    // Before the shortcuts: with the key held, no other key is one of them.
+    const leaveKey = followVoiceKey(view, (target) => forText(target, view));
     const keydown = (event: KeyboardEvent) => pressed(event, view);
     // It doesn't listen while the writer is in a dialog or types elsewhere;
     // the words wait.
@@ -326,16 +436,19 @@ export function DictationLayer({ editor }: { editor: Editor }) {
     return () => {
       window.removeEventListener("keydown", keydown, true);
       document.removeEventListener("focusin", focused);
+      leaveKey();
       finishDictating();
+      removePlugin();
     };
   }, [editor]);
   const main = layer.current?.closest(".main");
   const panel = <DictationPanel />;
-  const name = SPOKEN_LANGUAGES.find(({ code }) => code === language)?.name;
+  const { name } = spokenLanguage(language);
   return (
     <div ref={layer} className="dictation-layer">
       {(listening || ending || open) &&
         (place?.edge && main ? createPortal(panel, main) : panel)}
+      {inMargin && <LineMicrophone editor={editor} resting={resting} />}
       {/* The words themselves aren't read out as they come. */}
       <span className="sr-only" role="status">
         {listening

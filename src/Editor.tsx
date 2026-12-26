@@ -244,7 +244,6 @@ export default function WritingEditor({
       Placeholder.configure({ placeholder: "Begin here…" }),
       WritingFocus.configure({ fade }),
       CommentMark.configure({ hub: commentHub ?? null }),
-      ...(flagged.dictation ? [flagged.dictation.DictationPlugin] : []),
     ],
     [],
   );

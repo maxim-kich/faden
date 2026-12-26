@@ -125,6 +125,7 @@
   align-items: center;
   gap: 2px;
   width: max-content;
+  max-width: calc(100vw - 24px);
   height: 32px;
   padding: 0 3px;
   border: 1px solid var(--line);
@@ -165,9 +166,16 @@
 .dictation-panel .voice-bars {
   color: var(--foreground);
 }
+/* Many of them scroll along. */
 .dictation-languages {
   display: flex;
   gap: 1px;
+  min-width: 0;
+  /* Room for a focus ring, which would be cut off. */
+  margin: -4px;
+  padding: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .dictation-languages > button {
   min-width: 28px;
@@ -246,9 +254,11 @@
 :root .formatbar:has(> .dictation-mic) {
   overflow: visible;
 }
-.dictation-mic[data-at="alone"] {
+.dictation-mic:is([data-at="alone"], [data-at="edge"]) {
   position: absolute;
   z-index: 20;
+}
+.dictation-mic {
   transition: opacity var(--motion-slow) var(--motion-ease);
 }
 .dictation-mic[data-at="alone"] {
@@ -262,6 +272,34 @@
     > .dictation-mic[data-at="alone"] {
     translate: calc(-50% - min(var(--panel) / 2 + 2px, 158px + 80px)) 0;
   }
+}
+/* Under the views card, as wide as it (strips.css). */
+.dictation-mic[data-at="card"] {
+  margin-top: 10px;
+  padding: 4px;
+  border: 0;
+}
+.dictation-mic[data-at="edge"] {
+  top: var(--sheet-top);
+  right: 10px;
+}
+/* In the margin, level with the line. */
+.dictation-line {
+  position: absolute;
+  z-index: 7;
+  transition: top var(--motion-base) var(--motion-ease);
+}
+.dictation-mic[data-at="line"] {
+  padding: 0;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+:root .dictation-mic[data-at="line"]:not([data-listening]) .icon-button {
+  color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+}
+:root .dictation-mic[data-at="line"]:not([data-listening]) .icon-button:hover {
+  color: var(--foreground);
 }
 /* It rests with the formatting bar, but never while it listens. */
 .dictation-mic[data-resting]:not(:hover, :focus-within, [data-listening]) {
@@ -336,6 +374,12 @@
   }
   .dictation-mic[data-at="alone"] {
     bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  /* Over the end of the formatting bar. */
+  .dictation-mic[data-at="edge"] {
+    top: auto;
+    right: 12px;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
   }
   .dictation-panel {
     height: 36px;

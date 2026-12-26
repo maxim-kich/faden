@@ -285,15 +285,20 @@ export default [
   [/^src\/ui\/(ProofreadButtons\.tsx|proofreadHub\.ts)$/, ALL],
   // Settings → AI's switch, which shows or hides those buttons.
   [/^src\/platform\/aiSwitch\.ts$/, ALL],
-  // Dictation, loaded only with its flag on and a voice to listen with: what
-  // listens, its choices on this device, the rules for the words and all it
-  // shows.
+  // Settings → Dictation's switch, read as the app starts.
   [
-    /^src\/core\/(openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(dictationScreen\.tsx|dictation\.css|dictation(Mark|Place|Plugin)?\.ts)$/,
-    ["dictation"],
+    /^src\/platform\/dictationSwitch\.ts$/,
+    ["dictation", "dictation-settings", ...ONE],
+  ],
+  // Dictation, loaded only with its flag and switch on and a voice to listen
+  // with: what listens, its choices on this device, the rules for the words
+  // and all it shows.
+  [
+    /^src\/core\/(openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(dictationScreen\.tsx|dictation\.css|dictation(Key|Mark|Place|Plugin)?\.ts)$/,
+    ["dictation", "dictation-settings"],
   ],
   // Asked for a voice as the app starts, by flagged.ts.
-  [/^src\/platform\/voice\.ts$/, ["dictation", ...ONE]],
+  [/^src\/platform\/voice\.ts$/, ["dictation", "dictation-settings", ...ONE]],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
@@ -314,7 +319,15 @@ export default [
   [/^src\/settings\/AiSettings\.tsx$/, ["ai-settings"]],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],
-  [/^src\/settings\/KeybindingsSettings\.tsx$/, SHORTCUTS],
+  [
+    /^src\/settings\/(KeybindingsSettings|KeybindingRow)\.tsx$/,
+    [...SHORTCUTS, "dictation-settings"],
+  ],
+  // Settings → Dictation, and its key's row in Settings → Keybindings.
+  [
+    /^src\/settings\/(DictationSettings|VoiceKeyRow|SettingsSelect)\.tsx$/,
+    ["dictation-settings"],
+  ],
   [/^src\/settings\/StorageSettings\.tsx$/, STORAGE],
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],

@@ -31,7 +31,23 @@ export type Listening = {
   settle(): void;
 };
 
+/** How far a language is on this device. Each is a file to download, or a
+ *  part of one that several languages share. */
+export type LanguageState =
+  | { state: "available" }
+  /** `progress`: 0 to 1. */
+  | { state: "downloading"; progress: number }
+  | { state: "ready" }
+  | { state: "failed" };
+
 export type Voice = {
+  /** Null for a language this voice doesn't know. The same object until it
+   *  changes. */
+  language(code: string): LanguageState | null;
+  /** Calls `notify` when that changes for any language. */
+  subscribe(notify: () => void): () => void;
+  /** Downloads one that isn't ready, by the writer's wish only. */
+  download(code: string): void;
   /** Starts listening. `replaced`: the words the spoken ones will take the
    *  place of, as a hint. */
   listen(language: string, events: VoiceEvents, replaced: string): Listening;

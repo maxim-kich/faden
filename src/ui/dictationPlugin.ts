@@ -2,7 +2,7 @@
 // words land, and which words are open (spoken since the last accept). Kept
 // in the editor's state and mapped through every change, never saved. What
 // changes them on purpose is dictation.ts.
-import { Extension } from "@tiptap/core";
+import type { Editor } from "@tiptap/core";
 import {
   Plugin,
   PluginKey,
@@ -81,92 +81,94 @@ function follow(tr: Transaction, open: OpenWords, listening: boolean) {
   return words;
 }
 
-export const DictationPlugin = Extension.create({
-  name: "dictation",
-  // Before the editor's own keys: unsettled words become text first.
-  priority: 1000,
-  addProseMirrorPlugins: () => [
-    new Plugin<DictationState>({
-      key,
-      state: {
-        init: () => ({
-          mark: null,
-          point: 0,
-          replace: null,
-          open: null,
-          fresh: DecorationSet.empty,
-        }),
-        apply(tr, old) {
-          const { settled, ...change } = (tr.getMeta(key) ??
-            {}) as DictationChange;
-          const next = { ...old };
-          if (tr.docChanged) {
-            next.fresh = old.fresh.map(tr.mapping, tr.doc);
-            next.point = tr.mapping.map(old.point);
-            if (old.open) next.open = follow(tr, old.open, !!old.mark);
-          }
-          // Selecting something else, or typing, keeps what was selected.
-          if (tr.selectionSet || tr.docChanged) next.replace = null;
-          Object.assign(next, change);
-          if (next.mark) {
-            const $point = tr.doc.resolve(next.point);
-            if (!$point.parent.isTextblock)
-              next.point = Selection.near($point, -1).head;
-          }
-          if (settled)
-            next.fresh = next.fresh.add(tr.doc, [
-              Decoration.inline(settled.from, settled.to, {
-                class: "dictation-fresh",
-              }),
-            ]);
-          return next;
-        },
-      },
-      props: {
-        decorations(state) {
-          const { mark, point, replace, open, fresh } = dictationState(state);
-          const shown: Decoration[] = [];
-          if (open)
-            shown.push(
-              Decoration.inline(open.from, open.to, {
-                class: "dictation-open",
-              }),
-            );
-          if (replace)
-            shown.push(
-              Decoration.inline(replace.from, replace.to, {
-                class: "dictation-replaced",
-              }),
-            );
-          if (mark) {
-            const $point = state.doc.resolve(point);
-            shown.push(
-              Decoration.widget(point, () => mark, {
-                key: "dictation",
-                side: 1,
-                ignoreSelection: true,
-              }),
-            );
-            // Hyper focus keeps the paragraph being spoken in full ink.
-            if ($point.depth)
-              shown.push(
-                Decoration.node($point.before(), $point.after(), {
-                  class: "is-focus-block",
-                }),
-              );
-          }
-          return shown.length ? fresh.add(state.doc, shown) : fresh;
-        },
-        handleKeyDown(view, event) {
-          handlers.get(view)?.keydown(event);
-          return false;
-        },
-        handleDoubleClick: (view, pos) =>
-          handlers.get(view)?.doubleClick(pos) ?? false,
-      },
-      view: () => ({
-        update: (view, before) => handlers.get(view)?.changed(before),
+const plugin = () =>
+  new Plugin<DictationState>({
+    key,
+    state: {
+      init: () => ({
+        mark: null,
+        point: 0,
+        replace: null,
+        open: null,
+        fresh: DecorationSet.empty,
       }),
+      apply(tr, old) {
+        const { settled, ...change } = (tr.getMeta(key) ??
+          {}) as DictationChange;
+        const next = { ...old };
+        if (tr.docChanged) {
+          next.fresh = old.fresh.map(tr.mapping, tr.doc);
+          next.point = tr.mapping.map(old.point);
+          if (old.open) next.open = follow(tr, old.open, !!old.mark);
+        }
+        // Selecting something else, or typing, keeps what was selected.
+        if (tr.selectionSet || tr.docChanged) next.replace = null;
+        Object.assign(next, change);
+        if (next.mark) {
+          const $point = tr.doc.resolve(next.point);
+          if (!$point.parent.isTextblock)
+            next.point = Selection.near($point, -1).head;
+        }
+        if (settled)
+          next.fresh = next.fresh.add(tr.doc, [
+            Decoration.inline(settled.from, settled.to, {
+              class: "dictation-fresh",
+            }),
+          ]);
+        return next;
+      },
+    },
+    props: {
+      decorations(state) {
+        const { mark, point, replace, open, fresh } = dictationState(state);
+        const shown: Decoration[] = [];
+        if (open)
+          shown.push(
+            Decoration.inline(open.from, open.to, {
+              class: "dictation-open",
+            }),
+          );
+        if (replace)
+          shown.push(
+            Decoration.inline(replace.from, replace.to, {
+              class: "dictation-replaced",
+            }),
+          );
+        if (mark) {
+          const $point = state.doc.resolve(point);
+          shown.push(
+            Decoration.widget(point, () => mark, {
+              key: "dictation",
+              side: 1,
+              ignoreSelection: true,
+            }),
+          );
+          // Hyper focus keeps the paragraph being spoken in full ink.
+          if ($point.depth)
+            shown.push(
+              Decoration.node($point.before(), $point.after(), {
+                class: "is-focus-block",
+              }),
+            );
+        }
+        return shown.length ? fresh.add(state.doc, shown) : fresh;
+      },
+      handleKeyDown(view, event) {
+        handlers.get(view)?.keydown(event);
+        return false;
+      },
+      handleDoubleClick: (view, pos) =>
+        handlers.get(view)?.doubleClick(pos) ?? false,
+    },
+    view: () => ({
+      update: (view, before) => handlers.get(view)?.changed(before),
     }),
-  ],
-});
+  });
+
+/** Adds it to an editor that may already be in use: dictation can be turned
+ *  on at any time. Returns what takes it out again. */
+export function addDictation(editor: Editor) {
+  // Before the editor's own keys: unsettled words become text first.
+  editor.registerPlugin(plugin(), (own, others) => [own, ...others]);
+  return () => void editor.unregisterPlugin(key);
+}

@@ -92,7 +92,8 @@ server that holds your text.
   sound nor words are sent anywhere. The browser's own speech recognition
   isn't used, because it may send the sound to its maker.
 - It stays behind the `dictation` flag, off, until speech works on the
-  device.
+  device. After that it is still off until the writer turns it on in
+  Settings → Dictation; until then nothing of it is loaded.
 - Words go straight into the page and are ordinary, saved writing from the
   moment they settle. The writer accepts what was said, or takes all of it
   out again.

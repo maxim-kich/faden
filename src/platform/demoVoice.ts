@@ -1,6 +1,6 @@
 // Voices without a microphone, for previews and tests. Loaded only with the
 // dictation flag on and `?voice=demo` or `?voice=test` in the address.
-import type { Listening, Voice, VoiceEvents } from "./voice";
+import type { LanguageState, Listening, Voice, VoiceEvents } from "./voice";
 
 // What the demo says. [heard|settled]: heard one way first and then put
 // right, as recognition does. Each language leaves one wrong word in, for
@@ -30,10 +30,15 @@ const AGAIN: Record<string, string> = {
   хвіля: "хвиля",
 };
 
+const READY: LanguageState = { state: "ready" };
+
 /** Where each language's script goes on: the phrase, and the word in it. */
 const places: Record<string, { phrase: number; word: number }> = {};
 
 export const demoVoice: Voice = {
+  language: () => READY,
+  subscribe: () => () => {},
+  download() {},
   listen(first, events, replaced) {
     let language = first;
     let again: string | undefined = AGAIN[replaced];
@@ -129,7 +134,30 @@ export type TestVoice = {
   listening: boolean;
   hear: VoiceEvents;
 };
+/** How far each language is, through `window.fadenLanguages`; ready unless a
+ *  test says otherwise. */
+export type TestLanguages = {
+  set(code: string, state: LanguageState): void;
+  /** The ones the writer asked for. */
+  asked: string[];
+};
+const states: Record<string, LanguageState> = {};
+const watching = new Set<() => void>();
+const asked: string[] = [];
 export const testVoice: Voice = {
+  language: (code) => states[code] ?? READY,
+  subscribe(notify) {
+    watching.add(notify);
+    (window as unknown as { fadenLanguages: TestLanguages }).fadenLanguages = {
+      set(code, state) {
+        states[code] = state;
+        watching.forEach((notify) => notify());
+      },
+      asked,
+    };
+    return () => void watching.delete(notify);
+  },
+  download: (code) => void asked.push(code),
   listen(language, events): Listening {
     let pending = "";
     const settle = () => {

@@ -5,6 +5,10 @@ import { keys, savedWorkspace } from "./helpers";
 import type { TestVoice } from "../../src/platform/demoVoice";
 
 test.use({ flags: "dictation" });
+// Turned on in Settings → Dictation (dictation-settings.spec.ts).
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => localStorage.setItem("faden.dictation.on", "on")),
+);
 
 const writing = (page: Page) =>
   page.getByRole("textbox", { name: "Document text" });

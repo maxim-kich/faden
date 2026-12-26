@@ -1,0 +1,314 @@
+// Settings → Dictation, behind its flag: the switch, where the microphone
+// is, how it starts, the languages and the shortcuts. The voice is a test's
+// own (testVoice in src/platform/demoVoice.ts).
+import { test, expect, type Page } from "./test";
+import {
+  dialogClosed,
+  enterFocusMode,
+  focusWithoutFullScreen,
+  followDialogs,
+} from "./helpers";
+import type { TestLanguages, TestVoice } from "../../src/platform/demoVoice";
+
+test.use({ flags: "dictation" });
+
+const writing = (page: Page) =>
+  page.getByRole("textbox", { name: "Document text" });
+const microphone = (page: Page) =>
+  page.getByRole("button", { name: "Dictate", exact: true });
+const dialog = (page: Page) => page.getByRole("dialog", { name: "Settings" });
+const languages = (page: Page) =>
+  dialog(page)
+    .getByRole("list", { name: "Languages to switch between" })
+    .getByRole("listitem");
+
+async function openSettings(page: Page, section = "Dictation") {
+  if (!(await dialog(page).isVisible()))
+    await page.keyboard.press("ControlOrMeta+,");
+  await dialog(page).getByRole("tab", { name: section, exact: true }).click();
+}
+async function closeSettings(page: Page) {
+  await page.keyboard.press("Escape");
+  await dialogClosed(page);
+}
+async function choose(page: Page, label: string, option: string) {
+  await dialog(page).getByRole("combobox", { name: label }).click();
+  await page.getByRole("option", { name: option, exact: true }).click();
+  // Closed all the way: until then Esc would be the list's.
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(
+    dialog(page).getByRole("combobox", { name: label }),
+  ).toContainText(option);
+}
+async function open(page: Page) {
+  await page.goto("/?voice=test");
+  await expect(writing(page)).toBeVisible();
+  await followDialogs(page);
+}
+async function turnOn(page: Page) {
+  await openSettings(page);
+  await dialog(page).getByRole("switch", { name: "Use dictation" }).click();
+  // By its class: what is behind the dialog has no role.
+  await expect(page.locator(".dictation-mic")).toBeAttached();
+}
+/** Opens the app and turns dictation on. */
+async function start(page: Page) {
+  await open(page);
+  await turnOn(page);
+}
+const hear = (page: Page, words: string) =>
+  page.evaluate(
+    (words) =>
+      (window as unknown as { fadenVoice: TestVoice }).fadenVoice.hear.onFinal(
+        words,
+      ),
+    words,
+  );
+const listening = (page: Page) =>
+  page.evaluate(
+    () =>
+      !!(window as unknown as { fadenVoice?: TestVoice }).fadenVoice?.listening,
+  );
+
+test("dictation is there only while it is turned on, and turning it off keeps the words and the choices", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(microphone(page)).toHaveCount(0);
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  expect(await listening(page)).toBe(false);
+  await openSettings(page, "Keybindings");
+  await expect(dialog(page).getByText("Start or stop dictation")).toHaveCount(
+    0,
+  );
+  await openSettings(page);
+  const turn = dialog(page).getByRole("switch", { name: "Use dictation" });
+  await expect(turn).not.toBeChecked();
+  await expect(dialog(page).getByRole("combobox")).toHaveCount(0);
+
+  // On, in the page that is already open.
+  await turn.click();
+  await choose(page, "Start and stop", "Tap");
+  await closeSettings(page);
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  await hear(page, "It was late.");
+  await expect(page.locator(".dictation-open")).toHaveText("It was late.");
+
+  await openSettings(page);
+  await turn.click();
+  await expect(page.locator(".dictation-mic")).toHaveCount(0);
+  await expect(dialog(page).getByRole("combobox")).toHaveCount(0);
+  await closeSettings(page);
+  expect(await listening(page)).toBe(false);
+  await expect(page.locator(".dictation-open, .dictation-panel")).toHaveCount(
+    0,
+  );
+  await expect(writing(page)).toHaveText("It was late.");
+
+  await openSettings(page);
+  await turn.click();
+  await expect(
+    dialog(page).getByRole("combobox", { name: "Start and stop" }),
+  ).toHaveText("Tap");
+  await page.reload();
+  await expect(microphone(page)).toBeVisible();
+});
+
+const PLACE = "Position of the button";
+/** The one microphone there is stands here (dictation.css). */
+const stands = async (page: Page, where: string) => {
+  const all = page.locator(".dictation-mic");
+  // A picture of the views card fades out as focus mode starts.
+  await expect(all).toHaveCount(1);
+  await expect(all).toHaveAttribute("data-at", where);
+};
+
+test("the microphone can be in the margin, level with the line", async ({
+  page,
+}) => {
+  await start(page);
+  await stands(page, "bar");
+  await choose(page, PLACE, "In the margin, at your line");
+  await closeSettings(page);
+  await stands(page, "line");
+  // Level with the line the caret is in, and it dictates there.
+  await writing(page).click();
+  await page.keyboard.type("One");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Two");
+  const middle = async (what: ReturnType<Page["locator"]>) => {
+    const box = (await what.boundingBox())!;
+    return box.y + box.height / 2;
+  };
+  const level = () =>
+    expect
+      .poll(async () =>
+        Math.abs(
+          (await middle(microphone(page))) -
+            (await middle(writing(page).getByText("Two"))),
+        ),
+      )
+      .toBeLessThan(5);
+  await level();
+  // Focus mode moves the text.
+  await enterFocusMode(page);
+  await level();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".app")).not.toHaveClass(/focus-mode/);
+  await microphone(page).click();
+  await hear(page, "Three.");
+  await expect(writing(page)).toHaveText("OneTwo Three.");
+});
+
+test("the microphone can be on the right, also in focus mode and on a phone", async ({
+  page,
+}) => {
+  await open(page);
+  await focusWithoutFullScreen(page);
+  await turnOn(page);
+  await choose(page, PLACE, "On the right, under the icons");
+  await closeSettings(page);
+  await stands(page, "card");
+  await expect(microphone(page)).toBeVisible();
+  await enterFocusMode(page);
+  await stands(page, "edge");
+  await page.keyboard.press("Escape");
+  // On a phone there is no margin, and no card.
+  await page.setViewportSize({ width: 390, height: 760 });
+  await stands(page, "edge");
+  await expect(microphone(page)).toBeInViewport({ ratio: 1 });
+  await openSettings(page);
+  await choose(page, PLACE, "In the margin, at your line");
+  await closeSettings(page);
+  await stands(page, "bar");
+});
+
+test("the dictation key starts and stops, tapped or held, and its shortcuts leave no trace", async ({
+  page,
+}) => {
+  await start(page);
+  await choose(page, "Dictation key", "Right Shift");
+  await closeSettings(page);
+  await writing(page).click();
+  await page.keyboard.type("Before");
+  const on = () => expect.poll(() => listening(page)).toBe(true);
+  const off = () => expect.poll(() => listening(page)).toBe(false);
+  // Tapped.
+  await page.keyboard.press("ShiftRight");
+  await on();
+  await hear(page, "one");
+  await page.keyboard.press("ShiftRight");
+  await off();
+  await expect(page.locator(".dictation-open")).toHaveText("one");
+  // Held: a selection made by then is still there for the other key.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.down("ShiftRight");
+  await on();
+  await page.keyboard.press("X");
+  await page.keyboard.up("ShiftRight");
+  await off();
+  await expect(writing(page)).toHaveText("X");
+  await expect(page.locator(".dictation-panel")).toHaveCount(0);
+  // Held while speaking: let go, it stops.
+  await openSettings(page);
+  await choose(page, "Start and stop", "Hold");
+  await closeSettings(page);
+  await writing(page).click();
+  await page.keyboard.press("ShiftRight");
+  expect(await listening(page)).toBe(false);
+  await page.keyboard.down("ShiftRight");
+  await on();
+  await hear(page, "marks it");
+  await page.keyboard.up("ShiftRight");
+  await off();
+  await expect(writing(page)).toHaveText("X marks it");
+});
+
+test("languages are added, removed and made the default", async ({ page }) => {
+  await start(page);
+  await expect(languages(page)).toHaveText([
+    "English",
+    "Deutsch",
+    "Українська",
+  ]);
+  // One that isn't on this device yet says how far it is.
+  await expect
+    .poll(() => page.evaluate(() => "fadenLanguages" in window))
+    .toBe(true);
+  const tell = (state: Parameters<TestLanguages["set"]>[1]) =>
+    page.evaluate((state) => {
+      const { fadenLanguages } = window as unknown as {
+        fadenLanguages: TestLanguages;
+      };
+      fadenLanguages.set("fr", state);
+      return fadenLanguages.asked;
+    }, state);
+  await tell({ state: "available" });
+  await dialog(page).getByRole("button", { name: "Add language" }).click();
+  await expect(page.getByRole("menuitem", { name: "Deutsch" })).toHaveCount(0);
+  await page.getByRole("menuitem", { name: "Français" }).click();
+  const french = languages(page).filter({ hasText: "Français" });
+  expect(await tell({ state: "downloading", progress: 0.4 })).toEqual(["fr"]);
+  await expect(french).toContainText("Downloading 40%");
+  await tell({ state: "failed" });
+  await french.getByRole("button", { name: /again/ }).click();
+  expect(await tell({ state: "ready" })).toEqual(["fr", "fr"]);
+  await expect(french).toHaveText("Français");
+
+  await choose(page, "Default language", "Français");
+  await dialog(page).getByRole("button", { name: "Remove Deutsch" }).click();
+  await dialog(page).getByRole("button", { name: "Remove English" }).click();
+  await closeSettings(page);
+  await writing(page).click();
+  await microphone(page).click();
+  const offered = page
+    .getByRole("group", { name: "Dictation" })
+    .getByRole("group", { name: "Language" })
+    .getByRole("button");
+  await expect(offered).toHaveText(["UA", "FR"]);
+  await expect(offered.last()).toHaveAttribute("aria-pressed", "true");
+
+  // Without the default, the first of the others is; the last one stays.
+  await openSettings(page);
+  await dialog(page).getByRole("button", { name: "Remove Français" }).click();
+  await expect(languages(page)).toHaveText(["Українська"]);
+  await expect(
+    dialog(page).getByRole("combobox", { name: "Default language" }),
+  ).toHaveText("Українська");
+  await expect(
+    dialog(page).getByRole("button", { name: /^Remove/ }),
+  ).toHaveCount(0);
+});
+
+test("the shortcuts and the key are the same in Dictation and in Keybindings", async ({
+  page,
+}) => {
+  await start(page);
+  const row = page.locator('[data-keybinding="dictation"]');
+  const pill = row.getByRole("button", { name: /^Change shortcut for/ });
+  const usual = await pill.textContent();
+  await pill.click();
+  // Taken: it says by what, here as there.
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(row).toContainText("Insert link");
+  await page.keyboard.press("ControlOrMeta+Shift+y");
+  await row.getByRole("button", { name: "Save" }).click();
+  await expect(pill).toContainText("Y");
+  await choose(page, "Dictation key", "None");
+
+  await openSettings(page, "Keybindings");
+  await expect(pill).toContainText("Y");
+  await expect(
+    dialog(page).getByRole("combobox", { name: "Dictation key" }),
+  ).toHaveText("None");
+  await dialog(page).getByRole("button", { name: "Reset all" }).click();
+  await expect(pill).toHaveText(usual!);
+  await openSettings(page);
+  await expect(pill).toHaveText(usual!);
+  await expect(
+    dialog(page).getByRole("combobox", { name: "Dictation key" }),
+  ).not.toHaveText("None");
+});

@@ -121,6 +121,8 @@ test("the choices on this device fall back one by one, and a refused save still 
     language: "en",
     languages: ["en", "de", "uk"],
     start: "both",
+    key: S.VOICE_KEYS[0].code,
+    place: "bar",
   };
   assert.deepEqual(S.readDictationSettings(null), usual);
   assert.deepEqual(
@@ -128,9 +130,18 @@ test("the choices on this device fall back one by one, and a refused save still 
       language: "tlh",
       languages: ["uk", "tlh", "uk"],
       start: "hold",
+      key: "KeyA",
+      place: "line",
     }),
-    { language: "en", languages: ["uk"], start: "hold" },
+    {
+      ...usual,
+      language: "uk",
+      languages: ["uk"],
+      start: "hold",
+      place: "line",
+    },
   );
+  assert.equal(S.readDictationSettings({ key: "none" }).key, "none");
   let refuse = false;
   const kept = {};
   globalThis.localStorage = {
@@ -143,8 +154,35 @@ test("the choices on this device fall back one by one, and a refused save still 
   S.changeDictationSettings({ language: "de" });
   assert.equal(JSON.parse(kept[S.DICTATION_KEY]).language, "de");
   assert.equal(S.dictationSettingsUnsaved(), false);
+  // Without the default language, the first of the others is the default;
+  // the last one can't be taken off.
+  S.changeDictationSettings({ languages: ["uk", "fr"] });
+  assert.equal(S.dictationSettings().language, "uk");
+  S.changeDictationSettings({ languages: [] });
+  assert.deepEqual(S.dictationSettings().languages, usual.languages);
   refuse = true;
   S.changeDictationSettings({ start: "tap" });
   assert.equal(S.dictationSettings().start, "tap");
   assert.equal(S.dictationSettingsUnsaved(), true);
+});
+
+test("dictation is off until it is turned on, and a refused save still counts", async () => {
+  const S = await loadTs("platform/dictationSwitch.ts");
+  const kept = {};
+  let refuse = false;
+  globalThis.localStorage = {
+    getItem: (key) => kept[key] ?? null,
+    setItem(key, value) {
+      if (refuse) throw new Error("full");
+      kept[key] = value;
+    },
+  };
+  assert.equal(S.dictationOn(), false);
+  S.setDictationOn(true);
+  assert.equal(kept[S.DICTATION_ON_KEY], "on");
+  assert.equal(S.dictationOn(), true);
+  refuse = true;
+  S.setDictationOn(false);
+  assert.equal(S.dictationOn(), false);
+  assert.equal(S.dictationOnUnsaved(), true);
 });

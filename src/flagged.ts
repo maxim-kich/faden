@@ -1,4 +1,6 @@
 import { flagOn } from "./flags";
+import { offerCommands } from "./keybindings";
+import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
 import { loadVoice } from "./platform/voice";
 
 /**
@@ -8,14 +10,43 @@ import { loadVoice } from "./platform/voice";
  * them in the background on the first visit, whatever the flags: it keeps
  * every built file, so all of the app works offline.
  *
- * What is here never changes once the app has rendered, so a hook from a
- * part may be called only when the part is there.
+ * Comments never change once the app has rendered, so a hook from them may
+ * be called only when they are there. Dictation comes and goes with its
+ * switch in Settings: read it through `dictationPart`, and use only its
+ * components.
  */
 export const flagged: {
   comments?: typeof import("./Comments");
-  /** Only when there is something to listen with. */
+  /** Loaded once its switch was on and there was something to listen with.
+   *  It stays loaded when the switch goes off. */
   dictation?: typeof import("./ui/dictationScreen");
 } = {};
+
+const listeners = new Set<() => void>();
+/** Calls `notify` when dictation comes or goes. */
+export function subscribeDictationPart(notify: () => void) {
+  listeners.add(notify);
+  return () => void listeners.delete(notify);
+}
+/** Dictation, while it is turned on and there is something to listen with. */
+export const dictationPart = () =>
+  dictationOn() ? flagged.dictation : undefined;
+let lookedForVoice = false;
+/** Turned on, but there is nothing to listen with. */
+export const dictationMissing = () => lookedForVoice && !flagged.dictation;
+
+/** Follows the switch: loads dictation when it is on. */
+async function followSwitch() {
+  offerCommands("dictation", dictationOn());
+  lookedForVoice = false;
+  try {
+    if (dictationOn() && !flagged.dictation && (await loadVoice()))
+      flagged.dictation = await import("./ui/dictationScreen");
+  } finally {
+    lookedForVoice = dictationOn();
+    listeners.forEach((notify) => notify());
+  }
+}
 
 /** Loads them. Null when there is nothing to wait for. */
 export function loadFlagged(): Promise<void> | null {
@@ -24,11 +55,10 @@ export function loadFlagged(): Promise<void> | null {
       import("./Comments").then((part) => {
         flagged.comments = part;
       }),
-    flagOn("dictation") &&
-      loadVoice().then(async (found) => {
-        if (found) flagged.dictation = await import("./ui/dictationScreen");
-      }),
+    flagOn("dictation") && followSwitch(),
   ].filter((part) => !!part);
+  if (flagOn("dictation"))
+    subscribeDictationOn(() => void followSwitch().catch(console.error));
   if (!parts.length) return null;
   // Writing matters more than a flagged part: start without it.
   return Promise.all(
