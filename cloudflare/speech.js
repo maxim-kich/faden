@@ -5,6 +5,9 @@
 // scripts/speech-files.mjs puts them there. The number goes up when a file
 // changes, so an address always gives the same bytes and is kept for a year.
 //
+// Everything in that bucket is public: whatever lies under a number is served
+// to anyone who asks. Nothing but these files goes into it.
+//
 // The bucket is bound only where SPEECH_BUCKET was set for the deploy
 // (scripts/wrangler.mjs). Without it every address answers 503, and the app
 // tells the writer that the download can't be had now.

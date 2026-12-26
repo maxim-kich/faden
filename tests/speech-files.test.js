@@ -122,39 +122,82 @@ function folder(t, files) {
   return dir;
 }
 
-test("the upload checks every file first, and puts each where it is asked for", async (t) => {
+/** Wrangler with a bucket that holds `held`; `fails` picks what it fails at. */
+function fakeWrangler(held, fails = () => false) {
+  const put = [];
+  const run = (args) => {
+    const [, , what, object, , local] = args;
+    assert.ok(args.includes("--remote"));
+    const at = object.replace(/^faden-speech\//, "");
+    if (fails(what, at)) return { status: 1, text: "No connection" };
+    if (what === "put") {
+      put.push(at);
+      held[at] = readFileSync(local, "utf8");
+    } else {
+      // As Wrangler does, also when there is nothing to write.
+      writeFileSync(local, held[at] ?? "");
+      if (!(at in held))
+        return { status: 1, text: "ERROR The specified key does not exist." };
+    }
+    return { status: 0, text: "" };
+  };
+  return { put, run };
+}
+
+test("the upload adds what is missing, and never replaces a file", async (t) => {
+  const files = [file("1/a.gz", "one"), file("1/b.gz", "two")];
+  const dir = folder(t, files);
+  const log = () => {};
+  const held = { "1/a.gz": "one" };
+  const some = fakeWrangler(held);
+  await upload("faden-speech", dir, { files, log, run: some.run });
+  assert.deepEqual(some.put, ["1/b.gz"]);
+  assert.deepEqual(held, { "1/a.gz": "one", "1/b.gz": "two" });
+  // Again: all there.
+  await upload("faden-speech", dir, { files, log, run: some.run });
+  assert.deepEqual(some.put, ["1/b.gz"]);
+
+  // The last one differs: the first isn't uploaded either.
+  const other = fakeWrangler({ "1/b.gz": "old" });
+  await assert.rejects(
+    upload("faden-speech", dir, { files, log, run: other.run }),
+    /Nothing was uploaded: the bucket has another 1\/b\.gz/,
+  );
+  assert.deepEqual(other.put, []);
+  // Whether it is there can't be told.
+  const away = fakeWrangler(
+    {},
+    (what, at) => what === "get" && at === "1/b.gz",
+  );
+  await assert.rejects(
+    upload("faden-speech", dir, { files, log, run: away.run }),
+    /Nothing was uploaded: 1\/b\.gz couldn't be looked up/,
+  );
+  assert.deepEqual(away.put, []);
+  const full = fakeWrangler({}, (what) => what === "put");
+  await assert.rejects(
+    upload("faden-speech", dir, { files, log, run: full.run }),
+    /Stopped at 1\/a\.gz/,
+  );
+});
+
+test("a wrong file in the folder stops the upload before the bucket is asked", async (t) => {
   const files = [file("1/a.gz", "one"), file("1/b.gz", "two")];
   const dir = folder(t, files);
   const lines = [];
   const log = (line) => lines.push(line);
-  const ran = [];
-  const run = (args) => ran.push(args) && 0;
-  await upload("faden-speech", dir, { files, log, run });
-  assert.deepEqual(
-    ran.map((args) => args[3]),
-    ["faden-speech/1/a.gz", "faden-speech/1/b.gz"],
-  );
-  for (const args of ran) assert.ok(args.includes("--remote"));
-
-  ran.length = 0;
+  const run = () => assert.fail("Wrangler was run");
   writeFileSync(path.join(dir, "1/b.gz"), "twx");
   await assert.rejects(
     upload("faden-speech", dir, { files, log, run }),
     /Nothing was uploaded/,
   );
   await assert.rejects(upload(undefined, dir, { files, log, run }), /Name/);
-  assert.deepEqual(ran, []);
   assert.ok(lines.includes("FAIL 1/b.gz (its contents are different)"));
   // Missing and cut short.
   const more = [...files, file("1/c.gz", "three")];
   writeFileSync(path.join(dir, "1/b.gz"), "tw");
   assert.equal(await checkFolder(dir, { files: more, log }), 2);
-  // Wrangler's failure stops it.
-  writeFileSync(path.join(dir, "1/b.gz"), "two");
-  await assert.rejects(
-    upload("faden-speech", dir, { files, log, run: () => 1 }),
-    /Stopped at 1\/a\.gz/,
-  );
 });
 
 test("a site is checked for what it sends", async (t) => {

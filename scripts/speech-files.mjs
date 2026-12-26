@@ -4,14 +4,15 @@
 //
 //   npm run speech:check                      the folder speech/files/
 //   npm run speech:check -- <address>         a site, such as https://writer.fdn.md
-//   npm run speech:upload -- <bucket>         checks the folder, then uploads it
+//   npm run speech:upload -- <bucket>         checks the folder, then uploads what is missing
 //
 // What each file must be is in src/platform/speech/manifest.json, which the
 // app checks its downloads by too. The upload uses Wrangler's own login, or a
 // token that may edit R2: never the deploy's.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { createReadStream, readFileSync } from "node:fs";
+import { createReadStream, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -96,25 +97,22 @@ export const checkSite = (
     log,
   );
 
-/** Wrangler's arguments to put one file into the bucket. */
-export const putArgs = (bucket, folder, { at }) => [
-  "r2",
-  "object",
-  "put",
-  `${bucket}/${at}`,
-  "--file",
-  path.join(folder, at),
-  "--remote",
-];
-
-const wrangler = (args) =>
-  spawnSync(
+/** Runs Wrangler: how it ended, and what it said. */
+function wrangler(args) {
+  const { status, stdout, stderr } = spawnSync(
     process.execPath,
     [path.join(ROOT, "node_modules/wrangler/bin/wrangler.js"), ...args],
-    { cwd: ROOT, stdio: "inherit" },
-  ).status;
+    { cwd: ROOT, encoding: "utf8", stdio: ["inherit", "pipe", "pipe"] },
+  );
+  return { status, text: `${stdout}${stderr}` };
+}
 
-/** Uploads every file, once all of them are right. */
+/**
+ * Uploads the files that aren't in the bucket yet. Browsers keep a file for a
+ * year, so one that is there is never replaced: before anything is uploaded,
+ * each is fetched and compared, and one with other contents, or that can't be
+ * read, stops it.
+ */
 export async function upload(
   bucket,
   folder = FOLDER,
@@ -124,10 +122,37 @@ export async function upload(
     throw new Error("Name the bucket: npm run speech:upload -- <bucket>");
   if (await checkFolder(folder, { files, log }))
     throw new Error("Nothing was uploaded: the files above are wrong.");
-  for (const file of files)
-    if (run(putArgs(bucket, folder, file)) !== 0)
-      throw new Error(`Stopped at ${file.at}. It is safe to run it again.`);
-  log(`Uploaded ${files.length} files to ${bucket}.`);
+  const object = (what, { at }, file) =>
+    run(["r2", "object", what, `${bucket}/${at}`, "--file", file, "--remote"]);
+  const missing = [];
+  const temp = mkdtempSync(path.join(os.tmpdir(), "faden-speech-there-"));
+  try {
+    const there = path.join(temp, "file");
+    for (const file of files) {
+      const { status, text } = object("get", file, there);
+      if (status !== 0) {
+        if (!text.includes("The specified key does not exist"))
+          throw new Error(
+            `Nothing was uploaded: ${file.at} couldn't be looked up.\n${text}`,
+          );
+        missing.push(file);
+      } else if (await wrong(createReadStream(there), file))
+        throw new Error(
+          `Nothing was uploaded: the bucket has another ${file.at}. A changed file needs a new number (speech/README.md).`,
+        );
+      else log(`there already: ${file.at}`);
+    }
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  for (const file of missing) {
+    const { status, text } = object("put", file, path.join(folder, file.at));
+    if (status !== 0)
+      throw new Error(
+        `Stopped at ${file.at}. It is safe to run it again.\n${text}`,
+      );
+    log(`uploaded: ${file.at}`);
+  }
 }
 
 if (

@@ -539,6 +539,9 @@ served at `/speech/1/…` from a bucket on Cloudflare R2. What they are is in
 [speech/README.md](../../speech/README.md). Both sites use one bucket: it
 holds nothing of any writer, and the Worker only reads it.
 
+**Everything in this bucket is public.** Anyone can read whatever is put into
+it, and browsers may keep it for a year. Put nothing else there.
+
 | Answer | When                                                                                                |
 | ------ | --------------------------------------------------------------------------------------------------- |
 | `200`  | The file. Kept by browsers for a year; any page may read it, because the desktop app's page has to. |
@@ -560,8 +563,10 @@ the last one, dictation is off for everyone.
 
    Leave its public access off: only the Worker reads it.
 
-3. Put the files into `speech/files/1/` and upload them. It checks each file
-   first and uploads nothing if one is wrong. It is safe to run again:
+3. Put the files into `speech/files/1/` and upload them. It checks each
+   file first and uploads nothing if one is wrong. It never replaces a file in
+   the bucket: one that is the same is skipped, and one that differs stops it
+   before anything is uploaded. It is safe to run again:
 
    ```sh
    npm run speech:check

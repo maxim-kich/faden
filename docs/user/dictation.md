@@ -37,8 +37,9 @@ Dictation works in the usual view of one file, not in Markdown or a Scroll.
 
 Settings → Dictation → **Languages** lists the ones you switch between, each
 with its size. **Add language** downloads another. The cross takes one off the
-list and off the device, unless another language in your list needs the same
-file. The last language stays; clearing the site's data in your browser
+list and deletes its file unless another language in your list needs it, and
+the few megabytes of the program that recognises speech stay until you clear
+the site's data. The last language stays; clearing the site's data in your browser
 removes it too, along with your writing, so make a backup first.
 
 The languages aren't part of your writing, your backups or your exports.
