@@ -22,6 +22,7 @@ export type CommandId =
   | "comment"
   | "focusMode"
   | "dictation"
+  | "dictationHere"
   | "dictationLanguage"
   | "dictationAccept"
   | "dictationDecline"
@@ -119,6 +120,13 @@ export const COMMANDS: CommandInfo[] = [
     label: "Start or stop dictation",
     group: "Writing",
     defaults: same("mod+shift+d"),
+    flag: "dictation",
+  },
+  {
+    id: "dictationHere",
+    label: "Dictate from the caret",
+    group: "Writing",
+    defaults: same("mod+shift+enter"),
     flag: "dictation",
   },
   {

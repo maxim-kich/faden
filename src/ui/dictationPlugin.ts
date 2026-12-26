@@ -43,7 +43,6 @@ export const changeDictation = (tr: Transaction, change: DictationChange) =>
 /** What dictation does with the editor's events (dictation.ts). */
 export type DictationHandlers = {
   keydown(event: KeyboardEvent): void;
-  doubleClick(pos: number): boolean;
   changed(before: EditorState): void;
 };
 const handlers = new WeakMap<EditorView, DictationHandlers>();
@@ -157,8 +156,6 @@ const plugin = () =>
         handlers.get(view)?.keydown(event);
         return false;
       },
-      handleDoubleClick: (view, pos) =>
-        handlers.get(view)?.doubleClick(pos) ?? false,
     },
     view: () => ({
       update: (view, before) => handlers.get(view)?.changed(before),

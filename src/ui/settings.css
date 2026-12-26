@@ -100,6 +100,10 @@
 :root .settings-dialog .row-label {
   font-size: 13px;
 }
+/* As far under its heading as the first row of the other sections. */
+:root .dictation-shortcuts .settings-card > :first-child {
+  padding-top: 10px;
+}
 /* A switch sits on its title's line, not centred against the help. */
 :root .settings-row > div:has(> div > [data-slot="switch"]) {
   flex-direction: row;

@@ -45,6 +45,7 @@ import {
   stopDictating,
   subscribeDictation,
   toggleDictation,
+  dictateHere,
 } from "./dictation";
 import { followVoiceKey, letGo, type Press } from "./dictationKey";
 import { BARS, voiceBars } from "./dictationMark";
@@ -336,6 +337,8 @@ function pressed(event: KeyboardEvent, view: EditorView) {
   else if (closes && isCommand(event, "dictationDecline")) declineDictated();
   else if (isCommand(event, "dictation")) {
     if (!event.repeat) toggleDictation(view);
+  } else if (isCommand(event, "dictationHere")) {
+    if (!event.repeat) dictateHere(view);
   } else if (isCommand(event, "dictationLanguage")) nextDictationLanguage();
   else return;
   event.preventDefault();

@@ -292,14 +292,53 @@ test("every word heard is kept when the page or the view goes", async ({
     );
 });
 
-test("a double click elsewhere moves the voice there", async ({ page }) => {
-  await dictate(page, "One two three.");
-  await hear(page, "onFinal", "Last.");
-  const box = (await writing(page).locator("p").boundingBox())!;
-  await page.mouse.dblclick(box.x + 1, box.y + box.height / 2);
+test("a shortcut moves the voice to the caret, or over the selected words", async ({
+  page,
+}) => {
+  const here = () => page.keyboard.press("ControlOrMeta+Shift+Enter");
+  await page.goto("/?voice=test");
+  await writing(page).click();
+  await page.keyboard.insertText("One two three.");
+  // It starts there too.
+  await here();
+  await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
+  await hear(page, "onFinal", "Last");
+  await hear(page, "onInterim", "words.");
+  await expect.poll(() => text(page)).toBe("One two three. Last‹ words.›");
+  // At the voice already: nothing changes.
+  await here();
+  await expect.poll(() => text(page)).toBe("One two three. Last‹ words.›");
+  await page.keyboard.press("Home");
+  await here();
   await hear(page, "onFinal", "Zero");
-  await expect.poll(() => text(page)).toBe("Zero One two three. Last.");
+  await expect.poll(() => text(page)).toBe("Zero One two three. Last words.");
   await expect.poll(() => openText(page)).toBe("Zero");
+  // Into the open words: those are the writer's then.
+  await page.keyboard.press("Home");
+  await here();
+  await hear(page, "onFinal", "Under");
+  await expect.poll(() => openText(page)).toBe("Under");
+  await select(page, "two");
+  await here();
+  await hear(page, "onFinal", "2");
+  await expect.poll(() => text(page)).toMatch(/ One 2 three\. Last words\.$/);
+  await expect.poll(() => openText(page)).toBe("2");
+  expect((await voice(page)).listening).toBe(true);
+  // And what was replaced comes back.
+  await page.keyboard.press("Escape");
+  await expect.poll(() => text(page)).toMatch(/ One two three\. Last words\.$/);
+});
+
+test("a double click while listening selects a word, and the voice stays", async ({
+  page,
+}) => {
+  await dictate(page, "One two three.");
+  await hear(page, "onFinal", "Last");
+  await select(page, "two");
+  await hear(page, "onFinal", "words.");
+  await expect.poll(() => text(page)).toBe("One two three. Last words.");
+  await page.keyboard.type("2");
+  await expect.poll(() => text(page)).toBe("One 2 three. Last words.");
 });
 
 test.describe("with no voice", () => {

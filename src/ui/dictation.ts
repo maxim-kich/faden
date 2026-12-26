@@ -196,14 +196,15 @@ class Dictation {
     }
   }
 
-  start(origin: Origin) {
-    this.origin = origin;
+  /** Takes the voice to the caret. Selected words are what the next ones
+   *  replace. `goOn`: at the open words, the next ones are open with them;
+   *  otherwise those are accepted. */
+  private aim(goOn: boolean): Range | null {
     const { state } = this.view;
     const { open } = this.state;
     const over = selectedWords(state);
     const at = over?.to ?? landing(state, state.selection.head);
-    // Speaking on at the open words adds to them; anywhere else accepts them.
-    const goesOn = open && !over && at >= open.from && at <= open.to;
+    const adds = goOn && open && !over && at >= open.from && at <= open.to;
     this.follow = true;
     this.heldUntil = 0;
     this.dispatch(
@@ -214,9 +215,16 @@ class Dictation {
         mark: this.mark.element,
         point: at,
         replace: over,
-        open: goesOn ? open : null,
+        open: adds ? open : null,
       },
     );
+    return over;
+  }
+
+  start(origin: Origin) {
+    this.origin = origin;
+    const { doc } = this.view.state;
+    const over = this.aim(true);
     let session: Listening | null = null;
     const mine = () => !!session && this.session === session;
     session = this.session = theVoice()!.listen(
@@ -243,7 +251,7 @@ class Dictation {
           if (error) show({ error });
         },
       },
-      over ? state.doc.textBetween(over.from, over.to, " ") : "",
+      over ? doc.textBetween(over.from, over.to, " ") : "",
     );
     show({ listening: true, ending: false, error: null });
     this.inView = true;
@@ -490,21 +498,17 @@ class Dictation {
     this.holdTimer = window.setTimeout(() => this.refresh(), ms + 10);
   }
 
-  /** The voice goes on from here, with the caret; what was said before is
-   *  the writer's. */
-  private moveTo(pos: number) {
-    const { point } = this.state;
-    const size = this.view.state.doc.content.size;
-    this.take(false);
-    const { state } = this.view;
-    if (pos > point) pos += state.doc.content.size - size;
-    const at = landing(state, pos);
-    this.follow = true;
-    this.heldUntil = 0;
-    this.dispatch(state.tr.setSelection(TextSelection.create(state.doc, at)), {
-      point: at,
-      open: null,
-    });
+  /** The voice goes on at the caret, or over the selected words; what was
+   *  said before is the writer's. */
+  goOnHere() {
+    this.origin = null;
+    // At the voice already: the caret goes along with it again.
+    if (this.here) this.heldUntil = 0;
+    else {
+      this.take(false);
+      this.aim(false);
+    }
+    focusText(this.view);
     this.refresh();
   }
 
@@ -544,17 +548,6 @@ class Dictation {
     const { signal } = ends;
     window.addEventListener("pointerup", up, { signal });
     window.addEventListener("pointercancel", up, { signal });
-  }
-
-  /** A double click away from the open words moves the voice there. In them
-   *  it selects a word, as always, to put it right. */
-  doubleClick(pos: number) {
-    const { open } = this.state;
-    if (!this.live || (open && pos >= open.from && pos <= open.to))
-      return false;
-    this.moveTo(pos);
-    this.atVoice = true;
-    return true;
   }
 
   keydown(event: KeyboardEvent) {
@@ -669,6 +662,14 @@ export const stopDictating = () => current?.stop();
 export const abandonDictation = () => !!current?.abandon();
 export function toggleDictation(view: EditorView) {
   if (shown.listening) stopDictating();
+  else startDictating(view);
+}
+/** The next words land at the caret, or replace the selected ones. Starts
+ *  dictation if it isn't on. */
+export function dictateHere(view: EditorView) {
+  // Right after a click the editor may not know of the caret's new place.
+  if (view.hasFocus()) readVisibleCaret(view);
+  if (shown.listening && current?.view === view) current.goOnHere();
   else startDictating(view);
 }
 /** Speaks on at the end of the open words. */

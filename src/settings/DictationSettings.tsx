@@ -41,26 +41,10 @@ const PLACES: { value: DictationSettings["place"]; label: string }[] = [
   { value: "right", label: "On the right, under the icons" },
   { value: "line", label: "In the margin, at your line" },
 ];
-const STARTS: {
-  value: DictationSettings["start"];
-  label: string;
-  help: string;
-}[] = [
-  {
-    value: "both",
-    label: "Tap or hold",
-    help: "Tap the microphone or the dictation key to start and again to stop, or hold it while you speak.",
-  },
-  {
-    value: "tap",
-    label: "Tap",
-    help: "Tap the microphone or the dictation key to start, and again to stop.",
-  },
-  {
-    value: "hold",
-    label: "Hold",
-    help: "Hold the microphone or the dictation key while you speak.",
-  },
+const STARTS: { value: DictationSettings["start"]; label: string }[] = [
+  { value: "both", label: "Tap or hold" },
+  { value: "tap", label: "Tap" },
+  { value: "hold", label: "Hold" },
 ];
 const SHORTCUTS = COMMANDS.filter(({ flag }) => flag === "dictation");
 
@@ -141,9 +125,6 @@ function DictationSetup({
         />
         <SettingsRow
           title="Start and stop"
-          description={
-            STARTS.find(({ value }) => value === settings.start)!.help
-          }
           control={
             <SettingsSelect
               label="Start and stop"
@@ -156,10 +137,7 @@ function DictationSetup({
         {unsaved && <Unsaved />}
       </SettingsSection>
       <Languages voice={voice} settings={settings} />
-      <SettingsSection
-        title="Shortcuts"
-        description="Click a shortcut, then press the keys you want instead. They are in Keybindings too."
-      >
+      <SettingsSection title="Shortcuts" className="dictation-shortcuts">
         <VoiceKeyRow />
         {SHORTCUTS.map((command) => (
           <KeybindingRow key={command.id} command={command} {...keys} />
