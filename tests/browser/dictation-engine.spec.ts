@@ -355,6 +355,24 @@ test.describe("a slow engine", () => {
     );
   });
 
+  test("what is typed over the selected words before the new ones come is kept", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" old");
+    await page.keyboard.press("Shift+ControlOrMeta+ArrowLeft");
+    await expect
+      .poll(() => page.evaluate(() => getSelection()!.toString().trim()))
+      .toBe("old");
+    await microphone(page).click();
+    await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.type("new");
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. new ${SAID}x$`),
+    );
+  });
+
   test("a file left meanwhile keeps the words as they were on the screen", async ({
     page,
   }) => {

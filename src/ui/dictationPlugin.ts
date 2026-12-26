@@ -102,8 +102,8 @@ const plugin = () =>
         fresh: DecorationSet.empty,
       }),
       apply(tr, old) {
-        const { settled, ...change } = (tr.getMeta(key) ??
-          {}) as DictationChange;
+        const own = tr.getMeta(key) as DictationChange | undefined;
+        const { settled, ...change } = own ?? {};
         const next = { ...old };
         if (tr.docChanged) {
           next.fresh = old.fresh.map(tr.mapping, tr.doc);
@@ -121,8 +121,13 @@ const plugin = () =>
           });
           if (old.open) next.open = follow(tr, old.open, !!old.mark);
         }
-        // Selecting something else, or typing, keeps what was selected.
-        if (tr.selectionSet || tr.docChanged) next.replace = null;
+        // Selecting something else, or typing, keeps what was selected: for the
+        // recordings that wait too, unless dictation itself did it.
+        if (tr.selectionSet || tr.docChanged) {
+          next.replace = null;
+          if (!own)
+            next.next = next.next.map((place) => ({ ...place, replace: null }));
+        }
         Object.assign(next, change);
         if (next.mark) {
           const $point = tr.doc.resolve(next.point);
