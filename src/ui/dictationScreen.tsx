@@ -196,6 +196,8 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
               onPointerDown={down}
               onPointerUp={up}
               onPointerCancel={up}
+              // Another window took the pointer: its way up won't be heard.
+              onLostPointerCapture={up}
               // A pointer's click is told above; this is the keyboard's.
               onClick={(event) => {
                 if (event.detail === 0 && editor) toggleDictation(editor.view);

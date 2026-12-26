@@ -199,8 +199,11 @@ test("the dictation key starts and stops, tapped or held, and its shortcuts leav
   await page.keyboard.press("ShiftRight");
   await on();
   await hear(page, "one");
-  await page.keyboard.press("ShiftRight");
+  // The press that stops it is let go of in another window.
+  await page.keyboard.down("ShiftRight");
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
   await off();
+  await page.keyboard.up("ShiftRight");
   await expect(page.locator(".dictation-open")).toHaveText("one");
   // Held: a selection made by then is still there for the other key.
   await page.keyboard.press("ControlOrMeta+Enter");

@@ -82,9 +82,9 @@ export function followVoiceKey(
   const pointerdown = () => {
     if (typeof down !== "number") drop();
   };
-  // The key's way up won't be heard.
+  // The key's way up won't be heard: what is held, or about to stop, stops.
   const blur = () => {
-    if (typeof down === "number") stopDictating();
+    if (down !== null && down !== "waiting") stopDictating();
     drop();
   };
   window.addEventListener("keydown", keydown, true);
