@@ -6,6 +6,7 @@ import {
   nativeTheme,
   session,
   shell,
+  systemPreferences,
 } from "electron";
 import { readFile, mkdir, lstat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -58,9 +59,25 @@ async function boot() {
   broker = new FileBroker(dataDir);
   await broker.load();
   servePage(path.join(here, "../dist"));
-  // Permissions and Node integration are never granted to research pages.
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) =>
-    cb(false),
+  // Nothing is ever granted but the microphone, without the camera, to the
+  // writing page itself, for dictation. macOS asks the writer, once.
+  session.defaultSession.setPermissionRequestHandler(
+    async (contents, permission, answer, { mediaTypes, isMainFrame }) => {
+      const microphone =
+        permission === "media" &&
+        mediaTypes?.length === 1 &&
+        mediaTypes[0] === "audio" &&
+        contents === win?.webContents &&
+        isMainFrame &&
+        contents.getURL().startsWith(origin + "/");
+      answer(
+        microphone &&
+          (process.platform !== "darwin" ||
+            (await systemPreferences
+              .askForMediaAccess("microphone")
+              .catch(() => false))),
+      );
+    },
   );
   handle("window:setFullScreen", (on) => win.setFullScreen(on === true));
   handle("window:isFullScreen", () => win.isFullScreen());

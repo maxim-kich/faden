@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { startServer } from "../server/index.js";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createApp, startServer } from "../server/index.js";
 test("the writer server has no AI, account or research endpoints", async () => {
   const server = await startServer({ port: 0 });
   try {
@@ -142,5 +146,27 @@ test("the writer server's stand-in waitlist answers the app's question about its
       assert.deepEqual(await ask(key), [200, { status: "confirmed" }]);
   } finally {
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test("the writer server sends dictation's files, to be kept for good, and says plainly when one isn't there", async () => {
+  const speech = mkdtempSync(path.join(os.tmpdir(), "faden-speech-"));
+  mkdirSync(path.join(speech, "1"));
+  writeFileSync(path.join(speech, "1/a.gz"), "packed");
+  const app = await createApp({ speech });
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const base = `http://127.0.0.1:${server.address().port}/speech/1/`;
+    const found = await fetch(base + "a.gz");
+    assert.equal(await found.text(), "packed");
+    assert.match(found.headers.get("cache-control"), /max-age=31536000/);
+    // As it is: the page checks the packed file.
+    assert.equal(found.headers.get("content-encoding"), null);
+    // Not the app's page, as for any other address.
+    assert.equal((await fetch(base + "b.gz")).status, 404);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    rmSync(speech, { recursive: true });
   }
 });

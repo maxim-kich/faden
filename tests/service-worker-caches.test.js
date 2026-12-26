@@ -121,6 +121,16 @@ function start({
     });
     return { response, waited: Promise.all(waits) };
   };
+  /** Whether it answers a page's request for this address. */
+  world.answers = (url) => {
+    let answered = false;
+    handlers.fetch({
+      request: { method: "GET", mode: "cors", url },
+      respondWith: () => (answered = true),
+      waitUntil: () => {},
+    });
+    return answered;
+  };
   world.activate = async () => {
     const waits = [];
     handlers.activate({ waitUntil: (promise) => waits.push(promise) });
@@ -326,4 +336,10 @@ test("a whole cache is left as it is, with no request to the server", async () =
   assert.equal(await response, "a page");
   await waited;
   assert.equal(requests, 0);
+});
+
+test("dictation's files go past the worker: neither answered nor kept by it", () => {
+  const w = start({ version: "a" });
+  assert.equal(w.answers("https://writer.example/speech/1/a.gz"), false);
+  assert.equal(w.answers("https://writer.example/assets/app.js"), true);
 });

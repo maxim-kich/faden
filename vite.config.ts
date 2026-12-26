@@ -40,7 +40,11 @@ export default defineConfig({
   ],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   server: {
-    proxy: { "/api": "http://127.0.0.1:3001" },
+    // /speech: dictation's files, if they are there (server/index.js).
+    proxy: {
+      "/api": "http://127.0.0.1:3001",
+      "/speech": "http://127.0.0.1:3001",
+    },
     ...(testServer && { hmr: false, watch: null }),
   },
 });

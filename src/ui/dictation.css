@@ -190,6 +190,10 @@
   color: var(--foreground);
   font-weight: 600;
 }
+/* Not on this device yet. */
+:root .dictation-languages > button[data-missing] {
+  opacity: 0.5;
+}
 .dictation-verdict {
   display: flex;
   justify-content: flex-end;
@@ -310,6 +314,73 @@
   padding: 12px 14px;
   font-size: 13px;
   line-height: 1.5;
+}
+/* A language to download: at the microphone, or on a card at the panel, on
+   the side away from the words. */
+.language-offer {
+  display: grid;
+  gap: 10px;
+}
+.language-offer > p {
+  display: grid;
+  gap: 2px;
+}
+.language-offer strong {
+  font-weight: 600;
+}
+.language-offer [role="status"] {
+  color: var(--muted-foreground);
+}
+.language-offer > progress {
+  appearance: none;
+  width: 100%;
+  height: 3px;
+  border: 0;
+  border-radius: 2px;
+  background: var(--line);
+}
+.language-offer > progress::-webkit-progress-bar {
+  background: none;
+}
+.language-offer > progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--primary);
+}
+.language-offer > progress::-moz-progress-bar {
+  border-radius: 2px;
+  background: var(--primary);
+}
+.language-others {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.dictation-offer {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -1px;
+  width: 17rem;
+  max-width: calc(100vw - 24px);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.dictation-panel[data-edge="top"] .dictation-offer {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+:root .dictation-offer .language-offer button {
+  height: 28px;
+}
+:root .dictation-offer > .icon-button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
 }
 
 /* The formatting bar stays while there is dictation on the page. In focus

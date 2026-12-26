@@ -37,8 +37,11 @@ const places: Record<string, { phrase: number; word: number }> = {};
 
 export const demoVoice: Voice = {
   language: () => READY,
+  together: () => [],
   subscribe: () => () => {},
   download() {},
+  cancel() {},
+  remove() {},
   listen(first, events, replaced) {
     let language = first;
     let again: string | undefined = AGAIN[replaced];
@@ -146,6 +149,7 @@ const watching = new Set<() => void>();
 const asked: string[] = [];
 export const testVoice: Voice = {
   language: (code) => states[code] ?? READY,
+  together: () => [],
   subscribe(notify) {
     watching.add(notify);
     (window as unknown as { fadenLanguages: TestLanguages }).fadenLanguages = {
@@ -158,6 +162,8 @@ export const testVoice: Voice = {
     return () => void watching.delete(notify);
   },
   download: (code) => void asked.push(code),
+  cancel() {},
+  remove() {},
   listen(language, events): Listening {
     let pending = "";
     const settle = () => {

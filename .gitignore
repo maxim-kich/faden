@@ -1,4 +1,6 @@
 node_modules/
+# Dictation's files (server/index.js), never in the repository.
+speech/files
 dist/
 dist-staging/
 .env

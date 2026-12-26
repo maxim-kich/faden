@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
+import { comesWith, languageProgress, megabytes } from "../ui/languageWords";
 import { KeybindingRow, type KeybindingsProps } from "./KeybindingRow";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
@@ -77,9 +78,10 @@ export function DictationSettingsSection(keys: KeybindingsProps) {
         {unsaved && <Unsaved />}
         {on && missing && (
           <p role="status" className="px-4 py-3 text-sm text-foreground">
-            Dictation can’t listen here yet.
+            Dictation doesn’t work in this browser.
           </p>
         )}
+        {on && voice && <FirstLanguage voice={voice} />}
       </SettingsSection>
       {on && voice && <DictationSetup voice={voice} keys={keys} />}
     </div>
@@ -92,6 +94,68 @@ const Unsaved = () => (
     until Faden closes.
   </p>
 );
+
+const useLanguage = (voice: Voice, code: string) =>
+  useSyncExternalStore(voice.subscribe, () => voice.language(code));
+
+/** While none of the writer's languages is on this device: the one dictation
+ *  starts in, to download. */
+function FirstLanguage({ voice }: { voice: Voice }) {
+  const { language, languages } = useSyncExternalStore(
+    subscribeDictationSettings,
+    dictationSettings,
+  );
+  const state = useLanguage(voice, language);
+  const none = useSyncExternalStore(voice.subscribe, () =>
+    languages.every((code) => voice.language(code)?.state !== "ready"),
+  );
+  if (!none || !state) return null;
+  const { name } = spokenLanguage(language);
+  return (
+    <SettingsRow
+      title={`Download ${name} to start`}
+      description={
+        <span role="status">
+          {languageProgress(state)}
+          {state.state === "available" &&
+            `, once. It works offline then. ${comesWith(voice, language)}`}
+        </span>
+      }
+      control={<Download voice={voice} code={language} state={state} />}
+    />
+  );
+}
+
+/** Downloads a language that isn't on this device, or stops that. */
+function Download({
+  voice,
+  code,
+  state,
+}: {
+  voice: Voice;
+  code: string;
+  state: LanguageState | null;
+}) {
+  if (!state || state.state === "ready") return null;
+  const { name } = spokenLanguage(code);
+  const [text, label, press] =
+    state.state === "downloading"
+      ? ["Cancel", `Cancel the download of ${name}`, voice.cancel]
+      : state.state === "failed"
+        ? ["Try again", `Try to download ${name} again`, voice.download]
+        : ["Download", `Download ${name}`, voice.download];
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={label}
+      onClick={() => press(code)}
+    >
+      {text}
+    </Button>
+  );
+}
 
 /** The choices, while dictation is on. */
 function DictationSetup({
@@ -192,9 +256,11 @@ function Languages({
               onRemove={
                 languages.length > 1
                   ? () => {
-                      changeDictationSettings({
-                        languages: languages.filter((other) => other !== code),
-                      });
+                      const others = languages.filter(
+                        (other) => other !== code,
+                      );
+                      changeDictationSettings({ languages: others });
+                      voice.remove(code, others);
                       // Its button goes with it.
                       add.current?.focus();
                     }
@@ -224,7 +290,8 @@ function Languages({
                       voice.download(code);
                   }}
                 >
-                  {name}
+                  <span className="flex-1">{name}</span>
+                  <Size voice={voice} code={code} />
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -235,8 +302,8 @@ function Languages({
   );
 }
 
-/** One language: its name, how far it is on this device unless it is ready,
- *  and a button to take it off the list. */
+/** One language: its name, its download unless it is on this device, and a
+ *  button to take it off the list, and off the device with that. */
 function LanguageItem({
   code,
   voice,
@@ -246,10 +313,9 @@ function LanguageItem({
   voice: Voice;
   onRemove?: () => void;
 }) {
-  const state = useSyncExternalStore(voice.subscribe, () =>
-    voice.language(code),
-  );
+  const state = useLanguage(voice, code);
   const { name } = spokenLanguage(code);
+  const progress = languageProgress(state);
   return (
     <li className="flex min-h-10 items-center gap-2 py-1 pr-1.5 pl-3">
       <div className="grid min-w-0 flex-1 gap-0.5">
@@ -259,23 +325,17 @@ function LanguageItem({
         >
           {name}
         </span>
-        <LanguageProgress state={state} />
+        {progress && (
+          <span
+            role="status"
+            className={`text-xs ${state?.state === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+          >
+            {progress}
+            {state?.state === "available" && `. ${comesWith(voice, code)}`}
+          </span>
+        )}
       </div>
-      {(state?.state === "available" || state?.state === "failed") && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          aria-label={
-            state.state === "failed"
-              ? `Try to download ${name} again`
-              : `Download ${name}`
-          }
-          onClick={() => voice.download(code)}
-        >
-          {state.state === "failed" ? "Try again" : "Download"}
-        </Button>
-      )}
+      <Download voice={voice} code={code} state={state} />
       {onRemove && (
         <Button
           type="button"
@@ -292,21 +352,12 @@ function LanguageItem({
   );
 }
 
-function LanguageProgress({ state }: { state: LanguageState | null }) {
-  if (state?.state === "ready") return null;
-  const failed = state?.state === "failed";
+/** In the list to add from: what choosing it downloads. */
+function Size({ voice, code }: { voice: Voice; code: string }) {
+  const state = useLanguage(voice, code);
   return (
-    <span
-      role="status"
-      className={`text-xs ${failed ? "text-destructive" : "text-muted-foreground"}`}
-    >
-      {!state
-        ? "Not available here"
-        : state.state === "downloading"
-          ? `Downloading ${Math.round(state.progress * 100)}%`
-          : failed
-            ? "Couldn’t be downloaded"
-            : "Not on this device yet"}
-    </span>
+    state?.state === "available" && (
+      <span className="text-xs text-muted-foreground">{megabytes(state)}</span>
+    )
   );
 }

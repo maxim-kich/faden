@@ -249,14 +249,14 @@ test("languages are added, removed and made the default", async ({ page }) => {
       fadenLanguages.set("fr", state);
       return fadenLanguages.asked;
     }, state);
-  await tell({ state: "available" });
+  await tell({ state: "available", size: 33e6 });
   await dialog(page).getByRole("button", { name: "Add language" }).click();
   await expect(page.getByRole("menuitem", { name: "Deutsch" })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Français" }).click();
+  await page.getByRole("menuitem", { name: "Français 33 MB" }).click();
   const french = languages(page).filter({ hasText: "Français" });
   expect(await tell({ state: "downloading", progress: 0.4 })).toEqual(["fr"]);
   await expect(french).toContainText("Downloading 40%");
-  await tell({ state: "failed" });
+  await tell({ state: "failed", why: "network" });
   await french.getByRole("button", { name: /again/ }).click();
   expect(await tell({ state: "ready" })).toEqual(["fr", "fr"]);
   await expect(french).toHaveText("Français");

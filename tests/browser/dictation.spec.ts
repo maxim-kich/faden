@@ -343,6 +343,10 @@ test("a double click while listening selects a word, and the voice stays", async
 
 test.describe("with no voice", () => {
   test("there is no microphone", async ({ page }) => {
+    // What a page without a secure address gets.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "mediaDevices", { value: undefined }),
+    );
     await page.goto("/");
     await expect(writing(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Bold" })).toBeVisible();

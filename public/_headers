@@ -1,6 +1,8 @@
 # Response headers on Cloudflare (Workers static assets). Not served itself.
 # connect-src: any https address and a server on this computer, for the AI
 # service the writer sets up in Settings → AI (src/platform/ai.ts).
+# microphone, and 'wasm-unsafe-eval' (WebAssembly, no other eval): for
+# dictation, which listens on the device (src/platform/speech/).
 # Rules apply in order. A header set twice is joined with a comma, so a rule
 # that changes one removes it first (the line starting with "!").
 
@@ -9,8 +11,8 @@
   Referrer-Policy: no-referrer
   Strict-Transport-Security: max-age=31536000
   Cross-Origin-Opener-Policy: same-origin
-  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; media-src 'self' data: blob: https:; worker-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
+  Permissions-Policy: camera=(), microphone=(self), geolocation=(), payment=(), usb=(), interest-cohort=(), browsing-topics=()
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; media-src 'self' data: blob: https:; worker-src 'self'; manifest-src 'self'; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'
   Cache-Control: no-cache
 
 # Built files have a content hash in their names and never change.

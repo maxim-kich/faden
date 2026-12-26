@@ -75,6 +75,14 @@ finish, the app asks before it closes, or stays open.
 The window only ever shows `faden://app`. A link to a web page opens in the
 system browser; anything else is refused. The app opens no second window.
 
+## Permissions
+
+The page gets one permission: the microphone, without the camera, for
+dictation (`setPermissionRequestHandler` in `desktop/main.js`). macOS asks the
+writer the first time. Its question needs `NSMicrophoneUsageDescription`
+(`build.mac.extendInfo`), and a signed app needs the entitlement in
+`assets/entitlements.mac.plist`.
+
 ## Packaging
 
 `electron-builder` packages the app, with its settings under `build` in

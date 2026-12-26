@@ -112,7 +112,12 @@
         "dmg",
         "zip"
       ],
-      "category": "public.app-category.productivity"
+      "category": "public.app-category.productivity",
+      "entitlements": "assets/entitlements.mac.plist",
+      "entitlementsInherit": "assets/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "Faden turns what you say into text, on this Mac. The sound is sent nowhere."
+      }
     },
     "win": {
       "target": [

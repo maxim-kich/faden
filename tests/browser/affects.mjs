@@ -74,6 +74,8 @@ const APPEARANCE = specs(
 const SHORTCUTS = specs(
   "comments history keybindings replace settings storage ui-components writing-focus",
 );
+// "dictation"
+const DICTATION = specs("dictation dictation-engine dictation-settings");
 // The spec files that build the app and serve it themselves.
 const BUILT = specs("cloudflare offline welcome");
 // The smallest spec file: enough to run the browser part of the check.
@@ -286,19 +288,19 @@ export default [
   // Settings → AI's switch, which shows or hides those buttons.
   [/^src\/platform\/aiSwitch\.ts$/, ALL],
   // Settings → Dictation's switch, read as the app starts.
-  [
-    /^src\/platform\/dictationSwitch\.ts$/,
-    ["dictation", "dictation-settings", ...ONE],
-  ],
+  [/^src\/platform\/dictationSwitch\.ts$/, [...DICTATION, ...ONE]],
   // Dictation, loaded only with its flag and switch on and a voice to listen
   // with: what listens, its choices on this device, the rules for the words
   // and all it shows.
   [
-    /^src\/core\/(openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(dictationScreen\.tsx|dictation\.css|dictation(Key|Mark|Place|Plugin)?\.ts)$/,
-    ["dictation", "dictation-settings"],
+    /^src\/core\/(openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(LanguageOffer\.tsx|languageWords\.ts|dictationScreen\.tsx|dictation\.css|dictation(Key|Mark|Place|Plugin)?\.ts)$/,
+    DICTATION,
   ],
+  // What listens for real: the other dictation specs have a voice of their
+  // own, but look for one without it too.
+  [/^src\/core\/heardWords\.ts$|^src\/platform\/speech\//, DICTATION],
   // Asked for a voice as the app starts, by flagged.ts.
-  [/^src\/platform\/voice\.ts$/, ["dictation", "dictation-settings", ...ONE]],
+  [/^src\/platform\/voice\.ts$/, [...DICTATION, ...ONE]],
   // Settings → About's licenses, and their copy for offline use.
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
@@ -326,7 +328,7 @@ export default [
   // Settings → Dictation, and its key's row in Settings → Keybindings.
   [
     /^src\/settings\/(DictationSettings|VoiceKeyRow|SettingsSelect)\.tsx$/,
-    ["dictation-settings"],
+    ["dictation-settings", "dictation-engine"],
   ],
   [/^src\/settings\/StorageSettings\.tsx$/, STORAGE],
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],

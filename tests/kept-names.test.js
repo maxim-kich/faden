@@ -28,6 +28,7 @@ const AS = await loadTs("platform/aiSecrets.ts");
 const AO = await loadTs("platform/aiSwitch.ts");
 const DS = await loadTs("platform/dictationSettings.ts");
 const DO = await loadTs("platform/dictationSwitch.ts");
+const SK = await loadTs("platform/speech/kept.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
 test("stored writing keeps its keys", () => {
@@ -57,6 +58,12 @@ test("Settings → AI keeps its keys on this device", () => {
 test("dictation's choices keep their key on this device", () => {
   assert.equal(DS.DICTATION_KEY, "faden.dictation");
   assert.equal(DO.DICTATION_ON_KEY, "faden.dictation.on");
+});
+
+test("downloaded languages keep their cache and their names in it", () => {
+  // Another name would leave 30 MB and more behind, and download them again.
+  assert.equal(SK.SPEECH_CACHE, "faden-speech");
+  assert.equal(SK.keyOf({ sum: "abc" }), "https://speech.invalid/abc");
 });
 
 test("kept proofreads keep their names on this device", async () => {

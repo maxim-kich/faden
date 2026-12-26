@@ -1,6 +1,7 @@
 dist/
 release/
 node_modules/
+speech/files
 test-results/
 playwright-report/
 package-lock.json

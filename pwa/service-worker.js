@@ -145,11 +145,13 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   // Remote images and anything else from elsewhere go straight to the network.
-  // So does /api, kept for the server.
+  // So does /api, kept for the server, and /speech, dictation's files, which
+  // the page keeps in a cache of its own (src/platform/speech/files.ts).
   if (
     url.origin !== self.location.origin ||
     url.pathname === "/api" ||
-    url.pathname.startsWith("/api/")
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/speech/")
   )
     return;
   if (request.mode === "navigate") {

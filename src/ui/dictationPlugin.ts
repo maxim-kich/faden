@@ -30,6 +30,9 @@ export type DictationState = {
   /** Selected as it began: the first words take its place. */
   replace: Range | null;
   open: OpenWords | null;
+  /** The writer has accepted, and the last words are still to come: what is
+   *  typed at the voice goes behind them. */
+  closing: boolean;
   /** Words that have just settled, darkening. */
   fresh: DecorationSet;
 };
@@ -89,6 +92,7 @@ const plugin = () =>
         point: 0,
         replace: null,
         open: null,
+        closing: false,
         fresh: DecorationSet.empty,
       }),
       apply(tr, old) {
@@ -97,7 +101,7 @@ const plugin = () =>
         const next = { ...old };
         if (tr.docChanged) {
           next.fresh = old.fresh.map(tr.mapping, tr.doc);
-          next.point = tr.mapping.map(old.point);
+          next.point = tr.mapping.map(old.point, old.closing ? -1 : 1);
           if (old.open) next.open = follow(tr, old.open, !!old.mark);
         }
         // Selecting something else, or typing, keeps what was selected.

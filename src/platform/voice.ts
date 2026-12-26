@@ -1,9 +1,14 @@
-// What dictation listens with. Speech is turned into words on the device:
-// no engine that sends sound anywhere belongs here. There is none yet, so
-// dictation isn't offered; a scripted voice stands in for tests and previews
-// (demoVoice.ts), and only when the address asks for it.
+// What dictation listens with. Speech is turned into words on the device
+// (speech/deviceVoice.ts): no engine that sends sound anywhere belongs here.
+// A scripted voice stands in for tests and previews (demoVoice.ts), only when
+// the address asks for it.
 
-export type VoiceError = "blocked" | "no-microphone" | "other";
+export type VoiceError =
+  | "blocked"
+  | "no-microphone"
+  /** The language isn't on this device. */
+  | "no-language"
+  | "other";
 
 /** What the voice tells while it listens. Never from inside `listen`. */
 export type VoiceEvents = {
@@ -34,20 +39,31 @@ export type Listening = {
 /** How far a language is on this device. Each is a file to download, or a
  *  part of one that several languages share. */
 export type LanguageState =
-  | { state: "available" }
+  /** `size`: what there is to download, in bytes. */
+  | { state: "available"; size: number }
   /** `progress`: 0 to 1. */
   | { state: "downloading"; progress: number }
   | { state: "ready" }
-  | { state: "failed" };
+  | { state: "failed"; why: DownloadProblem };
+/** No connection, or it broke; the site doesn't have it now; what came isn't
+ *  what was asked for; no room on this device. */
+export type DownloadProblem = "network" | "unavailable" | "damaged" | "full";
 
 export type Voice = {
   /** Null for a language this voice doesn't know. The same object until it
    *  changes. */
   language(code: string): LanguageState | null;
+  /** The languages that come and go with this one. */
+  together(code: string): string[];
   /** Calls `notify` when that changes for any language. */
   subscribe(notify: () => void): () => void;
   /** Downloads one that isn't ready, by the writer's wish only. */
   download(code: string): void;
+  /** Stops its download. */
+  cancel(code: string): void;
+  /** Takes it off this device, or stops its download. It stays if one of the
+   *  languages in `keep` needs what it needs. */
+  remove(code: string, keep: string[]): void;
   /** Starts listening. `replaced`: the words the spoken ones will take the
    *  place of, as a hint. */
   listen(language: string, events: VoiceEvents, replaced: string): Listening;
@@ -63,6 +79,6 @@ export async function loadVoice(): Promise<boolean> {
   if (asked === "demo" || asked === "test") {
     const demo = await import("./demoVoice");
     voice = asked === "demo" ? demo.demoVoice : demo.testVoice;
-  }
+  } else voice = await (await import("./speech/deviceVoice")).deviceVoice();
   return !!voice;
 }

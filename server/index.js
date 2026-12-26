@@ -21,8 +21,17 @@ const builtApp = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../dist",
 );
+// Dictation's engine and languages, as cloudflare/ serves them; too large for
+// the repository. Without them a language just can't be downloaded.
+const speechFiles = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../speech/files",
+);
 // `dist` lets tests serve a copy of the built app as a "new deploy".
-export async function createApp({ dist = builtApp } = {}) {
+export async function createApp({
+  dist = builtApp,
+  speech = speechFiles,
+} = {}) {
   const app = express();
   app.use((req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -160,6 +169,11 @@ export async function createApp({ dist = builtApp } = {}) {
     res
       .status(404)
       .json({ error: "This version contains writing tools only." }),
+  );
+  app.use(
+    "/speech",
+    express.static(speech, { immutable: true, maxAge: "1y", index: false }),
+    (_req, res) => res.status(404).type("text").send("Not found"),
   );
   // Built files have content hashes in their names and never change. Every
   // other file (the page, sw.js, the manifest, icons) is checked with the

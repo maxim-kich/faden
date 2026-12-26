@@ -5,6 +5,8 @@ import ts from "typescript";
 const cache = new Map();
 function url(file) {
   if (cache.has(file.href)) return cache.get(file.href);
+  if (file.pathname.endsWith(".json"))
+    return `data:text/javascript,export default ${encodeURIComponent(readFileSync(file, "utf8"))}`;
   const source = ts
     .transpileModule(readFileSync(file, "utf8"), {
       compilerOptions: {
@@ -14,7 +16,7 @@ function url(file) {
     })
     .outputText.replace(/from "([^"]+)"/g, (_, name) =>
       name.startsWith(".")
-        ? `from ${JSON.stringify(url(new URL(`${name}.ts`, file)))}`
+        ? `from ${JSON.stringify(url(new URL(name.endsWith(".json") ? name : `${name}.ts`, file)))}`
         : `from ${JSON.stringify(import.meta.resolve(name))}`,
     )
     // A module loaded on demand, as `import("./name")`, the same way.
@@ -28,5 +30,8 @@ function url(file) {
   cache.set(file.href, result);
   return result;
 }
-export const loadTs = (path) =>
-  import(url(new URL(`../src/${path}`, import.meta.url)));
+/** With a `copy`, an instance of its own, as another tab has. */
+export const loadTs = (path, copy = "") =>
+  import(
+    url(new URL(`../src/${path}`, import.meta.url)) + (copy && `#${copy}`)
+  );

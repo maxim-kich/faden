@@ -15,6 +15,7 @@ import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import type { EditorView } from "@tiptap/pm/view";
 import { Check, Mic, MicOff, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverAnchor,
@@ -27,7 +28,7 @@ import {
   VOICE_KEYS,
   type MicrophonePlace,
 } from "../platform/dictationSettings";
-import type { VoiceError } from "../platform/voice";
+import { theVoice, type VoiceError } from "../platform/voice";
 import { isCommand } from "../keybindings";
 import { useShortcutLabel, withShortcut } from "../useKeybindings";
 import {
@@ -35,9 +36,12 @@ import {
   declineDictated,
   dictationActive,
   dictationPanel,
+  dictateIn,
   dictationView,
   dismissDictationError,
+  dismissWanted,
   finishDictating,
+  focusText,
   goOnDictating,
   nextDictationLanguage,
   setDictationLanguage,
@@ -50,12 +54,13 @@ import {
 import { followVoiceKey, letGo, type Press } from "./dictationKey";
 import { BARS, voiceBars } from "./dictationMark";
 import { addDictation } from "./dictationPlugin";
+import { LanguageOffer } from "./LanguageOffer";
 import { Tool } from "./Tool";
 import "./dictation.css";
 
 export { finishDictating, keepWords, wordsPending } from "./dictation";
 
-const PROBLEMS: Record<VoiceError, string> = {
+const PROBLEMS: Record<Exclude<VoiceError, "no-language">, string> = {
   blocked:
     "Faden may not use the microphone. Allow it for Faden, then start again.",
   "no-microphone": "No microphone was found. Connect one, then start again.",
@@ -153,9 +158,52 @@ function useMicrophoneTitle(listening: boolean) {
   return withShortcut("Dictate", alone ?? shortcut);
 }
 
+/** Whether this language is on this device. */
+const useReady = (code: string) =>
+  useSyncExternalStore(
+    theVoice()!.subscribe,
+    () => theVoice()!.language(code)?.state === "ready",
+  );
+
+/** At the microphone: the language dictation should begin in, and the
+ *  writer's others that are there already. */
+function StartOffer({ code, view }: { code: string; view: EditorView }) {
+  const { languages } = useDictationSettings();
+  const voice = theVoice()!;
+  const others = languages.filter(
+    (other) => other !== code && voice.language(other)?.state === "ready",
+  );
+  return (
+    <>
+      <LanguageOffer code={code}>
+        <Button type="button" size="sm" onClick={() => dictateIn(view, code)}>
+          Dictate
+        </Button>
+      </LanguageOffer>
+      {!!others.length && (
+        <div className="language-others">
+          {others.map((other) => (
+            <Button
+              key={other}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => dictateIn(view, other)}
+            >
+              Dictate in {spokenLanguage(other).name}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** The microphone button, on a small card of its own. */
 function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
-  const { listening, open, error } = useDictation();
+  const { listening, ending, open, error, wanted } = useDictation();
+  // With the panel there, it is offered in that.
+  const offer = !listening && !ending && !open && editor ? wanted : null;
   const title = useMicrophoneTitle(listening);
   const side = at === "card" || at === "edge" ? "left" : "top";
   const press = useRef<Press | null>(null);
@@ -179,8 +227,12 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
       data-resting={resting || undefined}
     >
       <Popover
-        open={!!error}
-        onOpenChange={(open) => !open && dismissDictationError()}
+        open={!!error || !!offer}
+        onOpenChange={(open) => {
+          if (open) return;
+          dismissDictationError();
+          dismissWanted();
+        }}
       >
         <PopoverAnchor asChild>
           <span className="flex">
@@ -217,11 +269,24 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
         <PopoverContent
           side={side}
           sideOffset={12}
-          role="alert"
+          role={error ? "alert" : "dialog"}
+          aria-label={error ? undefined : "Download a language"}
           className="dictation-problem"
-          onOpenAutoFocus={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            // Its buttons are the next stop; none is pressed by accident.
+            if (offer) (event.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            // Back to the text, unless the writer went elsewhere.
+            if (editor && document.activeElement === document.body)
+              focusText(editor.view);
+          }}
         >
-          {error && PROBLEMS[error]}
+          {error
+            ? PROBLEMS[error]
+            : offer && <StartOffer code={offer} view={editor!.view} />}
         </PopoverContent>
       </Popover>
     </div>
@@ -245,10 +310,28 @@ function Loudness() {
   );
 }
 
+/** One of the languages in the panel; paler while it isn't on this device. */
+function LanguageButton({ code, active }: { code: string; active: boolean }) {
+  const { short, name } = spokenLanguage(code);
+  const ready = useReady(code);
+  return (
+    <button
+      type="button"
+      title={ready ? name : `${name}, not on this device yet`}
+      aria-label={name}
+      aria-pressed={active}
+      data-missing={!ready || undefined}
+      onClick={() => setDictationLanguage(code)}
+    >
+      {short}
+    </button>
+  );
+}
+
 /** Above the open words: whether it listens, the languages, and what
  *  becomes of the words. */
 function DictationPanel() {
-  const { listening, ending, language, open, place } = useDictation();
+  const { listening, ending, language, open, place, wanted } = useDictation();
   const { languages } = useDictationSettings();
   const acceptKeys = useShortcutLabel("dictationAccept");
   const declineKeys = useShortcutLabel("dictationDecline");
@@ -274,17 +357,8 @@ function DictationPanel() {
         {listening || ending ? <Loudness /> : <Mic size={15} />}
       </Tool>
       <span className="dictation-languages" role="group" aria-label="Language">
-        {languages.map(spokenLanguage).map(({ code, short, name }) => (
-          <button
-            key={code}
-            type="button"
-            title={name}
-            aria-label={name}
-            aria-pressed={code === language}
-            onClick={() => setDictationLanguage(code)}
-          >
-            {short}
-          </button>
+        {languages.map((code) => (
+          <LanguageButton key={code} code={code} active={code === language} />
         ))}
       </span>
       <span className="dictation-verdict">
@@ -305,6 +379,22 @@ function DictationPanel() {
           <Check size={16} />
         </Tool>
       </span>
+      {wanted && (
+        <div className="dictation-offer" role="group" aria-label="Download">
+          <LanguageOffer code={wanted}>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => setDictationLanguage(wanted)}
+            >
+              Go on in {spokenLanguage(wanted).name}
+            </Button>
+          </LanguageOffer>
+          <Tool title="Close" onClick={dismissWanted}>
+            <X size={14} />
+          </Tool>
+        </div>
+      )}
     </div>
   );
 }

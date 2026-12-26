@@ -61,7 +61,10 @@ export type DictationView = {
   /** There are words to accept or decline. */
   open: boolean;
   language: string;
-  error: VoiceError | null;
+  /** A language the writer chose, or began in, that isn't on this device:
+   *  its download is offered. */
+  wanted: string | null;
+  error: Exclude<VoiceError, "no-language"> | null;
   place: PanelPlace | null;
 };
 let shown: DictationView = {
@@ -69,6 +72,7 @@ let shown: DictationView = {
   ending: false,
   open: false,
   language: dictationSettings().language,
+  wanted: null,
   error: null,
   place: null,
 };
@@ -87,7 +91,7 @@ function show(change: Partial<DictationView>) {
 
 /** On a touch screen the keyboard comes up only if it was: speaking needs
  *  none. */
-const focusText = (view: EditorView) => {
+export const focusText = (view: EditorView) => {
   if (!view.hasFocus() && !matchMedia("(pointer: coarse)").matches)
     view.focus();
 };
@@ -137,6 +141,8 @@ class Dictation {
   private atVoice = false;
   private inView = true;
   private ended = false;
+  /** The writer keeps the words: it ends once the last of them are in. */
+  private accepting = false;
   /** How it was as dictation started, until the writer moves the caret. */
   private origin: Origin | null = null;
   private undone = new AbortController();
@@ -216,6 +222,7 @@ class Dictation {
         point: at,
         replace: over,
         open: adds ? open : null,
+        closing: false,
       },
     );
     return over;
@@ -248,12 +255,13 @@ class Dictation {
         onEnd: (error) => {
           if (!mine()) return;
           this.end();
-          if (error) show({ error });
+          if (error === "no-language") show({ wanted: shown.language });
+          else if (error) show({ error });
         },
       },
       over ? doc.textBetween(over.from, over.to, " ") : "",
     );
-    show({ listening: true, ending: false, error: null });
+    show({ listening: true, ending: false, wanted: null, error: null });
     this.inView = true;
     this.refresh();
   }
@@ -306,7 +314,8 @@ class Dictation {
     );
     show({ listening: false, ending: false });
     this.dispatch(this.view.state.tr, { mark: null, replace: null });
-    if (this.state.open) this.refresh();
+    if (this.accepting) this.accepted();
+    else if (this.state.open) this.refresh();
     else this.dispose();
   }
 
@@ -320,7 +329,7 @@ class Dictation {
     this.mark.remove();
     handleDictation(this.view, null);
     if (current === this) current = null;
-    show({ open: false, place: null });
+    show({ open: false, wanted: null, place: null });
   }
 
   /** Stops now; the words are the writer's. */
@@ -338,23 +347,39 @@ class Dictation {
     this.dispose();
   }
 
-  /** Stops now, with the caret behind the words, which are the writer's. */
+  /** Stops, and keeps the words as the voice hears them in the end: in
+   *  mid-speech the newest may still be wrong. The caret goes behind them at
+   *  once, and what the writer types meanwhile comes after them. */
   accept() {
-    this.cut();
-    const { open } = this.state;
-    if (open) {
+    if (this.accepting) return;
+    if (this.live) {
+      this.accepting = true;
+      this.follow = true;
+      this.heldUntil = 0;
       const { state } = this.view;
+      const { point, replace } = this.state;
       this.dispatch(
-        state.tr.setSelection(TextSelection.create(state.doc, open.to)),
+        state.tr.setSelection(TextSelection.create(state.doc, point)),
+        { replace, closing: true },
       );
-    }
-    this.finish();
+      this.stop();
+    } else this.accepted();
     focusText(this.view);
+  }
+
+  private accepted() {
+    const { open, point } = this.state;
+    const { doc, selection, tr } = this.view.state;
+    // Unless the writer has gone on already.
+    if (open && (!this.accepting || selection.head === point))
+      this.dispatch(tr.setSelection(TextSelection.create(doc, open.to)));
+    this.finish();
   }
 
   /** Stops now and takes the open words out; what they replaced is back,
    *  selected as it was. One step to undo. */
   decline() {
+    this.accepting = false;
     this.cut();
     const { open } = this.state;
     if (!open) return;
@@ -566,6 +591,10 @@ class Dictation {
         [...key].length === 1;
       // Undo and paste, by position too for other alphabets.
       const edits = /^[zv]$/i.test(key) || /^Key[ZV]$/.test(code);
+      // Writing on after accepting: that comes behind the last words.
+      const behind =
+        this.accepting && !command && (enter || [...key].length === 1);
+      if (behind) return;
       if (into || (this.together && (back || (command ? edits : types))))
         this.take();
     }
@@ -645,7 +674,12 @@ export function dictationPanel(element: HTMLElement | null) {
   if (element) current?.look();
 }
 
+const ready = (language: string) =>
+  theVoice()?.language(language)?.state === "ready";
+
 export function startDictating(view: EditorView) {
+  if (!ready(shown.language))
+    return show({ wanted: shown.language, error: null });
   if (current && current.view !== view) current.finish();
   current?.cut();
   const { selection, doc } = view.state;
@@ -694,23 +728,37 @@ export const finishDictating = () => current?.finish();
 export const keepWords = () => current?.take();
 export const wordsPending = () => !!current?.pending;
 export const dismissDictationError = () => show({ error: null });
-export function setDictationLanguage(language: string) {
+function goOnIn(language: string) {
   if (language === shown.language) return;
   // The words so far settle in the language they were spoken in.
   current?.setLanguage(language);
   show({ language });
 }
+/** Goes on in this language, or offers its download. */
+export function setDictationLanguage(language: string) {
+  if (ready(language)) goOnIn(language);
+  show({ wanted: ready(language) ? null : language });
+}
+/** Starts in this language, now that it is there. */
+export function dictateIn(view: EditorView, language: string) {
+  goOnIn(language);
+  startDictating(view);
+}
+export const dismissWanted = () => show({ wanted: null });
 // A new default in Settings is what dictation goes on in, and a language
 // taken off the list isn't used any more.
 let usual = shown.language;
 subscribeDictationSettings(() => {
   const { language, languages } = dictationSettings();
   if (language !== usual || !languages.includes(shown.language))
-    setDictationLanguage(language);
+    goOnIn(language);
   usual = language;
 });
 export function nextDictationLanguage() {
   const { languages } = dictationSettings();
   const at = languages.indexOf(shown.language);
-  setDictationLanguage(languages[(at + 1) % languages.length]);
+  const others = [...languages.slice(at + 1), ...languages.slice(0, at)];
+  // One to download is offered only if there is no other.
+  const next = others.find(ready) ?? others[0];
+  if (next) setDictationLanguage(next);
 }

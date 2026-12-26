@@ -16,7 +16,11 @@ import path from "node:path";
 import { openImport, savedWorkspace } from "../browser/helpers";
 /** The apps tests have started and that still run. */
 const running = new Set<Awaited<ReturnType<typeof electron.launch>>>();
-const launch = async (directory: string, env: Record<string, string> = {}) => {
+const launch = async (
+  directory: string,
+  env: Record<string, string> = {},
+  switches: string[] = [],
+) => {
   const app = await electron.launch({
     ...(process.env.FADEN_DESKTOP_EXECUTABLE
       ? { executablePath: process.env.FADEN_DESKTOP_EXECUTABLE }
@@ -28,6 +32,7 @@ const launch = async (directory: string, env: Record<string, string> = {}) => {
       ...(process.platform === "linux" && !process.env.DISPLAY
         ? ["--ozone-platform=headless"]
         : []),
+      ...switches,
     ],
     env: { ...process.env, FADEN_USER_DATA: directory, ...env },
     timeout: 25000,
@@ -2180,6 +2185,40 @@ test("the page may ask the writer's AI service over https or on this computer, a
         "https://openrouter.ai/api/v1/models",
         "https://api.example.com/v1/models",
       ]);
+  } finally {
+    await closeApp(app);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+test("the page may use the microphone, for dictation, and never the camera", async () => {
+  // macOS would ask whoever runs the tests.
+  test.skip(process.platform === "darwin", "macOS asks for the microphone");
+  const directory = await mkdtemp(path.join(os.tmpdir(), "faden-microphone-"));
+  let app: Awaited<ReturnType<typeof launch>> | undefined;
+  try {
+    app = await launch(directory, {}, ["--use-fake-device-for-media-stream"]);
+    const page = await app.firstWindow();
+    const ask = (what: MediaStreamConstraints) =>
+      page.evaluate(
+        (what) =>
+          navigator.mediaDevices.getUserMedia(what).then(
+            (stream) => stream.getTracks().map(({ kind }) => kind),
+            (error: Error) => error.name,
+          ),
+        what,
+      );
+    expect(await ask({ audio: true })).toEqual(["audio"]);
+    expect(await ask({ video: true })).toBe("NotAllowedError");
+    expect(await ask({ audio: true, video: true })).toBe("NotAllowedError");
+    // Its engine is WebAssembly.
+    expect(
+      await page.evaluate(() =>
+        WebAssembly.compile(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])).then(
+          () => "runs",
+          String,
+        ),
+      ),
+    ).toBe("runs");
   } finally {
     await closeApp(app);
     await rm(directory, { recursive: true, force: true });
