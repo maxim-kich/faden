@@ -39,13 +39,17 @@ export type Listening = {
 
 /** How far a language is on this device. Each is a file to download, or a
  *  part of one that several languages share. */
-export type LanguageState =
-  /** `size`: what there is to download, in bytes. */
-  | { state: "available"; size: number }
+export type LanguageState = {
+  /** In bytes: once it is ready, the space its file takes here; before that,
+   *  what there is to download. */
+  size: number;
+} & (
+  | { state: "available" }
   /** `progress`: 0 to 1. */
   | { state: "downloading"; progress: number }
   | { state: "ready" }
-  | { state: "failed"; why: DownloadProblem };
+  | { state: "failed"; why: DownloadProblem }
+);
 /** No connection, or it broke; the site doesn't have it now; what came isn't
  *  what was asked for; no room on this device. */
 export type DownloadProblem = "network" | "unavailable" | "damaged" | "full";

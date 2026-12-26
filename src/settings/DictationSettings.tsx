@@ -116,7 +116,7 @@ function FirstLanguage({ voice }: { voice: Voice }) {
       title={`Download ${name} to start`}
       description={
         <span role="status">
-          {languageProgress(state)}
+          {languageProgress(voice, language, state)}
           {state.state === "available" &&
             `, once. It works offline then. ${comesWith(voice, language)}`}
         </span>
@@ -315,7 +315,7 @@ function LanguageItem({
 }) {
   const state = useLanguage(voice, code);
   const { name } = spokenLanguage(code);
-  const progress = languageProgress(state);
+  const progress = languageProgress(voice, code, state);
   return (
     <li className="flex min-h-10 items-center gap-2 py-1 pr-1.5 pl-3">
       <div className="grid min-w-0 flex-1 gap-0.5">
@@ -325,15 +325,13 @@ function LanguageItem({
         >
           {name}
         </span>
-        {progress && (
-          <span
-            role="status"
-            className={`text-xs ${state?.state === "failed" ? "text-destructive" : "text-muted-foreground"}`}
-          >
-            {progress}
-            {state?.state === "available" && `. ${comesWith(voice, code)}`}
-          </span>
-        )}
+        <span
+          role="status"
+          className={`text-xs ${state?.state === "failed" ? "text-destructive" : "text-muted-foreground"}`}
+        >
+          {progress}
+          {state?.state === "available" && `. ${comesWith(voice, code)}`}
+        </span>
       </div>
       <Download voice={voice} code={code} state={state} />
       {onRemove && (

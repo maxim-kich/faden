@@ -129,6 +129,13 @@ const row = (page: Page, language: string) =>
     .getByRole("list", { name: "Languages to switch between" })
     .getByRole("listitem")
     .filter({ hasText: new RegExp(`^${language}`) });
+/** A language's row once it is on this device: with the space it takes, and
+ *  what it shares that with. */
+const READY = {
+  English: "English1 MB together with Українська",
+  Українська: "Українська1 MB together with English",
+  Deutsch: "Deutsch1 MB",
+};
 const button = (within: ReturnType<Page["locator"]>, name: string) =>
   within.getByRole("button", { name, exact: true });
 
@@ -175,8 +182,8 @@ test("turned on, dictation offers its first language, downloads it when told to,
   go();
   delete answers["en-uk.gz"];
   await download.click();
-  await expect(row(page, "English")).toHaveText("English");
-  await expect(row(page, "Українська")).toHaveText("Українська");
+  await expect(row(page, "English")).toHaveText(READY.English);
+  await expect(row(page, "Українська")).toHaveText(READY.Українська);
   await expect(settings(page)).not.toContainText("Download English to start");
   // The engine's files came once.
   expect(asked.filter((name) => name === "tinyasr.wasm")).toHaveLength(1);
@@ -188,7 +195,7 @@ test("turned on, dictation offers its first language, downloads it when told to,
   await tab.route(/\/speech\/manifest\.json/, manifest);
   await open(tab);
   await openSettings(tab);
-  await expect(row(tab, "English")).toHaveText("English");
+  await expect(row(tab, "English")).toHaveText(READY.English);
   // Taken off there, it is gone here too.
   // By key: WebKit's mouse sometimes hangs in a second tab.
   await button(settings(tab), "Remove Українська").press("Enter");
@@ -217,9 +224,9 @@ test("a download that fails says why and is tried again, and a language taken of
   await expect(german).toContainText("arrived damaged");
   delete answers["de.gz"];
   await again.click();
-  await expect(german).toHaveText("Deutsch");
+  await expect(german).toHaveText(READY.Deutsch);
   await button(row(page, "English"), "Download English").click();
-  await expect(row(page, "English")).toHaveText("English");
+  await expect(row(page, "English")).toHaveText(READY.English);
 
   const kept = () =>
     page.evaluate(async () =>
@@ -236,7 +243,7 @@ test("a download that fails says why and is tried again, and a language taken of
   asked.length = 0;
   await settings(page).getByRole("button", { name: "Add language" }).click();
   await page.getByRole("menuitem", { name: "English" }).click();
-  await expect(row(page, "English")).toHaveText("English");
+  await expect(row(page, "English")).toHaveText(READY.English);
   expect(asked).toEqual([]);
 });
 
@@ -305,7 +312,7 @@ test.describe("a slow engine", () => {
     await open(page);
     await openSettings(page);
     await button(row(page, "English"), "Download English").click();
-    await expect(row(page, "English")).toHaveText("English");
+    await expect(row(page, "English")).toHaveText(READY.English);
     await closeSettings(page);
     await writing(page).click();
     await microphone(page).click();

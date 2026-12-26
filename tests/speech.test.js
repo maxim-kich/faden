@@ -136,8 +136,17 @@ test("a language is downloaded once, with the engine and the languages in its fi
     [...seen].sort((a, b) => a - b),
   );
   assert.equal(seen.at(-1), 1);
+  // The space it takes here is what is kept, once for all of them.
+  const stored = await kept
+    .get(K.keyOf(fileOf("en")))
+    .clone()
+    .arrayBuffer();
   for (const code of fileOf("en").languages)
-    assert.equal(tab.languageState(code).state, "ready", code);
+    assert.deepEqual(
+      tab.languageState(code),
+      { state: "ready", size: stored.byteLength },
+      code,
+    );
   // The next one needs its own file only.
   asked = [];
   assert.deepEqual(tab.languageState("de"), {
@@ -164,7 +173,11 @@ test("a download that goes wrong says why and can be tried again", async () => {
     const [tab] = await tabs();
     answer = async (name) => (name === last ? wrong() : undefined);
     await tab.downloadLanguage("en");
-    assert.deepEqual(tab.languageState("en"), { state: "failed", why });
+    assert.deepEqual(tab.languageState("en"), {
+      state: "failed",
+      why,
+      size: fileOf("en").size,
+    });
     assert.equal(kept.has(K.keyOf(fileOf("en"))), false);
     // What came whole before is kept.
     asked = [];
@@ -181,7 +194,11 @@ test("no room on the device is said as that", async () => {
     throw new DOMException("full", "QuotaExceededError");
   };
   await tab.downloadLanguage("en");
-  assert.deepEqual(tab.languageState("en"), { state: "failed", why: "full" });
+  assert.deepEqual(tab.languageState("en"), {
+    state: "failed",
+    why: "full",
+    size: engineSize() + fileOf("en").size,
+  });
 });
 
 test("a download is stopped, and started again at once", async () => {

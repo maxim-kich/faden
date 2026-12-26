@@ -233,9 +233,9 @@ test("the dictation key starts and stops, tapped or held, and its shortcuts leav
 test("languages are added, removed and made the default", async ({ page }) => {
   await start(page);
   await expect(languages(page)).toHaveText([
-    "English",
-    "Deutsch",
-    "Українська",
+    "English33 MB",
+    "Deutsch33 MB",
+    "Українська33 MB",
   ]);
   // One that isn't on this device yet says how far it is.
   await expect
@@ -254,12 +254,14 @@ test("languages are added, removed and made the default", async ({ page }) => {
   await expect(page.getByRole("menuitem", { name: "Deutsch" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Français 33 MB" }).click();
   const french = languages(page).filter({ hasText: "Français" });
-  expect(await tell({ state: "downloading", progress: 0.4 })).toEqual(["fr"]);
-  await expect(french).toContainText("Downloading 40%");
-  await tell({ state: "failed", why: "network" });
+  expect(
+    await tell({ state: "downloading", progress: 0.4, size: 33e6 }),
+  ).toEqual(["fr"]);
+  await expect(french).toContainText("Downloading 40% of 33 MB");
+  await tell({ state: "failed", why: "network", size: 33e6 });
   await french.getByRole("button", { name: /again/ }).click();
-  expect(await tell({ state: "ready" })).toEqual(["fr", "fr"]);
-  await expect(french).toHaveText("Français");
+  expect(await tell({ state: "ready", size: 33e6 })).toEqual(["fr", "fr"]);
+  await expect(french).toHaveText("Français33 MB");
 
   await choose(page, "Default language", "Français");
   await dialog(page).getByRole("button", { name: "Remove Deutsch" }).click();
@@ -277,7 +279,7 @@ test("languages are added, removed and made the default", async ({ page }) => {
   // Without the default, the first of the others is; the last one stays.
   await openSettings(page);
   await dialog(page).getByRole("button", { name: "Remove Français" }).click();
-  await expect(languages(page)).toHaveText(["Українська"]);
+  await expect(languages(page)).toHaveText(["Українська33 MB"]);
   await expect(
     dialog(page).getByRole("combobox", { name: "Default language" }),
   ).toHaveText("Українська");

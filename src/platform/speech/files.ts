@@ -47,10 +47,13 @@ export async function lookAtFiles() {
     const missing = [...ENGINE_FILES, file].filter(
       (one) => !kept.has(keyOf(one)),
     );
-    if (!missing.length) put(file, { state: "ready" });
+    const size = sizeOf(missing);
+    const before = states.get(file.name);
+    // Kept as it came: it takes as much space as it was to download.
+    if (!missing.length) put(file, { state: "ready", size: file.size });
     // What went wrong stays on the screen.
-    else if (states.get(file.name)?.state !== "failed")
-      put(file, { state: "available", size: sizeOf(missing) });
+    else if (before?.state === "failed") put(file, { ...before, size });
+    else put(file, { state: "available", size });
   }
 }
 
@@ -134,7 +137,8 @@ export async function downloadLanguage(code: string) {
   const stopping = new AbortController();
   const { signal } = stopping;
   loading.set(name, stopping);
-  put(file, { state: "downloading", progress: 0 });
+  const size = states.get(name)?.size ?? file.size;
+  put(file, { state: "downloading", progress: 0, size });
   let why: DownloadProblem | null = null;
   try {
     const cache = await caches.open(SPEECH_CACHE);
@@ -153,7 +157,7 @@ export async function downloadLanguage(code: string) {
           done += count;
           const progress = Math.floor((done / total) * 100) / 100;
           if (loading.get(name) === stopping)
-            put(file, { state: "downloading", progress });
+            put(file, { state: "downloading", progress, size: total });
         });
         signal.throwIfAborted();
         await cache.put(keyOf(one), new Response(data));
@@ -165,7 +169,7 @@ export async function downloadLanguage(code: string) {
   // Stopped: what stopped it says how things are.
   if (loading.get(name) !== stopping) return;
   loading.delete(name);
-  if (why) put(file, { state: "failed", why });
+  if (why) put(file, { state: "failed", why, size });
   await lookAtFiles().catch(console.error);
   tellTabs();
 }

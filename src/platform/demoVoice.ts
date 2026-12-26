@@ -30,7 +30,7 @@ const AGAIN: Record<string, string> = {
   хвіля: "хвиля",
 };
 
-const READY: LanguageState = { state: "ready" };
+const READY: LanguageState = { state: "ready", size: 33e6 };
 
 /** Where each language's script goes on: the phrase, and the word in it. */
 const places: Record<string, { phrase: number; word: number }> = {};

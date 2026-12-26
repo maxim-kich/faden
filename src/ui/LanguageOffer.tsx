@@ -20,7 +20,7 @@ export function LanguageOffer({
     voice.language(code),
   );
   const { name } = spokenLanguage(code);
-  const progress = languageProgress(state);
+  const progress = languageProgress(voice, code, state);
   return (
     <div className="language-offer">
       <p>
@@ -30,13 +30,11 @@ export function LanguageOffer({
             ? "is on this device now."
             : "isn’t on this device yet."}
         </strong>
-        {progress && (
-          <span role="status">
-            {progress}
-            {state?.state === "available" &&
-              `, once. It works offline then. ${comesWith(voice, code)}`}
-          </span>
-        )}
+        <span role="status">
+          {progress}
+          {state?.state === "available" &&
+            `, once. It works offline then. ${comesWith(voice, code)}`}
+        </span>
       </p>
       {state?.state === "downloading" && (
         <progress aria-label={`Downloading ${name}`} value={state.progress} />
