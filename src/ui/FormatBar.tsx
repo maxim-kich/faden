@@ -53,6 +53,7 @@ export function FormatBar({
   format,
   linkTitle,
   openLinkDialog,
+  dictation,
   proofread,
   history = true,
   resting = false,
@@ -76,6 +77,8 @@ export function FormatBar({
   /** The link button's tooltip, with its keys. */
   linkTitle: string;
   openLinkDialog: () => void;
+  /** The microphone, on a card of its own beside this one. */
+  dictation?: ReactNode;
   /** The AI proofread button, after Undo and Redo. */
   proofread?: ReactNode;
   /** Whether Undo and Redo sit here; away from a phone they are in the header. */
@@ -231,6 +234,7 @@ export function FormatBar({
       >
         <Link2 size={16} />
       </Tool>
+      {dictation}
       {history && (
         <Separator
           orientation="vertical"

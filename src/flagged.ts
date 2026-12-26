@@ -1,4 +1,5 @@
 import { flagOn } from "./flags";
+import { loadVoice } from "./platform/voice";
 
 /**
  * Parts of the app behind a flag that its first render needs, so they can't
@@ -12,6 +13,8 @@ import { flagOn } from "./flags";
  */
 export const flagged: {
   comments?: typeof import("./Comments");
+  /** Only when there is something to listen with. */
+  dictation?: typeof import("./ui/dictationScreen");
 } = {};
 
 /** Loads them. Null when there is nothing to wait for. */
@@ -20,6 +23,10 @@ export function loadFlagged(): Promise<void> | null {
     flagOn("comments") &&
       import("./Comments").then((part) => {
         flagged.comments = part;
+      }),
+    flagOn("dictation") &&
+      loadVoice().then(async (found) => {
+        if (found) flagged.dictation = await import("./ui/dictationScreen");
       }),
   ].filter((part) => !!part);
   if (!parts.length) return null;

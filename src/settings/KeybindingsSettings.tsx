@@ -228,7 +228,9 @@ function KeybindingRow({
   const [editing, setEditing] = useState(false);
   const [recording, setRecording] = useState(false);
   const pill = useRef<HTMLButtonElement>(null);
-  const problem = draft ? bindingProblem(draft, { mac, desktop }) : null;
+  const problem = draft
+    ? bindingProblem(draft, { mac, desktop }, command.id)
+    : null;
   const takenFrom = draft
     ? commandsUsing(resolved, draft, command.id).filter(commandOffered)
     : [];

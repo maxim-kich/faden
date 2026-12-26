@@ -61,6 +61,9 @@ export async function writeServiceWorker(outDir: string) {
           // The licenses load only when a writer asks for them in Settings
           // → About (src/platform/licenses.ts), never with the app.
           .filter((file) => !/^(assets\/)?licenses(-[^/]+)?\.txt$/.test(file))
+          // The scripted voices are for previews and tests
+          // (src/platform/voice.ts): no writer's copy of the app has them.
+          .filter((file) => !/^assets\/demoVoice-[^/]+\.js$/.test(file))
           // The waitlist dialog's photo loads with the dialog, never with
           // the app; offline the dialog does without it.
           .filter((file) => !/^assets\/waitlist-window-[^/]+\.webp$/.test(file))

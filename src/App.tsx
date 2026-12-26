@@ -297,7 +297,12 @@ function room(banner: HTMLElement | null) {
   );
 }
 
+/** Undefined while dictation is turned off or has no voice (flagged.ts);
+ *  read as the app first renders, once that has loaded. */
+let Dictation: typeof flagged.dictation;
+
 export default function App() {
+  Dictation = flagged.dictation;
   const [workspace, setWorkspace, latest, session] = useSession(
     saveWorkspace,
     waitForSaves,
@@ -660,7 +665,7 @@ export default function App() {
     };
     // Typing still held belongs in the safety copy: applied on every pass,
     // so typing during the copy's save makes a new workspace, copied again.
-    session.flush();
+    flushTyping();
     // The open writing if there is any by now, otherwise what is saved.
     const previous = latest.current ?? staged.saved;
     if (previous && staged.copy?.of !== previous) {
@@ -815,14 +820,23 @@ export default function App() {
     setSaveState((state) => (state === "Not saved" ? state : "Saving…"));
     return session.hold(apply);
   });
-  /** Applies typing an editor still holds, for what reads the open file's
-   *  text next. Clicks outside the text, keyboard commands and the page
+  /** Applies typing an editor still holds, and words dictation still hears,
+   *  for what reads the open file's text next. Clicks outside the text, keyboard commands and the page
    *  going do it too (below, and platform/leaving.ts). */
-  const flushTyping = () => session.flush();
+  const flushTyping = () => {
+    Dictation?.keepWords();
+    session.flush();
+  };
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       const target = event.target as Element | null;
-      if (!target?.closest?.(".tiptap, .cm-content")) session.flush();
+      // Dictation's own controls let the last words settle first.
+      if (
+        !target?.closest?.(
+          ".tiptap, .cm-content, .dictation-mic, .dictation-panel",
+        )
+      )
+        flushTyping();
     };
     window.addEventListener("pointerdown", outside, true);
     return () => window.removeEventListener("pointerdown", outside, true);
@@ -845,6 +859,12 @@ export default function App() {
   /** Before the window closes or reloads: true once nothing is left to
    *  save, false if a save failed, "slow" after SAVE_WAIT (see the session). */
   const finishSaves = (failures?: number) => session.finishSaves(failures);
+  // Words dictation still hears are saved with the rest as the page goes.
+  useEffect(
+    () =>
+      Dictation && session.beforeFinish(flushTyping, Dictation.wordsPending),
+    [],
+  );
   // Leaving the page, and coming back to it once another tab saved.
   useEffect(() => watchLeaving(session, () => setError(NEWER_SAVED)), []);
   // The desktop app's automatic backups, started as it opens (below). The
@@ -1259,6 +1279,7 @@ export default function App() {
   }
   function renameDocument(id: string, title: string, folder?: string) {
     if (!workspace) return false;
+    flushTyping();
     const plan = planRename(workspace, id, title, folder, words);
     if (!plan) return false;
     if (!plan.ok) {
@@ -1277,6 +1298,7 @@ export default function App() {
   /** Renames or moves a folder with everything inside it; links follow. */
   function moveFolder(before: string, value: string) {
     if (!workspace) return false;
+    flushTyping();
     const plan = planMoveFolder(workspace, before, value, words);
     if (!plan.ok) {
       setError(plan.error);
@@ -1346,6 +1368,7 @@ export default function App() {
     for (const item of input)
       if (!validFolder(item.folder) || !validTitle(item.name))
         throw new Error("This file has an unsupported name or folder path.");
+    flushTyping();
     // New documents are made once, so building twice gives the same result.
     const made = input.map((item) => ({
       ...makeDoc(item.name, item.folder, item.markdown),
@@ -1641,6 +1664,9 @@ export default function App() {
   // Undefined while comments are turned off (flags.ts). Their passages are
   // followed either way.
   const Comments = flagged.comments;
+  // Dictation is for the usual view of one file.
+  const dictates = !!Dictation && !scroll && !usingSource && !preview;
+  const barShown = (!focus || !mobile) && toolbar && !preview;
   const commentTracker = useCommentTracking({
     doc,
     editor,
@@ -2294,7 +2320,7 @@ export default function App() {
         return;
       event.preventDefault();
       // What the command reads or changes includes the text as typed.
-      session.flush();
+      flushTyping();
       // A previewed version is read only; editing shortcuts wait for it.
       if (
         actions.current.previewing &&
@@ -3081,7 +3107,7 @@ export default function App() {
             }}
           />
         )}
-        {(!focus || !mobile) && toolbar && !preview && (
+        {barShown && (
           <FormatBar
             resting={resting}
             phone={phone}
@@ -3095,12 +3121,25 @@ export default function App() {
             linkTitle={titled("Link", "link")}
             openLinkDialog={openLinkDialog}
             history={!headerHistory}
+            dictation={
+              Dictation &&
+              dictates && (
+                <Dictation.DictationMicrophone editor={editor} at="bar" />
+              )
+            }
             proofread={
               // The views card has Proofreading instead.
               !scroll &&
               !viewsCard &&
               !focus && <ProofreadTool docId={doc.id} markdown={doc.markdown} />
             }
+          />
+        )}
+        {Dictation && dictates && !barShown && (
+          <Dictation.DictationMicrophone
+            editor={editor}
+            at="alone"
+            resting={resting}
           />
         )}
         {(findVisible || findLeaving) && (
@@ -3285,6 +3324,9 @@ export default function App() {
                 }}
                 onSelection={(_, quote) => setSelection(quote)}
               />
+            )}
+            {Dictation && dictates && editor && (
+              <Dictation.DictationLayer editor={editor} />
             )}
             {Comments && comments && <Comments.CommentMargin c={comments} />}
             {proofreadDoc && (

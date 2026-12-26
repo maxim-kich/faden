@@ -1,0 +1,375 @@
+/* Dictation (dictationScreen.tsx): the bars where speech lands, words that may
+   still change, the open words, the panel above them, and the microphone.
+   Loaded with it. Unlayered, to beat the shadcn button utilities. */
+
+/* While the caret goes with the voice, the bars stand for both. */
+.with-voice > .tiptap {
+  caret-color: transparent;
+}
+.dictating .is-editor-empty:first-child::before {
+  content: "Listening…" !important;
+  padding-left: calc(14px + 0.35em);
+}
+.dictating
+  .is-editor-empty:first-child:has(.dictation-words:not(:empty))::before {
+  content: none !important;
+}
+
+/* Words that may still change: paler ink, palest where the voice is. */
+.dictation-words {
+  --unsettled: color-mix(in srgb, currentColor 66%, transparent);
+  cursor: text;
+}
+.dictation-words > span {
+  color: var(--unsettled);
+  transition: color var(--motion-slow) var(--motion-ease);
+  animation: dictation-word var(--motion-base) var(--motion-ease);
+}
+.dictation-words > .is-new {
+  color: color-mix(in srgb, currentColor 48%, transparent);
+}
+.dictation-words > .is-settled {
+  color: inherit;
+}
+@keyframes dictation-word {
+  from {
+    opacity: 0;
+  }
+}
+/* Settled: the ink darkens to the text's own. */
+.dictation-fresh {
+  animation: dictation-settle 700ms var(--motion-ease-even);
+}
+@keyframes dictation-settle {
+  from {
+    color: color-mix(in srgb, currentColor 52%, transparent);
+  }
+}
+
+/* Bars that move with the voice, dots while nothing is said: at the voice in
+   the text, and in the panel. dictationMark.ts draws both at once. */
+.voice-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 14px;
+}
+.voice-bars > i {
+  width: 2px;
+  min-height: 2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+/* The bars at the voice, paler than the newest word, so that the text fades out
+   into them. At the end of a line they take no room. */
+.dictation-mark {
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+  --before: 0.3em;
+  --after: 0.3em;
+}
+.dictation[data-space-before] .dictation-mark {
+  --before: 0.05em;
+}
+.dictation[data-space-after] .dictation-mark {
+  --after: 0.05em;
+}
+.dictation[data-amid] .dictation-mark {
+  padding-right: calc(var(--before) + 14px + var(--after));
+}
+.dictation-bars {
+  position: absolute;
+  top: 0.29em;
+  left: var(--before);
+  height: 0.7em;
+  color: color-mix(in srgb, currentColor 36%, transparent);
+}
+:root.dark .dictation-bars {
+  color: color-mix(in srgb, currentColor 41%, transparent);
+}
+.dictation[data-ending] .dictation-mark {
+  opacity: 0;
+  transition: opacity var(--motion-slow) var(--motion-ease);
+}
+
+/* Selected words the spoken ones take the place of, once there are any. */
+.with-words .dictation-replaced {
+  display: none;
+}
+
+/* The open words, spoken since the last accept. A background, because a
+   dashed underline has no say over the length of its dashes: 6px, 4px apart. */
+.dictation-open,
+.dictation-words {
+  --dash: color-mix(in srgb, var(--foreground) 55%, transparent);
+  padding-bottom: 0.16em;
+  background: linear-gradient(90deg, var(--dash) 6px, transparent 0) 0 100% /
+    10px 1px repeat-x;
+}
+
+.dictation-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+/* The panel, above the line the open words begin in. */
+.dictation-panel {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: max-content;
+  height: 32px;
+  padding: 0 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: var(--shadow-float);
+  font: 12.5px/1 var(--font-interface);
+  animation: dictation-word var(--motion-base) var(--motion-ease);
+  transition: opacity var(--motion-base) var(--motion-ease);
+}
+.dictation-panel:not([data-edge]) {
+  translate: 0 -100%;
+}
+.dictation-panel[data-edge] {
+  z-index: 19;
+  max-width: calc(100% - 24px);
+}
+/* The writer's caret is in the line under it. */
+.dictation-panel[data-yields]:not(:hover) {
+  opacity: 0.12;
+}
+:root .dictation-panel button {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: var(--corner);
+}
+:root .dictation-panel button:not(:disabled):hover {
+  background: var(--toggle-hover);
+}
+:root .dictation-panel .icon-button {
+  width: 28px;
+  color: var(--muted-foreground);
+}
+.dictation-panel .voice-bars {
+  color: var(--foreground);
+}
+.dictation-languages {
+  display: flex;
+  gap: 1px;
+}
+.dictation-languages > button {
+  min-width: 28px;
+  padding: 0 5px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+}
+:root .dictation-languages > button[aria-pressed="true"] {
+  background: var(--toggle-on);
+  color: var(--foreground);
+  font-weight: 600;
+}
+.dictation-verdict {
+  display: flex;
+  justify-content: flex-end;
+  gap: 1px;
+  margin-left: 4px;
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+:root .dictation-verdict > .is-accept {
+  color: var(--foreground);
+}
+/* The microphone: a card of its own, like the formatting bar's. */
+.dictation-dot {
+  --red: #d8402f;
+  stroke: none;
+  fill: var(--red);
+}
+.dictation-dot.is-listening {
+  animation: dictation-blink 800ms ease-in-out infinite alternate;
+}
+.dictation-dot.is-waiting {
+  fill: none;
+  stroke: var(--red);
+  stroke-width: 3;
+}
+@keyframes dictation-blink {
+  to {
+    opacity: 0.12;
+  }
+}
+.dictation-mic {
+  display: flex;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner);
+  background: var(--popover);
+  box-shadow: var(--shadow-float);
+}
+:root .dictation-mic .icon-button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--corner);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+:root .dictation-mic .icon-button:hover {
+  background: var(--toggle-hover);
+}
+/* Listening, it is pressed. */
+:root .dictation-mic[data-listening] .icon-button {
+  background: var(--toggle-on);
+  color: var(--foreground);
+}
+.dictation-mic[data-at="bar"] {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: calc(100% + 8px);
+}
+:root .formatbar:has(> .dictation-mic) {
+  overflow: visible;
+}
+.dictation-mic[data-at="alone"] {
+  position: absolute;
+  z-index: 20;
+  transition: opacity var(--motion-slow) var(--motion-ease);
+}
+.dictation-mic[data-at="alone"] {
+  left: 50%;
+  bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+  translate: -50% 0;
+}
+/* Aside with the sheet, as the formatting bar goes (strips.css). */
+@media (min-width: 760px) {
+  .main:is(.history-open, :has(> .document-find:not(.leaving)))
+    > .dictation-mic[data-at="alone"] {
+    translate: calc(-50% - min(var(--panel) / 2 + 2px, 158px + 80px)) 0;
+  }
+}
+/* It rests with the formatting bar, but never while it listens. */
+.dictation-mic[data-resting]:not(:hover, :focus-within, [data-listening]) {
+  opacity: 0;
+}
+.dictation-problem {
+  width: 17rem;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* The formatting bar stays while there is dictation on the page. In focus
+   mode, which has put it away, only the microphone does. */
+:root
+  .app:not(.focus-mode)
+  .main:has(.dictation-panel)
+  > .formatbar[data-resting] {
+  opacity: 1;
+}
+:root .formatbar > * {
+  transition: opacity var(--motion-slow) var(--motion-ease);
+}
+:root .formatbar:has(> [data-listening]) {
+  transition:
+    transform var(--motion-base) var(--motion-ease),
+    border-color var(--motion-slow) var(--motion-ease),
+    background-color var(--motion-slow) var(--motion-ease),
+    box-shadow var(--motion-slow) var(--motion-ease);
+}
+:root
+  .focus-mode
+  .formatbar[data-resting]:has(> [data-listening]):not(:hover, :focus-within) {
+  opacity: 1;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  > :not(.dictation-mic) {
+    opacity: 0;
+  }
+}
+/* Where focus mode has no formatting bar (touch), the microphone stays. */
+@media not ((hover: hover) and (pointer: fine)) {
+  :root .focus-mode .formatbar:has(> .dictation-mic) {
+    display: flex;
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+    pointer-events: none;
+    > :not(.dictation-mic) {
+      visibility: hidden;
+    }
+    > .dictation-mic {
+      pointer-events: auto;
+    }
+  }
+}
+
+@media (max-width: 759px), (max-height: 500px) and (pointer: coarse) {
+  /* The bar and the microphone, centred as a pair. */
+  :root .formatbar:has(> .dictation-mic) {
+    margin-left: -27px;
+  }
+  :root .dictation-mic {
+    padding: 0;
+  }
+  :root .dictation-mic .icon-button {
+    width: 44px;
+    height: 44px;
+    border: 6px solid transparent;
+    background-clip: padding-box !important;
+  }
+  .dictation-mic[data-at="alone"] {
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .dictation-panel {
+    height: 36px;
+    font-size: 13.5px;
+  }
+  :root .dictation-panel button {
+    height: 34px;
+  }
+  :root .dictation-verdict > .icon-button {
+    width: 40px;
+  }
+  .dictation-languages > button {
+    min-width: 34px;
+    font-size: 13px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dictation-words > span,
+  .dictation-dot,
+  .dictation-panel {
+    animation: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .dictation-words > span:not(.is-settled) {
+    color: GrayText;
+  }
+  .dictation-open,
+  .dictation-words {
+    text-decoration: underline dashed 1px;
+    text-underline-offset: 0.2em;
+  }
+  .voice-bars > i {
+    background: CanvasText;
+  }
+}

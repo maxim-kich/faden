@@ -30,6 +30,9 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
+  /** Speaking into the page. Also needs something to listen with
+   *  (platform/voice.ts). */
+  dictation: false,
 };
 
 export type Flag = keyof typeof defaults;

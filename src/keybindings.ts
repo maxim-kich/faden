@@ -21,6 +21,10 @@ export type CommandId =
   | "link"
   | "comment"
   | "focusMode"
+  | "dictation"
+  | "dictationLanguage"
+  | "dictationAccept"
+  | "dictationDecline"
   | "history"
   | "previousFile"
   | "nextFile";
@@ -109,6 +113,36 @@ export const COMMANDS: CommandInfo[] = [
     label: "Focus mode",
     group: "Writing",
     defaults: same("mod+shift+f"),
+  },
+  {
+    id: "dictation",
+    label: "Start or stop dictation",
+    group: "Writing",
+    defaults: same("mod+shift+d"),
+    flag: "dictation",
+  },
+  {
+    id: "dictationLanguage",
+    label: "Next dictation language",
+    group: "Writing",
+    defaults: same("mod+shift+l"),
+    flag: "dictation",
+  },
+  // These two only have their keys while dictated words are open, and then
+  // go before whatever else has them (ui/dictationScreen.tsx).
+  {
+    id: "dictationAccept",
+    label: "Accept dictated words",
+    group: "Writing",
+    defaults: same("mod+enter"),
+    flag: "dictation",
+  },
+  {
+    id: "dictationDecline",
+    label: "Decline dictated words",
+    group: "Writing",
+    defaults: same("escape"),
+    flag: "dictation",
   },
   {
     id: "history",
@@ -551,16 +585,19 @@ export type BindingProblem = { message: string; blocking: boolean };
 /**
  * Why these keys can't be (or shouldn't be) a command's shortcut; null when
  * they can. Another command on the same keys isn't a problem here: saving
- * moves them (see `assignBinding`).
+ * moves them (see `assignBinding`). A command may always have its own
+ * default, also where that is otherwise kept.
  */
 export function bindingProblem(
   binding: string,
   { mac, desktop }: { mac: boolean; desktop: boolean },
+  id?: CommandId,
 ): BindingProblem | null {
   const parsed = parseBinding(binding);
   const key = normalizeBinding(binding);
   if (!parsed || !key)
     return { message: "Faden can’t read this key.", blocking: true };
+  if (id && key === defaultBinding(id, mac)) return null;
   const label = formatBinding(key, mac);
   const fixed = fixedShortcuts(mac).find((f) => f.keys.includes(key));
   if (fixed)

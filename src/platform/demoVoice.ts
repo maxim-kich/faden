@@ -1,0 +1,173 @@
+// Voices without a microphone, for previews and tests. Loaded only with the
+// dictation flag on and `?voice=demo` or `?voice=test` in the address.
+import type { Listening, Voice, VoiceEvents } from "./voice";
+
+// What the demo says. [heard|settled]: heard one way first and then put
+// right, as recognition does. Each language leaves one wrong word in, for
+// trying a correction: "bred", "Seil", "хвіля".
+const SCRIPT: Record<string, string[]> = {
+  en: [
+    "The [mourning|morning] after the storm the harbour was quiet.",
+    "Mara walked down to the jetty with a loaf of bred under her arm,",
+    "and for the first time in weeks nobody asked her where she was going.",
+    "She sat on the [cold|old] wall and waited for the light to turn.",
+  ],
+  de: [
+    "Am Morgen nach dem Sturm war der Hafen still.",
+    "Mara ging hinunter zum Steg und sah ein weißes Seil am Horizont,",
+    "und zum ersten Mal seit Wochen [fragt|fragte] niemand, wohin sie wollte.",
+  ],
+  uk: [
+    "Уранці після [шторм|шторму] в гавані було тихо.",
+    "Мара спустилася до причалу, і лише одна хвіля торкнулася човна,",
+    "і вперше за багато тижнів ніхто не [спитає|спитав], куди вона йде.",
+  ],
+};
+/** Said when the wrong word is selected and dictated again. */
+const AGAIN: Record<string, string> = {
+  bred: "bread",
+  Seil: "Segel",
+  хвіля: "хвиля",
+};
+
+/** Where each language's script goes on: the phrase, and the word in it. */
+const places: Record<string, { phrase: number; word: number }> = {};
+
+export const demoVoice: Voice = {
+  listen(first, events, replaced) {
+    let language = first;
+    let again: string | undefined = AGAIN[replaced];
+    /** The first word not settled yet, and the one after the last heard. */
+    let from = 0;
+    let word = 0;
+    let speaking = false;
+    let timer = 0;
+    let frame = 0;
+    const place = () => (places[language] ??= { phrase: 0, word: 0 });
+    const parts = () => {
+      const script = SCRIPT[language] ?? SCRIPT.en;
+      return (again ?? script[place().phrase % script.length]).split(" ");
+    };
+    const heard = (settled: boolean) =>
+      parts()
+        .slice(from, word)
+        // The two newest may still be heard wrongly.
+        .map((part, i) =>
+          part.replace(
+            /\[(.+)\|(.+)\]/,
+            settled || from + i < word - 2 ? "$2" : "$1",
+          ),
+        )
+        .join(" ");
+    const finish = () => {
+      if (word > from) events.onFinal(heard(true));
+      const done = word >= parts().length;
+      if (again) again = undefined;
+      else
+        places[language] = done
+          ? { phrase: place().phrase + 1, word: 0 }
+          : { ...place(), word };
+      from = word = place().word;
+    };
+    const step = () => {
+      speaking = true;
+      word++;
+      events.onInterim(heard(false));
+      if (word < parts().length) return wait(190 + Math.random() * 190);
+      timer = window.setTimeout(() => {
+        const once = !!again;
+        finish();
+        speaking = false;
+        if (!once) wait(1100);
+      }, 300);
+    };
+    const wait = (ms: number) => {
+      timer = window.setTimeout(step, ms);
+    };
+    const loudness = () => {
+      const t = performance.now() / 1000;
+      events.onLevel(
+        speaking
+          ? 0.35 + 0.3 * Math.abs(Math.sin(t * 5.1) * Math.sin(t * 1.7 + 1))
+          : 0.03,
+      );
+      frame = requestAnimationFrame(loudness);
+    };
+    const quiet = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
+    if (!again) from = word = place().word;
+    wait(450);
+    frame = requestAnimationFrame(loudness);
+    return {
+      stop() {
+        quiet();
+        timer = window.setTimeout(() => {
+          finish();
+          events.onEnd();
+        }, 250);
+      },
+      cancel: quiet,
+      setLanguage(next) {
+        clearTimeout(timer);
+        finish();
+        language = next;
+        from = word = place().word;
+        wait(500);
+      },
+      settle() {
+        from = word;
+      },
+    };
+  },
+};
+
+/** A voice that says what a test tells it to, through `window.fadenVoice`. */
+export type TestVoice = {
+  language: string;
+  listening: boolean;
+  hear: VoiceEvents;
+};
+export const testVoice: Voice = {
+  listen(language, events): Listening {
+    let pending = "";
+    const settle = () => {
+      const words = pending;
+      pending = "";
+      if (words) events.onFinal(words);
+    };
+    const test: TestVoice = {
+      language,
+      listening: true,
+      hear: {
+        ...events,
+        onInterim: (words) => events.onInterim((pending = words)),
+        onFinal(words) {
+          pending = "";
+          events.onFinal(words);
+        },
+      },
+    };
+    (window as unknown as { fadenVoice: TestVoice }).fadenVoice = test;
+    return {
+      stop() {
+        test.listening = false;
+        setTimeout(() => {
+          settle();
+          events.onEnd();
+        });
+      },
+      cancel() {
+        test.listening = false;
+      },
+      setLanguage(next) {
+        settle();
+        test.language = next;
+      },
+      settle() {
+        pending = "";
+      },
+    };
+  },
+};

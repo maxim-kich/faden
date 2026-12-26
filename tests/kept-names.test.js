@@ -26,6 +26,7 @@ const F = await loadTs("flags.ts");
 const A = await loadTs("platform/ai.ts");
 const AS = await loadTs("platform/aiSecrets.ts");
 const AO = await loadTs("platform/aiSwitch.ts");
+const DS = await loadTs("platform/dictationSettings.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
 test("stored writing keeps its keys", () => {
@@ -50,6 +51,10 @@ test("Settings → AI keeps its keys on this device", () => {
   assert.equal(A.AI_SECRET_PREFIX, "faden.ai.secret.");
   assert.equal(AS.SECRETS_DB, "faden-ai");
   assert.equal(AO.AI_ON_KEY, "faden.ai.on");
+});
+
+test("dictation's choices keep their key on this device", () => {
+  assert.equal(DS.DICTATION_KEY, "faden.dictation");
 });
 
 test("kept proofreads keep their names on this device", async () => {

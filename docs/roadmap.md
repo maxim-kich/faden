@@ -23,35 +23,39 @@ server that holds your text.
 
 ## Stage 1: before any server
 
-1. **AI that only suggests.** Proofreading, translating and editing arrive
-   as changes the writer accepts or rejects, one by one. AI writes into the
-   text directly only when the writer chooses Auto in Settings → AI.
-2. **Versions in writers' words.** Named versions, compare, restore, and
+1. **AI that only suggests.** Proofreading arrives as changes the writer
+   accepts or rejects, one by one. AI writes into the text directly only
+   when the writer chooses Auto in Settings → AI. Translating and editing
+   come later (Stage 4).
+2. **Dictation.** The writer speaks into the page and puts words right by
+   hand while speaking.
+3. **Versions in writers' words.** Named versions, compare, restore, and
    "try an alternative draft".
-3. **Waitlist** on the website.
+4. **Waitlist** on the website.
 
 ## Stage 2: accounts and private sync
 
-4. **Accounts by invitation** from the waitlist, with the privacy notice
+5. **Accounts by invitation** from the waitlist, with the privacy notice
    and legal pages updated first.
-5. **Encryption keys made on the device**, with a recovery key and a way to
+6. **Encryption keys made on the device**, with a recovery key and a way to
    approve a new device from an old one.
-6. **Sync between a person's own devices.**
+7. **Sync between a person's own devices.**
 
 ## Stage 3: working with others
 
-7. **Private share links** that the server cannot read.
-8. **Comments** from other people on shared documents.
-9. **Sharing with named people** who have accounts, with read, comment and
-   edit roles.
-10. **AI addressed in comments**, answering with suggestions.
+8. **Private share links** that the server cannot read.
+9. **Comments** from other people on shared documents.
+10. **Sharing with named people** who have accounts, with read, comment and
+    edit roles.
+11. **AI addressed in comments**, answering with suggestions.
 
 ## Stage 4: later
 
-11. **Live editing together.**
-12. **Team collaboration built on versions**: reviewing and merging a
+12. **AI that translates and edits**, as suggestions, like proofreading.
+13. **Live editing together.**
+14. **Team collaboration built on versions**: reviewing and merging a
     collaborator's draft.
-13. **More ways to sign in**: passkeys, Apple, Facebook, X.
+15. **More ways to sign in**: passkeys, Apple, Facebook, X.
 
 ## Decisions
 
@@ -81,6 +85,20 @@ server that holds your text.
 - "Sign in with ChatGPT" was in preview and limited to open-source apps
   that run locally when this was written. Check OpenAI's current terms
   before building it.
+
+### Dictation
+
+- Speech stays on the device: it is turned into words there, and neither
+  sound nor words are sent anywhere. The browser's own speech recognition
+  isn't used, because it may send the sound to its maker.
+- It stays behind the `dictation` flag, off, until speech works on the
+  device.
+- Words go straight into the page and are ordinary, saved writing from the
+  moment they settle. The writer accepts what was said, or takes all of it
+  out again.
+- It works in the usual view of one file, not in Markdown or a Scroll.
+- Its settings belong to the device. They are never part of the writing, a
+  backup or an export.
 
 ### Versions
 

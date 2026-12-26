@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, useRef } from "react";
 import { TextSelection, type EditorState } from "@tiptap/pm/state";
 import type { EditorProps } from "@tiptap/pm/view";
 import {
@@ -18,6 +18,7 @@ import type { Block, WritingDoc } from "./types";
 import { WritingFocus, setWritingFade } from "./writingFocus";
 import { useTypingPause, type HoldTyping } from "./ui/typingPause";
 import { contentWithAnchors } from "./ui/editorContent";
+import { flagged } from "./flagged";
 /** The link destination when the caret is inside one link, or a selection lies within it. */
 export function linkAt(state: EditorState): string | null {
   const { $from, from, to, empty } = state.selection;
@@ -256,6 +257,7 @@ export default function WritingEditor({
       Placeholder.configure({ placeholder: "Begin here…" }),
       WritingFocus.configure({ fade }),
       CommentMark.configure({ hub: commentHub ?? null }),
+      ...(flagged.dictation ? [flagged.dictation.DictationPlugin] : []),
     ],
     [],
   );
@@ -284,6 +286,9 @@ export default function WritingEditor({
     hold,
     urgent,
   );
+  // Words still being heard are the text's before it leaves the page: a
+  // layout effect ends while the editor is still on it.
+  useLayoutEffect(() => () => flagged.dictation?.finishDictating(), []);
   const editor = useEditor({
     extensions,
     editorProps,

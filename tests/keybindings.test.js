@@ -141,10 +141,11 @@ test("defaults differ only where a Mac needs it", () => {
     for (const m of [true, false])
       for (const desktop of [true, false])
         assert.equal(
-          bindingProblem(resolveKeybindings(undefined, m)[c.id], {
-            mac: m,
-            desktop,
-          }),
+          bindingProblem(
+            resolveKeybindings(undefined, m)[c.id],
+            { mac: m, desktop },
+            c.id,
+          ),
           null,
           `${c.id} mac=${m} desktop=${desktop}`,
         );
