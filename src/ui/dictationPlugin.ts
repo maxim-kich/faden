@@ -88,6 +88,18 @@ function follow(tr: Transaction, open: OpenWords, listening: boolean) {
   return words;
 }
 
+/** Where the words to be replaced are after a change, unless it changed
+ *  them. */
+function mapReplaced(tr: Transaction, range: Range | null): Range | null {
+  if (!range) return null;
+  const from = tr.mapping.map(range.from, 1);
+  const to = tr.mapping.map(range.to, -1);
+  const before = tr.before.textBetween(range.from, range.to, "\n");
+  return from < to && tr.doc.textBetween(from, to, "\n") === before
+    ? { from, to }
+    : null;
+}
+
 const plugin = () =>
   new Plugin<DictationState>({
     key,
@@ -108,25 +120,23 @@ const plugin = () =>
         if (tr.docChanged) {
           next.fresh = old.fresh.map(tr.mapping, tr.doc);
           next.point = tr.mapping.map(old.point, old.closing ? -1 : 1);
-          next.next = old.next.map(({ point, replace, closing }) => {
+          next.next = old.next.map(({ point, closing, replace }) => ({
             // The words of the recording before come first, also here.
-            const side = closing && !settled ? -1 : 1;
-            const from = replace ? tr.mapping.map(replace.from, 1) : 0;
-            const to = replace ? tr.mapping.map(replace.to, -1) : 0;
-            return {
-              point: tr.mapping.map(point, side),
-              replace: from < to ? { from, to } : null,
-              closing,
-            };
-          });
+            point: tr.mapping.map(point, closing && !settled ? -1 : 1),
+            replace: mapReplaced(tr, replace),
+            closing,
+          }));
           if (old.open) next.open = follow(tr, old.open, !!old.mark);
         }
         // Selecting something else, or typing, keeps what was selected: for the
-        // recordings that wait too, unless dictation itself did it.
+        // recordings that wait too, unless dictation itself did it. Once
+        // accepted, only a change of those words does.
         if (tr.selectionSet || tr.docChanged) {
-          next.replace = null;
+          next.replace = old.closing ? mapReplaced(tr, old.replace) : null;
           if (!own)
-            next.next = next.next.map((place) => ({ ...place, replace: null }));
+            next.next = next.next.map((place) =>
+              place.closing ? place : { ...place, replace: null },
+            );
         }
         Object.assign(next, change);
         if (next.mark) {

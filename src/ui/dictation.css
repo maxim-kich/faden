@@ -94,9 +94,10 @@
   transition: opacity var(--motion-slow) var(--motion-ease);
 }
 
-/* Selected words the spoken ones take the place of, once there are any. */
+/* Selected words the spoken ones take the place of, once there are any. Not
+   taken off the page: the caret has to stand behind them. */
 .with-words .dictation-replaced {
-  display: none;
+  font-size: 0;
 }
 
 /* The open words, spoken since the last accept. A background, because a

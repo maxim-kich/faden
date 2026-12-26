@@ -607,6 +607,8 @@ class Dictation {
    *  voice: now that they speak on, it goes along again. */
   private join() {
     if (!this.follow || this.held || this.busy || this.here) return;
+    // Nobody speaks here any more: the last words come without the caret.
+    if (this.recordings[0]?.stopped) return;
     const { state } = this.view;
     const { point, replace } = this.state;
     this.dispatch(

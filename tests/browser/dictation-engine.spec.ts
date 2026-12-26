@@ -58,7 +58,8 @@ function fakeEngine(slow: number) {
         },
         finish() {
           for (const start = Date.now(); Date.now() - start < slow;);
-          return { settled: `${words().join(" ")}.`, open: "" };
+          const said = words().join(" ");
+          return { settled: said && `${said}.`, open: "" };
         },
         drop() {},
       };
@@ -318,7 +319,7 @@ test.describe("a slow engine", () => {
     await microphone(page).click();
     await expect(writing(page)).toHaveText(/^The morning.*x$/);
   }
-  const SAID = "[Tt]he morning( was)?( quiet)?( and)?( nobody)?( asked)?";
+  const SAID = "[Tt]he( morning)?( was)?( quiet)?( and)?( nobody)?( asked)?";
 
   test("the last words are waited for, however long they take", async ({
     page,
@@ -370,6 +371,76 @@ test.describe("a slow engine", () => {
     await page.keyboard.type("new");
     await expect(writing(page)).toHaveText(
       new RegExp(`^${SAID}\\. new ${SAID}x$`),
+    );
+  });
+
+  test("the new words take the place of selected ones, or go where they are sent before they come", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" old");
+    await page.keyboard.press("Shift+ControlOrMeta+ArrowLeft");
+    await expect
+      .poll(() => page.evaluate(() => getSelection()!.toString().trim()))
+      .toBe("old");
+    await microphone(page).click();
+    // Hidden, and only gone once the new ones have settled.
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. old${SAID}x$`),
+    );
+    await button(panel(page), "Accept").click();
+
+    // Begun behind those, then sent to a line of its own.
+    await microphone(page).click();
+    await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Below");
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    const lines = writing(page).locator("p");
+    await expect(lines.nth(1)).toHaveText(new RegExp(`^Below ${SAID}x$`));
+    await expect(lines.first()).toHaveText(
+      new RegExp(`^${SAID}\\. ${SAID}\\.$`),
+    );
+  });
+
+  test("accepted words take the place of the selected ones, whatever is typed behind them meanwhile", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    await expect(panel(page)).toHaveCount(0);
+    await page.keyboard.type(" old");
+    await page.keyboard.press("Shift+ControlOrMeta+ArrowLeft");
+    await expect
+      .poll(() => page.evaluate(() => getSelection()!.toString().trim()))
+      .toBe("old");
+    await microphone(page).click();
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. old${SAID}x$`),
+    );
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" Then");
+    await expect(panel(page)).toHaveCount(0);
+    // Without a full stop: there is text behind them, and "old" had none.
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. ${SAID} Then$`),
+    );
+  });
+
+  test("the caret stays behind everything accepted while the words still come", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" and");
+    await microphone(page).click();
+    await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" then");
+    await expect(panel(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. and( ${SAID}\\.)? then$`),
     );
   });
 
