@@ -25,7 +25,8 @@ export type VoiceEvents = {
 };
 
 export type Listening = {
-  /** Stops listening: the last words still come, then `onEnd`. */
+  /** Stops listening: the last words still come, however long that takes,
+   *  then `onEnd`, always. */
   stop(): void;
   /** Stops at once. Nothing more is told. */
   cancel(): void;
@@ -64,7 +65,8 @@ export type Voice = {
   /** Takes it off this device, or stops its download. It stays if one of the
    *  languages in `keep` needs what it needs. */
   remove(code: string, keep: string[]): void;
-  /** Starts listening. `replaced`: the words the spoken ones will take the
+  /** Starts listening, also while the last words of an earlier one still
+   *  come: then its own are told after that one's `onEnd`. `replaced`: the words the spoken ones will take the
    *  place of, as a hint. */
   listen(language: string, events: VoiceEvents, replaced: string): Listening;
 };

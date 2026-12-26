@@ -47,7 +47,9 @@ export function openMicrophone(
     // Unplugged, or no longer allowed.
     for (const track of stream.getTracks())
       track.addEventListener("ended", () => fail("no-microphone"));
-    context = new AudioContext();
+    // Nothing is played, so no loudspeaker is needed: one that is missing or
+    // busy would stop the sound. Browsers that don't know the option skip it.
+    context = new AudioContext({ sinkId: { type: "none" } } as object);
     await context.audioWorklet.addModule(captureUrl);
     if (closed) return;
     const node = new AudioWorkletNode(context, "faden-capture", {

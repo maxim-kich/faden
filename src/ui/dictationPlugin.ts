@@ -22,17 +22,22 @@ export type OpenWords = Range & {
   lead: boolean;
   trail: boolean;
 };
-export type DictationState = {
-  /** While it listens: what stands in the text at the voice. */
-  mark: HTMLElement | null;
-  /** While it listens: where the words land. */
+/** Where a recording's words go. */
+export type Place = {
+  /** Where the words land. */
   point: number;
   /** Selected as it began: the first words take its place. */
   replace: Range | null;
-  open: OpenWords | null;
   /** The writer has accepted, and the last words are still to come: what is
-   *  typed at the voice goes behind them. */
+   *  typed there goes behind them. */
   closing: boolean;
+};
+export type DictationState = Place & {
+  /** While it listens: what stands in the text at the voice. */
+  mark: HTMLElement | null;
+  open: OpenWords | null;
+  /** The recordings after this one: theirs wait until its last words are in. */
+  next: Place[];
   /** Words that have just settled, darkening. */
   fresh: DecorationSet;
 };
@@ -93,6 +98,7 @@ const plugin = () =>
         replace: null,
         open: null,
         closing: false,
+        next: [],
         fresh: DecorationSet.empty,
       }),
       apply(tr, old) {
@@ -102,6 +108,17 @@ const plugin = () =>
         if (tr.docChanged) {
           next.fresh = old.fresh.map(tr.mapping, tr.doc);
           next.point = tr.mapping.map(old.point, old.closing ? -1 : 1);
+          next.next = old.next.map(({ point, replace, closing }) => {
+            // The words of the recording before come first, also here.
+            const side = closing && !settled ? -1 : 1;
+            const from = replace ? tr.mapping.map(replace.from, 1) : 0;
+            const to = replace ? tr.mapping.map(replace.to, -1) : 0;
+            return {
+              point: tr.mapping.map(point, side),
+              replace: from < to ? { from, to } : null,
+              closing,
+            };
+          });
           if (old.open) next.open = follow(tr, old.open, !!old.mark);
         }
         // Selecting something else, or typing, keeps what was selected.

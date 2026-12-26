@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Route } from "@playwright/test";
 import { test, expect, type Page } from "./test";
-import { dialogClosed, followDialogs } from "./helpers";
+import { dialogClosed, followDialogs, savedWorkspace } from "./helpers";
 
 test.use({ flags: "dictation" });
 
@@ -35,7 +35,7 @@ const MANIFEST = {
 /** In place of src/platform/speech/tinyasr.ts. It hears a word more with each
  *  quarter second of sound, the last one wrongly, and says it all right once
  *  it has the end, which takes it a while. */
-function fakeEngine() {
+function fakeEngine(slow: number) {
   const SAID: Record<string, string> = {
     en: "the morning was quiet and nobody asked",
     de: "der Hafen war still",
@@ -57,7 +57,7 @@ function fakeEngine() {
           return { settled: "", open: open.join(" ") };
         },
         finish() {
-          for (const start = Date.now(); Date.now() - start < 400;);
+          for (const start = Date.now(); Date.now() - start < slow;);
           return { settled: `${words().join(" ")}.`, open: "" };
         },
         drop() {},
@@ -71,14 +71,15 @@ const script = (body: string) => (route: Route) =>
 const manifest = script(`export default ${JSON.stringify(MANIFEST)}`);
 
 /** Stands in for the files' server: what was asked of it, and how it answers
- *  the next requests for a file. */
-async function serve(page: Page) {
+ *  the next requests for a file. `slow`: how long the engine takes over the
+ *  last words, in ms. */
+async function serve(page: Page, slow = 400) {
   const asked: string[] = [];
   const answers: Partial<Record<Name, (route: Route) => unknown>> = {};
   await page.route(/\/speech\/manifest\.json/, manifest);
   await page.route(
     /\/speech\/tinyasr\.ts/,
-    script(`export const tinyasr = async () => (${fakeEngine})();`),
+    script(`export const tinyasr = async () => (${fakeEngine})(${slow});`),
   );
   await page.route(/\/speech\/1\//, (route) => {
     const name = new URL(route.request().url()).pathname.slice(10) as Name;
@@ -94,7 +95,8 @@ const microphoneHears = (page: Page) =>
     const tracks: MediaStreamTrack[] = [];
     Object.assign(window, { tracks });
     const getUserMedia = async () => {
-      const context = new AudioContext();
+      // As the app's own: a busy sound card doesn't stop it.
+      const context = new AudioContext({ sinkId: { type: "none" } } as object);
       const tone = context.createOscillator();
       const to = context.createMediaStreamDestination();
       tone.connect(to);
@@ -188,8 +190,9 @@ test("turned on, dictation offers its first language, downloads it when told to,
   await openSettings(tab);
   await expect(row(tab, "English")).toHaveText("English");
   // Taken off there, it is gone here too.
-  await button(settings(tab), "Remove Українська").click();
-  await button(settings(tab), "Remove English").click();
+  // By key: WebKit's mouse sometimes hangs in a second tab.
+  await button(settings(tab), "Remove Українська").press("Enter");
+  await button(settings(tab), "Remove English").press("Enter");
   await expect(row(page, "English")).toHaveCount(0);
   expect(asked).toEqual([]);
 });
@@ -287,4 +290,84 @@ test("the microphone offers a language that isn't there, and the words spoken ar
   expect(await live(page)).toBe(0);
   await page.waitForTimeout(600);
   await expect(writing(page)).toHaveText(text!);
+});
+
+test.describe("a slow engine", () => {
+  test.skip(
+    ({ browserName }) => browserName === "firefox",
+    "without a sound card, Firefox runs no AudioContext",
+  );
+  /** Everything downloaded, and dictating with words on the screen. */
+  async function speak(page: Page, slow: number) {
+    await serve(page, slow);
+    await microphoneHears(page);
+    await turnOn(page);
+    await open(page);
+    await openSettings(page);
+    await button(row(page, "English"), "Download English").click();
+    await expect(row(page, "English")).toHaveText("English");
+    await closeSettings(page);
+    await writing(page).click();
+    await microphone(page).click();
+    await expect(writing(page)).toHaveText(/^The morning.*x$/);
+  }
+  const SAID = "[Tt]he morning( was)?( quiet)?( and)?( nobody)?( asked)?";
+
+  test("the last words are waited for, however long they take", async ({
+    page,
+  }) => {
+    await speak(page, 6500);
+    await button(panel(page), "Accept").click();
+    // Nothing is recorded any more meanwhile.
+    await expect.poll(() => live(page)).toBe(0);
+    await page.keyboard.type(" Then");
+    await expect(panel(page)).toHaveCount(0, { timeout: 15000 });
+    await expect(writing(page)).toHaveText(new RegExp(`^${SAID}\\. Then$`));
+  });
+
+  test("speaking on at once waits for the accepted words, and declining takes only the new ones", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    await page.keyboard.type(" Then");
+    await microphone(page).click();
+    await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
+    expect(await live(page)).toBe(1);
+    // The accepted words are put right, then the new ones follow the caret.
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. Then ${SAID}x$`),
+    );
+    await button(panel(page), "Accept").click();
+    await microphone(page).click();
+    await button(panel(page), "Decline").click();
+    expect(await live(page)).toBe(0);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(writing(page)).toHaveText(
+      new RegExp(`^${SAID}\\. Then ${SAID}\\.$`),
+    );
+  });
+
+  test("a file left meanwhile keeps the words as they were on the screen", async ({
+    page,
+  }) => {
+    await speak(page, 2000);
+    await button(panel(page), "Accept").click();
+    const seen = await writing(page).textContent();
+    await page.getByRole("button", { name: "New file", exact: true }).click();
+    await page.getByRole("textbox", { name: "File name" }).fill("Second");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByRole("textbox", { name: "Document title" }),
+    ).toHaveValue("Second");
+    await expect(panel(page)).toHaveCount(0);
+    // Longer than the engine takes.
+    await page.waitForTimeout(2500);
+    await expect(writing(page)).toHaveText("");
+    const kept = async () =>
+      (await savedWorkspace(page)).docs.find(
+        (doc: { id: string }) => doc.id === "test-untitled",
+      ).markdown;
+    await expect.poll(kept).toBe(seen);
+  });
 });

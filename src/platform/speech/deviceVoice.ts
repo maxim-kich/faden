@@ -24,21 +24,43 @@ const REST = 2 * 60_000;
 // One for the page, so that the engine and its languages load once.
 let worker: Worker | null = null;
 let resting = 0;
+/** The engine tells nothing for this long, with last words to come: it is
+ *  stuck. A slow device may well take many seconds over them. */
+const STUCK = 60_000;
 let turns = 0;
+let stuck = 0;
+/** The turns that were stopped, whose last words are still to come. */
+const lasts = new Set<number>();
+function watch() {
+  clearTimeout(stuck);
+  if (lasts.size) stuck = window.setTimeout(failed, STUCK);
+}
+/** The engine is gone. The next dictation starts another one. */
+function failed() {
+  rest();
+  for (const [turn, hear] of [...waiting])
+    hear({ turn, is: "failed", missing: false });
+}
 const waiting = new Map<number, (message: FromWorker) => void>();
 function tell(message: ToWorker, transfer: Transferable[] = []) {
   if (!worker) {
     worker = new SpeechWorker();
-    worker.onmessage = ({ data }: MessageEvent<FromWorker>) =>
+    worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+      watch();
       waiting.get(data.turn)?.(data);
+    };
     worker.onerror = (event) => {
       console.error(event.message);
-      rest();
-      for (const [turn, hear] of [...waiting])
-        hear({ turn, is: "failed", missing: false });
+      failed();
     };
   }
   worker.postMessage(message, transfer);
+}
+/** No more sound: the last words of this turn are asked for. */
+function last(turn: number) {
+  tell({ do: "stop", turn });
+  lasts.add(turn);
+  watch();
 }
 function rest() {
   worker?.terminate();
@@ -46,6 +68,8 @@ function rest() {
 }
 function done(turn: number) {
   waiting.delete(turn);
+  lasts.delete(turn);
+  watch();
   clearTimeout(resting);
   if (!waiting.size) resting = window.setTimeout(rest, REST);
 }
@@ -101,7 +125,7 @@ function listen(first: string, events: VoiceEvents): Listening {
       if (stopping || ended) return;
       stopping = true;
       letGo();
-      tell({ do: "stop", turn });
+      last(turn);
     },
     cancel() {
       if (ended) return;
@@ -113,7 +137,7 @@ function listen(first: string, events: VoiceEvents): Listening {
     setLanguage(next) {
       if (stopping || ended) return;
       // The words so far still come, before the new ones.
-      tell({ do: "stop", turn });
+      last(turn);
       begin(next);
     },
     settle: words.settle,

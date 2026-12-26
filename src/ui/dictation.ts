@@ -34,6 +34,7 @@ import {
   handleDictation,
   type DictationChange,
   type DictationState,
+  type Place,
 } from "./dictationPlugin";
 import { drawLoudness, drawSilence, voiceMark } from "./dictationMark";
 import {
@@ -51,8 +52,6 @@ const HOLD_TYPED = 1500;
 const HOLD_FIX = 4000;
 /** How long settled words take to darken (dictation.css). */
 const SETTLE_MS = 750;
-/** The last words may take this long once stopped. */
-const LAST_WORDS = 5000;
 
 export type DictationView = {
   listening: boolean;
@@ -118,11 +117,21 @@ type Origin = Pick<EditorState, "doc" | "selection"> & {
   open: DictationState["open"];
 };
 
+type Recording = {
+  session: Listening;
+  stopped: boolean;
+  /** The writer keeps its words, as they are heard in the end. */
+  accepted: boolean;
+};
+
 /** Dictation in one editor, from its start until nothing listens and no
  *  words are open. */
 class Dictation {
   private mark = voiceMark();
-  private session: Listening | null = null;
+  /** In the order they were spoken. The first one's words land at the voice.
+   *  One begun while the last words of an earlier one still come listens at
+   *  once, and its words follow at the place kept for them (`next`). */
+  private recordings: Recording[] = [];
   /** Settled words waiting for the writer's hand to lift: a drag, an input
    *  method composing. */
   private queue: string[] = [];
@@ -131,7 +140,6 @@ class Dictation {
   private follow = true;
   private heldUntil = 0;
   private holdTimer = 0;
-  private endTimer = 0;
   private freshTimer = 0;
   private frame = 0;
   /** Dictation is changing the editor itself. */
@@ -141,8 +149,6 @@ class Dictation {
   private atVoice = false;
   private inView = true;
   private ended = false;
-  /** The writer keeps the words: it ends once the last of them are in. */
-  private accepting = false;
   /** How it was as dictation started, until the writer moves the caret. */
   private origin: Origin | null = null;
   private undone = new AbortController();
@@ -172,7 +178,16 @@ class Dictation {
     return dictationState(this.view.state);
   }
   private get live() {
-    return !!this.session;
+    return !!this.recordings.length;
+  }
+  /** Accepted, while the last words still come. */
+  private get accepting() {
+    return !!this.recordings[0]?.accepted;
+  }
+  /** Behind everything spoken. */
+  get behind() {
+    const { next, point, open } = this.state;
+    return this.live ? (next.at(-1)?.point ?? point) : open?.to;
   }
   /** The caret is at the voice. */
   private get here() {
@@ -202,120 +217,189 @@ class Dictation {
     }
   }
 
-  /** Takes the voice to the caret. Selected words are what the next ones
-   *  replace. `goOn`: at the open words, the next ones are open with them;
-   *  otherwise those are accepted. */
-  private aim(goOn: boolean): Range | null {
+  /** At the caret; selected words are what the next ones replace. */
+  private get place(): Place {
     const { state } = this.view;
-    const { open } = this.state;
-    const over = selectedWords(state);
-    const at = over?.to ?? landing(state, state.selection.head);
-    const adds = goOn && open && !over && at >= open.from && at <= open.to;
-    this.follow = true;
-    this.heldUntil = 0;
-    this.dispatch(
-      state.tr.setSelection(
-        TextSelection.create(state.doc, over?.from ?? at, at),
-      ),
-      {
-        mark: this.mark.element,
-        point: at,
-        replace: over,
-        open: adds ? open : null,
-        closing: false,
-      },
-    );
-    return over;
+    const replace = selectedWords(state);
+    const point = replace?.to ?? landing(state, state.selection.head);
+    return { point, replace, closing: false };
   }
 
   start(origin: Origin) {
-    this.origin = origin;
-    const { doc } = this.view.state;
-    const over = this.aim(true);
-    let session: Listening | null = null;
-    const mine = () => !!session && this.session === session;
-    session = this.session = theVoice()!.listen(
-      shown.language,
-      {
-        onInterim: (words) => {
-          if (!mine()) return;
-          this.interim = words;
-          this.refresh();
-        },
-        onFinal: (words) => {
-          if (!mine()) return;
-          this.interim = "";
-          if (words) this.queue.push(words);
-          this.drain();
-          this.refresh();
-        },
-        onLevel: (level) => {
-          if (mine() && !shown.ending) drawLoudness(level);
-        },
-        onEnd: (error) => {
-          if (!mine()) return;
-          this.end();
-          if (error === "no-language") show({ wanted: shown.language });
-          else if (error) show({ error });
-        },
-      },
-      over ? doc.textBetween(over.from, over.to, " ") : "",
+    const { state } = this.view;
+    const { place } = this;
+    const { replace } = place;
+    this.record(
+      replace ? state.doc.textBetween(replace.from, replace.to, " ") : "",
     );
-    show({ listening: true, ending: false, wanted: null, error: null });
+    if (this.recordings.length > 1)
+      this.dispatch(state.tr, { next: [...this.state.next, place] });
+    else {
+      this.origin = origin;
+      this.begin(place, { carry: true });
+    }
+    this.tell();
+    show({ wanted: null, error: null });
     this.inView = true;
     this.refresh();
   }
 
-  /** Stops listening; the last words still land, and the open ones wait. */
-  stop() {
-    if (!this.live || shown.ending) return;
-    show({ listening: false, ending: true });
-    drawSilence();
-    this.refresh();
-    // Words are never left hanging on a voice that doesn't end.
-    this.endTimer = window.setTimeout(() => this.cut(), LAST_WORDS);
-    this.session!.stop();
+  private record(replaced: string) {
+    const first = () => this.recordings[0] === recording;
+    const recording: Recording = {
+      stopped: false,
+      accepted: false,
+      session: theVoice()!.listen(
+        shown.language,
+        {
+          onInterim: (words) => {
+            if (!first()) return;
+            this.interim = words;
+            this.refresh();
+          },
+          onFinal: (words) => {
+            if (!first()) return;
+            this.interim = "";
+            if (words) this.queue.push(words);
+            this.drain();
+            this.refresh();
+          },
+          onLevel: (level) => {
+            if (!recording.stopped && this.recordings.includes(recording))
+              drawLoudness(level);
+          },
+          onEnd: (error) => {
+            const at = this.recordings.indexOf(recording);
+            if (at < 0) return;
+            if (at) this.drop(at);
+            else this.landed();
+            if (error === "no-language") show({ wanted: shown.language });
+            else if (error) show({ error });
+          },
+        },
+        replaced,
+      ),
+    };
+    this.recordings.push(recording);
   }
 
-  /** Stops now, with every word heard so far kept. */
-  cut() {
-    const { session } = this;
-    if (!session) return;
-    this.end();
-    session.cancel();
+  /** The voice's words land here from now on. `carry`: the caret goes along,
+   *  as it does anyway if it is here. `goOn`: at the open words, the next
+   *  ones are open with them; otherwise those are accepted. */
+  private begin(
+    { replace, closing, ...place }: Place,
+    { carry = false, goOn = true } = {},
+  ) {
+    const { state } = this.view;
+    const { open } = this.state;
+    const point = landing(state, place.point);
+    const adds =
+      goOn && open && !replace && point >= open.from && point <= open.to;
+    this.follow = carry || state.selection.to === point;
+    this.heldUntil = 0;
+    const { tr } = state;
+    if (this.follow)
+      tr.setSelection(
+        TextSelection.create(state.doc, replace?.from ?? point, point),
+      );
+    this.dispatch(tr, {
+      mark: this.mark.element,
+      point,
+      replace,
+      open: adds ? open : null,
+      closing,
+    });
+  }
+
+  /** What the newest recording does is what the screen shows. */
+  private tell() {
+    const newest = this.recordings.at(-1);
+    show({
+      listening: !!newest && !newest.stopped,
+      ending: !!newest?.stopped,
+    });
+    if (!shown.listening) drawSilence();
+  }
+
+  /** Stops listening; the last words still land, however long the voice
+   *  takes over them, and the open ones wait. */
+  stop() {
+    const newest = this.recordings.at(-1);
+    if (!newest || newest.stopped) return;
+    newest.stopped = true;
+    this.tell();
+    this.refresh();
+    newest.session.stop();
+  }
+
+  /** The first recording's last words are in: the next one's follow. */
+  private landed() {
+    this.take();
+    const { accepted } = this.recordings.shift()!;
+    if (accepted) this.keep();
+    const [place, ...next] = this.state.next;
+    if (!place) return this.rest();
+    this.dispatch(this.view.state.tr, { next });
+    this.begin(place);
+    this.refresh();
+  }
+
+  /** Forgets the recordings from this one on. An earlier one goes on. */
+  private drop(at: number) {
+    for (const { session } of this.recordings.splice(at)) session.cancel();
+    this.dispatch(this.view.state.tr, {
+      next: this.state.next.slice(0, at - 1),
+    });
+    this.tell();
+    this.refresh();
+  }
+
+  /** Stops now: for a file or a view that goes, which nothing can be put into
+   *  later. The words stay as the writer saw them last; what was spoken but
+   *  not heard yet is lost. */
+  private cut() {
+    if (!this.live) return;
+    this.take();
+    for (const { session } of this.recordings.splice(0)) session.cancel();
+    this.rest();
   }
 
   /** Stops as if it had never started: the caret, the selection and the
    *  words that were open are back. False once there is something to keep. */
   abandon(): boolean {
-    const { origin, session } = this;
+    const { origin, recordings } = this;
     const { state } = this.view;
-    if (!session || !origin || this.pending || state.doc !== origin.doc)
+    if (recordings.length > 1) {
+      if (recordings.at(-1)!.stopped) return false;
+      this.drop(recordings.length - 1);
+      return true;
+    }
+    if (!this.live || !origin || this.pending || state.doc !== origin.doc)
       return false;
     this.dispatch(state.tr.setSelection(origin.selection), {
       open: origin.open,
     });
-    this.end();
-    session.cancel();
+    this.cut();
     return true;
   }
 
-  private end() {
+  /** Nothing listens any more. */
+  private rest() {
     this.pressed = false;
-    this.take();
-    this.session = null;
-    clearTimeout(this.endTimer);
     clearTimeout(this.holdTimer);
-    drawSilence();
     this.view.dom.parentElement?.classList.remove(
       "dictating",
       "with-voice",
       "with-words",
     );
-    show({ listening: false, ending: false });
-    this.dispatch(this.view.state.tr, { mark: null, replace: null });
-    if (this.accepting) this.accepted();
-    else if (this.state.open) this.refresh();
+    this.tell();
+    this.dispatch(this.view.state.tr, {
+      mark: null,
+      replace: null,
+      closing: false,
+      next: [],
+    });
+    if (this.state.open) this.refresh();
     else this.dispose();
   }
 
@@ -335,7 +419,7 @@ class Dictation {
   /** Stops now; the words are the writer's. */
   finish() {
     if (this.view.isDestroyed) {
-      this.session?.cancel();
+      for (const { session } of this.recordings.splice(0)) session.cancel();
       return this.dispose();
     }
     this.cut();
@@ -351,35 +435,47 @@ class Dictation {
    *  mid-speech the newest may still be wrong. The caret goes behind them at
    *  once, and what the writer types meanwhile comes after them. */
   accept() {
-    if (this.accepting) return;
+    if (this.recordings.at(-1)?.accepted) return;
     if (this.live) {
-      this.accepting = true;
+      for (const recording of this.recordings) recording.accepted = true;
       this.follow = true;
       this.heldUntil = 0;
       const { state } = this.view;
-      const { point, replace } = this.state;
+      const { replace, next } = this.state;
       this.dispatch(
-        state.tr.setSelection(TextSelection.create(state.doc, point)),
-        { replace, closing: true },
+        state.tr.setSelection(TextSelection.create(state.doc, this.behind!)),
+        {
+          replace,
+          closing: true,
+          next: next.map((place) => ({ ...place, closing: true })),
+        },
       );
       this.stop();
-    } else this.accepted();
+    } else {
+      this.keep(true);
+      this.finish();
+    }
     focusText(this.view);
   }
 
-  private accepted() {
+  /** The open words are the writer's. The caret goes behind them, unless the
+   *  writer has gone on already. */
+  private keep(carry = false) {
     const { open, point } = this.state;
     const { doc, selection, tr } = this.view.state;
-    // Unless the writer has gone on already.
-    if (open && (!this.accepting || selection.head === point))
-      this.dispatch(tr.setSelection(TextSelection.create(doc, open.to)));
-    this.finish();
+    if (open && (carry || selection.head === point))
+      tr.setSelection(TextSelection.create(doc, open.to));
+    this.dispatch(tr, { open: null, fresh: DecorationSet.empty });
   }
 
   /** Stops now and takes the open words out; what they replaced is back,
    *  selected as it was. One step to undo. */
   decline() {
-    this.accepting = false;
+    const { recordings } = this;
+    const accepted = recordings.filter((one) => one.accepted).length;
+    const at = Math.min(accepted, recordings.length - 1);
+    // Those accepted before still come.
+    if (at > 0) return this.drop(at);
     this.cut();
     const { open } = this.state;
     if (!open) return;
@@ -411,7 +507,8 @@ class Dictation {
   }
 
   setLanguage(language: string) {
-    if (!shown.ending) this.session?.setLanguage(language);
+    const newest = this.recordings.at(-1);
+    if (newest && !newest.stopped) newest.session.setLanguage(language);
   }
 
   /** How `words` join the text at the voice. */
@@ -499,7 +596,7 @@ class Dictation {
   take(carry = this.together) {
     if (!this.pending) return;
     const words = [...this.queue, this.interim].filter(Boolean).join(" ");
-    if (this.interim) this.session?.settle();
+    if (this.interim) this.recordings[0]?.session.settle();
     this.queue = [];
     this.interim = "";
     this.insert(words, carry);
@@ -527,11 +624,16 @@ class Dictation {
    *  said before is the writer's. */
   goOnHere() {
     this.origin = null;
+    if (this.recordings.length > 1) {
+      // Its words are still to come: they will land here.
+      const next = [...this.state.next.slice(0, -1), this.place];
+      this.dispatch(this.view.state.tr, { next });
+    }
     // At the voice already: the caret goes along with it again.
-    if (this.here) this.heldUntil = 0;
+    else if (this.here) this.heldUntil = 0;
     else {
       this.take(false);
-      this.aim(false);
+      this.begin(this.place, { carry: true, goOn: false });
     }
     focusText(this.view);
     this.refresh();
@@ -681,7 +783,7 @@ export function startDictating(view: EditorView) {
   if (!ready(shown.language))
     return show({ wanted: shown.language, error: null });
   if (current && current.view !== view) current.finish();
-  current?.cut();
+  current?.stop();
   const { selection, doc } = view.state;
   const { open } = dictationState(view.state);
   // A file only just opened: at its end, not before its first word.
@@ -710,11 +812,10 @@ export function dictateHere(view: EditorView) {
 export function goOnDictating() {
   if (!current || shown.listening) return;
   const { view } = current;
-  current.cut();
-  const { open } = dictationState(view.state);
-  if (open)
+  const { behind } = current;
+  if (behind !== undefined)
     view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, open.to)),
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, behind)),
     );
   startDictating(view);
 }
