@@ -232,11 +232,14 @@ class Dictation {
   private get place(): Place {
     const { state } = this.view;
     const { doc, selection } = state;
+    // Asked of the whole selection: its words alone may be in one of them.
+    if (fileAt(doc, selection.from)?.id !== fileAt(doc, selection.to)?.id) {
+      const point = landing(state, selection.to);
+      return { point, replace: null, closing: false };
+    }
     const words = selectedWords(state);
     const point = words?.to ?? landing(state, selection.head);
-    const across =
-      words && fileAt(doc, words.from)?.id !== fileAt(doc, words.to)?.id;
-    return { point, replace: across ? null : words, closing: false };
+    return { point, replace: words, closing: false };
   }
 
   /** The files of a Scroll that words are open in or will land in, by id. */

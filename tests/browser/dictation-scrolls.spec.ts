@@ -161,6 +161,87 @@ test("words replace those selected in one file, but none of a selection across f
   });
 });
 
+/** Selects from one place to another, each a file's last paragraph and its
+ *  start or end. */
+async function selectAcross(page: Page, from: Edge, to: Edge) {
+  await writing(page).focus();
+  await writing(page).evaluate(
+    (root, edges) => {
+      const [from, to] = edges.map(([name, edge]) => {
+        const p = [...root.querySelectorAll(".scroll-file")]
+          .find((one) =>
+            one.querySelector(".scroll-title")!.textContent!.includes(name),
+          )!
+          .querySelector("p:last-of-type")!;
+        const node = p.firstChild instanceof Text ? p.firstChild : p;
+        const end = node instanceof Text ? node.length : 0;
+        return { node, at: edge === "end" ? end : 0 };
+      });
+      getSelection()!.setBaseAndExtent(from.node, from.at, to.node, to.at);
+    },
+    [from, to],
+  );
+  // The editor hears of it a moment later.
+  await page.waitForTimeout(100);
+}
+type Edge = [name: string, edge: "start" | "end"];
+
+test("a selection that only touches another file replaces nothing either, whichever way it was made", async ({
+  page,
+}) => {
+  await openNovel(page);
+  const before = await markdown(page);
+  const first = NOVEL.replace("It was", "And cold. It was");
+  const last = NOVEL.replace("night.", "night. And cold.");
+  const empty = NOVEL.replace("Empty\n", "Empty\nAnd cold.");
+  const cases: [string, Edge, Edge, string][] = [
+    ["to the next start", ["Ending", "start"], ["Beginning", "start"], first],
+    ["the same, backwards", ["Beginning", "start"], ["Ending", "start"], first],
+    ["into an empty one", ["Beginning", "start"], ["Empty", "start"], empty],
+    ["from the last end", ["Ending", "end"], ["Beginning", "end"], last],
+    ["the same, backwards", ["Beginning", "end"], ["Ending", "end"], last],
+    ["from an empty one", ["Empty", "start"], ["Beginning", "start"], empty],
+  ];
+  const lands = async (after: string) => {
+    await hear(page, "onFinal", "And cold.");
+    await expect.poll(() => text(page)).toBe(after);
+    await page.keyboard.press("Escape");
+    await expect(panel(page)).toHaveCount(0);
+    await expect.poll(() => text(page)).toBe(NOVEL);
+  };
+  for (const [name, from, to, after] of cases)
+    await test.step(name, async () => {
+      await selectAcross(page, from, to);
+      await microphone(page).click();
+      await lands(after);
+    });
+
+  await test.step("everything", async () => {
+    await caretIn(page, "Ending");
+    await page.keyboard.press("ControlOrMeta+a");
+    await microphone(page).click();
+    await lands(`${NOVEL} And cold.`);
+  });
+  await test.step("the voice sent there", async () => {
+    await speak(page, "Middle");
+    await selectAcross(page, ["Ending", "start"], ["Beginning", "start"]);
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
+    await lands(first);
+  });
+  await test.step("begun before the last words are in", async () => {
+    await speak(page, "Middle");
+    await selectAcross(page, ["Ending", "start"], ["Beginning", "start"]);
+    // Off and on again at once.
+    await microphone(page).evaluate((button: HTMLElement) => {
+      button.click();
+      button.click();
+    });
+    await expect.poll(async () => (await voice(page)).listening).toBe(true);
+    await lands(first);
+  });
+  await expect.poll(() => markdown(page)).toEqual(before);
+});
+
 test("the voice moves to a caret in another file, each keeping its own words", async ({
   page,
 }) => {
