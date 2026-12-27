@@ -61,6 +61,8 @@ export type Voice = {
   /** Null for a language this voice doesn't know. The same object until it
    *  changes. */
   language(code: string): LanguageState | null;
+  /** The languages it knows, by the file they share. */
+  files(): string[][];
   /** The languages that come and go with this one. */
   together(code: string): string[];
   /** Calls `notify` when that changes for any language. */

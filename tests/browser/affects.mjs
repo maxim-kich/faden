@@ -331,7 +331,7 @@ export default [
   ],
   // Settings → Dictation, and its key's row in Settings → Keybindings.
   [
-    /^src\/settings\/(DictationSettings|VoiceKeyRow|SettingsSelect)\.tsx$/,
+    /^src\/settings\/(AddLanguage|DictationSettings|VoiceKeyRow|SettingsSelect)\.tsx$/,
     ["dictation-settings", "dictation-engine"],
   ],
   [/^src\/settings\/StorageSettings\.tsx$/, STORAGE],

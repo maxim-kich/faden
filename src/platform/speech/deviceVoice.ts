@@ -13,7 +13,7 @@ import {
   removeLanguage,
   subscribeFiles,
 } from "./files";
-import { fileWith } from "./kept";
+import { fileWith, LANGUAGE_FILES } from "./kept";
 import { openMicrophone } from "./microphone";
 import SpeechWorker from "./worker?worker";
 import type { FromWorker, ToWorker } from "./worker";
@@ -151,6 +151,7 @@ const voice: Voice = {
     url: "https://github.com/maxim-kich/faden/tree/main/speech#readme",
   },
   language: languageState,
+  files: () => LANGUAGE_FILES.map(({ languages }) => languages),
   together: (code) =>
     (fileWith(code)?.languages ?? []).filter((other) => other !== code),
   subscribe: subscribeFiles,

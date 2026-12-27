@@ -315,19 +315,47 @@ test("languages are added, removed and made the default", async ({ page }) => {
       fadenLanguages.set("fr", state);
       return fadenLanguages.asked;
     }, state);
+  await page.evaluate(() =>
+    (
+      window as unknown as { fadenLanguages: TestLanguages }
+    ).fadenLanguages.share(["fr", "it"]),
+  );
   await tell({ state: "available", size: 33e6 });
-  await dialog(page).getByRole("button", { name: "Add language" }).click();
-  await expect(page.getByRole("menuitem", { name: "English" })).toHaveCount(0);
-  await page.getByRole("menuitem", { name: "Français 33 MB" }).click();
+  // Those in one file stand together, under what that costs, behind the ones
+  // that are here already.
+  const add = dialog(page).getByRole("button", { name: "Add language" });
+  const groups = page.getByRole("menu").getByRole("group");
+  const item = (name: string) =>
+    page.getByRole("menuitem", { name, exact: true });
+  await add.click();
+  await expect(item("English")).toHaveCount(0);
+  await expect(groups.first()).toHaveAccessibleName("Already on this device");
+  await expect(groups.last()).toHaveAccessibleName("33 MB, one download");
+  await expect(groups.last().getByRole("menuitem")).toHaveText([
+    "Français",
+    "Italiano",
+  ]);
+  // By its letters, and on with the arrows.
+  await page.keyboard.type("fr");
+  await expect(item("Français")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(item("Italiano")).toBeFocused();
+  await item("Français").click();
   const french = languages(page).filter({ hasText: "Français" });
   expect(
     await tell({ state: "downloading", progress: 0.4, size: 33e6 }),
   ).toEqual(["fr"]);
   await expect(french).toContainText("Downloading 40% of 33 MB");
+  // The other one is still added by itself.
+  await add.click();
+  await expect(groups.last()).toHaveAccessibleName("Downloading 40% of 33 MB");
+  await expect(groups.last().getByRole("menuitem")).toHaveText(["Italiano"]);
+  await page.keyboard.press("Escape");
+  await expect(groups).toHaveCount(0);
   await tell({ state: "failed", why: "network", size: 33e6 });
   await french.getByRole("button", { name: /again/ }).click();
   expect(await tell({ state: "ready", size: 33e6 })).toEqual(["fr", "fr"]);
-  await expect(french).toHaveText("Français33 MB");
+  await expect(french).toHaveText("Français33 MB together with Italiano");
 
   await choose(page, "Default language", "Français");
   await dialog(page).getByRole("button", { name: "Remove English" }).click();

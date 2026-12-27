@@ -5,8 +5,8 @@
 // (src/platform/dictationSettings.ts), so it is saved here at once and not
 // through the dialog's draft.
 import { useRef, useSyncExternalStore } from "react";
-import { Plus, X } from "lucide-react";
-import { SPOKEN_LANGUAGES, spokenLanguage } from "../core/spokenText";
+import { X } from "lucide-react";
+import { spokenLanguage } from "../core/spokenText";
 import { dictationMissing, subscribeDictationPart } from "../flagged";
 import { COMMANDS } from "../keybindings";
 import {
@@ -24,14 +24,9 @@ import {
 } from "../platform/dictationSwitch";
 import { theVoice, type LanguageState, type Voice } from "../platform/voice";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { Switch } from "@/components/ui/switch";
-import { comesWith, languageProgress, megabytes } from "../ui/languageWords";
+import { comesWith, languageProgress, useLanguage } from "../ui/languageWords";
+import { AddLanguage } from "./AddLanguage";
 import { KeybindingRow, type KeybindingsProps } from "./KeybindingRow";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
@@ -94,9 +89,6 @@ const Unsaved = () => (
     until Faden closes.
   </p>
 );
-
-const useLanguage = (voice: Voice, code: string) =>
-  useSyncExternalStore(voice.subscribe, () => voice.language(code));
 
 /** While none of the writer's languages is on this device: the one dictation
  *  starts in, to download. */
@@ -219,9 +211,6 @@ function Languages({
   voice: Voice;
   settings: DictationSettings;
 }) {
-  const further = SPOKEN_LANGUAGES.filter(
-    ({ code }) => !languages.includes(code) && voice.language(code),
-  );
   const add = useRef<HTMLButtonElement>(null);
   return (
     <SettingsSection title="Languages">
@@ -270,32 +259,7 @@ function Languages({
           ))}
         </ul>
         <div className="provider-add">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button ref={add} type="button" variant="outline" size="sm">
-                <Plus />
-                Add language
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="max-h-72">
-              {further.map(({ code, name }) => (
-                <DropdownMenuItem
-                  key={code}
-                  lang={code}
-                  onSelect={() => {
-                    changeDictationSettings({
-                      languages: [...languages, code],
-                    });
-                    if (voice.language(code)?.state !== "ready")
-                      voice.download(code);
-                  }}
-                >
-                  <span className="flex-1">{name}</span>
-                  <Size voice={voice} code={code} />
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <AddLanguage ref={add} voice={voice} languages={languages} />
         </div>
       </SettingsRow>
       {voice.madeWith && (
@@ -361,15 +325,5 @@ function LanguageItem({
         </Button>
       )}
     </li>
-  );
-}
-
-/** In the list to add from: what choosing it downloads. */
-function Size({ voice, code }: { voice: Voice; code: string }) {
-  const state = useLanguage(voice, code);
-  return (
-    state?.state === "available" && (
-      <span className="text-xs text-muted-foreground">{megabytes(state)}</span>
-    )
   );
 }

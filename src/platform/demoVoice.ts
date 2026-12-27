@@ -1,5 +1,6 @@
 // Voices without a microphone, for previews and tests. Loaded only with the
 // dictation flag on and `?voice=demo` or `?voice=test` in the address.
+import { SPOKEN_LANGUAGES } from "../core/spokenText";
 import type { LanguageState, Listening, Voice, VoiceEvents } from "./voice";
 
 // What the demo says. [heard|settled]: heard one way first and then put
@@ -37,6 +38,7 @@ const places: Record<string, { phrase: number; word: number }> = {};
 
 export const demoVoice: Voice = {
   language: () => READY,
+  files: () => SPOKEN_LANGUAGES.map(({ code }) => [code]),
   together: () => [],
   subscribe: () => () => {},
   download() {},
@@ -141,22 +143,34 @@ export type TestVoice = {
  *  test says otherwise. */
 export type TestLanguages = {
   set(code: string, state: LanguageState): void;
+  /** These are in one file from now on. */
+  share(codes: string[]): void;
   /** The ones the writer asked for. */
   asked: string[];
 };
 const states: Record<string, LanguageState> = {};
+let shared: string[] = [];
 const watching = new Set<() => void>();
 const asked: string[] = [];
 export const testVoice: Voice = {
   language: (code) => states[code] ?? READY,
-  together: () => [],
+  files: () => [
+    shared,
+    ...SPOKEN_LANGUAGES.flatMap(({ code }) =>
+      shared.includes(code) ? [] : [[code]],
+    ),
+  ],
+  together: (code) =>
+    shared.includes(code) ? shared.filter((other) => other !== code) : [],
   subscribe(notify) {
     watching.add(notify);
     (window as unknown as { fadenLanguages: TestLanguages }).fadenLanguages = {
       set(code, state) {
-        states[code] = state;
+        for (const one of [code, ...testVoice.together(code)])
+          states[one] = state;
         watching.forEach((notify) => notify());
       },
+      share: (codes) => void (shared = codes),
       asked,
     };
     return () => void watching.delete(notify);

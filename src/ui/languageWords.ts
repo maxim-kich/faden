@@ -1,6 +1,10 @@
 // What the screen says about a language to dictate in and its download.
+import { useSyncExternalStore } from "react";
 import { spokenLanguage } from "../core/spokenText";
 import type { DownloadProblem, LanguageState, Voice } from "../platform/voice";
+
+export const useLanguage = (voice: Voice, code: string) =>
+  useSyncExternalStore(voice.subscribe, () => voice.language(code));
 
 const PROBLEMS: Record<DownloadProblem, string> = {
   network: "The download stopped. Check your connection, then try again.",
@@ -26,11 +30,20 @@ export function languageProgress(
     case "available":
       return `${size} to download`;
     case "downloading":
-      return `Downloading ${Math.round(state.progress * 100)}% of ${size}`;
+      return downloading(state);
     case "failed":
       return `${PROBLEMS[state.why]} ${size} to download.`;
   }
 }
+/** The same of the file, for all its languages at once. */
+export function fileProgress(state: LanguageState | null): string {
+  if (!state) return "Not available here";
+  if (state.state === "ready") return "Already on this device";
+  if (state.state === "downloading") return downloading(state);
+  return `${megabytes(state)}, one download`;
+}
+const downloading = (state: LanguageState & { state: "downloading" }) =>
+  `Downloading ${Math.round(state.progress * 100)}% of ${megabytes(state)}`;
 export const megabytes = ({ size }: { size: number }) =>
   `${Math.max(1, Math.round(size / 1e6))} MB`;
 
