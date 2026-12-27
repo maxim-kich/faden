@@ -13,7 +13,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/react";
-import type { EditorView } from "@tiptap/pm/view";
 import { Check, Mic, MicOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,7 +52,8 @@ import {
 } from "./dictation";
 import { followVoiceKey, letGo, type Press } from "./dictationKey";
 import { BARS, voiceBars } from "./dictationMark";
-import { addDictation } from "./dictationPlugin";
+import { richText } from "./dictationRich";
+import type { DictationText } from "./dictationText";
 import { LanguageOffer } from "./LanguageOffer";
 import { Tool } from "./Tool";
 import "./dictation.css";
@@ -172,7 +172,7 @@ const useReady = (code: string) =>
 
 /** At the microphone: the language dictation should begin in, and the
  *  writer's others that are there already. */
-function StartOffer({ code, view }: { code: string; view: EditorView }) {
+function StartOffer({ code, text }: { code: string; text: DictationText }) {
   const { languages } = useDictationSettings();
   const voice = theVoice()!;
   const others = languages.filter(
@@ -181,7 +181,7 @@ function StartOffer({ code, view }: { code: string; view: EditorView }) {
   return (
     <>
       <LanguageOffer code={code}>
-        <Button type="button" size="sm" onClick={() => dictateIn(view, code)}>
+        <Button type="button" size="sm" onClick={() => dictateIn(text, code)}>
           Dictate
         </Button>
       </LanguageOffer>
@@ -193,7 +193,7 @@ function StartOffer({ code, view }: { code: string; view: EditorView }) {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => dictateIn(view, other)}
+              onClick={() => dictateIn(text, other)}
             >
               Dictate in {spokenLanguage(other).name}
             </Button>
@@ -206,18 +206,19 @@ function StartOffer({ code, view }: { code: string; view: EditorView }) {
 
 /** The microphone button, on a small card of its own. */
 function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
+  const text = editor && richText(editor);
   const { listening, ending, open, error, wanted } = useDictation();
   // With the panel there, it is offered in that.
-  const offer = !listening && !ending && !open && editor ? wanted : null;
+  const offer = !listening && !ending && !open && text ? wanted : null;
   const title = useMicrophoneTitle(listening);
   const side = at === "card" || at === "edge" ? "left" : "top";
   const press = useRef<Press | null>(null);
   const down = (event: PointerEvent<HTMLButtonElement>) => {
-    if (event.button || !editor) return;
+    if (event.button || !text) return;
     // Let go of anywhere, it is still this press.
     event.currentTarget.setPointerCapture(event.pointerId);
     press.current = listening ? "stops" : performance.now();
-    if (!listening) startDictating(editor.view);
+    if (!listening) startDictating(text);
   };
   const up = () => {
     const began = press.current;
@@ -247,7 +248,7 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
               // The same on and off: that it is on is said as "pressed".
               label="Dictate"
               active={listening}
-              disabled={!editor}
+              disabled={!text}
               // The caret stays in the text, and a phone's keyboard as it is.
               onMouseDown={(event) => event.preventDefault()}
               onContextMenu={(event) => event.preventDefault()}
@@ -258,7 +259,7 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
               onLostPointerCapture={up}
               // A pointer's click is told above; this is the keyboard's.
               onClick={(event) => {
-                if (event.detail === 0 && editor) toggleDictation(editor.view);
+                if (event.detail === 0 && text) toggleDictation(text);
               }}
             >
               {error ? (
@@ -285,13 +286,13 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             // Back to the text, unless the writer went elsewhere.
-            if (editor && document.activeElement === document.body)
-              focusText(editor.view);
+            if (text && document.activeElement === document.body)
+              focusText(text);
           }}
         >
           {error
             ? PROBLEMS[error]
-            : offer && <StartOffer code={offer} view={editor!.view} />}
+            : offer && <StartOffer code={offer} text={text!} />}
         </PopoverContent>
       </Popover>
     </div>
@@ -414,26 +415,26 @@ const FIELD =
 
 /** Whether a key pressed at `target` may be dictation's: not while the
  *  writer types somewhere else, or a dialog is over the page. */
-const forText = (target: Element, view: EditorView) =>
-  view.dom.contains(target) || !target.closest?.(`${FIELD}, ${DIALOG}`);
+const forText = (target: Element, text: DictationText) =>
+  text.dom.contains(target) || !target.closest?.(`${FIELD}, ${DIALOG}`);
 
 /** Dictation's shortcuts. Before every other handler: with words open,
  *  accept and decline go before what else has their keys. */
-function pressed(event: KeyboardEvent, view: EditorView) {
+function pressed(event: KeyboardEvent, text: DictationText) {
   if (event.isComposing) return;
   const target = event.target as Element;
-  if (!forText(target, view)) return;
+  if (!forText(target, text)) return;
   const writing =
-    view.dom.contains(target) ||
+    text.dom.contains(target) ||
     target === document.body ||
     !!target.closest?.(".formatbar, .dictation-mic, .dictation-panel");
   const closes = writing && dictationActive() && !document.querySelector(LAYER);
   if (closes && isCommand(event, "dictationAccept")) acceptDictated();
   else if (closes && isCommand(event, "dictationDecline")) declineDictated();
   else if (isCommand(event, "dictation")) {
-    if (!event.repeat) toggleDictation(view);
+    if (!event.repeat) toggleDictation(text);
   } else if (isCommand(event, "dictationHere")) {
-    if (!event.repeat) dictateHere(view);
+    if (!event.repeat) dictateHere(text);
   } else if (isCommand(event, "dictationLanguage")) nextDictationLanguage();
   else return;
   event.preventDefault();
@@ -464,23 +465,23 @@ function LineMicrophone({
   editor: Editor;
   resting?: boolean;
 }) {
+  const text = richText(editor);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const measure = useCallback(() => {
-    if (editor.isDestroyed) return;
-    const { view } = editor;
+    if (text.gone) return;
     const line =
-      view.dom.querySelector(".dictation-mark")?.getBoundingClientRect() ??
-      view.coordsAtPos(view.state.selection.head);
-    const text = onSheet(view.dom);
+      text.dom.querySelector(".dictation-mark")?.getBoundingClientRect() ??
+      text.box(text.selection.head);
+    const sheet = onSheet(text.dom);
     const middle = (line.top + line.bottom) / 2;
-    const left = Math.max(2, text.left - 42);
+    const left = Math.max(2, sheet.left - 42);
     const top = Math.round(
-      text.top + middle - view.dom.getBoundingClientRect().top - 15,
+      sheet.top + middle - text.dom.getBoundingClientRect().top - 15,
     );
     setAt((old) =>
       old?.left === left && old.top === top ? old : { left, top },
     );
-  }, [editor]);
+  }, [text]);
   // As the page draws anew, too: focus mode moves the text on its sheet.
   useEffect(measure);
   useEffect(() => {
@@ -490,14 +491,14 @@ function LineMicrophone({
       frame = requestAnimationFrame(measure);
     };
     const sizes = new ResizeObserver(look);
-    sizes.observe(editor.view.dom);
-    editor.on("transaction", look);
+    sizes.observe(text.dom);
+    const leave = text.watch(look);
     return () => {
       cancelAnimationFrame(frame);
       sizes.disconnect();
-      editor.off("transaction", look);
+      leave();
     };
-  }, [editor, measure]);
+  }, [text, measure]);
   return (
     <div className="dictation-line" style={at ?? { visibility: "hidden" }}>
       <DictationMicrophone editor={editor} at="line" resting={resting} />
@@ -515,20 +516,20 @@ export function DictationLayer({
   /** Focus mode has put everything around the text away. */
   resting?: boolean;
 }) {
+  const text = richText(editor);
   const inMargin = useMicrophonePlace() === "line";
   const { listening, open, language, ending, place } = useDictation();
   const layer = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const { view } = editor;
-    const removePlugin = addDictation(editor);
+    const uninstall = text.install();
     // Before the shortcuts: with the key held, no other key is one of them.
-    const leaveKey = followVoiceKey(view, (target) => forText(target, view));
-    const keydown = (event: KeyboardEvent) => pressed(event, view);
+    const leaveKey = followVoiceKey(text, (target) => forText(target, text));
+    const keydown = (event: KeyboardEvent) => pressed(event, text);
     // It doesn't listen while the writer is in a dialog or types elsewhere;
     // the words wait.
     const focused = (event: FocusEvent) => {
       const target = event.target as Element;
-      if (!view.dom.contains(target) && target.closest(`${FIELD}, ${DIALOG}`))
+      if (!text.dom.contains(target) && target.closest(`${FIELD}, ${DIALOG}`))
         stopDictating();
     };
     window.addEventListener("keydown", keydown, true);
@@ -538,9 +539,9 @@ export function DictationLayer({
       document.removeEventListener("focusin", focused);
       leaveKey();
       finishDictating();
-      removePlugin();
+      uninstall();
     };
-  }, [editor]);
+  }, [text]);
   const main = layer.current?.closest(".main");
   const panel = <DictationPanel />;
   const { name } = spokenLanguage(language);

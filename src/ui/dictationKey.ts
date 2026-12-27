@@ -3,7 +3,6 @@
 // shortcuts and types special characters. So it counts only once it has been
 // down alone for a moment, or is let go alone; and if another key follows
 // before a word was heard, dictation stops as if it had never started.
-import type { EditorView } from "@tiptap/pm/view";
 import { dictationSettings } from "../platform/dictationSettings";
 import {
   abandonDictation,
@@ -12,6 +11,7 @@ import {
   startDictating,
   stopDictating,
 } from "./dictation";
+import type { DictationText } from "./dictationText";
 
 /** Let go of sooner than this, a press is a tap. */
 const TAP = 400;
@@ -28,10 +28,10 @@ export function letGo(press: Press) {
     stopDictating();
 }
 
-/** Follows the key for this editor, until the returned function is called.
+/** Follows the key for this text, until the returned function is called.
  *  `forText`: whether a key pressed there is meant for the writing. */
 export function followVoiceKey(
-  view: EditorView,
+  text: DictationText,
   forText: (target: Element) => boolean,
 ): () => void {
   let down: Press | "waiting" | null = null;
@@ -56,7 +56,7 @@ export function followVoiceKey(
       const began = performance.now();
       timer = window.setTimeout(() => {
         down = began;
-        startDictating(view);
+        startDictating(text);
       }, ALONE);
       return;
     }
@@ -76,7 +76,7 @@ export function followVoiceKey(
     const press = down;
     drop();
     if (press !== "waiting") letGo(press);
-    else if (dictationSettings().start !== "hold") startDictating(view);
+    else if (dictationSettings().start !== "hold") startDictating(text);
   };
   // A click with the key down is a click of its own kind.
   const pointerdown = () => {
