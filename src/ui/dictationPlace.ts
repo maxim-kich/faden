@@ -25,7 +25,9 @@ function visibleArea(text: DictationText) {
 
 /** The box of the voice while it listens, or of the open words' end. */
 function voiceBox(text: DictationText, mark: VoiceMark | null): Box {
-  if (mark) return mark.bars.getBoundingClientRect();
+  // Markdown far out of view isn't drawn, nor what stands at the voice there.
+  if (mark?.bars.isConnected) return mark.bars.getBoundingClientRect();
+  if (mark) return text.box(text.state.point);
   return text.box(text.state.open?.to ?? text.selection.head);
 }
 

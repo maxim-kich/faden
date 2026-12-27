@@ -349,14 +349,14 @@ test("every word heard is kept when the page, the view or the Scroll goes", asyn
   const one = "It was a dark night. Before the reload";
   await onlyChanged(page, before, { Beginning: one });
 
-  // Markdown, where there is no microphone.
+  // Markdown, where the voice is off.
   await hear(page, "onInterim", "and Markdown");
   await button(page, "Markdown").click();
   await expect(page.locator(".cm-content")).toContainText(
     `${one} and Markdown`,
   );
   expect((await voice(page)).listening).toBe(false);
-  await expect(microphone(page)).toHaveCount(0);
+  await expect(microphone(page)).toHaveAttribute("aria-pressed", "false");
   await button(page, "Markdown").click();
 
   // A file of the Scroll, opened alone.

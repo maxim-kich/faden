@@ -27,6 +27,7 @@ import {
   VOICE_KEYS,
   type MicrophonePlace,
 } from "../platform/dictationSettings";
+import type { SourceHandle } from "../SourceEditor";
 import { theVoice, type VoiceError } from "../platform/voice";
 import { isCommand } from "../keybindings";
 import { useShortcutLabel, withShortcut } from "../useKeybindings";
@@ -64,6 +65,26 @@ export {
   keepWords,
   wordsPending,
 } from "./dictation";
+
+/** What the writer writes in: the usual page's editor, or Markdown's. */
+type Writing = Editor | SourceHandle;
+let sourceText: typeof import("./dictationSource").sourceText | undefined;
+/** The text dictation speaks into there. Null until there is one: what
+ *  Markdown needs loads with its first view. */
+function useText(writing: Writing | null): DictationText | null {
+  const rich = writing && "registerPlugin" in writing ? writing : null;
+  const source = writing && !("registerPlugin" in writing) ? writing : null;
+  const [, setLoaded] = useState(!!sourceText);
+  useEffect(() => {
+    if (!source) return;
+    import("./dictationSource").then((part) => {
+      sourceText = part.sourceText;
+      setLoaded(true);
+    }, console.error);
+  }, [source]);
+  if (source) return sourceText?.(source) ?? null;
+  return rich && richText(rich);
+}
 
 const PROBLEMS: Record<Exclude<VoiceError, "no-language">, string> = {
   blocked:
@@ -130,7 +151,7 @@ function Microphone({ dot }: { dot?: "listening" | "waiting" }) {
 }
 
 type MicrophoneProps = {
-  editor: Editor | null;
+  editor: Writing | null;
   /** Where its card stands (dictation.css): beside the formatting bar, or
    *  alone where the bar would be; under the views card, or at the edge
    *  where that would be; in the margin at the line. */
@@ -206,7 +227,7 @@ function StartOffer({ code, text }: { code: string; text: DictationText }) {
 
 /** The microphone button, on a small card of its own. */
 function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
-  const text = editor && richText(editor);
+  const text = useText(editor);
   const { listening, ending, open, error, wanted } = useDictation();
   // With the panel there, it is offered in that.
   const offer = !listening && !ending && !open && text ? wanted : null;
@@ -459,19 +480,19 @@ function onSheet(text: HTMLElement) {
 /** The microphone in the margin, level with the caret's line, or with the
  *  voice while it listens. */
 function LineMicrophone({
-  editor,
-  resting,
+  text,
+  ...props
 }: {
-  editor: Editor;
+  text: DictationText;
+  editor: Writing;
   resting?: boolean;
 }) {
-  const text = richText(editor);
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const measure = useCallback(() => {
     if (text.gone) return;
     const line =
       text.dom.querySelector(".dictation-mark")?.getBoundingClientRect() ??
-      text.box(text.selection.head);
+      text.box(text.state.mark ? text.state.point : text.selection.head);
     const sheet = onSheet(text.dom);
     const middle = (line.top + line.bottom) / 2;
     const left = Math.max(2, sheet.left - 42);
@@ -501,22 +522,29 @@ function LineMicrophone({
   }, [text, measure]);
   return (
     <div className="dictation-line" style={at ?? { visibility: "hidden" }}>
-      <DictationMicrophone editor={editor} at="line" resting={resting} />
+      <DictationMicrophone {...props} at="line" />
     </div>
   );
 }
 
 /** What lies on the sheet, in step with the text as it scrolls. Dictation
  *  ends as it goes. */
-export function DictationLayer({
-  editor,
-  resting,
-}: {
-  editor: Editor;
+export function DictationLayer(props: {
+  editor: Writing;
   /** Focus mode has put everything around the text away. */
   resting?: boolean;
 }) {
-  const text = richText(editor);
+  const text = useText(props.editor);
+  return text && <Layer text={text} {...props} />;
+}
+function Layer({
+  text,
+  ...props
+}: {
+  text: DictationText;
+  editor: Writing;
+  resting?: boolean;
+}) {
   const inMargin = useMicrophonePlace() === "line";
   const { listening, open, language, ending, place } = useDictation();
   const layer = useRef<HTMLDivElement>(null);
@@ -549,7 +577,7 @@ export function DictationLayer({
     <div ref={layer} className="dictation-layer">
       {(listening || ending || open) &&
         (place?.edge && main ? createPortal(panel, main) : panel)}
-      {inMargin && <LineMicrophone editor={editor} resting={resting} />}
+      {inMargin && <LineMicrophone text={text} {...props} />}
       {/* The words themselves aren't read out as they come. */}
       <span className="sr-only" role="status">
         {listening

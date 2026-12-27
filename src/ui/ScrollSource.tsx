@@ -41,6 +41,7 @@ import {
   type Boundary,
 } from "../core/scrollSource";
 import { parseSourceBlocks } from "../sourceModel";
+import { flagged } from "../flagged";
 import type { HoldTyping } from "./typingPause";
 import type { ScrollJump, ScrollPlace } from "./scrollPlace";
 import type { Block, Workspace, WritingDoc } from "../types";
@@ -368,6 +369,14 @@ export default function ScrollSource({
       if (go) goTo(go);
       return;
     }
+    // Dictation ends where its file is read again, or the view is drawn
+    // again: what was heard is the file's, and saved with it.
+    const spoken = flagged.dictation?.dictatedFiles() ?? [];
+    if (
+      shape !== drawing.shape ||
+      spoken.some((id) => stored.get(id) !== known.current.get(id))
+    )
+      flagged.dictation?.finishDictating();
     saveRef.current();
     if (shape === drawing.shape && !problem && readAgain()) {
       if (go) goTo(go);
@@ -413,6 +422,17 @@ export default function ScrollSource({
         annotations: isolateHistory.of("full"),
       });
     return true;
+  }
+  /** The file a place is in, and where its text starts and ends. */
+  function bodyAt(pos: number) {
+    const v = view.current;
+    if (!v) return null;
+    const boundaries = v.state.field(boundaryField);
+    const id = fileAt(pos, boundaries)?.id;
+    const i = boundaries.findIndex((b) => b.id === id);
+    if (i < 0) return null;
+    const to = boundaries[i + 1]?.from ?? v.state.doc.length;
+    return { id: boundaries[i].id, from: boundaries[i].to, to };
   }
   /** Where the caret is: its block, and with `exact` its offset too. */
   function place(exact = false): ScrollPlace | null {
@@ -503,6 +523,7 @@ export default function ScrollSource({
             onReady({
               handle: {
                 ...handle,
+                fileAt: bodyAt,
                 // Find never stops on a boundary.
                 findMatches: (pattern) => {
                   const boundaries = view.current?.state.field(boundaryField);

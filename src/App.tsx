@@ -1665,8 +1665,7 @@ export default function App() {
   // Undefined while comments are turned off (flags.ts). Their passages are
   // followed either way.
   const Comments = flagged.comments;
-  // Dictation is for the usual view, of a file or a Scroll.
-  const dictates = !!Dictation && !showingSource && !preview;
+  const dictates = !!Dictation && !preview;
   const barShown = (!focus || !mobile) && toolbar && !preview;
   const commentTracker = useCommentTracking({
     doc,
@@ -1692,7 +1691,11 @@ export default function App() {
   // Where words are dictated: nowhere in a Scroll with no files, nor in an
   // editor that React's strict mode is about to make again.
   const dictated =
-    writing?.isDestroyed || (scroll && !scrollFiles?.length) ? null : writing;
+    writing?.isDestroyed || (scroll && !scrollFiles?.length)
+      ? null
+      : showingSource
+        ? source
+        : writing;
   const comments = Comments?.useComments({
     doc,
     scroll:

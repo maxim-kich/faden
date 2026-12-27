@@ -1,7 +1,7 @@
 // The source view's side of hyper focus (focus mode): typewriter scrolling and the
 // paragraphs around the caret faded back, as in the visual editor. A
 // paragraph here is a run of lines without a blank line between them.
-import type { EditorState, Extension } from "@codemirror/state";
+import type { EditorState, Extension, Range } from "@codemirror/state";
 import {
   Decoration,
   EditorView,
@@ -23,14 +23,17 @@ const focusLine = Decoration.line({ class: "cm-focus-line" });
 /** A line that starts a block of its own, even without a blank line. */
 const BLOCK_START = /^\s{0,3}(?:[-*+]\s|\d+[.)]\s|>|#{1,6}\s|```|~~~)/;
 
-function focusDecorations(state: EditorState): DecorationSet {
-  const { doc, selection } = state;
-  const { from, to } = selection.main;
+/** Keeps the paragraphs from one place to another in full ink. */
+export function paragraphLines(
+  { doc }: EditorState,
+  from: number,
+  to: number,
+): Range<Decoration>[] {
   const blank = (n: number) => !doc.line(n).text.trim();
   let first = doc.lineAt(from).number;
   let last = doc.lineAt(to).number;
   if (first === last && blank(first))
-    return Decoration.set(focusLine.range(doc.line(first).from));
+    return [focusLine.range(doc.line(first).from)];
   while (
     first > 1 &&
     !blank(first - 1) &&
@@ -46,7 +49,11 @@ function focusDecorations(state: EditorState): DecorationSet {
   const ranges = [];
   for (let n = first; n <= last; n++)
     ranges.push(focusLine.range(doc.line(n).from));
-  return Decoration.set(ranges, true);
+  return ranges;
+}
+function focusDecorations(state: EditorState): DecorationSet {
+  const { from, to } = state.selection.main;
+  return Decoration.set(paragraphLines(state, from, to), true);
 }
 
 function centerCaret(view: EditorView, head: number, smooth = true) {

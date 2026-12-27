@@ -3,7 +3,8 @@
    Loaded with it. Unlayered, to beat the shadcn button utilities. */
 
 /* While the caret goes with the voice, the bars stand for both. */
-.with-voice > .tiptap {
+.with-voice > .tiptap,
+.with-voice > .cm-editor .cm-content {
   caret-color: transparent;
 }
 .dictating .is-editor-empty:first-child::before {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   Compartment,
   EditorSelection,
@@ -32,6 +32,7 @@ import { useTypingPause, type HoldTyping } from "./ui/typingPause";
 import { linkAtPosition } from "./documentLinks";
 import { findInSource, replacementFor, type TextMatch } from "./replace";
 import type { Block, Comment } from "./types";
+import { flagged } from "./flagged";
 import { sourceFocus } from "./sourceFocus";
 import { linesAreList, type ListKind } from "./core/lists";
 
@@ -73,6 +74,11 @@ export type SourceFormat =
   | "blockquote"
   | "codeBlock";
 export type SourceHandle = {
+  /** The editor itself, for what works in its text (ui/dictationSource.ts). */
+  view: EditorView;
+  /** In a Scroll, the file a place is in, and where its text starts and
+   *  ends. */
+  fileAt?(place: number): { id: string; from: number; to: number } | null;
   getMarkdown(): string;
   focus(): void;
   /** Where the caret's line is on screen. */
@@ -156,6 +162,9 @@ export default function SourceEditor(props: Props) {
     props.hold,
     () => !!callbacks.current.urgent?.(),
   );
+  // Words still being heard are the text's before it leaves the page, as in
+  // the usual page.
+  useLayoutEffect(() => () => flagged.dictation?.finishDictating(), []);
   useEffect(() => {
     if (!container.current) return;
     let blocks = parseSourceBlocks(
@@ -365,6 +374,7 @@ export default function SourceEditor(props: Props) {
     const preferredEol = () =>
       view.state.sliceDoc().match(/\r\n|\n|\r/)?.[0] ?? "\n";
     const handle: SourceHandle = {
+      view,
       getMarkdown: () => view.state.sliceDoc(),
       focus: () => view.focus(),
       caret: () => view.coordsAtPos(view.state.selection.main.head),

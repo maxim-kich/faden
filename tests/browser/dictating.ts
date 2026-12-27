@@ -38,8 +38,13 @@ export const voice = (page: Page) =>
   });
 /** Clicks a word twice, as a writer does to select it. `atOnce`: the next key
  *  comes before the browser has told the editor of it. */
-export const select = async (page: Page, word: string, atOnce = false) => {
-  const at = await writing(page).evaluate((root, word) => {
+export const select = async (
+  page: Page,
+  word: string,
+  atOnce = false,
+  root = writing(page),
+) => {
+  const at = await root.evaluate((root, word) => {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const start = node.textContent!.indexOf(word);

@@ -194,7 +194,7 @@ test("every word heard is kept when the page or the view goes", async ({
   await page.reload();
   await expect.poll(() => text(page)).toBe("Heard before the reload");
 
-  // Markdown shows the text with them; there is no microphone there.
+  // Markdown shows the text with them, and the voice is off.
   await writing(page).click();
   await page.keyboard.press(keys.documentEnd);
   await microphone(page).click();
@@ -204,7 +204,7 @@ test("every word heard is kept when the page or the view goes", async ({
     "Heard before the reload and before Markdown",
   );
   expect((await voice(page)).listening).toBe(false);
-  await expect(microphone(page)).toHaveCount(0);
+  await expect(microphone(page)).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Markdown", exact: true }).click();
 
   // Another file opens: the words stay in the one they were said in.

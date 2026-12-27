@@ -76,7 +76,7 @@ const SHORTCUTS = specs(
 );
 // "dictation"
 const DICTATION = specs(
-  "dictation dictation-engine dictation-scrolls dictation-settings",
+  "dictation dictation-engine dictation-markdown dictation-scrolls dictation-settings",
 );
 // The spec files that build the app and serve it themselves.
 const BUILT = specs("cloudflare offline welcome");
@@ -497,7 +497,7 @@ export default [
   // Scroll opens in it.
   [
     /^src\/core\/scrollSource\.ts$|^src\/ui\/(ScrollSource\.tsx|scrollPlace\.ts)$/,
-    ["scrolls"],
+    ["scrolls", "dictation-markdown"],
   ],
   // Which Scrolls open in their Markdown view, read whenever one opens and
   // when a folder moves.
@@ -514,8 +514,14 @@ export default [
   [/^tests\/[^/]+\.(test\.)?js$/, NONE],
   [/^tests\/browser\/affects\.mjs$/, NONE],
   [/^tests\/browser\/built\.ts$/, BUILT],
-  [/^tests\/browser\/dictating\.ts$/, ["dictation", "dictation-scrolls"]],
-  [/^tests\/browser\/novel\.ts$/, ["scrolls", "dictation-scrolls"]],
+  [
+    /^tests\/browser\/dictating\.ts$/,
+    ["dictation", "dictation-markdown", "dictation-scrolls"],
+  ],
+  [
+    /^tests\/browser\/novel\.ts$/,
+    ["scrolls", "dictation-markdown", "dictation-scrolls"],
+  ],
   [/^tests\/browser\/(helpers|test)\.ts$/, ALL],
   [/^tests\/browser\/(.+)\.spec\.ts$/, (match) => [match[1]]],
   [/^tests\/desktop\//, NONE, desktop],

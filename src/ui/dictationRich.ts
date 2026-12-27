@@ -165,7 +165,7 @@ class RichText implements DictationText {
     return this.view.composing;
   }
   get state() {
-    return key.getState(this.now)!;
+    return key.getState(this.now) ?? noDictation;
   }
   get selection() {
     return this.now.selection;
