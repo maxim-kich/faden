@@ -9,8 +9,6 @@ import type { Route } from "@playwright/test";
 import { test, expect, type Page } from "./test";
 import { dialogClosed, followDialogs, savedWorkspace } from "./helpers";
 
-test.use({ flags: "dictation" });
-
 const FILES = {
   // Large enough beside the languages to see the progress stand still.
   "tinyasr-relaxed.wasm": Buffer.alloc(4000, "r"),

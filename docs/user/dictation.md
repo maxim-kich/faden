@@ -1,9 +1,8 @@
 # Dictation
 
-> Dictation isn't in the app yet. This page says how it will work.
-
 Speak, and your words go into the page. Everything happens on your device:
 neither your voice nor your words are sent anywhere, and no sound is kept.
+It is off until you turn it on.
 
 ## Setting it up
 

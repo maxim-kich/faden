@@ -1,5 +1,6 @@
 /**
- * Feature flags: features that are built but not offered to writers yet.
+ * Feature flags: features that are built but not offered to writers yet, or
+ * offered but easy to turn off again.
  *
  * A flag list names the flags it changes, separated by commas: "comments"
  * turns that one on, "-comments" turns it off. Names it doesn't know are
@@ -30,9 +31,10 @@
 const defaults = {
   /** Comments on passages: adding, showing and answering them. */
   comments: false,
-  /** Speaking into the page. Also needs something to listen with
-   *  (platform/voice.ts). */
-  dictation: false,
+  /** Speaking into the page. Offered to everyone; the writer's own switch in
+   *  Settings → Dictation starts off (platform/dictationSwitch.ts). Also
+   *  needs something to listen with (platform/voice.ts). */
+  dictation: true,
 };
 
 export type Flag = keyof typeof defaults;

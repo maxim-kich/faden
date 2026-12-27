@@ -117,9 +117,9 @@ loads on demand with a dynamic `import()`.
 ## Feature flags
 
 Features that are built but not offered yet sit behind flags in
-`src/flags.ts`. A flag decides only what a writer sees and can do, never
+`src/flags.ts`. Dictation is offered, and has one to turn it off. A flag decides only what a writer sees and can do, never
 what is stored. Set them for a build or the dev server with `FADEN_FLAGS`,
-or for one visit with `?flags=name` in the address.
+or for one visit with `?flags=name` in the address (`?flags=-name` turns one off).
 
 ## Offline
 

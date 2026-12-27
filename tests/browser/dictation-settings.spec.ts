@@ -1,4 +1,4 @@
-// Settings → Dictation, behind its flag: the switch, where the microphone
+// Settings → Dictation: the switch, where the microphone
 // is, how it starts, the languages and the shortcuts. The voice is a test's
 // own (testVoice in src/platform/demoVoice.ts).
 import { test, expect, type Page } from "./test";
@@ -9,8 +9,6 @@ import {
   followDialogs,
 } from "./helpers";
 import type { TestLanguages, TestVoice } from "../../src/platform/demoVoice";
-
-test.use({ flags: "dictation" });
 
 const writing = (page: Page) =>
   page.getByRole("textbox", { name: "Document text" });
@@ -69,6 +67,78 @@ const listening = (page: Page) =>
     () =>
       !!(window as unknown as { fadenVoice?: TestVoice }).fadenVoice?.listening,
   );
+
+/** What the page asks for of dictation: its code (the switch and the page in
+ *  Settings apart) and its files, and the microphone. */
+async function watch(page: Page) {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (/\/(ui\/dictation|platform\/speech\/|speech\/\d)/.test(pathname))
+      asked.push(pathname);
+  });
+  await page.exposeFunction("askedForSound", () => asked.push("microphone"));
+  await page.addInitScript(() => {
+    if (!navigator.mediaDevices) return;
+    navigator.mediaDevices.getUserMedia = () => {
+      (window as unknown as { askedForSound(): void }).askedForSound();
+      return Promise.reject(new Error("not in this test"));
+    };
+  });
+  return asked;
+}
+
+test("by default dictation is offered in Settings, turned off, and nothing of it is loaded", async ({
+  page,
+}) => {
+  const asked = await watch(page);
+  await page.goto("/");
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  await openSettings(page);
+  const turn = dialog(page).getByRole("switch", { name: "Use dictation" });
+  await expect(turn).not.toBeChecked();
+  await expect(dialog(page).getByRole("combobox")).toHaveCount(0);
+  await expect(page.locator(".dictation-mic")).toHaveCount(0);
+  expect(asked).toEqual([]);
+  // The watch works: turned on, its code comes, and still no file of speech
+  // and no microphone.
+  await turn.click();
+  await expect.poll(() => asked.length).toBeGreaterThan(0);
+  expect(asked.filter((one) => /^(\/speech|microphone)/.test(one))).toEqual([]);
+});
+
+test("turned off by its flag, dictation leaves no trace, also where it was on", async ({
+  page,
+}) => {
+  const asked = await watch(page);
+  await page.addInitScript(() =>
+    localStorage.setItem("faden.dictation.on", "on"),
+  );
+  await page.goto("/?flags=-dictation");
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  await openSettings(page, "Keybindings");
+  await expect(dialog(page).locator('[data-keybinding="link"]')).toBeVisible();
+  await expect(dialog(page)).not.toContainText(/dictat/i);
+  await expect(page.locator(".dictation-mic")).toHaveCount(0);
+  expect(asked).toEqual([]);
+});
+
+test("a browser that can't listen says so once dictation is turned on", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "mediaDevices", { value: undefined }),
+  );
+  await page.goto("/");
+  await openSettings(page);
+  await dialog(page).getByRole("switch", { name: "Use dictation" }).click();
+  await expect(dialog(page)).toContainText(
+    "Dictation doesn’t work in this browser.",
+  );
+  await expect(page.locator(".dictation-mic")).toHaveCount(0);
+});
 
 test("dictation is there only while it is turned on, and turning it off keeps the words and the choices", async ({
   page,

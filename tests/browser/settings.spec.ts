@@ -113,6 +113,7 @@ test("settings open from the files panel and the keyboard, and Escape returns fo
     "Appearance",
     "Storage and backup",
     "Keybindings",
+    "Dictation",
     "AI",
     "About",
   ]);

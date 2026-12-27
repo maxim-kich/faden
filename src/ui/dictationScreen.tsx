@@ -1,5 +1,5 @@
 // What shows of dictation around the text: the microphone, and the panel
-// above the open words. All of it is behind the "dictation" flag and loads
+// above the open words. All of it waits for the switch in Settings and loads
 // only when that is on and there is something to listen with (flagged.ts).
 // What listens, and where words go, is dictation.ts.
 import {

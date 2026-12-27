@@ -548,12 +548,11 @@ it, and browsers may keep it for a year. Put nothing else there.
 | `404`  | The bucket has no such file.                                                                        |
 | `503`  | No bucket is bound: `SPEECH_BUCKET` wasn't set for the deploy.                                      |
 
-**The order.** Every step leaves the site working and can wait for days: until
-the last one, dictation is off for everyone.
+**Setting it up**, in this order. Dictation is offered to everyone, so on a
+site without these files a writer who turns it on is told that the language
+can't be downloaded right now. Nothing else depends on them.
 
-1. Merge and deploy at any time. Without the variable the app is published as
-   before, and `/speech/*` answers `503`. The log says so.
-2. Create the bucket, with Wrangler logged in to the account
+1. Create the bucket, with Wrangler logged in to the account
    (`npx wrangler login`). Cloudflare may ask you to turn R2 on in the
    dashboard first:
 
@@ -563,7 +562,7 @@ the last one, dictation is off for everyone.
 
    Leave its public access off: only the Worker reads it.
 
-3. Put the files into `speech/files/1/` and upload them. It checks each
+2. Put the files into `speech/files/1/` and upload them. It checks each
    file first and uploads nothing if one is wrong. It never replaces a file in
    the bucket: one that is the same is skipped, and one that differs stops it
    before anything is uploaded. It is safe to run again:
@@ -573,10 +572,10 @@ the last one, dictation is off for everyone.
    npm run speech:upload -- faden-speech
    ```
 
-4. In GitHub, under Settings → Environments, add the variable (not a secret)
+3. In GitHub, under Settings → Environments, add the variable (not a secret)
    `SPEECH_BUCKET` with the value `faden-speech` to `staging`, and to
    `production`.
-5. Deploy. The Staging job checks `/speech/1/LICENSE.txt`, so a bucket that is
+4. Deploy. The Staging job checks `/speech/1/LICENSE.txt`, so a bucket that is
    missing or empty stops the run before the live site. Then check every
    file, which downloads all of them:
 
@@ -585,12 +584,12 @@ the last one, dictation is off for everyone.
    npm run speech:check -- https://writer.fdn.md
    ```
 
-6. Try dictation on staging with `?flags=dictation` at the end of the address.
-   The desktop app takes its languages from the live site.
-7. Only then turn the flag on, in a pull request of its own.
+5. Try dictation on staging: Settings → Dictation → **Use dictation**. The
+   desktop app takes its languages from the live site.
 
 The deploy token needs no permission for R2. To stop serving the files, remove
-the variable and deploy: languages already downloaded go on working.
+the variable and deploy: languages already downloaded go on working. To stop
+offering dictation, turn its flag off in `src/flags.ts`.
 
 **A changed file** gets a new number, never the old address: see
 [speech/README.md](../../speech/README.md#changing-a-file). Upload before the

@@ -25,6 +25,7 @@ export const welcomeMarkdown = (desktop: boolean) =>
 - **Appearance:** light or dark, themes, fonts and text size.
 - **Storage and backup:** back up your writing, or restore a backup.
 - **Keybindings:** keyboard shortcuts.
+- **Dictation:** turn on speaking into the page.
 - **AI:** turn on proofreading with your own AI provider.
 - **About:** ${desktop ? "Faden’s version" : "Faden’s version, and whether it works offline"}.
 

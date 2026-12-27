@@ -18,7 +18,7 @@ you can build from the source code.
   a selection or a whole page, reviewing its suggestions, and what is sent
   where.
 - [Dictation](dictation.md): speaking into the page, the languages, and what
-  stays on your device. Not in the app yet.
+  stays on your device.
 
 In these pages, **Ctrl** means ⌘ (Command) on a Mac, and **Alt** means ⌥
 (Option).
@@ -48,6 +48,8 @@ Open Settings with Ctrl+, or the gear button at the bottom of the file list.
 - **Storage and backup**: where your writing is saved, your backups, version
   history and the space it uses.
 - **Keybindings**: every shortcut. Click one and press the keys you want.
+- **Dictation**: turns dictation on, then the microphone's place, the
+  languages and its shortcuts. See [Dictation](dictation.md).
 - **AI**: turns AI proofreading on, then the AI service and its key, the
   model and how edits are made. See [AI proofreading](ai.md).
 - **About**: the version, a link to the source code, the licenses, the

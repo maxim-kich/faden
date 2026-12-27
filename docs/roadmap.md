@@ -95,10 +95,9 @@ server that holds your text.
   Each language is a download of 30 to 40 MB that the writer asks for
   ([speech/](../speech/README.md)). It can be exchanged for another engine
   without touching the rest.
-- It stays behind the `dictation` flag, off, until its files are on the
-  server and it has been tried with a real microphone, also on a Mac. After
-  that it is still off until the writer turns it on in
-  Settings → Dictation; until then nothing of it is loaded.
+- It is offered to everyone, and off until the writer turns it on in
+  Settings → Dictation; until then none of it is used, nothing is downloaded
+  for it and no microphone is asked for.
 - Words go straight into the page and are ordinary, saved writing from the
   moment they settle. The writer accepts what was said, or takes all of it
   out again.

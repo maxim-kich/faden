@@ -1,10 +1,9 @@
-// Dictation in the page, behind its flag. The voice says what each test
+// Dictation in the page. The voice says what each test
 // tells it to (testVoice in src/platform/demoVoice.ts).
 import { test, expect, type Page } from "./test";
 import { keys, savedWorkspace } from "./helpers";
 import type { TestVoice } from "../../src/platform/demoVoice";
 
-test.use({ flags: "dictation" });
 // Turned on in Settings → Dictation (dictation-settings.spec.ts).
 test.beforeEach(({ page }) =>
   page.addInitScript(() => localStorage.setItem("faden.dictation.on", "on")),
