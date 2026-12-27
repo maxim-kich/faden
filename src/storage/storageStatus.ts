@@ -197,6 +197,8 @@ export type SpaceUsed = {
   history: number;
   restoreCopies: number;
   offlineApp: number;
+  /** The languages and the engine downloaded for it. */
+  dictation: number;
   /** The browser's own figures; null where it doesn't give them. */
   usage: number | null;
   quota: number | null;
@@ -263,6 +265,23 @@ async function measureOfflineApp() {
   return total;
 }
 
+/** What dictation downloaded (platform/speech/files.ts), by the length noted
+ *  with each file: reading them could take hundreds of megabytes. */
+async function measureDictation() {
+  // SPEECH_CACHE in platform/speech/kept.ts, which would bring the list of
+  // files into the app's first load.
+  const name = "faden-speech";
+  // Opening one that isn't there would make it.
+  if (typeof caches === "undefined" || !(await caches.has(name))) return 0;
+  let total = 0;
+  for (const response of await (await caches.open(name)).matchAll())
+    total +=
+      Number(response.headers.get("Content-Length")) ||
+      // Kept before lengths were noted.
+      (await response.blob()).size;
+  return total;
+}
+
 async function estimate() {
   try {
     const { usage, quota } = (await navigator.storage?.estimate?.()) ?? {};
@@ -276,12 +295,13 @@ async function estimate() {
 }
 
 export async function measureSpace(): Promise<SpaceUsed> {
-  const [records, offlineApp, browser] = await Promise.all([
+  const [records, offlineApp, dictation, browser] = await Promise.all([
     measureRecords(),
     measureOfflineApp().catch(() => 0),
+    measureDictation().catch(() => 0),
     estimate(),
   ]);
-  return { ...records, offlineApp, ...browser };
+  return { ...records, offlineApp, dictation, ...browser };
 }
 
 /** From this share of the browser's limit on, Space used shows it, with a bar. */
@@ -296,7 +316,11 @@ const NEARLY_FULL = 0.8;
  */
 export function spaceShown(space: SpaceUsed) {
   const total =
-    space.writing + space.history + space.restoreCopies + space.offlineApp;
+    space.writing +
+    space.history +
+    space.restoreCopies +
+    space.offlineApp +
+    space.dictation;
   const used =
     space.quota !== null
       ? Math.min(1, Math.max(total, space.usage ?? 0) / space.quota)

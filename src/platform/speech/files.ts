@@ -160,7 +160,9 @@ export async function downloadLanguage(code: string) {
             put(file, { state: "downloading", progress, size: total });
         });
         signal.throwIfAborted();
-        await cache.put(keyOf(one), new Response(data));
+        // Its length, for Space used in Settings (storage/storageStatus.ts).
+        const headers = { "Content-Length": `${data.length}` };
+        await cache.put(keyOf(one), new Response(data, { headers }));
       });
   } catch (error) {
     if (!signal.aborted) console.error(error);

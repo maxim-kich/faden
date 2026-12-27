@@ -202,6 +202,7 @@ function SpaceRow({
     ["Safety copies", space.restoreCopies],
     ["Offline app", space.offlineApp],
   ];
+  if (space.dictation) parts.push(["Dictation", space.dictation]);
   const { total, share, nearlyFull } = spaceShown({
     ...space,
     history: historyBytes,

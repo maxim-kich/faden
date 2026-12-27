@@ -13,6 +13,7 @@ const space = (usage, quota) => ({
   history: 2_000,
   restoreCopies: 1_000,
   offlineApp: 4_000,
+  dictation: 0,
   usage,
   quota,
 });
@@ -23,6 +24,11 @@ test("far from the limit, only the amount", () => {
     share: null,
     nearlyFull: false,
   });
+});
+
+test("what dictation downloaded counts", () => {
+  const { total } = spaceShown({ ...space(null, null), dictation: 37_000_000 });
+  assert.equal(total, 37_010_000);
 });
 
 test("without the browser's figures, only the amount", () => {

@@ -252,6 +252,46 @@ test("a download that fails says why and is tried again, and a language taken of
   expect(asked).toEqual([]);
 });
 
+test("Space used counts what dictation downloaded, and only then names it", async ({
+  page,
+}) => {
+  await serve(page);
+  await turnOn(page);
+  await open(page);
+  await openSettings(page);
+  const tab = (name: string) => settings(page).getByRole("tab", { name });
+  const space = settings(page).locator('[data-row="Space used"]');
+  /** Opens Storage and backup anew, with the details. */
+  const look = async () => {
+    await tab("Storage and backup").click();
+    await button(space, "Show details").click();
+    await expect(space).toContainText("Offline app");
+  };
+  const kept = () => page.evaluate(() => caches.has("faden-speech"));
+  const kilobytes = (names: Name[]) =>
+    `${+(names.reduce((sum, name) => sum + FILES[name].length, 0) / 1000).toFixed(1)} KB`;
+  const engine = MANIFEST.engine.map(({ name }) => name);
+
+  await page.evaluate(() => caches.delete("faden-speech"));
+  await look();
+  await expect(space).not.toContainText("Dictation");
+  // Looking made no cache.
+  expect(await kept()).toBe(false);
+
+  await tab("Dictation").click();
+  await button(row(page, "Deutsch"), "Download Deutsch").click();
+  await expect(row(page, "Deutsch")).toHaveText(READY.Deutsch);
+  await look();
+  await expect(space).toContainText(
+    `Dictation${kilobytes([...engine, "de.gz"])}`,
+  );
+
+  await page.evaluate(() => caches.delete("faden-speech"));
+  await tab("Dictation").click();
+  await look();
+  await expect(space).not.toContainText("Dictation");
+});
+
 test("the microphone offers a language that isn't there, and the words spoken are put right to the last one", async ({
   page,
   browserName,
