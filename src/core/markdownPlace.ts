@@ -27,6 +27,11 @@ const quotes = (line: string) => QUOTES.exec(line)![0];
 export const atTextStart = (line: string, offset: number) =>
   offset <= markers(bare(line));
 
+/** Where what spoken words replace begins, of a selection that begins at
+ *  `offset`: the line keeps its markers. */
+export const behindMarkers = (line: string, offset: number) =>
+  Math.max(offset, markers(bare(line)));
+
 /** The nearest place in `line` for spoken words: behind its markers, behind a
  *  link's address, between words. */
 export function markdownLanding(line: string, offset: number): number {

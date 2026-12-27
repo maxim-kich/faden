@@ -85,6 +85,15 @@ test("selected words are replaced only while nothing else is selected or typed",
   assert.equal(edit("the sea", closing, 5, 6, "o").state.replace, null);
 });
 
+test("words that replace others land where those end, whatever comes in behind them", () => {
+  const replace = { from: 4, to: 7 };
+  const old = { ...on, point: 7, next: [{ point: 7, replace }] };
+  // The last words of the recording before.
+  const { state } = edit("the old", old, 7, 7, " boat", {}, { point: 12 });
+  assert.equal(state.point, 12);
+  assert.deepEqual(state.next[0], { point: 7, replace, closing: undefined });
+});
+
 test("settled words darken where they are, until they are gone", () => {
   const settled = { from: 3, to: 7 };
   const { state } = edit("the", on, 3, 3, " sea", {}, { settled, point: 7 });

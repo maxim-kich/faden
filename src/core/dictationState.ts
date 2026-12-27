@@ -118,7 +118,12 @@ export function nextDictation(
       );
   }
   Object.assign(next, change);
-  if (next.mark) next.point = near(next.point);
+  // Words that replace others land where those end, whatever came in there.
+  if (next.replace) next.point = next.replace.to;
+  else if (next.mark) next.point = near(next.point);
+  next.next = next.next.map((place) =>
+    place.replace ? { ...place, point: place.replace.to } : place,
+  );
   if (settled) next.fresh = [...next.fresh, settled];
   return next;
 }

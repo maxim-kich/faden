@@ -2,9 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
-const { atTextStart, markdownAround, markdownLanding } = await loadTs(
-  "core/markdownPlace.ts",
-);
+const { atTextStart, behindMarkers, markdownAround, markdownLanding } =
+  await loadTs("core/markdownPlace.ts");
 const { joinSpoken } = await loadTs("core/spokenText.ts");
 
 /** The text with ‹words› spoken at its | (or over what stands between two),
@@ -122,6 +121,15 @@ test("words spoken over others stand where those stood", () => {
     "It was early.\n\nNext",
   );
   assert.equal(speak("a |>red\nold|> door", "Blue."), "a blue door");
+});
+
+test("words spoken over a line leave its marker", () => {
+  assert.equal(behindMarkers("# Old title", 0), 2);
+  assert.equal(behindMarkers("- [ ] task", 4), 6);
+  assert.equal(behindMarkers("> - quote", 0), 4);
+  assert.equal(behindMarkers("# Old title", 6), 6);
+  assert.equal(behindMarkers("#tag", 0), 0);
+  assert.equal(behindMarkers("# \r", 0), 2);
 });
 
 test("words never land between the two halves of a Windows line end", () => {

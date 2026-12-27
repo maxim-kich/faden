@@ -294,3 +294,19 @@ test.describe("with no voice", () => {
     await expect(microphone(page)).toHaveCount(0);
   });
 });
+
+test("a part of a word is replaced alone, and Esc brings it back", async ({
+  page,
+}) => {
+  await page.goto("/?voice=test");
+  await writing(page).click();
+  await page.keyboard.insertText("The lighthouse");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("Shift+ArrowLeft");
+  await microphone(page).click();
+  await hear(page, "onFinal", "Boat");
+  await expect.poll(() => text(page)).toBe("The boathouse");
+  await page.keyboard.press("Escape");
+  await expect.poll(() => text(page)).toBe("The lighthouse");
+  await expect.poll(() => saved(page)).toBe("The lighthouse");
+});

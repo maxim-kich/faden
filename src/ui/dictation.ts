@@ -193,12 +193,14 @@ class Dictation {
     }
   }
 
-  /** The selected words without the spaces around them. */
+  /** The selected words without the spaces around them, or the marker before
+   *  them. */
   private get selectedWords(): Range | null {
     let { from, to } = this.text.selection;
     const space = (at: number) => /^\s?$/.test(this.text.read(at, at + 1));
     while (from < to && space(from)) from++;
     while (to > from && space(to - 1)) to--;
+    if (from < to) from = this.text.replacedFrom(from);
     return from < to ? { from, to } : null;
   }
 
@@ -295,7 +297,8 @@ class Dictation {
   ) {
     const { text } = this;
     const { open } = this.state;
-    const point = text.landing(place.point);
+    // Selected words are replaced as they are, be they a part of a word.
+    const point = replace?.to ?? text.landing(place.point);
     const adds =
       goOn && open && !replace && point >= open.from && point <= open.to;
     this.follow = carry || text.selection.to === point;
@@ -505,7 +508,8 @@ class Dictation {
   /** How `words` join the text at the voice. */
   private joined(words: string) {
     const { point, replace } = this.state;
-    const { before, after } = this.text.around(replace?.from ?? point, point);
+    const { from, to } = replace ?? { from: point, to: point };
+    const { before, after } = this.text.around(from, to);
     const replaced = replace ? this.replaced(replace) : undefined;
     const place = { before, after, language: shown.language, replaced };
     return { ...joinSpoken(words, place), before, after };
@@ -539,8 +543,8 @@ class Dictation {
         };
       },
       {
-        from: replace?.from ?? point,
-        to: point,
+        // Just what declining puts back.
+        ...(replace ?? { from: point, to: point }),
         what: lead + text + trail,
         stays: !carry,
       },

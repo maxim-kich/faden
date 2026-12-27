@@ -56,6 +56,9 @@ export interface DictationText {
   around(from: number, to: number): { before: string; after: string };
   /** The nearest place for words: in a line of text, between words. */
   landing(place: number): number;
+  /** Where the words to be replaced begin, of a selection from there: a
+   *  marker its first line is written with stays. */
+  replacedFrom(place: number): number;
   /** Whether a line's text starts there. */
   lineStart(place: number): boolean;
   /** The file of a Scroll a place is in, by id. */

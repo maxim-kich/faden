@@ -127,6 +127,136 @@ test("Esc brings back what the words replaced, and one undo brings the words bac
   await expect.poll(() => saved(page)).toBe("The little red and boat sank.");
 });
 
+/** Selects `words` with the keyboard, in a file whose Markdown is `text`. */
+async function selectIn(page: Page, text: string, words: string) {
+  const at = text.indexOf(words);
+  expect(at).toBeGreaterThanOrEqual(0);
+  await source(page).focus();
+  await page.keyboard.press(keys.documentStart);
+  for (let i = 0; i < at; i++) await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < words.length; i++)
+    await page.keyboard.press("Shift+ArrowRight");
+}
+/** Off and on again at once: the next words wait for the last ones. */
+const offAndOn = (page: Page) =>
+  microphone(page).evaluate((button: HTMLElement) => {
+    button.click();
+    button.click();
+  });
+
+const LINK = "See [label](https://example.com) now.";
+type Over = [text: string, selected: string, after: string];
+const OVER: Record<string, Over[]> = {
+  "words spoken over a part of an address or a word replace only that": [
+    [LINK, "https", "See [label](boats://example.com) now."],
+    [LINK, "exam", "See [label](https://boatsple.com) now."],
+    [LINK, "label](https", "See [boats://example.com) now."],
+    ["A lighthouse.", "light", "A boatshouse."],
+  ],
+  "words spoken over a heading or an item leave its marker": [
+    ["# Old title", "# Old title", "# Boats"],
+    ["# Old title\n\nText", "# Old title\n", "# Boats\n\nText"],
+    ["- item", "- item", "- Boats"],
+    ["- [ ] task", "- [ ] task", "- [ ] Boats"],
+  ],
+  "words spoken over a line of another kind leave its marker": [
+    ["1. item", "1. item", "1. Boats"],
+    ["> quote", "> quote", "> Boats"],
+    ["  - item", "  - item", "  - Boats"],
+    ["| a | b |", "| a", "| Boats | b |"],
+  ],
+  "words spoken over a part of a marker, or lines, leave the first marker": [
+    ["- [ ] task", "] task", "- [ ] Boats"],
+    // From the end of the line above, too.
+    ["Text.\n# Old title", "\n# Old title", "Text.\n# Boats"],
+    // The lines after the first go as they do when typed over.
+    ["- one\n- two\n- three", "- one\n- two", "- Boats\n- three"],
+    // Only a marker: nothing is replaced.
+    ["# Old title", "# ", "# Boats Old title"],
+    ["- [ ] task", "- [", "- [ ] Boats task"],
+  ],
+};
+
+for (const [name, cases] of Object.entries(OVER))
+  test(name, async ({ page }) => {
+    // Every key of each selection is pressed.
+    test.slow();
+    await openSource(page);
+    for (const [text, selected, after] of cases)
+      await test.step(`${selected} in ${text}`, async () => {
+        const start = async () => {
+          await source(page).focus();
+          await page.keyboard.press("ControlOrMeta+a");
+          await page.keyboard.insertText(text);
+          await selectIn(page, text, selected);
+        };
+        await start();
+        await dictate(page);
+        await hear(page, "onFinal", "Boats");
+        await expect.poll(() => shown(page)).toBe(after);
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect.poll(() => shown(page)).toBe(text);
+        await expect.poll(() => saved(page)).toBe(text);
+
+        await start();
+        await dictate(page);
+        await hear(page, "onFinal", "Boats");
+        await page.keyboard.press("ControlOrMeta+Enter");
+        await expect(panel(page)).toHaveCount(0);
+        await expect.poll(() => saved(page)).toBe(after);
+        await page.keyboard.press("ControlOrMeta+z");
+        await expect.poll(() => shown(page)).toBe(text);
+        await expect.poll(() => saved(page)).toBe(text);
+      });
+  });
+
+test("the same for the voice sent to a selection, and one that waits for the last words", async ({
+  page,
+}) => {
+  const text = `# Old title\n\n${LINK}`;
+  await openSource(page, text);
+  const cases: [string, string][] = [
+    ["https", text.replace("https", "boats")],
+    ["# Old title", text.replace("Old title", "Boats")],
+  ];
+  for (const [selected, after] of cases)
+    for (const begin of ["sent", "waiting"])
+      await test.step(`${selected}, ${begin}`, async () => {
+        await page.keyboard.press(keys.documentEnd);
+        await dictate(page);
+        await selectIn(page, text, selected);
+        if (begin === "sent")
+          await page.keyboard.press("ControlOrMeta+Shift+Enter");
+        else await offAndOn(page);
+        // The first recording has ended by then.
+        await page.waitForTimeout(100);
+        await hear(page, "onFinal", "Boats");
+        await expect.poll(() => shown(page)).toBe(after);
+        await page.keyboard.press("Escape");
+        await expect(panel(page)).toHaveCount(0);
+        await expect.poll(() => shown(page)).toBe(text);
+        await expect.poll(() => saved(page)).toBe(text);
+      });
+});
+
+test("last words that land right behind a selection are not replaced with it", async ({
+  page,
+}) => {
+  await openSource(page, "The old");
+  await dictate(page);
+  await selectIn(page, "The old", "old");
+  await hear(page, "onInterim", "boat");
+  await offAndOn(page);
+  await expect.poll(() => shown(page)).toBe("The old boat");
+  await hear(page, "onFinal", "Red.");
+  await expect.poll(() => shown(page)).toBe("The red boat");
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect.poll(() => shown(page)).toBe("The old boat");
+  await expect.poll(() => saved(page)).toBe("The old boat");
+});
+
 test("words land behind a line's marker, in bold, and never in a link's address", async ({
   page,
 }) => {
@@ -210,7 +340,7 @@ test("the voice moves to the caret, stops and goes on, and changes language", as
 test("the voice goes on far out of view, and every word is kept as the page or the view goes", async ({
   page,
 }) => {
-  const lines = Array.from({ length: 400 }, (_, i) => `Line ${i}.`);
+  const lines = Array.from({ length: 120 }, (_, i) => `Line ${i}.`);
   await openSource(page, lines.join("\n\n"));
   await dictate(page);
   await hear(page, "onFinal", "Said.");

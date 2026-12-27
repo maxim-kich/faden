@@ -28,6 +28,7 @@ import {
 } from "../core/dictationState";
 import {
   atTextStart,
+  behindMarkers,
   markdownAround,
   markdownLanding,
 } from "../core/markdownPlace";
@@ -192,6 +193,10 @@ class SourceText implements DictationText {
   landing(place: number) {
     const { line } = this.lineAt(place);
     return line.from + markdownLanding(line.text, place - line.from);
+  }
+  replacedFrom(place: number) {
+    const { line } = this.lineAt(place);
+    return line.from + behindMarkers(line.text, place - line.from);
   }
   lineStart(place: number) {
     const { line } = this.lineAt(place);

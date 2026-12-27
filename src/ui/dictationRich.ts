@@ -206,6 +206,9 @@ class RichText implements DictationText {
     const text = $at.parent.textBetween(0, $at.parent.content.size, "", "\n");
     return $at.start() + betweenWords(text, $at.parentOffset);
   }
+  replacedFrom(place: number) {
+    return place;
+  }
   lineStart(place: number) {
     return !this.now.doc.resolve(place).parentOffset;
   }
