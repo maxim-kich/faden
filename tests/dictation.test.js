@@ -119,7 +119,7 @@ test("the choices on this device fall back one by one, and a refused save still 
   const S = await loadTs("platform/dictationSettings.ts");
   const usual = {
     language: "en",
-    languages: ["en", "de", "uk"],
+    languages: ["en", "uk"],
     start: "both",
     key: S.VOICE_KEYS[0].code,
     place: "bar",
@@ -142,6 +142,9 @@ test("the choices on this device fall back one by one, and a refused save still 
     },
   );
   assert.equal(S.readDictationSettings({ key: "none" }).key, "none");
+  // A list the writer has stays as it is.
+  const before = { ...usual, languages: ["en", "de", "uk"] };
+  assert.deepEqual(S.readDictationSettings(before), before);
   let refuse = false;
   const kept = {};
   globalThis.localStorage = {
@@ -151,8 +154,8 @@ test("the choices on this device fall back one by one, and a refused save still 
       kept[key] = value;
     },
   };
-  S.changeDictationSettings({ language: "de" });
-  assert.equal(JSON.parse(kept[S.DICTATION_KEY]).language, "de");
+  S.changeDictationSettings({ language: "uk" });
+  assert.equal(JSON.parse(kept[S.DICTATION_KEY]).language, "uk");
   assert.equal(S.dictationSettingsUnsaved(), false);
   // Without the default language, the first of the others is the default;
   // the last one can't be taken off.

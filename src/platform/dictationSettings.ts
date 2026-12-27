@@ -40,7 +40,7 @@ export type DictationSettings = {
 };
 const DEFAULTS: DictationSettings = {
   language: "en",
-  languages: ["en", "de", "uk"],
+  languages: ["en", "uk"],
   start: "both",
   key: VOICE_KEYS[0].code,
   place: "bar",

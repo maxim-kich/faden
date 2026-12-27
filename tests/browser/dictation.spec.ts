@@ -206,16 +206,16 @@ test("another language, by its button and by its shortcut", async ({
 }) => {
   await dictate(page);
   await hear(page, "onInterim", "The sea");
-  await inPanel(page, "Deutsch").click();
-  await expect(inPanel(page, "Deutsch")).toHaveAttribute(
+  await inPanel(page, "Українська").click();
+  await expect(inPanel(page, "Українська")).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  expect((await voice(page)).language).toBe("de");
-  await hear(page, "onFinal", "Und das Meer.");
-  await expect.poll(() => text(page)).toBe("The sea und das Meer.");
-  await page.keyboard.press("ControlOrMeta+Shift+l");
   expect((await voice(page)).language).toBe("uk");
+  await hear(page, "onFinal", "І море.");
+  await expect.poll(() => text(page)).toBe("The sea і море.");
+  await page.keyboard.press("ControlOrMeta+Shift+l");
+  expect((await voice(page)).language).toBe("en");
 });
 
 test("a microphone that can't be used says so, and one that is lost keeps the words", async ({

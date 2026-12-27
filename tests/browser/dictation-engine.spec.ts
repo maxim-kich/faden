@@ -151,8 +151,14 @@ async function closeSettings(page: Page) {
   await page.keyboard.press("Escape");
   await dialogClosed(page);
 }
+/** Turned on, with German added to the usual languages. */
 const turnOn = (page: Page) =>
-  page.addInitScript(() => localStorage.setItem("faden.dictation.on", "on"));
+  page.addInitScript(() => {
+    localStorage.setItem("faden.dictation.on", "on");
+    localStorage["faden.dictation"] ??= JSON.stringify({
+      languages: ["en", "de", "uk"],
+    });
+  });
 
 test("turned on, dictation offers its first language, downloads it when told to, and another tab finds it there", async ({
   page,
@@ -197,7 +203,6 @@ test("turned on, dictation offers its first language, downloads it when told to,
   await expect(row(tab, "English")).toHaveText(READY.English);
   // Taken off there, it is gone here too.
   // By key: WebKit's mouse sometimes hangs in a second tab.
-  await button(settings(tab), "Remove Українська").press("Enter");
   await button(settings(tab), "Remove English").press("Enter");
   await expect(row(page, "English")).toHaveCount(0);
   expect(asked).toEqual([]);

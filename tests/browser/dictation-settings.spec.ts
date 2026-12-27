@@ -302,11 +302,7 @@ test("the dictation key starts and stops, tapped or held, and its shortcuts leav
 
 test("languages are added, removed and made the default", async ({ page }) => {
   await start(page);
-  await expect(languages(page)).toHaveText([
-    "English33 MB",
-    "Deutsch33 MB",
-    "Українська33 MB",
-  ]);
+  await expect(languages(page)).toHaveText(["English33 MB", "Українська33 MB"]);
   // One that isn't on this device yet says how far it is.
   await expect
     .poll(() => page.evaluate(() => "fadenLanguages" in window))
@@ -321,7 +317,7 @@ test("languages are added, removed and made the default", async ({ page }) => {
     }, state);
   await tell({ state: "available", size: 33e6 });
   await dialog(page).getByRole("button", { name: "Add language" }).click();
-  await expect(page.getByRole("menuitem", { name: "Deutsch" })).toHaveCount(0);
+  await expect(page.getByRole("menuitem", { name: "English" })).toHaveCount(0);
   await page.getByRole("menuitem", { name: "Français 33 MB" }).click();
   const french = languages(page).filter({ hasText: "Français" });
   expect(
@@ -334,7 +330,6 @@ test("languages are added, removed and made the default", async ({ page }) => {
   await expect(french).toHaveText("Français33 MB");
 
   await choose(page, "Default language", "Français");
-  await dialog(page).getByRole("button", { name: "Remove Deutsch" }).click();
   await dialog(page).getByRole("button", { name: "Remove English" }).click();
   await closeSettings(page);
   await writing(page).click();
