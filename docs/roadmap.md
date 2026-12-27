@@ -101,8 +101,9 @@ server that holds your text.
 - Words go straight into the page and are ordinary, saved writing from the
   moment they settle. The writer accepts what was said, or takes all of it
   out again.
-- It works in the usual view of a file and of a Scroll, where words stay in
-  the file they were said in. Not yet in Markdown.
+- It works in a file and in a Scroll, where words stay in the file they were
+  said in, both in the usual view and in Markdown. The rules are the same
+  everywhere; only where words land follows the Markdown there.
 - Its settings belong to the device. They are never part of the writing, a
   backup or an export.
 

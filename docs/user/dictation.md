@@ -34,7 +34,9 @@ In a Scroll it is the same, and what you say is saved in the file you say it
 in. Words selected in one file are replaced; with a selection across files
 nothing is, and the new words come at its end.
 
-Dictation doesn't work in Markdown yet.
+It works in Markdown too, in a file and in a Scroll. Words go in as if you had
+typed them, behind a line's `#`, `-` or `>`, and never into a link's address.
+Enter does there what it does when you type: in a list, the next item.
 
 ## Languages
 
