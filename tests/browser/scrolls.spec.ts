@@ -1,15 +1,16 @@
 // Scrolls: a folder made one in its menu, and the folders inside it.
 import { test, expect, type Page } from "./test";
 import { backUp, savedWorkspace, viewButton, viewsCard } from "./helpers";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
-import os from "node:os";
-import path from "node:path";
+import {
+  button,
+  folderName,
+  importNovel,
+  importScroll,
+  scrollSwitch,
+  stored,
+  switchScroll,
+} from "./novel";
 
-const button = (page: Page, name: string) =>
-  page.getByRole("button", { name, exact: true });
-/** The Scroll switch in the open ⋯ menu of a folder. */
-const scrollSwitch = (page: Page) =>
-  page.getByRole("menuitemcheckbox", { name: /^Scroll/ });
 /** The open menu's Scroll switch when a folder above (`outer`) turned it
  *  on: on and disabled, saying so only on hover, and always as its
  *  description. */
@@ -32,15 +33,6 @@ async function expectTurnedOnAbove(page: Page, outer: string) {
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   await expect(item).toBeVisible();
 }
-/** Switches a folder on or off as a Scroll in its ⋯ menu (`words`: what its
- *  menu button says before). */
-async function switchScroll(page: Page, folder: string, words = "Folder") {
-  await button(page, `${words} actions: ${folder}`).click();
-  await scrollSwitch(page).click();
-  await page.keyboard.press("Escape");
-  await expect(scrollSwitch(page)).toHaveCount(0);
-}
-
 // A Scroll: a folder opened as one page of all its files, once its switch
 // is on. One editor holds it; each file is saved on its own.
 
@@ -50,50 +42,8 @@ async function openWithScrolls(page: Page) {
   await expect(page.locator(".tiptap")).toBeVisible();
 }
 
-/** Imports "Novel" (importNovel) and makes it a Scroll. */
-async function importScroll(page: Page, extra: Record<string, string> = {}) {
-  await importNovel(page, extra);
-  await switchScroll(page, "Novel");
-  await expect(button(page, "Scroll actions: Novel")).toBeVisible();
-}
-
-/** Imports a folder "Novel" with a nested folder "Later". */
-async function importNovel(page: Page, extra: Record<string, string> = {}) {
-  const root = await mkdtemp(path.join(os.tmpdir(), "faden-scroll-"));
-  const folder = path.join(root, "Novel");
-  await mkdir(path.join(folder, "Later"), { recursive: true });
-  const files: Record<string, string> = {
-    "Beginning.md": "It was a dark night.\n",
-    "Middle.md": "# Storm\n\nRain fell.\n",
-    "Later/Ending.md": "Dawn came.\n",
-    ...extra,
-  };
-  for (const [name, text] of Object.entries(files)) {
-    await mkdir(path.dirname(path.join(folder, name)), { recursive: true });
-    await writeFile(path.join(folder, name), text);
-  }
-  await page.locator("input[webkitdirectory]").setInputFiles(folder);
-  await expect(
-    page.getByRole("button", { name: "Ending", exact: true }),
-  ).toBeVisible();
-  await rm(root, { recursive: true, force: true });
-}
-const folderName = (page: Page, name: string) =>
-  page.locator(".folder-name", {
-    has: page.locator("span", { hasText: new RegExp(`^${name}$`) }),
-  });
 const scroll = (page: Page) => page.locator(".scroll-editor .tiptap");
 const titles = (page: Page) => page.locator(".scroll-editor .scroll-title");
-/** The stored files of the folder, by title. */
-async function stored(page: Page) {
-  const w = await savedWorkspace(page);
-  return Object.fromEntries(
-    w.docs
-      .filter((d: any) => d.folder.startsWith("Novel"))
-      .map((d: any) => [d.title, { markdown: d.markdown, content: d.content }]),
-  );
-}
-
 test("a folder's name opens its Scroll and the chevron only opens and closes the folder", async ({
   page,
 }) => {

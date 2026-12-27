@@ -1665,8 +1665,8 @@ export default function App() {
   // Undefined while comments are turned off (flags.ts). Their passages are
   // followed either way.
   const Comments = flagged.comments;
-  // Dictation is for the usual view of one file.
-  const dictates = !!Dictation && !scroll && !usingSource && !preview;
+  // Dictation is for the usual view, of a file or a Scroll.
+  const dictates = !!Dictation && !showingSource && !preview;
   const barShown = (!focus || !mobile) && toolbar && !preview;
   const commentTracker = useCommentTracking({
     doc,
@@ -1689,6 +1689,10 @@ export default function App() {
         : null,
     [scroll, workspace?.docs, workspace?.folders, workspace?.order],
   );
+  // Where words are dictated: nowhere in a Scroll with no files, nor in an
+  // editor that React's strict mode is about to make again.
+  const dictated =
+    writing?.isDestroyed || (scroll && !scrollFiles?.length) ? null : writing;
   const comments = Comments?.useComments({
     doc,
     scroll:
@@ -3125,7 +3129,7 @@ export default function App() {
             dictation={
               Dictation &&
               dictates && (
-                <Dictation.DictationMicrophone editor={editor} at="bar" />
+                <Dictation.DictationMicrophone editor={dictated} at="bar" />
               )
             }
             proofread={
@@ -3138,14 +3142,14 @@ export default function App() {
         )}
         {Dictation && dictates && !barShown && (
           <Dictation.DictationMicrophone
-            editor={editor}
+            editor={dictated}
             at="alone"
             resting={resting}
           />
         )}
         {Dictation && dictates && (!viewsCard || focus) && (
           <Dictation.DictationMicrophone
-            editor={editor}
+            editor={dictated}
             at="edge"
             resting={focus && resting}
           />
@@ -3333,9 +3337,9 @@ export default function App() {
                 onSelection={(_, quote) => setSelection(quote)}
               />
             )}
-            {Dictation && dictates && editor && (
+            {Dictation && dictates && dictated && (
               <Dictation.DictationLayer
-                editor={editor}
+                editor={dictated}
                 resting={focus && resting}
               />
             )}
@@ -3482,7 +3486,7 @@ export default function App() {
           below={
             Dictation &&
             dictates && (
-              <Dictation.DictationMicrophone editor={editor} at="card" />
+              <Dictation.DictationMicrophone editor={dictated} at="card" />
             )
           }
         />

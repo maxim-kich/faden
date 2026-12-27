@@ -77,6 +77,7 @@ dom.window.document.elementFromPoint = () => null;
 
 const { baseExtensions } = await load("richExtensions.tsx");
 const scroll = await load("ui/scrollNodes.ts");
+const { fileBodies, fileAt, textNear } = await load("ui/scrollText.ts");
 const commentMark = await load("commentMark.ts");
 const { editorContent, readForScroll } = await load("ui/editorContent.ts");
 const core = await load("core/scroll.ts");
@@ -186,7 +187,7 @@ const key = (view, name) =>
 /** The letter of the file typing goes to: the first one the selection is in. */
 function letterAt(state) {
   const { from } = state.selection;
-  const body = scroll.fileBodies(state.doc).find((b) => b.to >= from);
+  const body = fileBodies(state.doc).find((b) => b.to >= from);
   return body ? LETTERS[Number(body.id.slice(1))] : null;
 }
 function type(view) {
@@ -303,8 +304,7 @@ test("a selection across files deleted keeps both files, and one undo brings it 
   const { editor, outline } = open(workspace(5));
   const view = editor.view;
   const before = files(editor);
-  const body = (id) =>
-    scroll.fileBodies(view.state.doc).find((b) => b.id === id);
+  const body = (id) => fileBodies(view.state.doc).find((b) => b.id === id);
   // From before the last letter of the first file (f3, in the folder Part)
   // to inside the third (f0), all of f4 between them.
   const from = body("f3").to - 4,
@@ -332,7 +332,7 @@ test("undo goes all the way back after cross-file deletes, pastes and a panel re
   let outline = core.scrollOutline(w, "Book");
   const view = editor.view;
   const opening = files(editor);
-  const bodies = () => scroll.fileBodies(view.state.doc);
+  const bodies = () => fileBodies(view.state.doc);
   const selectRange = (from, to) =>
     view.dispatch(
       view.state.tr.setSelection(
@@ -391,7 +391,7 @@ test("a file typed in and then moved down in the panel keeps its undo", () => {
   const { editor, make } = open(w);
   const view = editor.view;
   const opening = files(editor);
-  const body = scroll.fileBodies(view.state.doc).find((b) => b.id === "f0");
+  const body = fileBodies(view.state.doc).find((b) => b.id === "f0");
   view.dispatch(
     view.state.tr.setSelection(
       TextSelection.create(view.state.doc, body.from + 1),
@@ -434,12 +434,32 @@ test("a file read again (a restored version) and then moved in the panel can sti
   assert.deepEqual(files(editor), opening);
 });
 
+test("a place for words is found in the same file only", () => {
+  const w = workspace(3);
+  // Nothing but a rule in the middle one.
+  w.docs[1].markdown = "---\n";
+  const { editor } = open(w);
+  const { doc } = editor.state;
+  const [first, rule, last] = fileBodies(doc);
+  // At a file's name and at every edge: that file's own text.
+  assert.equal(fileAt(doc, first.from - 1).id, "f0");
+  assert.equal(textNear(doc, first.from - 1), first.from + 1);
+  assert.equal(textNear(doc, first.to), first.to - 3);
+  assert.equal(fileAt(doc, doc.content.size).id, "f2");
+  assert.equal(textNear(doc, last.from - 1), last.from + 1);
+  // No text there: the place itself, which gets a paragraph in that file.
+  assert.equal(textNear(doc, rule.from), rule.from);
+  assert.equal(textNear(doc, rule.to), rule.to);
+  const said = editor.state.tr.insertText("b", rule.from);
+  assert.equal(scroll.sameLines(doc, said.doc), true);
+  assert.deepEqual(scroll.changedFiles(doc, said.doc), ["f1"]);
+});
+
 test("only the files a change touches are found changed", () => {
   const { editor } = open(workspace(5));
   const view = editor.view;
   const before = view.state.doc;
-  const body = (id) =>
-    scroll.fileBodies(view.state.doc).find((b) => b.id === id);
+  const body = (id) => fileBodies(view.state.doc).find((b) => b.id === id);
   view.dispatch(view.state.tr.insertText("a", body("f0").from + 2));
   assert.deepEqual(scroll.changedFiles(before, view.state.doc), ["f0"]);
   const middle = view.state.doc;
@@ -461,7 +481,7 @@ test("the panel's changes show without touching other files' text", () => {
   const { editor, make } = open(w);
   const view = editor.view;
   // Unsaved typing in the file that will move.
-  const b = scroll.fileBodies(view.state.doc).find((x) => x.id === "f1");
+  const b = fileBodies(view.state.doc).find((x) => x.id === "f1");
   view.dispatch(
     view.state.tr
       .setSelection(TextSelection.create(view.state.doc, b.from + 2))
@@ -469,7 +489,7 @@ test("the panel's changes show without touching other files' text", () => {
   );
   const typed = files(editor);
   const caretIn = (doc, pos) =>
-    scroll.fileBodies(doc).find((x) => x.from <= pos && pos <= x.to).id;
+    fileBodies(doc).find((x) => x.from <= pos && pos <= x.to).id;
   assert.equal(caretIn(view.state.doc, view.state.selection.head), "f1");
   // Moved to the end, one file deleted, one added, one renamed.
   w.docs = w.docs.filter((d) => d.id !== "f3");
@@ -515,7 +535,7 @@ test("each file of a Scroll converts back to its own Markdown", () => {
       d.id,
     );
   assert.equal(markdownOf("f1").trim(), "bbb b\n\n> bb");
-  const body = scroll.fileBodies(editor.state.doc).find((b) => b.id === "f1");
+  const body = fileBodies(editor.state.doc).find((b) => b.id === "f1");
   editor.view.dispatch(editor.state.tr.insertText("!", body.from + 4));
   assert.equal(markdownOf("f1").trim(), "bbb! b\n\n> bb");
 });
@@ -559,7 +579,7 @@ test("saved comment passages open in a Scroll and stay marked through an edit", 
     w.docs[1].content,
   );
   // Edited after the passage: the mark stays on it.
-  const body = scroll.fileBodies(editor.state.doc).find((b) => b.id === "f0");
+  const body = fileBodies(editor.state.doc).find((b) => b.id === "f0");
   editor.view.dispatch(editor.state.tr.insertText("a", body.to - 1));
   const saved = core.fileDoc(lineOf("f0").toJSON());
   assert.deepEqual(plain(saved.content[0].content[0]), {

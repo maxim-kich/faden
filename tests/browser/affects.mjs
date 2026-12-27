@@ -75,7 +75,9 @@ const SHORTCUTS = specs(
   "comments history keybindings replace settings storage ui-components writing-focus",
 );
 // "dictation"
-const DICTATION = specs("dictation dictation-engine dictation-settings");
+const DICTATION = specs(
+  "dictation dictation-engine dictation-scrolls dictation-settings",
+);
 // The spec files that build the app and serve it themselves.
 const BUILT = specs("cloudflare offline welcome");
 // The smallest spec file: enough to run the browser part of the check.
@@ -486,9 +488,10 @@ export default [
   // A Scroll: its rules, its editor and its look load only when one opens.
   // Its rail and the moving between its files
   // show only in a Scroll.
+  [/^src\/ui\/scrollText\.ts$/, ["scrolls", "dictation", "dictation-scrolls"]],
   [
     /^src\/core\/scroll(Files)?\.ts$|^src\/ui\/(ScrollEditor\.tsx|ScrollRail\.tsx|scrollCaret\.ts|scrollNodes\.ts|scroll\.css)$/,
-    ["scrolls"],
+    ["scrolls", "dictation-scrolls"],
   ],
   // A Scroll's Markdown view: its rules and its editor, loaded only when a
   // Scroll opens in it.
@@ -511,6 +514,8 @@ export default [
   [/^tests\/[^/]+\.(test\.)?js$/, NONE],
   [/^tests\/browser\/affects\.mjs$/, NONE],
   [/^tests\/browser\/built\.ts$/, BUILT],
+  [/^tests\/browser\/dictating\.ts$/, ["dictation", "dictation-scrolls"]],
+  [/^tests\/browser\/novel\.ts$/, ["scrolls", "dictation-scrolls"]],
   [/^tests\/browser\/(helpers|test)\.ts$/, ALL],
   [/^tests\/browser\/(.+)\.spec\.ts$/, (match) => [match[1]]],
   [/^tests\/desktop\//, NONE, desktop],

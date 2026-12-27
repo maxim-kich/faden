@@ -12,6 +12,7 @@
 //
 // The words since the last accept are *open* (dictationPlugin.ts): that is
 // kept beside the text, never in it, so nothing is lost however it ends.
+import { GapCursor } from "@tiptap/pm/gapcursor";
 import { closeHistory } from "@tiptap/pm/history";
 import {
   Selection,
@@ -19,7 +20,7 @@ import {
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
-import { Slice } from "@tiptap/pm/model";
+import { Slice, type Node as PMNode } from "@tiptap/pm/model";
 import { DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { betweenWords, joinSpoken } from "../core/spokenText";
 import type { Range } from "../core/openWords";
@@ -43,6 +44,7 @@ import {
   voiceInView,
   type PanelPlace,
 } from "./dictationPlace";
+import { fileAt, textNear } from "./scrollText";
 import { readVisibleCaret } from "./visibleCaret";
 
 /** After a key at the voice, new words leave the caret where it is for this
@@ -107,10 +109,18 @@ function selectedWords({ selection, doc }: EditorState): Range | null {
 
 /** The nearest place for words to land: in a line of text, between words. */
 function landing(state: EditorState, pos: number): number {
-  const $at = Selection.near(state.doc.resolve(pos), -1).$head;
+  const $at = state.doc.resolve(textNear(state.doc, pos));
   if (!$at.parent.isTextblock) return $at.pos;
   const text = $at.parent.textBetween(0, $at.parent.content.size, "", "\n");
   return $at.start() + betweenWords(text, $at.parentOffset);
+}
+
+/** A caret there, also between blocks. */
+function caretAt(doc: PMNode, pos: number): Selection {
+  const $pos = doc.resolve(pos);
+  return $pos.parent.isTextblock
+    ? TextSelection.create(doc, pos)
+    : new GapCursor($pos);
 }
 
 type Origin = Pick<EditorState, "doc" | "selection"> & {
@@ -217,12 +227,28 @@ class Dictation {
     }
   }
 
-  /** At the caret; selected words are what the next ones replace. */
+  /** At the caret; selected words are what the next ones replace. Those of
+   *  several files stay, and the next ones come behind them. */
   private get place(): Place {
     const { state } = this.view;
-    const replace = selectedWords(state);
-    const point = replace?.to ?? landing(state, state.selection.head);
-    return { point, replace, closing: false };
+    const { doc, selection } = state;
+    const words = selectedWords(state);
+    const point = words?.to ?? landing(state, selection.head);
+    const across =
+      words && fileAt(doc, words.from)?.id !== fileAt(doc, words.to)?.id;
+    return { point, replace: across ? null : words, closing: false };
+  }
+
+  /** The files of a Scroll that words are open in or will land in, by id. */
+  get files(): string[] {
+    const { mark, point, open, next } = this.state;
+    const places = [
+      ...(mark ? [point] : []),
+      ...(open ? [open.from] : []),
+      ...next.map((place) => place.point),
+    ];
+    const { doc } = this.view.state;
+    return [...new Set(places.flatMap((at) => fileAt(doc, at)?.id ?? []))];
   }
 
   start(origin: Origin) {
@@ -300,7 +326,9 @@ class Dictation {
     const { tr } = state;
     if (this.follow)
       tr.setSelection(
-        TextSelection.create(state.doc, replace?.from ?? point, point),
+        replace
+          ? TextSelection.create(state.doc, replace.from, point)
+          : caretAt(state.doc, point),
       );
     this.dispatch(tr, {
       mark: this.mark.element,
@@ -442,14 +470,11 @@ class Dictation {
       this.heldUntil = 0;
       const { state } = this.view;
       const { replace, next } = this.state;
-      this.dispatch(
-        state.tr.setSelection(TextSelection.create(state.doc, this.behind!)),
-        {
-          replace,
-          closing: true,
-          next: next.map((place) => ({ ...place, closing: true })),
-        },
-      );
+      this.dispatch(state.tr.setSelection(caretAt(state.doc, this.behind!)), {
+        replace,
+        closing: true,
+        next: next.map((place) => ({ ...place, closing: true })),
+      });
       this.stop();
     } else {
       this.keep(true);
@@ -515,16 +540,22 @@ class Dictation {
   private joined(words: string) {
     const { doc } = this.view.state;
     const { point, replace } = this.state;
+    // Between blocks the words get a paragraph of their own.
+    const { isTextblock } = doc.resolve(point).parent;
     const $from = doc.resolve(replace?.from ?? point);
     const $to = doc.resolve(point);
-    const before = $from.parent.textBetween(0, $from.parentOffset, "", "\n");
+    const before = isTextblock
+      ? $from.parent.textBetween(0, $from.parentOffset, "", "\n")
+      : "";
     const { parent, parentOffset } = $to;
-    const after = parent.textBetween(
-      parentOffset,
-      Math.min(parentOffset + 1, parent.content.size),
-      "",
-      "\n",
-    );
+    const after = isTextblock
+      ? parent.textBetween(
+          parentOffset,
+          Math.min(parentOffset + 1, parent.content.size),
+          "",
+          "\n",
+        )
+      : "";
     const replaced = replace
       ? doc.textBetween(replace.from, replace.to, " ")
       : undefined;
@@ -542,7 +573,7 @@ class Dictation {
     const tr = closeHistory(state.tr);
     if (!carry) tr.setStoredMarks(null);
     tr.insertText(lead + text + trail, at, point);
-    const end = tr.mapping.map(point) - trail.length;
+    const end = textNear(tr.doc, tr.mapping.map(point)) - trail.length;
     const from = end - text.length;
     if (carry) tr.setSelection(TextSelection.create(tr.doc, end));
     else if (state.selection instanceof TextSelection) {
@@ -611,10 +642,9 @@ class Dictation {
     if (this.recordings[0]?.stopped) return;
     const { state } = this.view;
     const { point, replace } = this.state;
-    this.dispatch(
-      state.tr.setSelection(TextSelection.create(state.doc, point)),
-      { replace },
-    );
+    this.dispatch(state.tr.setSelection(caretAt(state.doc, point)), {
+      replace,
+    });
   }
   private hold(ms: number) {
     this.heldUntil = performance.now() + ms;
@@ -816,15 +846,15 @@ export function goOnDictating() {
   const { view } = current;
   const { behind } = current;
   if (behind !== undefined)
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, behind)),
-    );
+    view.dispatch(view.state.tr.setSelection(caretAt(view.state.doc, behind)));
   startDictating(view);
 }
 /** Whether it listens or words are open. */
 export const dictationActive = () => !!current;
 export const acceptDictated = () => current?.accept();
 export const declineDictated = () => current?.decline();
+/** The files of a Scroll it has to do with. */
+export const dictatedFiles = () => current?.files ?? [];
 /** Stops at once and leaves the words as they are, before the text goes. */
 export const finishDictating = () => current?.finish();
 /** The words heard so far become text, before something reads it. */

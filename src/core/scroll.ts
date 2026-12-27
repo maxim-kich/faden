@@ -150,16 +150,23 @@ export function fileDoc(line: ScrollJson): ScrollJson | null {
  * unsaved text and undo history are untouched; a line taken out and put
  * back loses its undo history. The lines that stay are the run of
  * `current` still in the same order in `wanted` that keeps the most lines,
- * a line in `edited` counting for more than all the others together.
+ * a line in `edited` counting for more than all the others together, and
+ * `pinned` for more than all of those: it always stays.
  */
 export function planLines(
   current: string[],
   wanted: string[],
   edited: ReadonlySet<string> = new Set(),
+  pinned?: string,
 ): { remove: string[]; insert: { key: string; after: string | null }[] } {
   const wantedAt = new Map(wanted.map((key, i) => [key, i]));
   const places = current.map((key) => wantedAt.get(key) ?? -1);
-  const weight = (i: number) => (edited.has(current[i]) ? current.length : 1);
+  const weight = (i: number) =>
+    current[i] === pinned
+      ? current.length ** 2
+      : edited.has(current[i])
+        ? current.length
+        : 1;
   // best[i]: the most a run ending at line i can keep; before[i]: the line
   // ahead of i in that run.
   const best: number[] = [];

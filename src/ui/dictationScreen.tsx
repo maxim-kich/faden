@@ -58,7 +58,12 @@ import { LanguageOffer } from "./LanguageOffer";
 import { Tool } from "./Tool";
 import "./dictation.css";
 
-export { finishDictating, keepWords, wordsPending } from "./dictation";
+export {
+  dictatedFiles,
+  finishDictating,
+  keepWords,
+  wordsPending,
+} from "./dictation";
 
 const PROBLEMS: Record<Exclude<VoiceError, "no-language">, string> = {
   blocked:

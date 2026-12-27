@@ -170,6 +170,11 @@ test("following the panel moves as few lines as it can", () => {
   const moved = planLines(["a", "b", "c"], ["b", "c", "a"], new Set(["a"]));
   assert.deepEqual(apply(["a", "b", "c"], moved), ["b", "c", "a"]);
   assert.deepEqual(moved.remove, ["b", "c"]);
+  // The one spoken into stays, whatever was typed in the others.
+  const edited = new Set(["a", "b", "c"]);
+  const spoken = planLines(["a", "b", "c", "d"], ["d", "a", "b"], edited, "d");
+  assert.deepEqual(apply(["a", "b", "c", "d"], spoken), ["d", "a", "b"]);
+  assert.ok(!spoken.remove.includes("d"));
   // Random orders always come out right.
   let seed = 7;
   const random = (n) => (((seed = (seed * 16807) % 2147483647) % n) + n) % n;

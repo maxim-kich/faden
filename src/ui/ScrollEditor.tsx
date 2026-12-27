@@ -4,13 +4,14 @@
 // alone are never written. The rules are in core/scroll.ts, the editor's
 // lines and their guard in scrollNodes.ts. Loaded only when a Scroll opens.
 import "./scroll.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import type { JSONContent } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { Button } from "@/components/ui/button";
 import { ImagePermission } from "../richExtensions";
 import { writingEditorProps } from "../Editor";
+import { flagged } from "../flagged";
 import { WritingFocus, setWritingFade } from "../writingFocus";
 import {
   SCROLL_FILE,
@@ -27,12 +28,12 @@ import {
   STRUCTURE,
   changedFiles,
   editorLines,
-  fileBodies,
   fileParser,
   readAgain,
   scrollEditorExtensions,
   syncLines,
 } from "./scrollNodes";
+import { fileBodies } from "./scrollText";
 import { readForScroll } from "./editorContent";
 import type { CommentHub } from "../commentMark";
 import {
@@ -184,6 +185,8 @@ export default function ScrollEditor({
     [],
   );
   const editorProps = useMemo(() => writingEditorProps(linkCallback), []);
+  // Before the text leaves the page, as in a file's own editor.
+  useLayoutEffect(() => () => flagged.dictation?.finishDictating(), []);
   const editor = useEditor({
     extensions,
     editorProps,
@@ -256,7 +259,7 @@ export default function ScrollEditor({
     }
   };
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || refused.length) return;
     // An editor that couldn't read what it was given starts empty: never
     // taken for the files, and never saved over them.
     let files = 0;
@@ -275,7 +278,7 @@ export default function ScrollEditor({
       typing.flush();
       onReady(null);
     };
-  }, [editor]);
+  }, [editor, !refused.length]);
   useEffect(() => {
     if (editor && !editor.isDestroyed) setWritingFade(editor.view, fade);
   }, [editor, fade]);
@@ -285,14 +288,16 @@ export default function ScrollEditor({
     const byId = new Map(docs().map((d) => [d.id, d]));
     // Files changed elsewhere and not here: read again. Found before saving
     // anything, which changes what is stored.
-    const stale = [...known.current]
-      .filter(
-        ([id, k]) =>
-          !dirty.current.has(id) &&
-          byId.has(id) &&
-          byId.get(id)!.markdown !== k.stored,
-      )
-      .map(([id]) => id);
+    const findStale = () =>
+      [...known.current]
+        .filter(
+          ([id, k]) =>
+            !dirty.current.has(id) &&
+            byId.has(id) &&
+            byId.get(id)!.markdown !== k.stored,
+        )
+        .map(([id]) => id);
+    let stale = findStale();
     const jumpNow = () => {
       if (!jump || jump.round === jumped.current) return;
       jumped.current = jump.round;
@@ -303,6 +308,18 @@ export default function ScrollEditor({
     if (!stale.length && sameOutline(outline, shown.current)) {
       jumpNow();
       return;
+    }
+    // Dictation ends where its file goes or is read again, as it does when a
+    // file opens anew: what was heard is that file's, and an edit like any
+    // other. In any other file it goes on.
+    const inScroll = new Set(outline.map((l) => l.key));
+    const spoken = flagged.dictation?.dictatedFiles() ?? [];
+    if (
+      spoken.length > 1 ||
+      spoken.some((id) => !inScroll.has(fileKey(id)) || stale.includes(id))
+    ) {
+      flagged.dictation!.finishDictating();
+      stale = findStale();
     }
     typing.flush();
     flush.current();
@@ -322,7 +339,6 @@ export default function ScrollEditor({
     };
     // A file that leaves the Scroll takes its undo history with it, so it
     // has no claim to stay put if it comes back.
-    const inScroll = new Set(outline.map((l) => l.key));
     for (const key of edited.current)
       if (!inScroll.has(key)) edited.current.delete(key);
     const tr =
@@ -334,6 +350,7 @@ export default function ScrollEditor({
             lineJson(line, read(line.id) ?? undefined),
           ),
         edited.current,
+        spoken[0] && fileKey(spoken[0]),
       ) ??
       editor.state.tr.setMeta(STRUCTURE, true).setMeta("addToHistory", false);
     const fresh: { id: string; content: JSONContent }[] = [];
@@ -342,6 +359,8 @@ export default function ScrollEditor({
       if (content) fresh.push({ id, content });
     }
     if (unsafe.length) {
+      flagged.dictation?.finishDictating();
+      typing.flush();
       setRefused(unsafe);
       return;
     }

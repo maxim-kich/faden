@@ -30,7 +30,11 @@ room on the device, free some space first.
 - If you open another file or view before the last words have come, the words
   stay as you saw them. What wasn't on the page yet is lost.
 
-Dictation works in the usual view of one file, not in Markdown or a Scroll.
+In a Scroll it is the same, and what you say is saved in the file you say it
+in. Words selected in one file are replaced; with a selection across files
+nothing is, and the new words come at its end.
+
+Dictation doesn't work in Markdown yet.
 
 ## Languages
 

@@ -6,13 +6,13 @@ import type { Editor } from "@tiptap/core";
 import {
   Plugin,
   PluginKey,
-  Selection,
   type EditorState,
   type Transaction,
 } from "@tiptap/pm/state";
 import type { Slice } from "@tiptap/pm/model";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { afterEdit, type Range } from "../core/openWords";
+import { textNear } from "./scrollText";
 
 /** The words spoken since the writer last accepted. */
 export type OpenWords = Range & {
@@ -81,8 +81,10 @@ function follow(tr: Transaction, open: OpenWords, listening: boolean) {
         },
         listening,
       );
-      // Writing on elsewhere accepts them, once the voice is off.
-      words = range && (listening || !outside) ? { ...words, ...range } : null;
+      // Writing on elsewhere accepts them, once the voice is off. A Scroll
+      // following its files isn't writing.
+      const goesOn = outside && tr.getMeta("addToHistory") !== false;
+      words = range && (listening || !goesOn) ? { ...words, ...range } : null;
     });
   });
   return words;
@@ -139,11 +141,7 @@ const plugin = () =>
             );
         }
         Object.assign(next, change);
-        if (next.mark) {
-          const $point = tr.doc.resolve(next.point);
-          if (!$point.parent.isTextblock)
-            next.point = Selection.near($point, -1).head;
-        }
+        if (next.mark) next.point = textNear(tr.doc, next.point);
         if (settled)
           next.fresh = next.fresh.add(tr.doc, [
             Decoration.inline(settled.from, settled.to, {
@@ -179,7 +177,7 @@ const plugin = () =>
             }),
           );
           // Hyper focus keeps the paragraph being spoken in full ink.
-          if ($point.depth)
+          if ($point.parent.isTextblock)
             shown.push(
               Decoration.node($point.before(), $point.after(), {
                 class: "is-focus-block",

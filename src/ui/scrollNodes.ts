@@ -41,6 +41,7 @@ import {
   type EditorLine,
   type ScrollLine,
 } from "../core/scroll";
+import { fileBodies } from "./scrollText";
 
 /** Marks a transaction of the Scroll's own that changes its lines. */
 export const STRUCTURE = "fadenScrollStructure";
@@ -137,20 +138,6 @@ export function spansFiles(state: EditorState): boolean {
     lineIndex(doc, from) !== lineIndex(doc, to) ||
     doc.child(lineIndex(doc, from)).type.name !== SCROLL_FILE
   );
-}
-
-/** Where each file's own text starts and ends: after its title. */
-export function fileBodies(doc: PMNode) {
-  const bodies: { id: string; from: number; to: number }[] = [];
-  doc.forEach((line, offset) => {
-    if (line.type.name !== SCROLL_FILE || !line.firstChild) return;
-    bodies.push({
-      id: line.attrs.docId,
-      from: offset + 1 + line.firstChild.nodeSize,
-      to: offset + line.nodeSize - 1,
-    });
-  });
-  return bodies;
 }
 
 /**
@@ -343,13 +330,15 @@ export function changedFiles(before: PMNode, after: PMNode): string[] {
  * their undo history. The caret stays in its file. Null when nothing
  * changes. `make` makes the node of a line that is new to the Scroll.
  * Files in `edited` (by key) stay put where they can, and the lines around
- * them move instead, since a moved line loses its undo history.
+ * them move instead, since a moved line loses its undo history. The one
+ * that is `spoken` into (by key) never moves.
  */
 export function syncLines(
   state: EditorState,
   outline: ScrollLine[],
   make: (line: ScrollLine) => PMNode,
   edited?: ReadonlySet<string>,
+  spoken?: string,
 ): Transaction | null {
   const nodes = new Map<string, PMNode>();
   const current: string[] = [];
@@ -361,6 +350,7 @@ export function syncLines(
     current,
     outline.map((l) => l.key),
     edited,
+    spoken,
   );
   const tr = state.tr;
   const where = () => {
