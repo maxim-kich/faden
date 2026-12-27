@@ -299,7 +299,7 @@ export default [
   // with: what listens, its choices on this device, the rules for the words
   // and all it shows.
   [
-    /^src\/core\/(openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(LanguageOffer\.tsx|languageWords\.ts|dictationScreen\.tsx|dictation\.css|dictation(Key|Mark|Place|Plugin)?\.ts)$/,
+    /^src\/core\/(markdownPlace|openWords|spokenText)\.ts$|^src\/platform\/(demoVoice|dictationSettings)\.ts$|^src\/ui\/(LanguageOffer\.tsx|languageWords\.ts|dictationScreen\.tsx|dictation\.css|dictation(Key|Mark|Place|Plugin)?\.ts)$/,
     DICTATION,
   ],
   // What listens for real: the other dictation specs have a voice of their
