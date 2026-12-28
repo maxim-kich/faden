@@ -414,20 +414,25 @@ test("a paragraph ending with a non-breaking space takes its plain fixes", async
 
 test("in a paragraph the editor shows a little differently, plain fixes are placed by their words, only where they are found exactly once", async (t) => {
   const { open, placeableInEditor, applyWithUndo, editorMap } = await setup(t);
-  // Pasted as a paragraph, written to Markdown as "1984. …", which the
-  // Markdown reads as a numbered list item: the texts don't line up.
+  // An address in it is read from the Markdown as one character: the texts
+  // don't line up.
   const editor = open(
     "The first paragraph with a mistakke.\n\nx\n\nThe last one, with a dgo.",
     (json) => {
       json.content[1] = {
         type: "paragraph",
-        content: [{ type: "text", text: "1984. The year the cwo went away." }],
+        content: [
+          {
+            type: "text",
+            text: "https://example.com The year the cwo went away.",
+          },
+        ],
       };
       return json;
     },
   );
   const md = markdownOf(editor);
-  assert.match(md, /^1984\. The year/m);
+  assert.match(md, /^https:\/\/example\.com The year/m);
   const changes = [
     at(md, "mistakke", "mistake"),
     at(md, "cwo", "cow"),
@@ -444,7 +449,7 @@ test("in a paragraph the editor shows a little differently, plain fixes are plac
   editor.state.doc.forEach((node) => texts.push(node.textContent));
   assert.deepEqual(texts.slice(0, 3), [
     "The first paragraph with a mistake.",
-    "1984. The year the cow went away.",
+    "https://example.com The year the cow went away.",
     "The last one, with a dog.",
   ]);
 });
@@ -1427,4 +1432,41 @@ test("one paragraph that the Markdown splits differently costs no fix anywhere",
       );
     }
   }
+});
+
+test("in lines that start like a Markdown mark, fixes and the caret land on their words", async (t) => {
+  const { open, applyInEditor, editorMap, editorPosOf } = await setup(t);
+  const editor = open("q", (json) => ({
+    ...json,
+    content: ["1986. A yaer", "- a lien", "    an indnet", "Teh end"].map(
+      (text) => P(T(text)),
+    ),
+  }));
+  const md = markdownOf(editor);
+  assert.equal(
+    md,
+    "1986\\. A yaer\n\n\\- a lien\n\n&#32;   an indnet\n\nTeh end",
+  );
+  // Each paragraph reads the same on both sides.
+  assert.deepEqual(editorMap(editor, md).align, [0, 1, 2, 3]);
+  editor.state.doc.descendants((node, pos) => {
+    const word = /yaer|lien|indnet|Teh/.exec(node.text ?? "");
+    if (!word) return;
+    assert.equal(
+      editorPosOf(editor, md, md.indexOf(word[0])),
+      pos + word.index,
+      word[0],
+    );
+  });
+  check(
+    editor,
+    applyInEditor,
+    (md) => [
+      at(md, "yaer", "year"),
+      at(md, "lien", "line"),
+      at(md, "indnet", "indent"),
+      at(md, "Teh", "The"),
+    ],
+    "1986\\. A year\n\n\\- a line\n\n&#32;   an indent\n\nThe end",
+  );
 });

@@ -9,7 +9,6 @@ import {
 } from "@tiptap/react";
 import { Editor as CoreEditor } from "@tiptap/core";
 import { baseExtensions, ImagePermission } from "./richExtensions";
-import { markdownEquivalent } from "./markdownPolicy";
 import UniqueID from "@tiptap/extension-unique-id";
 import Placeholder from "@tiptap/extension-placeholder";
 import { parseSourceBlocks } from "./sourceModel";
@@ -17,7 +16,7 @@ import { CommentMark, type CommentHub } from "./commentMark";
 import type { Block, WritingDoc } from "./types";
 import { WritingFocus, setWritingFade } from "./writingFocus";
 import { useTypingPause, type HoldTyping } from "./ui/typingPause";
-import { contentWithAnchors } from "./ui/editorContent";
+import { contentWithAnchors, keepsMarkdown } from "./ui/editorContent";
 import { readVisibleCaret } from "./ui/visibleCaret";
 import { flagged } from "./flagged";
 /** The link destination when the caret is inside one link, or a selection lies within it. */
@@ -302,7 +301,7 @@ export default function WritingEditor({
     if (editor) {
       typed.current = editor;
       const { markdown, json } = serialize(editor);
-      if (!markdownEquivalent(doc.markdown, markdown)) {
+      if (!keepsMarkdown(doc, editor, json, markdown)) {
         onUnsafe?.("This document needs Source mode to preserve its Markdown.");
         return;
       }

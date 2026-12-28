@@ -29,6 +29,9 @@ test("word count ignores Markdown syntax and link destinations", () => {
     ["```js\nconst n = 1;\n```", 3],
     ["See [[Research/Notes|the notes]] and <https://example.com>.", 4],
     ["It cost $20 — really.", 4],
+    // As the visual editor writes text that starts like a mark.
+    ["1986\\. A year\n\n\\- one\n\n\\# two\n\n\\---", 5],
+    ["&#32;   Indented words\n\n&#9;too", 3],
   ])
     assert.equal(countWords(markdown), words, JSON.stringify(markdown));
 });

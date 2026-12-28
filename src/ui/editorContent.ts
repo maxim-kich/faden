@@ -2,6 +2,7 @@ import type { Editor, JSONContent } from "@tiptap/core";
 import { markdownEquivalent } from "../markdownPolicy";
 import { EditorState } from "@tiptap/pm/state";
 import { placePassages } from "../commentMark";
+import { withoutLineEscapes } from "../core/lineStarts";
 import type { Comment, WritingDoc } from "../types";
 
 /**
@@ -56,6 +57,27 @@ export function editorContent(
     : content;
 }
 
+/**
+ * Whether `content`, written by `editor` as `written`, says what the file's
+ * Markdown says. Content saved before lines were escaped (core/lineStarts.ts)
+ * was saved with Markdown without the escapes: it is the same text still.
+ */
+export function keepsMarkdown(
+  doc: Pick<WritingDoc, "markdown" | "content">,
+  editor: Editor,
+  content: JSONContent,
+  written: string,
+): boolean {
+  return (
+    markdownEquivalent(doc.markdown, written) ||
+    (!!doc.content &&
+      markdownEquivalent(
+        doc.markdown,
+        withoutLineEscapes(() => editor.markdown!.serialize(content)),
+      ))
+  );
+}
+
 /** Content with its comments' passages marked, as a file's own editor
  *  marks them when it opens: found again from their words where the
  *  content has no mark for them (read from Markdown, a version restored),
@@ -101,7 +123,7 @@ export function readForScroll(
         ? withPassages(filled, doc.comments ?? [], parser)
         : filled;
     const serialized = parser.markdown!.serialize(content);
-    return markdownEquivalent(doc.markdown, serialized)
+    return keepsMarkdown(doc, parser, content, serialized)
       ? { content, serialized }
       : null;
   } catch {

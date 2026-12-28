@@ -6,6 +6,7 @@ import {
   holdFrames,
   holdRequests,
   keys,
+  savedWorkspace,
   switchSource,
   viewsCard,
   waitForSave,
@@ -1059,6 +1060,131 @@ test("text styles typed in Markdown show on the usual page, and come back from i
   await expect(text.locator("> p em")).toHaveText(["very", "end"]);
   await expect(text.locator("h2")).toHaveText("Tom & Jerry");
   await expect(text.locator("ol > li > ul > li")).toHaveText("inner");
+});
+
+test("text that starts like a Markdown mark stays text through a visit to Markdown", async ({
+  page,
+}) => {
+  await openWriter(page);
+  const text = page.locator(".tiptap");
+  await text.click();
+  // Through ProseMirror's own paste handling: Firefox ignores a synthetic
+  // paste event's clipboard data.
+  await text.evaluate((el) =>
+    (
+      el as HTMLElement & {
+        editor: { view: { pasteText(text: string): boolean } };
+      }
+    ).editor.view.pasteText(
+      "1986. A year\n# x\n- x\n---\n    Indented\nMr. Smith, 3.5 km",
+    ),
+  );
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText("- b");
+  const lines = [
+    "1986. A year",
+    "# x",
+    "- x",
+    "---",
+    "    Indented",
+    "Mr. Smith, 3.5 km- b",
+  ];
+  const texts = () =>
+    text.locator("> p").evaluateAll((all) => all.map((p) => p.textContent));
+  await expect.poll(texts).toEqual(lines);
+  await expect(page.locator(".document-status")).toContainText("11 words");
+  await switchSource(page);
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await expect(source).toBeFocused();
+  await expect(source).toContainText("1986\\. A year");
+  await expect(source).toContainText("Mr. Smith, 3.5 km");
+  // The caret stayed at the end of the text.
+  await page.keyboard.type(" more");
+  await switchSource(page);
+  await expect(text).toBeFocused();
+  lines[5] += " more";
+  await expect.poll(texts).toEqual(lines);
+  await expect(text.locator("ol, ul, h1, h2, hr, pre")).toHaveCount(0);
+  await expect(page.locator(".document-status")).toContainText("12 words");
+});
+
+test("a file saved before such text was escaped opens as it was, unchanged until it is edited", async ({
+  page,
+}) => {
+  await openWriter(page);
+  const at = "2026-01-02T03:04:05.000Z";
+  const markdown = "1986. A year\n\nThe end";
+  // As an earlier release saved it: the page's own content, and Markdown
+  // that reads as a list.
+  await page.evaluate(
+    ({ at, markdown }) =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open("keyval-store");
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("keyval", "readwrite");
+          tx.objectStore("keyval").clear();
+          tx.objectStore("keyval").put(
+            {
+              version: 1,
+              id: "w",
+              docs: [
+                {
+                  id: "essay",
+                  title: "Essay",
+                  folder: "",
+                  markdown,
+                  content: {
+                    type: "doc",
+                    content: markdown.split("\n\n").map((text) => ({
+                      type: "paragraph",
+                      content: [{ type: "text", text }],
+                    })),
+                  },
+                  updated: at,
+                  comments: [],
+                  proposals: [],
+                  translations: {},
+                  chat: [],
+                },
+              ],
+              folders: [],
+              sources: [],
+              settings: {
+                context: "",
+                style: "",
+                instructions: "",
+                language: "",
+                openToLibrary: false,
+                fontSize: 20,
+              },
+              activeId: "essay",
+              chat: [],
+            },
+            "margin.workspace.v1",
+          );
+          tx.oncomplete = () => {
+            open.result.close();
+            resolve();
+          };
+          tx.onerror = () => reject(tx.error);
+        };
+      }),
+    { at, markdown },
+  );
+  await page.reload();
+  const text = page.locator(".tiptap");
+  await expect(text.locator("> p")).toHaveText(["1986. A year", "The end"]);
+  await waitForSave(page);
+  const saved = async () => (await savedWorkspace(page)).docs[0];
+  expect(await saved()).toMatchObject({ markdown, updated: at });
+  await text.getByText("The end").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(".");
+  await expect
+    .poll(async () => (await saved()).markdown)
+    .toBe("1986\\. A year\n\nThe end.");
+  await expect(text.locator("> p")).toHaveText(["1986. A year", "The end."]);
 });
 
 test("the file panel keeps its actions in one row, files drag into folders, and the title lives in the top bar", async ({

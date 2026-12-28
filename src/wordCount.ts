@@ -12,6 +12,8 @@ function count(markdown: string): number {
   const text = markdown
     .replace(/\r\n?/g, "\n")
     .replace(/^(?:```|~~~).*$/gm, " ")
+    // Indentation the visual editor wrote as a character.
+    .replace(/&#(?:9|32);/g, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<\/?[a-z][^>\n]*>/gi, " ")
     .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")

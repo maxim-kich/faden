@@ -1191,6 +1191,32 @@ test("a Scroll opened in Markdown: keys typed at once after the switch back go i
   await expect(scroll(page)).toContainText("Rain fell. One two");
 });
 
+test("in a Scroll, text that starts like a Markdown mark stays text through a visit to Markdown", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await scroll(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("1986. A year");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.insertText("- b");
+  await markdownSwitch(page);
+  await expect(source(page)).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(source(page)).toContainText("1986\\. A year");
+  await expect(source(page)).toContainText("\\- bX");
+  await markdownSwitch(page);
+  await expect(scroll(page).locator("p").last()).toHaveText("1986. A year- bX");
+  await expect(scroll(page).locator("ol, ul")).toHaveCount(0);
+  await expect
+    .poll(async () => (await stored(page)).Middle.markdown)
+    .toBe("# Storm\n\nRain fell.\n\n1986\\. A year  \n\\- bX");
+});
+
 test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps each file's own text", async ({
   page,
 }) => {

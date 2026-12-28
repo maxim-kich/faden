@@ -238,6 +238,8 @@ export default [
   [/^src\/HistoryPanel\.tsx$|^src\/versions\.ts$/, [...HISTORY, ...CORE]],
   [/^src\/(lazyPart|onDemand)\.tsx$|^src\/lib\//, ALL],
   [/^src\/(main\.tsx|markdownPolicy\.ts)$/, ALL],
+  // Every text written on the usual page goes through it.
+  [/^src\/core\/lineStarts\.ts$/, ALL],
   [/^src\/offline\/offline\.ts$/, ALL],
   [/^src\/offline\/offline\.css$/, ALL],
   [/^src\/offline\/OfflineUi\.tsx$/, [...UPDATE, ...CORE]],

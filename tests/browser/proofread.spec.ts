@@ -488,7 +488,12 @@ test("a selection over middle paragraphs of a longer file shows no shade while i
   await expect(page.locator(".proofread-overlay")).toHaveCount(0);
   await expect
     .poll(() => model.asked.flat())
-    .toEqual(["I recieve teh letter.", "- a wierd day", "Another teh line."]);
+    .toEqual([
+      "I recieve teh letter.",
+      // As the Markdown has it: text, not a list.
+      "\\- a wierd day",
+      "Another teh line.",
+    ]);
   release();
   await expect(item(page)).toContainText("1 of 4 suggestions");
   await item(page).getByRole("button", { name: "Accept all" }).click();
@@ -2402,6 +2407,8 @@ test("when the source view's diff can't be loaded, the card says so, and it is t
   await page.keyboard.press("Enter");
   await page.keyboard.type("A wierd day.");
   await switchSource(page);
+  // The button moves up as the view opens, without Formatting above it.
+  await expect(page.locator(".cm-content")).toBeVisible();
   await pageButton(page).click();
   await expect(card(page)).toContainText(
     "The suggestions can’t be shown in the text here.",

@@ -805,3 +805,35 @@ test("going to a file puts the caret in its text, not on a rule it starts with",
     undefined,
   );
 });
+
+test("a file saved before lines were escaped opens as it was, and is written with escapes", () => {
+  const parser = new Editor({ extensions: baseExtensions() });
+  const content = {
+    type: "doc",
+    content: ["1986. A year", "- b", "    c", "Plain"].map((text) => ({
+      type: "paragraph",
+      content: [{ type: "text", text }],
+    })),
+  };
+  // Its text as saved then: the Markdown reads as a list and code.
+  const markdown = "1986. A year\n\n- b\n\n    c\n\nPlain";
+  const read = readForScroll({ markdown, content }, parser);
+  assert.deepEqual(read?.content, content);
+  assert.equal(
+    read.serialized,
+    "1986\\. A year\n\n\\- b\n\n&#32;   c\n\nPlain",
+  );
+  // Once saved so, it opens from its Markdown alone too.
+  assert.deepEqual(
+    readForScroll({ markdown: read.serialized }, parser)?.content.content.map(
+      (block) => block.content[0].text,
+    ),
+    ["1986. A year", "- b", "    c", "Plain"],
+  );
+  // Markdown that says something else than the content still isn't opened.
+  assert.equal(
+    readForScroll({ markdown: markdown + " text", content }, parser),
+    null,
+  );
+  parser.destroy();
+});

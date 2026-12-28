@@ -53,6 +53,10 @@ the window's left edge; **Show files** there brings it back.
 - In Markdown you type the marks yourself (`#`, `-`, `**`), so there is no
   formatting bar; Ctrl+K still inserts a link. On a phone the bar stays, with
   the microphone, **Undo**, **Redo** and the proofread button.
+- Text from the visual editor that only looks like a mark at the start of a
+  line, such as `1986. A year` or `- x`, has a `\` in it in Markdown
+  (`1986\. A year`), so it stays text. The visual editor and exports to Word,
+  PDF, EPUB and HTML don't show the `\`.
 - **Focus mode** (Ctrl+Shift+F) shows only your writing. It is in the views
   card too, or on a phone in the file menu, and Esc leaves it. Settings →
   Appearance → Focus sets how it looks: **Hyper focus** highlights the

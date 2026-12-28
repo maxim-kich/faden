@@ -164,6 +164,7 @@ test("plain prose typed in Markdown opens in the visual editor and survives a lo
     "https://example.com/?a=1&b=2",
     "[TK] He said [sic] it.",
     "\\[TK\\] He said \\[sic\\] it.",
+    "1986\\. A year\n\n\\# x\n\n\\- x\n\n\\---",
   ]) {
     assert.equal(sourceOnlyReason(prose), undefined, prose);
     const output = write(read(prose));
@@ -279,4 +280,204 @@ test("every text style comes through the switch, from Markdown and back", async 
   assert.equal(markdownEquivalent("0. a", write(read("0. a"))), false);
   // Checkboxes are Markdown's alone: such a file stays there.
   assert.match(sourceOnlyReason("- [ ] a\n- [x] b"), /^Task lists need/);
+});
+
+/** Pieces of a document as JSON, for what is typed or pasted on the page. */
+const paragraph = (...lines) => ({
+  type: "paragraph",
+  content: lines.flatMap((text, i) => [
+    ...(i ? [{ type: "hardBreak" }] : []),
+    { type: "text", text },
+  ]),
+});
+const list = (type, ...content) => ({
+  type,
+  content: [{ type: "listItem", content }],
+});
+const { escapeLineStarts, withoutLineEscapes } =
+  await loadTs("core/lineStarts.ts");
+
+test("text that starts like a Markdown mark stays text", async (t) => {
+  const { editor, read, write } = await switching(t);
+  const page = (...content) =>
+    editor.schema.nodeFromJSON({ type: "doc", content });
+  const stays = (doc, markdown) => {
+    assert.equal(write(doc), markdown);
+    assert.ok(read(markdown).eq(doc), `${markdown} -> ${read(markdown)}`);
+    assert.equal(write(read(markdown)), markdown);
+    assert.equal(sourceOnlyReason(markdown), undefined, markdown);
+  };
+  for (const [text, first, second = first] of [
+    ["1. a", "1\\. a"],
+    ["# x", "\\# x"],
+    ["###### x", "\\###### x"],
+    ["#", "\\#"],
+    ["- x", "\\- x"],
+    ["+ x", "\\+ x"],
+    ["-", "\\-"],
+    ["---", "\\---"],
+    ["- - -", "\\- - -"],
+    ["  - x", "  \\- x"],
+    // Marks only at the start of a paragraph, or only below other text.
+    ["1986. A year", "1986\\. A year", "1986. A year"],
+    ["12) x", "12\\) x", "12) x"],
+    ["1986.", "1986\\.", "1986."],
+    ["    x", "&#32;   x", null],
+    ["\tx", "&#9;x", null],
+    ["--", "--", "\\--"],
+    ["=", "=", "\\="],
+    ["===", "===", "\\==="],
+    ["|---|", "|---|", "\\|---|"],
+    // Escaped as before.
+    ["* x", "\\* x"],
+    ["> x", "&gt; x"],
+    ["```", "\\`\\`\\`"],
+    ["~~~", "\\~\\~\\~"],
+    // No marks: no signs.
+    ...[
+      "Mr. Smith",
+      "3.5 km",
+      "1986.A",
+      "-5 degrees",
+      "+1",
+      "–",
+      "— x",
+      "#hashtag",
+      "####### x",
+      "1234567890. x",
+      "| a | b |",
+      ":-)",
+      "= x",
+      "a - b # c 1. d",
+    ].map((text) => [text, text]),
+  ]) {
+    stays(page(paragraph(text)), first);
+    stays(
+      page({ type: "blockquote", content: [paragraph(text)] }),
+      `> ${first}`,
+    );
+    if (second !== null) stays(page(paragraph("a", text)), `a  \n${second}`);
+  }
+  // In a list, a line of an item could also end it.
+  stays(page(list("bulletList", paragraph("- x"))), "- \\- x");
+  stays(page(list("bulletList", paragraph("--"))), "- \\--");
+  stays(
+    page(list("orderedList", paragraph("a", "1986. b"))),
+    "1. a  \n1986\\. b",
+  );
+  stays(
+    page(list("bulletList", paragraph("a"), paragraph("b", "- c"))),
+    "- a\n\n  b  \n  \\- c",
+  );
+  // Two lines like a table's, and text with a style.
+  stays(page(paragraph("a | b", "--- | ---")), "a | b  \n\\--- | ---");
+  // As the page has always read and written a number behind a bullet.
+  stays(page(list("bulletList", paragraph("1986. A year"))), "- 1986. A year");
+  stays(
+    page(
+      list("bulletList", paragraph("1. a"), list("bulletList", paragraph("b"))),
+    ),
+    "- 1\\. a\n  - b",
+  );
+});
+
+test("any text is read again as it was written, with escapes only where it needs them", async (t) => {
+  const { editor, read, write } = await switching(t);
+  // The same texts in every run.
+  let seed = 205;
+  const random = (n) => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return (seed >>> 8) % n;
+  };
+  const pick = (from) => from[random(from.length)];
+  const START = [
+    ...["1.", "1986.", "7)", "#", "##", "#tag", "-", "+", "--", "---", "==="],
+    ...[
+      "=",
+      ":--",
+      ":-:",
+      "|---|",
+      "|",
+      "*",
+      "**",
+      "_",
+      ">",
+      "`",
+      "```",
+      "~~~",
+    ],
+    ...["&", "<b>", "[a]", "Mr.", "3.5", "-5", "–", "a", "Word", "\\", "!"],
+  ];
+  const line = () =>
+    [
+      pick(["", "", "", "", "    ", "\t"]) + pick(START),
+      ...Array.from({ length: random(3) }, () =>
+        pick([...START, "word", "and", "so."]),
+      ),
+    ].join(" ");
+  const text = (breaks = [0, 0, 1, 2, 6]) =>
+    paragraph(
+      line(),
+      // Behind a line break, indentation is only space. A line of Markdown
+      // can also go on in the next without one.
+      ...Array.from({ length: pick(breaks) }, () => line().trimStart()).reduce(
+        (lines, next) =>
+          random(3) || !lines.length
+            ? [...lines, next]
+            : [...lines.slice(0, -1), `${lines.at(-1)}\n${next}`],
+        [],
+      ),
+    );
+  // A third line of a list item can end the list whatever is escaped: the
+  // reader looks at the second one without its first two letters.
+  const item = () => text([0, 0, 1]);
+  const block = () =>
+    pick([
+      () => [text()],
+      () => [{ type: "blockquote", content: [text(), text()] }],
+      () => [list("bulletList", item()), paragraph("Between")],
+      () => [list("orderedList", item(), item()), paragraph("Between")],
+      () => [
+        list("bulletList", item(), list("orderedList", item())),
+        paragraph("Between"),
+      ],
+    ])();
+  let escaped = 0;
+  for (let i = 0; i < 3000; i++) {
+    const doc = editor.schema.nodeFromJSON({
+      type: "doc",
+      content: [...block(), ...block()],
+    });
+    const markdown = write(doc);
+    const back = read(markdown);
+    assert.ok(back.eq(doc), `${doc}\n${markdown}\n${back}`);
+    assert.equal(write(back), markdown);
+    // Where it was read again as it was before, not a letter is different.
+    const before = withoutLineEscapes(() => write(doc));
+    if (read(before).eq(doc)) assert.equal(markdown, before);
+    else escaped++;
+  }
+  assert.ok(escaped > 500 && escaped < 2900, `${escaped} needed escapes`);
+});
+
+test("a long paragraph costs no more per line than a short one", async () => {
+  const { MarkdownManager } = await import("@tiptap/markdown");
+  const { instance } = new MarkdownManager();
+  /** The letters read again to write a paragraph of so many lines. */
+  const cost = (count, line, place) => {
+    let letters = 0;
+    escapeLineStarts(Array(count).fill(line).join("  \n"), place, (text) => {
+      letters += text.length;
+      return instance.lexer(text);
+    });
+    return letters;
+  };
+  for (const line of ["1986. A year went by", "# x", "- x", "==="])
+    for (const place of ["block", "later", { mark: "- ", alone: true }]) {
+      const [short, long] = [100, 1000].map((n) => cost(n, line, place));
+      assert.ok(short > 0, line);
+      // Ten times the lines; a hundred times the letters if each line were
+      // read with all that is above it.
+      assert.ok(long < short * 12, `${line}: ${short}, then ${long}`);
+    }
 });

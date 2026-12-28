@@ -155,7 +155,8 @@ function blocks(md: string): Block[] {
       }
       continue;
     }
-    while (p < line.length && (line[p] === " " || line[p] === "\t")) p++;
+    // Indentation, also as the visual editor writes what would be code.
+    p += /^(?:[ \t]|&#(?:9|32);)*/.exec(line.slice(p))![0].length;
     let to = line.length;
     let hard = false;
     if (line.endsWith("\\")) {
