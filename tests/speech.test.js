@@ -329,6 +329,87 @@ test("words the writer took over are left out when they are heard again", () => 
   assert.deepEqual(last()[0], ["=", "The morning"]);
 });
 
+test("a number taken over in figures and heard again in words, or the other way round, is left out", () => {
+  /** What is told after `taken`: while it is open, and once it settles. */
+  const after = (taken, heard) => {
+    let told = [];
+    const hearing = heardWords({
+      onInterim: (words) => told.push(words),
+      onFinal: (words) => told.push(words),
+    });
+    hearing.hear("", taken);
+    hearing.settle();
+    told = [];
+    hearing.hear("", heard);
+    const [open] = told;
+    told = [];
+    hearing.hear(heard, "");
+    assert.equal(told.filter(Boolean).join(" "), open, taken);
+    return open;
+  };
+  for (const [taken, heard, rest] of [
+    ["25 people came", "Twenty-five people came home", "home"],
+    ["Прийшло 25 людей", "Прийшло двадцять п'ять людей разом", "разом"],
+    ["Es kamen 25 Leute", "Es kamen fünfundzwanzig Leute mit", "mit"],
+    // Only half of the number was heard.
+    ["It took 2 long years", "It took twenty-five long years then", "then"],
+    // Several, and long ones.
+    [
+      "From 3 to 25 of the 125 came",
+      "From three to twenty five of the one hundred and twenty five came home",
+      "home",
+    ],
+    ["25 to thirty", "Twenty-five to 30 years", "years"],
+    // The other way round.
+    ["It took twenty-five", "It took 25 years", "years"],
+    ["twenty five to thirty", "25 to 30 years", "years"],
+    // At the end a number may be any other word: it is told again.
+    ["25 to 3.", "Twenty-five to thirty years", "thirty years"],
+    ["25 до 3.", "Двадцять п'ять до тридцяти років", "тридцяти років"],
+    ["25 bis 3.", "Fünfundzwanzig bis dreißig Jahre", "dreißig Jahre"],
+    ["It took 25", "It took about twenty years", "about twenty years"],
+    ["It took 2", "It took a while", "a while"],
+    ["I bought 3", "I bought apples", "apples"],
+    [
+      "I took 2 children to 3",
+      "I took two children to school today",
+      "school today",
+    ],
+    // Not figures alone: by their letters.
+    ["It was 3rd", "It was really useful", "really useful"],
+    ["Take B2", "Take the next exit", "the next exit"],
+  ])
+    assert.equal(after(taken, heard), rest, taken);
+
+  // These may be something else, however alike they look: all of them stay.
+  for (const [taken, heard] of [
+    ["25", "Then we left"],
+    ["25", "Twenty-five years"],
+    ["25 to 3", "Then we all went to thirty towns"],
+    ["25 to 3", "We all came back to thirty towns"],
+    ["Then we", "25 of us came"],
+    ["3 to", "Back to school"],
+    ["3 to 5", "Up and down to five towns"],
+    ["25 or 3", "Twenty-five to thirty years"],
+  ])
+    assert.equal(after(taken, heard), heard, taken);
+
+  // Settling in pieces, wherever they part.
+  const heard = "I took two children to school today".split(" ");
+  for (let at = 1; at < heard.length; at++) {
+    const told = [];
+    const hearing = heardWords({
+      onInterim: () => {},
+      onFinal: (words) => told.push(words),
+    });
+    hearing.hear("", "I took 2 children to 3");
+    hearing.settle();
+    hearing.hear(heard.slice(0, at).join(" "), heard.slice(at).join(" "));
+    hearing.hear(heard.slice(at).join(" "), "");
+    assert.match(told.join(" "), /school today$/, `after ${at}`);
+  }
+});
+
 test("the page may use its own microphone and WebAssembly, and no other eval, on the web and on the desktop", () => {
   const read = (file) => readFileSync(new URL(file, import.meta.url), "utf8");
   const web = read("../public/_headers");
