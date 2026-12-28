@@ -2,6 +2,7 @@
 // the usual page (dictation.spec.ts, dictation-scrolls.spec.ts), and the
 // Markdown around the words stays as it was.
 import { test, expect, type Page } from "./test";
+import type { TestVoice } from "../../src/platform/demoVoice";
 import { keys, savedWorkspace } from "./helpers";
 import {
   hear,
@@ -137,12 +138,16 @@ async function selectIn(page: Page, text: string, words: string) {
   for (let i = 0; i < words.length; i++)
     await page.keyboard.press("Shift+ArrowRight");
 }
-/** Off and on again at once: the next words wait for the last ones. */
-const offAndOn = (page: Page) =>
-  microphone(page).evaluate((button: HTMLElement) => {
+/** Off and on again at once: the next words wait for the last ones. `words`
+ *  are heard before the first recording has ended. */
+const offAndOn = (page: Page, words = "") =>
+  microphone(page).evaluate((button: HTMLElement, words) => {
     button.click();
     button.click();
-  });
+    const { hear } = (window as unknown as { fadenVoice: TestVoice })
+      .fadenVoice;
+    if (words) hear.onFinal(words);
+  }, words);
 
 const LINK = "See [label](https://example.com) now.";
 type Over = [text: string, selected: string, after: string];
@@ -226,12 +231,10 @@ test("the same for the voice sent to a selection, and one that waits for the las
         await page.keyboard.press(keys.documentEnd);
         await dictate(page);
         await selectIn(page, text, selected);
-        if (begin === "sent")
+        if (begin === "sent") {
           await page.keyboard.press("ControlOrMeta+Shift+Enter");
-        else await offAndOn(page);
-        // The first recording has ended by then.
-        await page.waitForTimeout(100);
-        await hear(page, "onFinal", "Boats");
+          await hear(page, "onFinal", "Boats");
+        } else await offAndOn(page, "Boats");
         await expect.poll(() => shown(page)).toBe(after);
         await page.keyboard.press("Escape");
         await expect(panel(page)).toHaveCount(0);

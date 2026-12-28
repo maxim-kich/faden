@@ -152,6 +152,9 @@ const states: Record<string, LanguageState> = {};
 let shared: string[] = [];
 const watching = new Set<() => void>();
 const asked: string[] = [];
+/** What waits for the end of the recording that was stopped last; null once
+ *  it has ended. */
+let ending: (() => void)[] | null = null;
 export const testVoice: Voice = {
   language: (code) => states[code] ?? READY,
   files: () => [
@@ -180,6 +183,11 @@ export const testVoice: Voice = {
   remove() {},
   listen(language, events): Listening {
     let pending = "";
+    // As the device's voice does it: these words come after the last ones.
+    let before = ending;
+    before?.push(() => (before = null));
+    const tell = (heard: () => void) =>
+      before ? void before.push(heard) : heard();
     const settle = () => {
       const words = pending;
       pending = "";
@@ -190,20 +198,24 @@ export const testVoice: Voice = {
       listening: true,
       hear: {
         ...events,
-        onInterim: (words) => events.onInterim((pending = words)),
-        onFinal(words) {
-          pending = "";
-          events.onFinal(words);
-        },
+        onInterim: (words) => tell(() => events.onInterim((pending = words))),
+        onFinal: (words) =>
+          tell(() => {
+            pending = "";
+            events.onFinal(words);
+          }),
       },
     };
     (window as unknown as { fadenVoice: TestVoice }).fadenVoice = test;
     return {
       stop() {
         test.listening = false;
+        const waiting: (() => void)[] = (ending = []);
         setTimeout(() => {
           settle();
           events.onEnd();
+          if (ending === waiting) ending = null;
+          waiting.forEach((tell) => tell());
         });
       },
       cancel() {
