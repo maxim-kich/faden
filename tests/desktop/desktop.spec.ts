@@ -126,6 +126,11 @@ async function selectFile(
   await (await openImport(page, false, "Open")).click();
   // What follows may open the same dialog again.
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The file opens a moment after that. Until then the welcome file is on
+  // the page, and typing goes into it.
+  await expect(
+    page.locator(".tiptap", { hasText: "Faden is a simple place to write." }),
+  ).toHaveCount(0);
   return page;
 }
 async function save(page: any) {
