@@ -51,9 +51,10 @@ export type DictationView = {
   ending: boolean;
   /** There are words to accept or decline. */
   open: boolean;
+  /** "" while there was none yet. */
   language: string;
   /** A language the writer chose, or began in, that isn't on this device:
-   *  its download is offered. */
+   *  its download is offered. "" if their list is empty: adding one is. */
   wanted: string | null;
   error: Exclude<VoiceError, "no-language"> | null;
   place: PanelPlace | null;
@@ -62,7 +63,7 @@ let shown: DictationView = {
   listening: false,
   ending: false,
   open: false,
-  language: dictationSettings().language,
+  language: dictationSettings().languages[0] ?? "",
   wanted: null,
   error: null,
   place: null,
@@ -278,7 +279,7 @@ class Dictation {
             if (at < 0) return;
             if (at) this.drop(at);
             else this.landed();
-            if (error === "no-language") show({ wanted: shown.language });
+            if (error === "no-language") offer();
             else if (error) show({ error });
           },
         },
@@ -326,7 +327,10 @@ class Dictation {
       listening: !!newest && !newest.stopped,
       ending: !!newest?.stopped,
     });
-    if (!shown.listening) drawSilence();
+    if (!shown.listening) {
+      drawSilence();
+      followLanguages();
+    }
   }
 
   /** Stops listening; the last words still land, however long the voice
@@ -749,9 +753,16 @@ export function dictationPanel(element: HTMLElement | null) {
 const ready = (language: string) =>
   theVoice()?.language(language)?.state === "ready";
 
+/** Offers the language to dictate in, or to add one if there is none. */
+const offer = () =>
+  show({
+    wanted: dictationSettings().languages.length ? shown.language : "",
+    error: null,
+  });
+
 export function startDictating(text: DictationText) {
-  if (!ready(shown.language))
-    return show({ wanted: shown.language, error: null });
+  if (!dictationSettings().languages.length || !ready(shown.language))
+    return offer();
   if (current && current.text !== text) current.finish();
   current?.stop();
   const { selection, version } = text;
@@ -796,7 +807,10 @@ export const finishDictating = () => current?.finish();
 export const keepWords = () => current?.take();
 export const wordsPending = () => !!current?.pending;
 export const dismissDictationError = () => show({ error: null });
+/** The first language when the one to go on in was last settled. */
+let usual: string | undefined = shown.language;
 function goOnIn(language: string) {
+  usual = dictationSettings().languages[0];
   if (language === shown.language) return;
   // The words so far settle in the language they were spoken in.
   current?.setLanguage(language);
@@ -813,17 +827,28 @@ export function dictateIn(text: DictationText, language: string) {
   startDictating(text);
 }
 export const dismissWanted = () => show({ wanted: null });
-// A new default in Settings is what dictation goes on in, and a language
-// taken off the list isn't used any more.
-let usual = shown.language;
-subscribeDictationSettings(() => {
-  const { language, languages } = dictationSettings();
-  if (language !== usual || !languages.includes(shown.language))
-    goOnIn(language);
-  usual = language;
-});
+/** A new first language in Settings is what dictation goes on in, and one
+ *  taken off the list isn't used any more. Another tab may change them in
+ *  mid-speech: then what is being spoken goes on, unless it was taken off. */
+function followLanguages() {
+  const { languages } = dictationSettings();
+  const [first] = languages;
+  const listed = languages.includes(shown.language);
+  if (shown.listening) {
+    if (listed) return;
+    // Nothing to go on in: the last words still come, and then this again.
+    if (!first || !ready(first)) return stopDictating();
+  }
+  if (first && (first !== usual || !listed)) goOnIn(first);
+  const { wanted } = shown;
+  // Offered to add one, the writer did; or took the one offered off.
+  if (wanted === "" && first) show({ wanted: first });
+  else if (wanted && !languages.includes(wanted)) show({ wanted: null });
+}
+subscribeDictationSettings(followLanguages);
 export function nextDictationLanguage() {
   const { languages } = dictationSettings();
+  if (!languages.length) return offer();
   const at = languages.indexOf(shown.language);
   const others = [...languages.slice(at + 1), ...languages.slice(0, at)];
   // One to download is offered only if there is no other.

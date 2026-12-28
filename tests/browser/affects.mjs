@@ -327,6 +327,8 @@ export default [
   // Settings → AI, its storage on this device, and the AI provider: only
   // Settings → AI uses them so far.
   [/^src\/settings\/AiSettings\.tsx$/, ["ai-settings"]],
+  // Moving the providers there, and dictation's languages.
+  [/^src\/settings\/reorder\.tsx$/, ["ai-settings", "dictation-settings"]],
   [/^src\/settings\/AppearanceSettings\.tsx$/, APPEARANCE],
   [/^src\/settings\/FocusSettings\.tsx$/, FOCUS],
   [

@@ -27,9 +27,8 @@ export const VOICE_KEYS: readonly { code: string; label: string }[] = mac
 export type MicrophonePlace = "bar" | "right" | "line";
 
 export type DictationSettings = {
-  /** The language dictation starts with: one of `languages`. */
-  language: string;
-  /** The ones to switch between, in the order they were added; never none. */
+  /** The languages to switch between, in the writer's order: dictation
+   *  starts in the first. None once the writer has removed them all. */
   languages: string[];
   /** How the microphone and the key start and stop: with a press, held
    *  down, or either. */
@@ -39,29 +38,34 @@ export type DictationSettings = {
   place: MicrophonePlace;
 };
 const DEFAULTS: DictationSettings = {
-  language: "en",
   languages: ["en", "uk"],
   start: "both",
   key: VOICE_KEYS[0].code,
   place: "bar",
 };
 
-/** What was stored, with the default for anything missing or unknown. */
+/** What was stored, with the default for anything missing or unknown. The
+ *  language dictation starts in is stored by itself too, as `language`: it
+ *  wasn't always the first, and becomes that. */
 export function readDictationSettings(stored: unknown): DictationSettings {
-  const from = (
-    stored && typeof stored === "object" ? stored : {}
-  ) as Partial<DictationSettings>;
+  const from = (stored && typeof stored === "object" ? stored : {}) as Partial<
+    DictationSettings & { language: string }
+  >;
   const known = (code: unknown) =>
     SPOKEN_LANGUAGES.some((language) => language.code === code);
   const listed = Array.isArray(from.languages)
     ? [...new Set(from.languages.filter(known))]
     : [];
-  const languages = listed.length ? listed : DEFAULTS.languages;
+  // Stored as empty, it stays so; with nothing in it that is known, it doesn't.
+  const languages =
+    listed.length || (Array.isArray(from.languages) && !from.languages.length)
+      ? listed
+      : DEFAULTS.languages;
+  const first = languages.filter((code) => code === from.language);
   const oneOf = <T>(all: readonly T[], value: T | undefined, usual: T) =>
     all.includes(value!) ? value! : usual;
   return {
-    language: oneOf(languages, from.language, languages[0]),
-    languages,
+    languages: [...new Set([...first, ...languages])],
     start: oneOf(["both", "tap", "hold"], from.start, DEFAULTS.start),
     key: oneOf(
       [...VOICE_KEYS.map(({ code }) => code), "none"],
@@ -94,7 +98,9 @@ export function dictationSettings(): DictationSettings {
 export function changeDictationSettings(change: Partial<DictationSettings>) {
   current = readDictationSettings({ ...dictationSettings(), ...change });
   try {
-    localStorage.setItem(DICTATION_KEY, JSON.stringify(current));
+    // With `language`, for a version that reads the first one there.
+    const stored = { language: current.languages[0], ...current };
+    localStorage.setItem(DICTATION_KEY, JSON.stringify(stored));
     unsaved = false;
   } catch {
     unsaved = true;

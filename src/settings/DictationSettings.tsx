@@ -25,9 +25,11 @@ import {
 import { theVoice, type LanguageState, type Voice } from "../platform/voice";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 import { comesWith, languageProgress, useLanguage } from "../ui/languageWords";
 import { AddLanguage } from "./AddLanguage";
 import { KeybindingRow, type KeybindingsProps } from "./KeybindingRow";
+import { MoveHandle, useReorder, type MoveHandleProps } from "./reorder";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { SettingsSelect } from "./SettingsSelect";
 import { VoiceKeyRow } from "./VoiceKeyRow";
@@ -76,7 +78,7 @@ export function DictationSettingsSection(keys: KeybindingsProps) {
             Dictation doesn’t work in this browser.
           </p>
         )}
-        {on && voice && <FirstLanguage voice={voice} />}
+        {on && voice && <StartLanguage voice={voice} />}
       </SettingsSection>
       {on && voice && <DictationSetup voice={voice} keys={keys} />}
     </div>
@@ -90,18 +92,29 @@ const Unsaved = () => (
   </p>
 );
 
-/** While none of the writer's languages is on this device: the one dictation
- *  starts in, to download. */
-function FirstLanguage({ voice }: { voice: Voice }) {
-  const { language, languages } = useSyncExternalStore(
+/** While none of the writer's languages is on this device: the first, to
+ *  download. */
+function StartLanguage({ voice }: { voice: Voice }) {
+  const { languages } = useSyncExternalStore(
     subscribeDictationSettings,
     dictationSettings,
   );
-  const state = useLanguage(voice, language);
   const none = useSyncExternalStore(voice.subscribe, () =>
     languages.every((code) => voice.language(code)?.state !== "ready"),
   );
-  if (!none || !state) return null;
+  return none && languages.length ? (
+    <FirstLanguage voice={voice} language={languages[0]} />
+  ) : null;
+}
+function FirstLanguage({
+  voice,
+  language,
+}: {
+  voice: Voice;
+  language: string;
+}) {
+  const state = useLanguage(voice, language);
+  if (!state) return null;
   const { name } = spokenLanguage(language);
   return (
     <SettingsRow
@@ -192,7 +205,7 @@ function DictationSetup({
         />
         {unsaved && <Unsaved />}
       </SettingsSection>
-      <Languages voice={voice} settings={settings} />
+      <Languages voice={voice} languages={settings.languages} />
       <SettingsSection title="Shortcuts" className="dictation-shortcuts">
         <VoiceKeyRow />
         {SHORTCUTS.map((command) => (
@@ -203,63 +216,67 @@ function DictationSetup({
   );
 }
 
-/** The languages to switch between, and the one dictation starts in. */
+/** The languages to switch between, in the writer's order: dictation starts
+ *  in the first. */
 function Languages({
   voice,
-  settings: { language, languages },
+  languages,
 }: {
   voice: Voice;
-  settings: DictationSettings;
+  languages: string[];
 }) {
   const add = useRef<HTMLButtonElement>(null);
+  const { list, order, dragged, said, follow, handle } = useReorder(
+    languages,
+    (code) => spokenLanguage(code).name,
+    (code, to) => {
+      const moved = languages.filter((other) => other !== code);
+      moved.splice(to, 0, code);
+      changeDictationSettings({ languages: moved });
+    },
+  );
+  const remove = (code: string) => {
+    const others = languages.filter((other) => other !== code);
+    changeDictationSettings({ languages: others });
+    voice.remove(code, others);
+    // Its button goes with it.
+    add.current?.focus();
+  };
   return (
     <SettingsSection title="Languages">
       <SettingsRow
-        title="Default language"
-        description="The one dictation starts in."
-        control={
-          <SettingsSelect
-            label="Default language"
-            value={language}
-            options={languages.map((code) => ({
-              value: code,
-              label: spokenLanguage(code).name,
-            }))}
-            onChange={(language) => changeDictationSettings({ language })}
-          />
-        }
-      />
-      <SettingsRow
         title="Languages to switch between"
-        description="Shown above your words while you speak."
+        description={
+          languages.length
+            ? "Dictation starts in the first one. They are shown above your words while you speak."
+            : "There are none. Add one to dictate."
+        }
       >
-        <ul
-          aria-label="Languages to switch between"
-          className="divide-y rounded-md border"
-        >
-          {languages.map((code) => (
-            <LanguageItem
-              key={code}
-              code={code}
-              voice={voice}
-              onRemove={
-                languages.length > 1
-                  ? () => {
-                      const others = languages.filter(
-                        (other) => other !== code,
-                      );
-                      changeDictationSettings({ languages: others });
-                      voice.remove(code, others);
-                      // Its button goes with it.
-                      add.current?.focus();
-                    }
-                  : undefined
-              }
-            />
-          ))}
-        </ul>
+        {!!languages.length && (
+          <ul
+            ref={list}
+            aria-label="Languages to switch between"
+            className="divide-y rounded-md border"
+            {...follow}
+          >
+            {order.map((code, index) => (
+              <LanguageItem
+                key={code}
+                code={code}
+                index={index}
+                voice={voice}
+                dragged={dragged === code}
+                handle={handle(code)}
+                onRemove={() => remove(code)}
+              />
+            ))}
+          </ul>
+        )}
         <div className="provider-add">
           <AddLanguage ref={add} voice={voice} languages={languages} />
+          <p aria-live="polite" className="sr-only">
+            {said}
+          </p>
         </div>
       </SettingsRow>
       {voice.madeWith && (
@@ -280,22 +297,41 @@ function Languages({
   );
 }
 
-/** One language: its name, its download unless it is on this device, and a
- *  button to take it off the list, and off the device with that. */
+/** One language: a handle to move it by, its place, its name, its download
+ *  unless it is on this device, and a button to take it off the list, and
+ *  off the device with that. */
 function LanguageItem({
   code,
+  index,
   voice,
+  dragged,
+  handle,
   onRemove,
 }: {
   code: string;
+  index: number;
   voice: Voice;
-  onRemove?: () => void;
+  dragged: boolean;
+  handle: MoveHandleProps;
+  onRemove: () => void;
 }) {
   const state = useLanguage(voice, code);
   const { name } = spokenLanguage(code);
   const progress = languageProgress(voice, code, state);
   return (
-    <li className="flex min-h-10 items-center gap-2 py-1 pr-1.5 pl-3">
+    <li
+      className={cn(
+        "flex min-h-10 items-center gap-2 px-1.5 py-1",
+        dragged && "bg-accent/60",
+      )}
+    >
+      <MoveHandle {...handle} />
+      <span
+        aria-hidden
+        className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-xs font-semibold text-muted-foreground"
+      >
+        {index + 1}
+      </span>
       <div className="grid min-w-0 flex-1 gap-0.5">
         <span
           lang={code}
@@ -312,18 +348,16 @@ function LanguageItem({
         </span>
       </div>
       <Download voice={voice} code={code} state={state} />
-      {onRemove && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Remove ${name}`}
-          className="text-muted-foreground"
-          onClick={onRemove}
-        >
-          <X />
-        </Button>
-      )}
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={`Remove ${name}`}
+        className="text-muted-foreground"
+        onClick={onRemove}
+      >
+        <X />
+      </Button>
     </li>
   );
 }

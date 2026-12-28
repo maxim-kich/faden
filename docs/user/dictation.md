@@ -41,12 +41,20 @@ Enter does there what it does when you type: in a list, the next item.
 ## Languages
 
 Settings → Dictation → **Languages** lists the ones you switch between, each
-with its size. It starts with English and Ukrainian. **Add language** downloads
-another; those in one download stand together there. The cross takes one off
-the list and deletes its file unless another language in your list needs it,
-and the few megabytes of the program that recognises speech stay until you
-clear the site's data. The last language stays; clearing the site's data in
-your browser removes it too, along with your writing, so make a backup first.
+with its size. It starts with English and Ukrainian.
+
+- **The order is yours.** Dictation starts in the first language, and they are
+  shown in this order while you speak. Drag one by the handle on its left, or
+  use the handle's up and down arrow keys.
+- **Add language** downloads another; those in one download stand together
+  there.
+- **The cross** takes one off the list and deletes its file, unless another
+  language in your list needs that file. You can remove them all: the
+  microphone then offers to add one.
+
+The few megabytes of the program that recognises speech stay until you clear
+the site's data in your browser. That removes your writing too, so make a
+backup first.
 
 The languages aren't part of your writing, your backups or your exports.
 

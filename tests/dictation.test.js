@@ -118,7 +118,6 @@ test("open words end when they are deleted or undone", () => {
 test("the choices on this device fall back one by one, and a refused save still counts", async () => {
   const S = await loadTs("platform/dictationSettings.ts");
   const usual = {
-    language: "en",
     languages: ["en", "uk"],
     start: "both",
     key: S.VOICE_KEYS[0].code,
@@ -135,7 +134,6 @@ test("the choices on this device fall back one by one, and a refused save still 
     }),
     {
       ...usual,
-      language: "uk",
       languages: ["uk"],
       start: "hold",
       place: "line",
@@ -145,6 +143,21 @@ test("the choices on this device fall back one by one, and a refused save still 
   // A list the writer has stays as it is.
   const before = { ...usual, languages: ["en", "de", "uk"] };
   assert.deepEqual(S.readDictationSettings(before), before);
+  const listed = (stored) => S.readDictationSettings(stored).languages;
+  // So does an empty one; one with nothing known in it isn't a choice.
+  assert.deepEqual(listed({ languages: [] }), []);
+  assert.deepEqual(listed({ languages: [], language: "en" }), []);
+  assert.deepEqual(listed({ languages: ["tlh"] }), ["en", "uk"]);
+  assert.deepEqual(listed({ languages: "en" }), ["en", "uk"]);
+  // The default was once apart from the order: it comes first.
+  const three = ["en", "de", "uk"];
+  assert.deepEqual(listed({ language: "uk", languages: three }), [
+    "uk",
+    "en",
+    "de",
+  ]);
+  assert.deepEqual(listed({ language: "fr", languages: three }), three);
+  assert.deepEqual(listed({ language: "uk" }), ["uk", "en"]);
   let refuse = false;
   const kept = {};
   globalThis.localStorage = {
@@ -154,15 +167,21 @@ test("the choices on this device fall back one by one, and a refused save still 
       kept[key] = value;
     },
   };
-  S.changeDictationSettings({ language: "uk" });
-  assert.equal(JSON.parse(kept[S.DICTATION_KEY]).language, "uk");
+  // The first is stored as `language` too, where older versions look for it.
+  const stored = () => JSON.parse(kept[S.DICTATION_KEY]);
+  S.changeDictationSettings({ languages: ["uk", "en", "fr"] });
+  assert.equal(stored().language, "uk");
+  assert.deepEqual(stored().languages, ["uk", "en", "fr"]);
   assert.equal(S.dictationSettingsUnsaved(), false);
-  // Without the default language, the first of the others is the default;
-  // the last one can't be taken off.
-  S.changeDictationSettings({ languages: ["uk", "fr"] });
-  assert.equal(S.dictationSettings().language, "uk");
+  S.changeDictationSettings({ languages: ["fr", "uk", "en"] });
+  assert.equal(stored().language, "fr");
+  assert.deepEqual(S.dictationSettings().languages, ["fr", "uk", "en"]);
+  // All taken off, and one added again.
   S.changeDictationSettings({ languages: [] });
-  assert.deepEqual(S.dictationSettings().languages, usual.languages);
+  assert.deepEqual(S.dictationSettings().languages, []);
+  assert.deepEqual(S.readDictationSettings(stored()).languages, []);
+  S.changeDictationSettings({ languages: ["fr"] });
+  assert.equal(stored().language, "fr");
   refuse = true;
   S.changeDictationSettings({ start: "tap" });
   assert.equal(S.dictationSettings().start, "tap");

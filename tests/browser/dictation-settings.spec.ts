@@ -8,6 +8,7 @@ import {
   focusWithoutFullScreen,
   followDialogs,
 } from "./helpers";
+import { openText } from "./dictating";
 import type { TestLanguages, TestVoice } from "../../src/platform/demoVoice";
 
 const writing = (page: Page) =>
@@ -66,6 +67,12 @@ const listening = (page: Page) =>
   page.evaluate(
     () =>
       !!(window as unknown as { fadenVoice?: TestVoice }).fadenVoice?.listening,
+  );
+
+const spoken = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { fadenVoice?: TestVoice }).fadenVoice?.language,
   );
 
 /** What the page asks for of dictation: its code (the switch and the page in
@@ -300,9 +307,12 @@ test("the dictation key starts and stops, tapped or held, and its shortcuts leav
   await expect(writing(page)).toHaveText("X marks it");
 });
 
-test("languages are added, removed and made the default", async ({ page }) => {
+test("languages are added, moved and removed", async ({ page }) => {
   await start(page);
-  await expect(languages(page)).toHaveText(["English33 MB", "Українська33 MB"]);
+  await expect(languages(page)).toHaveText([
+    "1English33 MB",
+    "2Українська33 MB",
+  ]);
   // One that isn't on this device yet says how far it is.
   await expect
     .poll(() => page.evaluate(() => "fadenLanguages" in window))
@@ -355,9 +365,20 @@ test("languages are added, removed and made the default", async ({ page }) => {
   await tell({ state: "failed", why: "network", size: 33e6 });
   await french.getByRole("button", { name: /again/ }).click();
   expect(await tell({ state: "ready", size: 33e6 })).toEqual(["fr", "fr"]);
-  await expect(french).toHaveText("Français33 MB together with Italiano");
+  await expect(french).toHaveText("3Français33 MB together with Italiano");
 
-  await choose(page, "Default language", "Français");
+  // To the top with the arrow keys, one place each: it says so, and keeps
+  // the focus.
+  const handle = dialog(page).getByRole("button", { name: /^Move Français/ });
+  await handle.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(handle).toHaveAccessibleName("Move Français, number 2 of 3");
+  await expect(handle).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    dialog(page).getByText("Français moved to position 1 of 3."),
+  ).toBeAttached();
+  await expect(handle).toBeFocused();
   await dialog(page).getByRole("button", { name: "Remove English" }).click();
   await closeSettings(page);
   await writing(page).click();
@@ -366,19 +387,131 @@ test("languages are added, removed and made the default", async ({ page }) => {
     .getByRole("group", { name: "Dictation" })
     .getByRole("group", { name: "Language" })
     .getByRole("button");
-  await expect(offered).toHaveText(["UA", "FR"]);
-  await expect(offered.last()).toHaveAttribute("aria-pressed", "true");
+  await expect(offered).toHaveText(["FR", "UA"]);
+  await expect(offered.first()).toHaveAttribute("aria-pressed", "true");
 
-  // Without the default, the first of the others is; the last one stays.
+  // Without the first, the next one is.
   await openSettings(page);
   await dialog(page).getByRole("button", { name: "Remove Français" }).click();
-  await expect(languages(page)).toHaveText(["Українська33 MB"]);
-  await expect(
-    dialog(page).getByRole("combobox", { name: "Default language" }),
-  ).toHaveText("Українська");
-  await expect(
-    dialog(page).getByRole("button", { name: /^Remove/ }),
-  ).toHaveCount(0);
+  await expect(languages(page)).toHaveText(["1Українська33 MB"]);
+  await closeSettings(page);
+  await microphone(page).click();
+  await expect(offered).toHaveText(["UA"]);
+  await expect(offered).toHaveAttribute("aria-pressed", "true");
+});
+
+const names = (page: Page) => languages(page).locator("[lang]");
+
+test("a language is dragged to the top, and dictation starts in it, also after a reload", async ({
+  page,
+}) => {
+  await start(page);
+  const middle = async (name: string) => {
+    const box = (await dialog(page)
+      .getByRole("button", { name: new RegExp(`^Move ${name}`) })
+      .boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  await dialog(page)
+    .getByRole("button", { name: /^Move Українська/ })
+    .scrollIntoViewIfNeeded();
+  const from = await middle("Українська");
+  const to = await middle("English");
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, to.y - 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(names(page)).toHaveText(["Українська", "English"]);
+  await page.reload();
+  await expect(writing(page)).toBeVisible();
+  await followDialogs(page);
+  await openSettings(page);
+  await expect(names(page)).toHaveText(["Українська", "English"]);
+  await closeSettings(page);
+  await writing(page).click();
+  await microphone(page).click();
+  await expect.poll(() => spoken(page)).toBe("uk");
+});
+
+test("moved or removed in another tab in mid-speech, no word is lost", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await closeSettings(page);
+  await writing(page).click();
+  await microphone(page).click();
+  await hear(page, "One.");
+  const tab = await context.newPage();
+  await tab.goto("/?voice=test");
+  const list = (...languages: string[]) =>
+    tab.evaluate(
+      (languages) =>
+        localStorage.setItem(
+          "faden.dictation",
+          JSON.stringify({ language: languages[0], languages }),
+        ),
+      languages,
+    );
+  const offered = page
+    .getByRole("group", { name: "Language" })
+    .getByRole("button");
+  // Moved: what is being spoken goes on.
+  await list("uk", "en");
+  await expect(offered).toHaveText(["UA", "EN"]);
+  await hear(page, "Two.");
+  expect(await spoken(page)).toBe("en");
+  expect(await listening(page)).toBe(true);
+  // Taken off: on in the first one.
+  await list("uk", "de");
+  await expect.poll(() => spoken(page)).toBe("uk");
+  await hear(page, "Три.");
+  // The last one too: it stops, and the words wait.
+  await list();
+  await expect.poll(() => listening(page)).toBe(false);
+  await expect.poll(() => openText(page)).toBe("One. Two. Три.");
+  // Going on offers to add one, and does once it is there.
+  const panel = page.getByRole("group", { name: "Dictation" });
+  await panel.getByRole("button", { name: "Go on dictating" }).click();
+  await panel.getByRole("button", { name: "Add language" }).click();
+  await page.getByRole("menuitem", { name: "Deutsch" }).click();
+  await panel.getByRole("button", { name: "Go on in Deutsch" }).click();
+  await panel.getByRole("button", { name: "Go on dictating" }).click();
+  await expect.poll(() => spoken(page)).toBe("de");
+  await hear(page, "Vier.");
+  await panel.getByRole("button", { name: "Accept" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(writing(page)).toHaveText("One. Two. Три. Vier.");
+});
+
+test.describe("by touch", () => {
+  test.use({ viewport: { width: 390, height: 760 }, hasTouch: true });
+  test("a language is moved without scrolling the page", async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "only Chromium can drag a finger");
+    await start(page);
+    const handle = (name: string) =>
+      dialog(page).getByRole("button", { name: new RegExp(`^Move ${name}`) });
+    await handle("Українська").scrollIntoViewIfNeeded();
+    const from = (await handle("Українська").boundingBox())!;
+    const to = (await handle("English").boundingBox())!;
+    const x = from.x + from.width / 2;
+    const finger = await page.context().newCDPSession(page);
+    const touch = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+      finger.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: y === undefined ? [] : [{ x, y }],
+      });
+    const began = from.y + from.height / 2;
+    await touch("touchStart", began);
+    for (let i = 1; i <= 6; i++)
+      await touch("touchMove", began + ((to.y - 8 - began) * i) / 6);
+    await touch("touchEnd");
+    await expect(names(page)).toHaveText(["Українська", "English"]);
+    expect((await handle("Українська").boundingBox())!.y).toBeCloseTo(to.y, 0);
+  });
 });
 
 test("the shortcuts and the key are the same in Dictation and in Keybindings", async ({

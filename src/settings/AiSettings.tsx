@@ -18,17 +18,8 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  EyeOff,
-  GripVertical,
-  Plus,
-} from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Plus } from "lucide-react";
 import {
   AiError,
   aiErrorText,
@@ -85,6 +76,7 @@ import {
   setAiOn,
   subscribeAiOn,
 } from "../platform/aiSwitch";
+import { MoveHandle, useReorder, type MoveHandleProps } from "./reorder";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // With its list, on demand: see ModelPicker.tsx.
@@ -270,72 +262,16 @@ function AiSetup() {
       return next;
     });
 
-  // Moving: the order while a provider is dragged, what a screen reader
-  // hears after a move, and the handle that keeps the focus.
-  const [dragging, setDragging] = useState<{
-    id: string;
-    order: string[];
-  } | null>(null);
-  const [said, setSaid] = useState("");
-  const focusHandle = useRef<string | null>(null);
-  const list = useRef<HTMLUListElement>(null);
-  useEffect(() => {
-    const which = focusHandle.current;
-    if (!which) return;
-    focusHandle.current = null;
-    list.current
-      ?.querySelector<HTMLElement>(`[data-handle="${which}"]`)
-      ?.focus();
-  });
-  const order = dragging?.order ?? providers.map((p) => p.id);
-  const shown = order
-    .map((which) => providers.find((p) => p.id === which))
-    .filter((p): p is AiProviderEntry => !!p);
-  const move = (which: string, to: number, keepFocus: boolean) => {
-    if (to < 0 || to >= providers.length) return;
-    saving(() => moveAiProvider(which, to));
-    const name = aiDescribe(
-      providers.find((p) => p.id === which)!,
-      state,
-    ).name;
-    setSaid(`${name} moved to position ${to + 1} of ${providers.length}.`);
-    if (keepFocus) focusHandle.current = which;
-  };
-  // Dragging by the handle, with a mouse, a pen or a finger: the item goes
-  // where the pointer is, between the others' middles; let go to keep it.
-  const startDrag = (which: string, event: ReactPointerEvent) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-    setDragging({ id: which, order: providers.map((p) => p.id) });
-  };
-  const orderAt = (event: ReactPointerEvent) => {
-    if (!dragging || !list.current) return null;
-    const items = [
-      ...list.current.querySelectorAll<HTMLElement>("[data-provider]"),
-    ];
-    const others = items.filter((el) => el.dataset.provider !== dragging.id);
-    const at = others.filter((el) => {
-      const r = el.getBoundingClientRect();
-      return event.clientY > r.top + r.height / 2;
-    }).length;
-    const rest = dragging.order.filter((p) => p !== dragging.id);
-    rest.splice(at, 0, dragging.id);
-    return rest;
-  };
-  const dragTo = (event: ReactPointerEvent) => {
-    const to = orderAt(event);
-    if (dragging && to && to.join() !== dragging.order.join())
-      setDragging({ ...dragging, order: to });
-  };
-  // Where the pointer is as it lets go: the last move may not be drawn yet.
-  const endDrag = (event: ReactPointerEvent) => {
-    if (!dragging) return;
-    const to = (orderAt(event) ?? dragging.order).indexOf(dragging.id);
-    setDragging(null);
-    if (to !== providers.findIndex((p) => p.id === dragging.id))
-      move(dragging.id, to, false);
-  };
+  const { list, order, dragged, said, follow, handle } = useReorder(
+    providers.map((p) => p.id),
+    (which) =>
+      aiDescribe(
+        providers.find((p) => p.id === which)!,
+        state,
+      ).name,
+    (which, to) => void saving(() => moveAiProvider(which, to)),
+  );
+  const shown = order.map((which) => providers.find((p) => p.id === which)!);
 
   // A provider added opens, and its first field takes the focus once the
   // menu has closed (instead of the menu's button).
@@ -372,9 +308,7 @@ function AiSetup() {
           ref={list}
           aria-label="Providers"
           className="provider-list divide-y"
-          onPointerMove={dragTo}
-          onPointerUp={endDrag}
-          onPointerCancel={() => setDragging(null)}
+          {...follow}
         >
           {shown.map((entry, index) => (
             <ProviderItem
@@ -382,14 +316,12 @@ function AiSetup() {
               entry={entry}
               state={state}
               index={index}
-              count={shown.length}
               inUse={inUseId === entry.id}
               onChecked={redraw}
               open={open.has(entry.id)}
-              dragged={dragging?.id === entry.id}
+              dragged={dragged === entry.id}
               onToggle={() => toggle(entry.id)}
-              onMove={(to, keepFocus) => move(entry.id, to, keepFocus)}
-              onDragStart={(event) => startDrag(entry.id, event)}
+              handle={handle(entry.id)}
             />
           ))}
         </ul>
@@ -478,25 +410,21 @@ function ProviderItem({
   entry,
   state,
   index,
-  count,
   inUse,
   open,
   dragged,
   onToggle,
-  onMove,
-  onDragStart,
+  handle,
   onChecked,
 }: {
   entry: AiProviderEntry;
   state: AiState;
   index: number;
-  count: number;
   inUse: boolean;
   open: boolean;
   dragged: boolean;
   onToggle(): void;
-  onMove(to: number, keepFocus: boolean): void;
-  onDragStart(event: ReactPointerEvent): void;
+  handle: MoveHandleProps;
   /** A Connect finished, well or not. */
   onChecked(): void;
 }) {
@@ -657,23 +585,7 @@ function ProviderItem({
       className={cn("grid grid-cols-1", dragged && "bg-accent/60")}
     >
       <div className="provider-head flex items-center gap-1 px-2 py-1.5">
-        <button
-          type="button"
-          data-handle={entry.id}
-          aria-label={`Move ${about.name}, number ${index + 1} of ${count}`}
-          aria-description="Drag, or use the up and down arrow keys."
-          title="Drag to change the order"
-          onPointerDown={onDragStart}
-          onKeyDown={(event) => {
-            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-              event.preventDefault();
-              onMove(index + (event.key === "ArrowUp" ? -1 : 1), true);
-            }
-          }}
-          className="cursor-pointer touch-none rounded-md p-1 text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          <GripVertical className="size-4" aria-hidden />
-        </button>
+        <MoveHandle {...handle} />
         <button
           type="button"
           id={`${id}-header`}

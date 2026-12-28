@@ -23,7 +23,7 @@ type Props = { voice: Voice; languages: string[] };
 export function AddLanguage({
   ref,
   ...props
-}: Props & { ref: Ref<HTMLButtonElement> }) {
+}: Props & { ref?: Ref<HTMLButtonElement> }) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

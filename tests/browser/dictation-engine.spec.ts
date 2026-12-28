@@ -127,13 +127,13 @@ const row = (page: Page, language: string) =>
   settings(page)
     .getByRole("list", { name: "Languages to switch between" })
     .getByRole("listitem")
-    .filter({ hasText: new RegExp(`^${language}`) });
-/** A language's row once it is on this device: with the space it takes, and
- *  what it shares that with. */
+    .filter({ hasText: new RegExp(`^\\d${language}`) });
+/** A language's row once it is on this device: with its place, the space it
+ *  takes, and what it shares that with. */
 const READY = {
-  English: "English1 MB together with Українська",
-  Українська: "Українська1 MB together with English",
-  Deutsch: "Deutsch1 MB",
+  English: /^\dEnglish1 MB together with Українська$/,
+  Українська: /^\dУкраїнська1 MB together with English$/,
+  Deutsch: /^\dDeutsch1 MB$/,
 };
 const button = (within: ReturnType<Page["locator"]>, name: string) =>
   within.getByRole("button", { name, exact: true });
@@ -253,6 +253,69 @@ test("a download that fails says why and is tried again, and a language taken of
   await page.getByRole("menuitem", { name: "English" }).click();
   await expect(row(page, "English")).toHaveText(READY.English);
   expect(asked).toEqual([]);
+});
+
+test("the last language can be removed too: its file goes and stays gone, and the microphone offers to add one", async ({
+  page,
+  context,
+}) => {
+  const { asked } = await serve(page);
+  await turnOn(page);
+  await open(page);
+  await openSettings(page);
+  await button(row(page, "English"), "Download English").click();
+  await expect(row(page, "English")).toHaveText(READY.English);
+  for (const name of ["Deutsch", "English", "Українська"])
+    await button(settings(page), `Remove ${name}`).click();
+  const none = settings(page).getByText("There are none. Add one to dictate.");
+  await expect(none).toBeVisible();
+  await expect(
+    settings(page).getByRole("button", { name: "Add language" }),
+  ).toBeFocused();
+  const files = () =>
+    page.evaluate(
+      async (sums) =>
+        (await (await caches.open("faden-speech")).keys()).filter(({ url }) =>
+          sums.some((sum) => url.endsWith(sum)),
+        ).length,
+      MANIFEST.languages.map(({ sum }) => sum),
+    );
+  await expect.poll(files).toBe(0);
+  // Another tab stays open: the private windows WebKit is tested in forget a
+  // site's files with its last.
+  const tab = await context.newPage();
+  await tab.route(/\/speech\/manifest\.json/, manifest);
+  await open(tab);
+  await page.reload();
+  await expect(writing(page)).toBeVisible();
+  await followDialogs(page);
+  await openSettings(page);
+  await expect(none).toBeVisible();
+  await expect(settings(page)).not.toContainText("to start");
+  expect(await files()).toBe(0);
+  await closeSettings(page);
+
+  // The shortcut and the microphone offer to add one, by keyboard too.
+  asked.length = 0;
+  await writing(page).click();
+  await page.keyboard.press("ControlOrMeta+Shift+d");
+  const adds = page.getByRole("dialog", { name: "Add a language" });
+  await expect(adds).toContainText("There is no language to dictate in.");
+  await expect(adds).toBeFocused();
+  await page.keyboard.press("Escape");
+  // Gone, not only on its way out: it has no name then.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await microphone(page).click();
+  await button(adds, "Add language").press("Enter");
+  await page.getByRole("menuitem", { name: "Deutsch" }).press("Enter");
+  const offer = page.getByRole("dialog", { name: "Download a language" });
+  await expect(offer).toContainText("Deutsch is on this device now.");
+  await expect(offer).toBeFocused();
+  await expect(button(offer, "Dictate")).toBeVisible();
+  expect(asked).toEqual(["de.gz"]);
+  await page.keyboard.press("Escape");
+  await openSettings(page);
+  await expect(row(page, "Deutsch")).toHaveText(READY.Deutsch);
 });
 
 test("Space used counts what dictation downloaded, and only then names it", async ({
