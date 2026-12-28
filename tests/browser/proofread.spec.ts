@@ -392,6 +392,12 @@ test("on a phone, the note about a selection of only a web address lies just bel
     .fill(
       "Some text.\n\n- First.\n- See https://example.com here.\n- Third.\n- Fourth.\n\n> A quote.\n>\n> From https://example.org today.\n\nThe end.\n",
     );
+  // The bar has its button in Markdown too, where the formatting is gone.
+  const bar = page.locator(".formatbar");
+  await expect(
+    bar.getByRole("button", { name: "Proofread the page" }),
+  ).toBeVisible();
+  await expect(bar.getByRole("button", { name: "Bold" })).toHaveCount(0);
   await switchSource(page);
   for (const address of ["https://example.com", "https://example.org"]) {
     await select(page, address);

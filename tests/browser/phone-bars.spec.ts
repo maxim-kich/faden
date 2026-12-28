@@ -175,6 +175,31 @@ test.describe("upright", () => {
       expect(await barBottom(page)).toBe(132);
     });
 
+  test("in Markdown the bar keeps only the microphone, Undo and Redo", async ({
+    page,
+  }) => {
+    await page.addInitScript(() =>
+      localStorage.setItem("faden.dictation.on", "on"),
+    );
+    await open(page, "Some words.");
+    await switchSource(page);
+    const text = page.locator(".cm-content");
+    await expect(text).toBeFocused();
+    await page.keyboard.press(keys.documentEnd);
+    await page.keyboard.type(" More.");
+    const bar = formatbar(page);
+    await expect(bar.getByRole("button")).toHaveCount(3);
+    await expect(bar.getByRole("button", { name: "Dictate" })).toBeVisible();
+    await expect(bar.getByRole("separator")).toBeHidden();
+    // No gap where the formatting was: two 44px buttons and the card's edge.
+    expect((await bar.boundingBox())!.width).toBeLessThanOrEqual(2 * 44 + 10);
+    await bar.getByRole("button", { name: "Undo" }).tap();
+    await expect(text).toHaveText("Some words.");
+    await bar.getByRole("button", { name: "Redo" }).tap();
+    await expect(text).toHaveText("Some words. More.");
+    await expect(text).toBeFocused();
+  });
+
   test("a writer who has scrolled away from the caret stays there", async ({
     page,
   }) => {

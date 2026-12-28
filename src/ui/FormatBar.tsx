@@ -18,9 +18,9 @@ import {
 } from "@/components/ui/tooltip";
 import { formatBinding } from "../keybindings";
 import { mac } from "../platform";
+import { cn } from "@/lib/utils";
 import { Tool } from "./Tool";
-import { ListButton } from "./ListButton";
-import type { ListKind } from "../core/lists";
+import { ListButton, type ListKind } from "./ListButton";
 
 /** A text style's full name, as the open list and assistive technology say it. */
 const styleName = (level: number) =>
@@ -41,7 +41,8 @@ const BoldLetter = letterIcon("B");
 const ItalicLetter = letterIcon("I");
 
 /** The formatting bar above the writing. Whether it shows at all is decided
-    by the caller. */
+    by the caller. In Markdown it has no formatting: the writer types the
+    marks. */
 export function FormatBar({
   phone,
   usingSource,
@@ -88,6 +89,8 @@ export function FormatBar({
 }) {
   const stylePicked = useRef(false);
   const letters = !phone;
+  // A narrow bar has no room for Undo and Redo beside the formatting.
+  const historyControl = usingSource ? undefined : "history-control";
   // The text style list is named in a tooltip, like the bar's
   // other buttons; it stays closed while the list is open.
   const [styleOpen, setStyleOpen] = useState(false);
@@ -107,8 +110,8 @@ export function FormatBar({
       key={name}
       title={name}
       disabled={!ready}
-      active={!usingSource && !!format?.[kind]}
-      onClick={() => (usingSource ? source?.format(kind) : run())}
+      active={!!format?.[kind]}
+      onClick={run}
     >
       <Icon size={16} />
     </Tool>
@@ -123,15 +126,8 @@ export function FormatBar({
       </SelectValue>
     </SelectTrigger>
   );
-  return (
-    <div
-      className="formatbar"
-      aria-label="Formatting"
-      data-resting={resting || undefined}
-      // On phones a tap on the bar leaves the focus in the writing, so
-      // the keyboard stays up and the selection stays put.
-      onMouseDown={(event) => phone && event.preventDefault()}
-    >
+  const formatting = (
+    <>
       {phone ? (
         <PhoneTextStyle
           level={textLevel}
@@ -209,15 +205,11 @@ export function FormatBar({
       <ListButton
         phone={phone}
         disabled={!ready}
-        current={usingSource ? null : (format?.list ?? null)}
-        // The source keeps no list state: it reads the selected lines.
-        isAlready={(list) => usingSource && !!source?.isList(list)}
+        current={format?.list ?? null}
         apply={(list) =>
-          usingSource
-            ? source?.format(list)
-            : list === "orderedList"
-              ? editor?.chain().focus().toggleOrderedList().run()
-              : editor?.chain().focus().toggleBulletList().run()
+          list === "orderedList"
+            ? editor?.chain().focus().toggleOrderedList().run()
+            : editor?.chain().focus().toggleBulletList().run()
         }
       />
       {markTool({
@@ -228,14 +220,26 @@ export function FormatBar({
       })}
       <Tool
         title={linkTitle}
-        active={!usingSource && !!format?.link}
+        active={!!format?.link}
         disabled={!ready}
         onClick={openLinkDialog}
       >
         <Link2 size={16} />
       </Tool>
+    </>
+  );
+  return (
+    <div
+      className="formatbar"
+      aria-label="Formatting"
+      data-resting={resting || undefined}
+      // On phones a tap on the bar leaves the focus in the writing, so
+      // the keyboard stays up and the selection stays put.
+      onMouseDown={(event) => phone && event.preventDefault()}
+    >
+      {!usingSource && formatting}
       {dictation}
-      {history && (
+      {history && !usingSource && (
         <Separator
           orientation="vertical"
           className="history-control mx-1 w-px shrink-0 data-[orientation=vertical]:h-4"
@@ -248,14 +252,17 @@ export function FormatBar({
           editor={editor}
           source={source}
           format={format}
-          className="history-control"
+          className={historyControl}
         />
       )}
       {/* Only before the proofread button: none at the end when it isn't
           shown (a Scroll, or AI proofreading off). */}
       <Separator
         orientation="vertical"
-        className="history-control mx-1 w-px shrink-0 last:hidden data-[orientation=vertical]:h-4"
+        className={cn(
+          historyControl,
+          "mx-1 w-px shrink-0 last:hidden data-[orientation=vertical]:h-4",
+        )}
       />
       {proofread}
     </div>

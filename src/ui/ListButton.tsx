@@ -10,7 +10,7 @@ import { Tool } from "./Tool";
 import { formatBinding } from "../keybindings";
 import { mac } from "../platform";
 
-import type { ListKind } from "../core/lists";
+export type ListKind = "bulletList" | "orderedList";
 
 export const LIST_KINDS: {
   kind: ListKind;
@@ -39,7 +39,6 @@ export function ListButton({
   disabled,
   current,
   apply,
-  isAlready,
 }: {
   phone: boolean;
   disabled: boolean;
@@ -47,9 +46,6 @@ export function ListButton({
   current: ListKind | null;
   /** Toggles that kind of list where the caret is. */
   apply: (kind: ListKind) => void;
-  /** Whether the text at the caret is already that kind of list, where
-      `current` can't say (the Markdown source). */
-  isAlready: (kind: ListKind) => boolean;
 }) {
   const [chosen, setChosen] = useState(lastChosen);
   const [open, setOpen] = useState(false);
@@ -98,7 +94,7 @@ export function ListButton({
               variant="ghost"
               className="h-11 px-3"
               aria-label={name}
-              aria-pressed={current === kind || isAlready(kind)}
+              aria-pressed={current === kind}
               onClick={() => {
                 giveBack.current = false;
                 setOpen(false);

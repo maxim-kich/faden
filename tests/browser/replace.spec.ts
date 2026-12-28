@@ -934,7 +934,10 @@ for (const [kind, extra] of [
     await find(page).fill("Anna");
     await expect(bar(page).getByRole("status")).toHaveText("1 of 3");
     const current = page.locator(".find-match.current");
-    const formatbar = (await page.locator(".formatbar").boundingBox())!;
+    // Markdown has no formatting bar.
+    const bottom = extra
+      ? 800
+      : (await page.locator(".formatbar").boundingBox())!.y;
     for (const [step, words] of [
       ["2 of 3", "again"],
       ["3 of 3", "very end"],
@@ -948,7 +951,7 @@ for (const [kind, extra] of [
       await expect
         .poll(async () => {
           const at = (await current.boundingBox())!;
-          return at.y + at.height <= formatbar.y && at.y >= 58;
+          return at.y + at.height <= bottom && at.y >= 58;
         })
         .toBe(true);
       await expect(

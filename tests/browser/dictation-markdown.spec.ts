@@ -370,7 +370,7 @@ test("the voice goes on far out of view, and every word is kept as the page or t
 test("the microphone in each of its places", async ({ page }) => {
   await openSource(page);
   for (const [place, at] of [
-    ["bar", "bar"],
+    ["bar", "alone"],
     ["right", "card"],
     ["line", "line"],
   ]) {
@@ -389,6 +389,31 @@ test("the microphone in each of its places", async ({ page }) => {
     await expect.poll(() => shown(page)).toContain("Here.");
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
+  }
+});
+
+test("the microphone stays across the views, with the formatting bar on and off", async ({
+  page,
+}) => {
+  await openSource(page);
+  const at = (place: string) =>
+    page.locator(`.dictation-mic[data-at="${place}"]`);
+  for (const usual of ["bar", "alone"]) {
+    await expect(page.locator(".formatbar")).toHaveCount(0);
+    await expect(at("alone")).toBeVisible();
+    await dictate(page);
+    await hear(page, "onFinal", "Here.");
+    await expect.poll(() => shown(page)).toContain("Here.");
+    await inPanel(page, "Accept").click();
+    await button(page, "Markdown").click();
+    await expect(
+      page.getByRole("textbox", { name: "Document text" }),
+    ).toBeVisible();
+    if (usual === "alone") await button(page, "Formatting").click();
+    await expect(at(usual)).toBeVisible();
+    await expect(microphone(page)).toHaveCount(1);
+    await button(page, "Markdown").click();
+    await expect(source(page)).toBeVisible();
   }
 });
 

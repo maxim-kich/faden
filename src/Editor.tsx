@@ -183,7 +183,6 @@ export default function WritingEditor({
   doc,
   onReady,
   onChange,
-  onBlocks,
   hold,
   urgent,
   onSelection,
@@ -209,9 +208,6 @@ export default function WritingEditor({
     changed: boolean,
     byWriter: boolean,
   ) => void;
-  /** The blocks, after a change that is no edit: the editor's own setup
-   *  (block ids) and highlights (comments, Find). */
-  onBlocks: (blocks: Block[]) => void;
   /** Holds the writer's edits until they are told (the session's `hold`). */
   hold?: HoldTyping;
   /** Whether each edit is to be told at once, not after a pause. */
@@ -285,11 +281,7 @@ export default function WritingEditor({
       // Every change of the text is the writer's, whenever it comes, but
       // one that says it is no edit: the editor's own setup (block ids), and
       // highlights (comments, Find), mark themselves so.
-      if (transaction.getMeta("addToHistory") === false) {
-        // Typing that waits tells the blocks too.
-        if (!typing.waiting()) onBlocks(getBlocks(editor));
-        return;
-      }
+      if (transaction.getMeta("addToHistory") === false) return;
       typed.current = editor;
       typing.changed();
     },

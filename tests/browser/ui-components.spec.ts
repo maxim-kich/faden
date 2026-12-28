@@ -309,27 +309,6 @@ test("on a phone, a folder renamed, moved or deleted from the file sheet gives t
   ).toBe(true);
 });
 
-test("source formatting returns typing focus to the editor after choosing a style", async ({
-  page,
-}) => {
-  await openWriter(page);
-  await page.locator(".tiptap").fill("My source paragraph.");
-  await switchSource(page);
-  const source = page.getByRole("textbox", {
-    name: "Markdown source editor",
-    exact: true,
-  });
-  await source.click();
-  await page.keyboard.press(keys.documentEnd);
-  await page.getByRole("combobox", { name: /^Text style/ }).click();
-  await page.getByRole("option", { name: "Heading 2", exact: true }).click();
-  await expect(source).toBeFocused();
-  await expect(source).toContainText("## My source paragraph.");
-  await page.keyboard.press("ArrowRight");
-  await page.keyboard.type(" More words.");
-  await expect(source).toContainText("## My source paragraph. More words.");
-});
-
 test("the hide files button lines up with the new file button below it", async ({
   page,
 }) => {
@@ -430,11 +409,7 @@ test("source link insertion returns to the source caret after the dialog closes"
   });
   await source.click();
   await page.keyboard.press(keys.documentEnd);
-  await page
-    .getByRole("button", {
-      name: /^Link \((Ctrl\+|⌘)K\)$/,
-    })
-    .click();
+  await page.keyboard.press("ControlOrMeta+k");
   await page
     .getByRole("textbox", { name: "Link text", exact: true })
     .fill("Reference");

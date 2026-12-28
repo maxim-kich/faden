@@ -1184,9 +1184,7 @@ test("native source saves and reload preserve extended Markdown, BOM and CRLF", 
     });
     await expect(source).toContainText("Footnote");
     await selectFile(app, file);
-    await expect(
-      page.getByRole("button", { name: "Bold", exact: true }),
-    ).toBeEnabled();
+    await expect(source).toContainText("Footnote");
     await save(page);
     expect(await readFile(file, "utf8")).toBe(original);
     await source.click();

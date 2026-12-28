@@ -50,6 +50,9 @@ the window's left edge; **Show files** there brings it back.
   visual editor can't show, and **Formatting**, which shows or hides the
   formatting bar. Each file remembers its own view on this device. On a
   phone, these are in the file menu (⋯, top right).
+- In Markdown you type the marks yourself (`#`, `-`, `**`), so there is no
+  formatting bar; Ctrl+K still inserts a link. On a phone the bar stays, with
+  the microphone, **Undo**, **Redo** and the proofread button.
 - **Focus mode** (Ctrl+Shift+F) shows only your writing. It is in the views
   card too, or on a phone in the file menu, and Esc leaves it. Settings →
   Appearance → Focus sets how it looks: **Hyper focus** highlights the

@@ -967,24 +967,27 @@ test("deleting a linked file names the files that link to it", async ({
   );
 });
 
-test("numbered list and quote also format Markdown source", async ({
+test("Markdown has no formatting bar, and the usual page has it back as it was chosen", async ({
   page,
 }) => {
   await openWriter(page);
-  await page.locator(".tiptap").fill("One line.");
-  await switchSource(page);
+  const bar = page.locator(".formatbar");
+  const formatting = viewsCard(page).getByRole("button", {
+    name: "Formatting",
+  });
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
-  await source.click();
-  const numbered = page.getByRole("button", { name: "Numbered list" });
-  await numbered.click();
-  await expect(source).toContainText("1. One line.");
-  await expect(source).toBeFocused();
-  // Pressed again, it takes the list away.
-  await numbered.click();
-  await expect(source).not.toContainText("1. One line.");
-  await expect(source).toBeFocused();
-  await page.getByRole("button", { name: "Quote", exact: true }).click();
-  await expect(source).toContainText("> One line.");
+  await expect(bar).toBeVisible();
+  for (const shown of [1, 0]) {
+    await switchSource(page);
+    await expect(source).toBeFocused();
+    await expect(bar).toHaveCount(0);
+    await expect(formatting).toHaveCount(0);
+    await switchSource(page);
+    await expect(page.locator(".tiptap")).toBeFocused();
+    await expect(bar).toHaveCount(shown);
+    await expect(formatting).toHaveAttribute("aria-pressed", String(!!shown));
+    if (shown) await formatting.click();
+  }
 });
 
 test("text styles typed in Markdown show on the usual page, and come back from it", async ({

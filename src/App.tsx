@@ -494,9 +494,7 @@ export default function App() {
     typeof import("./ui/proofreadPlaces") | false | null
   >(null);
   const switchCaret = useRef<{ id: string; offset: number } | null>(null);
-  const [blocks, setBlocks] = useState<Block[]>([]);
   const [selection, setSelection] = useState("");
-  const [sourceBlockId, setSourceBlockId] = useState("");
   const [titleDraft, setTitleDraft] = useState("");
   const revertTitle = useRef(false);
   const documentScroll = useRef<HTMLDivElement>(null);
@@ -728,7 +726,6 @@ export default function App() {
     setRestores((v) => v + 1);
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setMenu(null);
     // In safe mode the safe-mode notice stays; CSS can't apply anyway.
     if (restored.held && !safeMode)
@@ -1108,7 +1105,6 @@ export default function App() {
     setWorkspace((w) => (w ? { ...w, activeId: id } : w));
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setSelection("");
     setMenu(null);
     setDialog(null);
@@ -1125,7 +1121,6 @@ export default function App() {
     setPreviewId(null);
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setSelection("");
     setMenu(null);
     setDialog(null);
@@ -1235,7 +1230,6 @@ export default function App() {
     next: Block[],
     raw: boolean,
   ) {
-    setBlocks(next);
     patch(id, (old) => ({
       ...old,
       markdown,
@@ -1273,7 +1267,6 @@ export default function App() {
     setTitleDraft(d.title);
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setDialog(null);
     setMenu(null);
     setFilter("");
@@ -1383,7 +1376,6 @@ export default function App() {
     setEditorEpoch((v) => v + 1);
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setMenu(null);
     setFilter("");
     // On a phone, the imported file shows in place of the file sheet, as
@@ -1666,7 +1658,10 @@ export default function App() {
   // followed either way.
   const Comments = flagged.comments;
   const dictates = !!Dictation && !preview;
-  const barShown = (!focus || !mobile) && toolbar && !preview;
+  // In Markdown the writer types the marks: there the bar has only what a
+  // phone shows nowhere else, and a computer has no bar.
+  const barShown =
+    (!focus || !mobile) && toolbar && !preview && (mobile || !showingSource);
   const commentTracker = useCommentTracking({
     doc,
     editor,
@@ -1965,7 +1960,6 @@ export default function App() {
     setShowsSource(doc.id, !showsSource(doc.id));
     setEditor(null);
     setSource(null);
-    setBlocks([]);
     setEditorEpoch((v) => v + 1);
   }
   toggles.current = { toggleSource, toggleScrollSource };
@@ -2163,7 +2157,6 @@ export default function App() {
       setEditorEpoch((v) => v + 1);
       setEditor(null);
       setSource(null);
-      setBlocks([]);
     }
     requestAnimationFrame(() => {
       if (!scroll) documentScroll.current?.scrollTo(0, 0);
@@ -2546,12 +2539,8 @@ export default function App() {
           .map((d) => `${d.id} ${d.updated}`)
           .join("\n")
       : "";
-  const textLevel = showingSource
-    ? blocks.find((b) => b.id === sourceBlockId)?.level || 0
-    : format?.heading || 0;
   const setTextLevel = (level: number) => {
-    if (showingSource) source?.format(level ? "heading" : "paragraph", level);
-    else if (level)
+    if (level)
       writing
         ?.chain()
         .focus()
@@ -3120,7 +3109,7 @@ export default function App() {
             resting={resting}
             phone={phone}
             usingSource={showingSource}
-            textLevel={textLevel}
+            textLevel={format?.heading || 0}
             setTextLevel={setTextLevel}
             ready={ready}
             editor={writing}
@@ -3298,15 +3287,11 @@ export default function App() {
                   }}
                   hold={holdTyping}
                   urgent={() => proofreadFollows(doc.id)}
-                  onChange={(markdown, next, byWriter) =>
-                    byWriter
-                      ? changed(doc.id, markdown, undefined, next, true)
-                      : setBlocks(next)
-                  }
-                  onSelection={(id, quote) => {
-                    setSourceBlockId(id);
-                    setSelection(quote);
+                  onChange={(markdown, next, byWriter) => {
+                    if (byWriter)
+                      changed(doc.id, markdown, undefined, next, true);
                   }}
+                  onSelection={(_, quote) => setSelection(quote)}
                 />
               </Suspense>
             ) : (
@@ -3327,9 +3312,7 @@ export default function App() {
                 }}
                 hold={holdTyping}
                 urgent={() => proofreadFollows(doc.id)}
-                onBlocks={setBlocks}
                 onChange={(markdown, content, next, didChange, byWriter) => {
-                  setBlocks(next);
                   // Opening a file changes nothing in the writing: only
                   // what the writer did does, as Markdown or not (blank
                   // paragraphs are only in the editor's own form).
@@ -3450,12 +3433,17 @@ export default function App() {
                     toggle: () => toggleSource(),
                   }),
             },
-            {
-              title: "Formatting",
-              icon: <Type size={16} />,
-              on: toolbar,
-              toggle: () => setToolbar((on) => !on),
-            },
+            // Markdown has no formatting bar to show.
+            ...(showingSource
+              ? []
+              : [
+                  {
+                    title: "Formatting",
+                    icon: <Type size={16} />,
+                    on: toolbar,
+                    toggle: () => setToolbar((on) => !on),
+                  },
+                ]),
           ]}
           modes={[
             {
@@ -3817,7 +3805,6 @@ export default function App() {
                   setEditorEpoch((v) => v + 1);
                   setEditor(null);
                   setSource(null);
-                  setBlocks([]);
                 },
                 desktop,
               });
