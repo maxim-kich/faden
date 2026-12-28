@@ -14,6 +14,10 @@ const letters = (words: string[]) =>
 const isFigure = (word: string) => /^\p{N}+$/u.test(word);
 /** The most words a figure is spoken in: 25 is "fünf und zwanzig". */
 const spokenIn = (figure: string) => 2 * figure.length - 1;
+/** Too few letters to be all of a figure: "one" for 150, "twenty" for 25,
+ *  "twenty-five" for 25-30. A round one is short: "ten", "forty". */
+const isPartOf = (spoken: string[], figure: string) =>
+  letters(spoken).length < 4 * figure.replace(/^(.)0$/, "$1").length - 1;
 /** Where `next` stands in `words`, after the number that begins at `from`. */
 function pastNumber(
   words: string[],
@@ -38,9 +42,10 @@ function heardInFigures(taken: string[], words: string[]): number {
   let number = false;
   while (i < a.length) {
     const figure = isFigure(a[i]);
-    // At the end nothing says that the next words are this number: they are
-    // told, for a number told twice is better than a word lost.
-    if (figure && i + 1 === a.length && !isFigure(b[j] ?? "")) break;
+    // At the end nothing says that the next words are this number, and
+    // another figure may be more of it: they are told, for a number told
+    // twice is better than a word lost.
+    if (figure && i + 1 === a.length && a[i] !== b[j]) break;
     if (j === b.length) return 0;
     if (figure && !isFigure(b[j])) {
       j = pastNumber(b, j, a[i], a[i + 1]);
@@ -50,6 +55,7 @@ function heardInFigures(taken: string[], words: string[]): number {
     } else if (!figure && isFigure(b[j])) {
       const at = pastNumber(a, i, b[j], b[j + 1]);
       if (at < 0 && a.length - i > spokenIn(b[j])) return 0;
+      if (at < 0 && isPartOf(a.slice(i), b[j])) break;
       i = at < 0 ? a.length : at;
       j++;
     } else {
@@ -70,6 +76,9 @@ export function heardAgain(taken: string[], words: string[]): number {
   const inFigures = heardInFigures(taken, words);
   if (inFigures) return inFigures;
   const goal = letters(taken);
+  const first = letters(words.slice(0, 1));
+  if (taken.length === 1 && isFigure(goal) && isFigure(first) && goal !== first)
+    return 0;
   // How many letters apart `taken` is from each start of `words`.
   let row = Array.from({ length: goal.length + 1 }, (_, i) => i);
   let best = 0;

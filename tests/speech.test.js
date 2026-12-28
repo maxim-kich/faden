@@ -375,6 +375,23 @@ test("a number taken over in figures and heard again in words, or the other way 
       "I took two children to school today",
       "school today",
     ],
+    // Kept with only a part of it heard, all of it is told.
+    ["It grew by twenty-five.", "It grew by 25-30 years.", "25-30 years."],
+    ["Зріс на двадцять п'ять.", "Зріс на 25-30 років.", "25-30 років."],
+    ["Es wuchs um fünfundzwanzig.", "Es wuchs um 25-30 Jahre", "25-30 Jahre"],
+    ["between one.", "between 150 and 200 copies", "150 and 200 copies"],
+    ["між один.", "між 150 і 200 примірників", "150 і 200 примірників"],
+    ["zwischen ein.", "zwischen 150 und 200 Kopien", "150 und 200 Kopien"],
+    ["It took twenty", "It took 25 years", "25 years"],
+    ["It took 2", "It took 25 years", "25 years"],
+    ["It grew by 25.", "It grew by 25-30 years.", "25-30 years."],
+    ["25.", "25-30 years.", "25-30 years."],
+    // All of it was heard.
+    ["It took twenty", "It took 20 years", "years"],
+    ["It took ten", "It took 10 years", "years"],
+    ["by twenty-five to thirty", "by 25-30 years", "years"],
+    ["It took 25", "It took 25 years", "years"],
+    ["25", "25 years", "years"],
     // Not figures alone: by their letters.
     ["It was 3rd", "It was really useful", "really useful"],
     ["Take B2", "Take the next exit", "the next exit"],
