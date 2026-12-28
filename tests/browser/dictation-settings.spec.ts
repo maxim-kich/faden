@@ -307,6 +307,59 @@ test("the dictation key starts and stops, tapped or held, and its shortcuts leav
   await expect(writing(page)).toHaveText("X marks it");
 });
 
+test("a quick press that a busy page handles late is still a tap, and a long one is held", async ({
+  page,
+}) => {
+  await start(page);
+  await choose(page, "Dictation key", "Right Shift");
+  await closeSettings(page);
+  const on = () => expect.poll(() => listening(page)).toBe(true);
+  const off = () => expect.poll(() => listening(page)).toBe(false);
+  const microphone = page.locator(".dictation-mic button");
+  // The microphone: let go of at once, but the page is busy just then.
+  await page.evaluate(() =>
+    window.addEventListener(
+      "pointerup",
+      () => {
+        const from = performance.now();
+        while (performance.now() - from < 500);
+      },
+      { capture: true, once: true },
+    ),
+  );
+  await microphone.click();
+  expect(await listening(page)).toBe(true);
+  await microphone.click();
+  await off();
+  // Held for long, it stops as it is let go of.
+  await microphone.hover();
+  await page.mouse.down();
+  await on();
+  const from = await page.evaluate(() => performance.now());
+  await expect
+    .poll(() => page.evaluate(() => performance.now()))
+    .toBeGreaterThan(from + 400);
+  expect(await listening(page)).toBe(true);
+  await page.mouse.up();
+  await off();
+  // The key: its way up is told only once dictation has begun and more than
+  // a tap's time is over.
+  await writing(page).click();
+  await writing(page).evaluate(async (target) => {
+    const key = { code: "ShiftRight", key: "Shift", bubbles: true };
+    const down = new KeyboardEvent("keydown", { ...key, shiftKey: true });
+    const up = new KeyboardEvent("keyup", key);
+    const page = window as unknown as { fadenVoice: TestVoice };
+    target.dispatchEvent(down);
+    while (!page.fadenVoice.listening || performance.now() - up.timeStamp < 500)
+      await new Promise(requestAnimationFrame);
+    target.dispatchEvent(up);
+  });
+  expect(await listening(page)).toBe(true);
+  await page.keyboard.press("ShiftRight");
+  await off();
+});
+
 test("languages are added, moved and removed", async ({ page }) => {
   await start(page);
   await expect(languages(page)).toHaveText([

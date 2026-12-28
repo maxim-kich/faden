@@ -19,11 +19,12 @@ const TAP = 400;
 const ALONE = 150;
 
 /** A press of the key or the microphone that dictation follows: when it
- *  began, or that it found dictation listening, so that it stops it. */
+ *  began, or that it found dictation listening, so that it stops it. Its
+ *  length is told by its events' own times: a busy page handles them late. */
 export type Press = number | "stops";
-export function letGo(press: Press) {
+export function letGo(press: Press, at: number) {
   const { start } = dictationSettings();
-  const held = press === "stops" || performance.now() - press >= TAP;
+  const held = press === "stops" || at - press >= TAP;
   if (press === "stops" || start === "hold" || (start === "both" && held))
     stopDictating();
 }
@@ -43,7 +44,7 @@ export function followVoiceKey(
   const keydown = (event: KeyboardEvent) => {
     if (event.code === dictationSettings().key) {
       if (event.repeat || event.isComposing || down !== null) return;
-      const { altKey, ctrlKey, metaKey, shiftKey, target } = event;
+      const { altKey, ctrlKey, metaKey, shiftKey, target, timeStamp } = event;
       // Another modifier is down with it: a shortcut begins.
       if ([altKey, ctrlKey, metaKey, shiftKey].filter(Boolean).length > 1)
         return;
@@ -53,9 +54,8 @@ export function followVoiceKey(
         return;
       }
       down = "waiting";
-      const began = performance.now();
       timer = window.setTimeout(() => {
-        down = began;
+        down = timeStamp;
         startDictating(text);
       }, ALONE);
       return;
@@ -75,7 +75,7 @@ export function followVoiceKey(
     if (down === null || event.code !== dictationSettings().key) return;
     const press = down;
     drop();
-    if (press !== "waiting") letGo(press);
+    if (press !== "waiting") letGo(press, event.timeStamp);
     else if (dictationSettings().start !== "hold") startDictating(text);
   };
   // A click with the key down is a click of its own kind.

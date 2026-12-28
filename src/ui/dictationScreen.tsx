@@ -264,13 +264,13 @@ function MicrophoneButton({ editor, at, resting }: MicrophoneProps) {
     if (event.button || !text) return;
     // Let go of anywhere, it is still this press.
     event.currentTarget.setPointerCapture(event.pointerId);
-    press.current = listening ? "stops" : performance.now();
+    press.current = listening ? "stops" : event.timeStamp;
     if (!listening) startDictating(text);
   };
-  const up = () => {
+  const up = (event: PointerEvent) => {
     const began = press.current;
     press.current = null;
-    if (began !== null) letGo(began);
+    if (began !== null) letGo(began, event.timeStamp);
   };
   return (
     <div
