@@ -987,6 +987,49 @@ test("numbered list and quote also format Markdown source", async ({
   await expect(source).toContainText("> One line.");
 });
 
+test("text styles typed in Markdown show on the usual page, and come back from it", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await page.locator(".tiptap").click();
+  await switchSource(page);
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  await expect(source).toBeFocused();
+  const markdown = [
+    "## Tom & Jerry",
+    "Mr. Smith **was *very* late** [sic].",
+    "1. one\n   - inner\n2. two",
+    "> quoted `a < b`",
+    "The last line.",
+  ].join("\n\n");
+  await page.keyboard.insertText(markdown);
+  await switchSource(page);
+  const text = page.locator(".tiptap");
+  await expect(text.locator("h2")).toHaveText("Tom & Jerry");
+  await expect(text.locator("> p")).toHaveText([
+    "Mr. Smith was very late [sic].",
+    "The last line.",
+  ]);
+  await expect(text.locator("strong em")).toHaveText("very");
+  await expect(text.locator("ol > li")).toHaveCount(2);
+  await expect(text.locator("ol > li > ul > li")).toHaveText("inner");
+  await expect(text.locator("blockquote code")).toHaveText("a < b");
+  // Changed on the usual page, then in Markdown, and back again.
+  await expect(text).toBeFocused();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" more");
+  await switchSource(page);
+  await expect(source).toContainText("The last line. more");
+  await expect(source).toContainText("   - inner");
+  await expect(source).toBeFocused();
+  await page.keyboard.press(keys.documentEnd);
+  await page.keyboard.type(" *end*");
+  await switchSource(page);
+  await expect(text.locator("> p em")).toHaveText(["very", "end"]);
+  await expect(text.locator("h2")).toHaveText("Tom & Jerry");
+  await expect(text.locator("ol > li > ul > li")).toHaveText("inner");
+});
+
 test("the file panel keeps its actions in one row, files drag into folders, and the title lives in the top bar", async ({
   page,
 }) => {

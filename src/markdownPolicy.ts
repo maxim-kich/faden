@@ -37,6 +37,30 @@ function extensionReason(raw: string): string | undefined {
   return undefined;
 }
 
+/** `&`, `<`, `>` and `"` one way, however they are written: `Tom & Jerry` and
+ *  `Tom &amp; Jerry` read the same. Any other entity (`&copy;`) stays apart
+ *  from its letters. */
+const plainSigns = (text: string) =>
+  text
+    .replace(/&quot;/g, '"')
+    .replace(/&(?!(?:#\d+|#x[\da-f]+|[a-z][\da-z]*);)/gi, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+
+/** Whether an escaped `[` opens words in brackets, as the visual editor writes
+ *  "[sic]", and not math: up to the escaped `]` only words, numbers and a
+ *  sentence's punctuation, a hyphen only inside a word. */
+function bracketedWords(after: Token[]): boolean {
+  const raw = after.map((token) => token.raw).join("");
+  const words = raw.slice(0, Math.max(0, raw.indexOf("\\]")));
+  return (
+    /\p{L}{2}/u.test(words) &&
+    /^(?:[\p{L}\p{M}\p{N}\s.,;:!?'"‘’“”…–—]|(?<=\p{L})-(?=\p{L}))+$/u.test(
+      words,
+    )
+  );
+}
+
 function inline(tokens: Token[]): Fingerprint[] {
   const result: Fingerprint[] = [];
   for (const [index, token] of tokens.entries()) {
@@ -47,7 +71,11 @@ function inline(tokens: Token[]): Fingerprint[] {
         if (
           token.type === "escape" &&
           /^\\[([]$/.test(token.raw) &&
-          !(token.raw === "\\[" && tokens[index + 1]?.raw.startsWith("^"))
+          !(
+            token.raw === "\\[" &&
+            (tokens[index + 1]?.raw.startsWith("^") ||
+              bracketedWords(tokens.slice(index + 1)))
+          )
         )
           unsupported("Math delimiters need the Markdown source editor.");
         if (token.type === "text") {
@@ -56,7 +84,7 @@ function inline(tokens: Token[]): Fingerprint[] {
         }
         // Only soft whitespace collapses. Explicit hard breaks and all code
         // whitespace have their own tokens and remain significant.
-        value = String(token.text).replace(/[\t\n\r ]+/g, " ");
+        value = plainSigns(String(token.text)).replace(/[\t\n\r ]+/g, " ");
         break;
       }
       case "strong":

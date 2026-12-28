@@ -1080,12 +1080,13 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
 
   await source(page).getByText("Rain fell.").click();
   await page.keyboard.press("End");
-  await page.keyboard.type(" **Thunder.**");
+  // An "&" is plain text to the usual view too.
+  await page.keyboard.type(" **Thunder & hail.**");
   await expect
     .poll(async () => (await stored(page)).Middle.markdown, {
       timeout: 10000,
     })
-    .toBe("# Storm\n\nRain fell. **Thunder.**\n");
+    .toBe("# Storm\n\nRain fell. **Thunder & hail.**\n");
   const after = await stored(page);
   expect(after.Beginning).toEqual(before.Beginning);
   expect(after.Ending).toEqual(before.Ending);
@@ -1110,7 +1111,7 @@ test("a Scroll's Markdown view edits one file, leaves the others, and stays a se
     "Beginning",
     "Middle",
   ]);
-  await expect(scroll(page).locator("strong")).toHaveText("Thunder.");
+  await expect(scroll(page).locator("strong")).toHaveText("Thunder & hail.");
   // At the same place: the caret is in Middle.
   await expect
     .poll(() =>

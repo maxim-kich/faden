@@ -747,6 +747,28 @@ test("a file whose saved content the editor can't read keeps the Scroll from ope
   );
 });
 
+test("a Scroll opens again in its usual view after every text style is typed in Markdown", () => {
+  const parser = new Editor({ extensions: scroll.fileExtensions() });
+  editors.push(parser);
+  const markdown = [
+    "## R&D, by Tom & Jerry",
+    "Mr. Smith said [sic] **a *b* c** and `d < e`, [f](g.md).",
+    "1. a\n   - b\n     - **c**\n2. d",
+    "> q\n>\n> - r",
+    "```\nx\n  y\n```",
+  ].join("\n\n");
+  const read = readForScroll({ markdown }, parser);
+  assert.deepEqual(
+    read?.content.content.map((block) => block.type),
+    ["heading", "paragraph", "orderedList", "blockquote", "codeBlock"],
+  );
+  // And again from what it wrote.
+  assert.deepEqual(
+    readForScroll({ markdown: read.serialized }, parser)?.content,
+    read.content,
+  );
+});
+
 test("going to a file puts the caret in its text, not on a rule it starts with", async () => {
   const { fileCaret } = await load("ui/scrollCaret.ts");
   const { GapCursor } = await import("@tiptap/pm/gapcursor");

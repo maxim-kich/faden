@@ -1,6 +1,11 @@
 import { Button } from "./components/ui/button";
 import { createContext, useContext, useState } from "react";
-import { Editor, mergeAttributes } from "@tiptap/core";
+import {
+  Editor,
+  mergeAttributes,
+  type MarkdownParseHelpers,
+  type MarkdownToken,
+} from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "@tiptap/markdown";
 import { TableKit } from "@tiptap/extension-table";
@@ -84,10 +89,33 @@ export const SafeImage = Image.extend({
     return ReactNodeViewRenderer(ImageView);
   },
 });
+/** Numbered lists read as Markdown has them, the way bullet lists are. The
+ *  extension's own reading also takes letters and Roman numerals for numbers,
+ *  so that a paragraph starting with "Mr. " or "So. " would be a list. */
+const numberedLists = {
+  markdownTokenizer: null,
+  parseMarkdown: (token: MarkdownToken, helpers: MarkdownParseHelpers) =>
+    token.type === "list" && token.ordered
+      ? {
+          type: "orderedList",
+          attrs: { start: token.start || 1 },
+          content: helpers.parseChildren(token.items ?? []),
+        }
+      : [],
+};
+const PlainLists = StarterKit.extend({
+  addExtensions() {
+    return this.parent!().map((extension) =>
+      extension.name === "orderedList"
+        ? extension.extend(numberedLists as object)
+        : extension,
+    );
+  },
+});
 /** `document: false` leaves out the usual top node, for a Scroll's own. */
 export function baseExtensions({ document = true } = {}) {
   return [
-    StarterKit.configure({
+    PlainLists.configure({
       heading: { levels: [1, 2, 3, 4, 5, 6] },
       link: false,
       ...(document ? {} : { document: false as const }),
