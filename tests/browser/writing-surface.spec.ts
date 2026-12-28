@@ -4,6 +4,7 @@ import {
   appOnMac,
   focusWithoutFullScreen,
   holdFrames,
+  holdRequests,
   keys,
   switchSource,
   viewsCard,
@@ -279,6 +280,33 @@ test("after a switch to Markdown and back the text has the focus", async ({
   ]);
 });
 
+test("keys typed at once after a switch to Markdown or back go into the text", async ({
+  page,
+}) => {
+  await openWriter(page);
+  await importFiles(page, { "Draft.md": "Draft text." });
+  const source = page.getByRole("textbox", { name: "Markdown source editor" });
+  const visual = page.locator(".tiptap");
+  await visual.click();
+  await page.keyboard.press(keys.documentEnd);
+  // The first switch waits for what it needs to load: typing goes on in
+  // the text, and is there after the switch.
+  const load = await holdRequests(page, /proofreadPlaces/);
+  await switchSource(page);
+  await page.keyboard.type(" One");
+  await expect(visual).toHaveText("Draft text. One");
+  load();
+  await expect(source).toBeFocused();
+  await page.keyboard.type(" two");
+  await expect(source).toContainText("Draft text. One two");
+  // Later ones take the focus as they are made, not a frame later.
+  const release = await holdFrames(page);
+  await switchSource(page);
+  await page.keyboard.type(" three");
+  await release();
+  await expect(visual).toHaveText("Draft text. One two three");
+});
+
 test("the caret stays at the same words across a switch to Markdown and back", async ({
   page,
 }) => {
@@ -380,8 +408,8 @@ test("a selection made as the view opens after a switch stays", async ({
   await switchSource(page);
   const source = page.getByRole("textbox", { name: "Markdown source editor" });
   await expect(source).toBeFocused();
-  // The view takes the focus at the next frame: held back here, so the
-  // selection is made before it.
+  // Frames are held back until the selection is made: nothing the switch
+  // still does in one may move it.
   await page.evaluate(() => {
     const held: FrameRequestCallback[] = ((window as any).held = []);
     (window as any).frame = window.requestAnimationFrame;

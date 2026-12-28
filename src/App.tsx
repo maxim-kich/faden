@@ -488,7 +488,7 @@ export default function App() {
   const switched = useRef<{ id: string; anchors: Block[] } | null>(null);
   // The caret's place in the words across a switch between the views: an
   // offset in its file's Markdown, found by proofreading's map of the
-  // visual editor (proofreadPlaces.ts, loaded by the first switch; false
+  // visual editor (proofreadPlaces.ts, loaded for the first switch; false
   // if it couldn't load).
   const caretPlaces = useRef<
     typeof import("./ui/proofreadPlaces") | false | null
@@ -1838,21 +1838,36 @@ export default function App() {
     // The panel just opened keeps the focus it takes.
     if (sidePanel && focus) setFocus(false, false);
   }, [sidePanel]);
-  /** With the caret's map loaded: false while it loads, and `then` runs
-   *  once it has (or couldn't). */
-  function caretPlacesReady(then: () => void): boolean {
-    if (caretPlaces.current !== null) return true;
+  /** The part that shows the view a switch goes to. (A file's visual editor
+   *  is always there.) */
+  const otherView = !scroll
+    ? SourceEditor
+    : scrollSource
+      ? ScrollEditor
+      : ScrollSource;
+  /** Loads what a switch to the other view needs: that view, and the
+   *  caret's map. */
+  const loadOtherView = () =>
+    Promise.all([
+      otherView.preload(),
+      import("./ui/proofreadPlaces").then(
+        (places) => void (caretPlaces.current = places),
+        () => {},
+      ),
+    ]);
+  /** With what the switch needs loaded: false while it loads, and `then`
+   *  runs once it has (or couldn't). */
+  function otherViewReady(then: () => void, focus: boolean): boolean {
+    if (caretPlaces.current !== null && otherView.loaded()) return true;
+    // Typing meanwhile goes on in the text: on the button it would be lost.
+    if (focus) focusText.current();
     // Only for what is still open: not once the writer has moved on.
     const asked = openView.current;
-    import("./ui/proofreadPlaces")
-      .then(
-        (places) => places,
-        () => false as const,
-      )
-      .then((places) => {
-        caretPlaces.current = places;
-        if (openView.current === asked) then();
-      });
+    loadOtherView().then(() => {
+      caretPlaces.current ??= false;
+      // In one go, as by a click: no key can come between the two views.
+      if (openView.current === asked) flushSync(then);
+    });
     return false;
   }
   /** The visual editor's caret as an offset in `markdown`, or null. */
@@ -1900,9 +1915,13 @@ export default function App() {
     ? `scroll:${scroll}:${scrollSource}`
     : `file:${doc?.id}:${usingSource}`;
   /** Between a Scroll and its Markdown view, at the same place. */
-  function toggleScrollSource() {
+  function toggleScrollSource(loaded = false) {
     if (!scroll) return;
-    if (!caretPlacesReady(() => toggles.current.toggleScrollSource())) return;
+    if (
+      !loaded &&
+      !otherViewReady(() => toggles.current.toggleScrollSource(true), true)
+    )
+      return;
     // The other view opens on the text as typed so far.
     flushTyping();
     // And takes the focus, so typing goes on in it.
@@ -1930,14 +1949,17 @@ export default function App() {
     setSelection("");
   }
   /** Between the visual editor and the Markdown source. */
-  function toggleSource(focusText = true) {
+  function toggleSource(focus = true, loaded = false) {
     if (!doc) return;
-    if (!caretPlacesReady(() => toggles.current.toggleSource(focusText)))
+    if (
+      !loaded &&
+      !otherViewReady(() => toggles.current.toggleSource(focus, true), focus)
+    )
       return;
     // The source opens on the text as typed so far.
     flushTyping();
     // And takes the focus, so typing goes on in it.
-    focusWhenReady.current = focusText;
+    focusWhenReady.current = focus;
     const markdown =
       latest.current?.docs.find((d) => d.id === doc.id)?.markdown ??
       doc.markdown;
@@ -2047,7 +2069,6 @@ export default function App() {
   // The new file's text takes focus once its editor is ready (duplicate).
   const focusWhenReady = useRef(false);
   type Focusable = { focus(): void; hasFocus(): boolean };
-  const readyToFocus = useRef<Focusable | null>(null);
   useEffect(() => setPreviewId(null), [historyDoc?.id]);
   useEffect(() => {
     // The previewed version was removed (its name taken off an old one).
@@ -2177,16 +2198,14 @@ export default function App() {
   }
   function editorReady(focusable: Focusable) {
     if (!focusWhenReady.current) return;
+    // At once: a key pressed before the next frame would be lost. But not
+    // where the focus is there already: taking it again would put back the
+    // editor's caret over a selection just made.
+    if (!focusable.hasFocus()) focusable.focus();
     // An editor can be made twice in a row (React's development checks
-    // do): the focus goes to the last one made.
-    readyToFocus.current = focusable;
+    // do): the one made last takes the focus too.
     requestAnimationFrame(() => {
-      if (readyToFocus.current !== focusable) return;
-      readyToFocus.current = null;
       focusWhenReady.current = false;
-      // Taken already (a click, or assistive technology): taking it again
-      // would put back the editor's caret over a selection just made.
-      if (!focusable.hasFocus()) focusable.focus();
     });
   }
   function saveShortcut() {
@@ -2915,7 +2934,7 @@ export default function App() {
                 onOpenChange={(open) => {
                   setMenu(open ? "app" : null);
                   // Its Markdown source switch opens without a wait.
-                  if (open) SourceEditor.preload();
+                  if (open) void loadOtherView();
                 }}
                 trigger={
                   <Tool title="File menu">
@@ -3005,7 +3024,7 @@ export default function App() {
                       <DropdownMenuSwitchItem
                         checked={scrollSource}
                         disabled={scrollSource && scrollSourceOnly.length > 0}
-                        onCheckedChange={toggleScrollSource}
+                        onCheckedChange={() => toggleScrollSource()}
                       >
                         Markdown
                       </DropdownMenuSwitchItem>
@@ -3420,12 +3439,12 @@ export default function App() {
               title: "Markdown",
               icon: <Hash size={16} />,
               // It opens without a wait.
-              preload: scroll ? ScrollSource.preload : SourceEditor.preload,
+              preload: () => void loadOtherView(),
               ...(scroll
                 ? {
                     on: scrollSource,
                     disabled: scrollSource && scrollSourceOnly.length > 0,
-                    toggle: toggleScrollSource,
+                    toggle: () => toggleScrollSource(),
                   }
                 : {
                     on: usingSource,
