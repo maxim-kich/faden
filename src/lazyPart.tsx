@@ -10,7 +10,8 @@ import {
  * A part of the app loaded only when it is first needed, like `lazy`, with
  * these differences:
  * - `preload()` starts loading it early, for example when the pointer or
- *   focus reaches the control that opens it;
+ *   focus reaches the control that opens it, and is done once it has loaded
+ *   or couldn't; `loaded()` says whether it has;
  * - with `idle`, it loads by itself once the page is idle after starting,
  *   for small parts a writer may open at any moment by a shortcut;
  * - once loaded it renders at once, so a Suspense never flashes a fallback;
@@ -34,7 +35,11 @@ export function lazyPart<P extends object>(
         throw error;
       },
     ));
-  const preload = () => void start().catch(() => {});
+  const preload = () =>
+    start().then(
+      () => {},
+      () => {},
+    );
   if (options.idle) whenIdle(preload);
   const Lazy = lazy(start) as unknown as ComponentType<P>;
   const ownSuspense = "fallback" in options;
@@ -50,7 +55,7 @@ export function lazyPart<P extends object>(
       <Lazy {...props} />
     );
   }
-  return Object.assign(Part, { preload });
+  return Object.assign(Part, { preload, loaded: () => !!loaded });
 }
 
 /** Runs `task` once the page has loaded and the browser is idle. */

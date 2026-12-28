@@ -1,6 +1,13 @@
 // Scrolls: a folder made one in its menu, and the folders inside it.
 import { test, expect, type Page } from "./test";
-import { backUp, savedWorkspace, viewButton, viewsCard } from "./helpers";
+import {
+  backUp,
+  holdFrames,
+  holdRequests,
+  savedWorkspace,
+  viewButton,
+  viewsCard,
+} from "./helpers";
 import {
   button,
   folderName,
@@ -1156,6 +1163,31 @@ test("in a Scroll, the caret stays at the same words across a switch to Markdown
   await expect(scroll(page)).toBeFocused();
   await page.keyboard.type("W");
   await expect(scroll(page)).toContainText("Rain XYfell.ZW");
+});
+
+test("a Scroll opened in Markdown: keys typed at once after the switch back go into the text", async ({
+  page,
+}) => {
+  await openWithScrolls(page);
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(titles(page)).toHaveCount(3);
+  await markdownSwitch(page);
+  await expect(source(page)).toBeFocused();
+  // Opened again, the page has yet to load the usual view.
+  const load = await holdRequests(page, /ScrollEditor/);
+  await page.reload();
+  await source(page).getByText("Rain fell.").click();
+  await page.keyboard.press("End");
+  await markdownSwitch(page);
+  await page.keyboard.type(" One");
+  await expect(source(page)).toContainText("Rain fell. One");
+  const release = await holdFrames(page);
+  load();
+  await expect(scroll(page)).toBeFocused();
+  await page.keyboard.type(" two");
+  await release();
+  await expect(scroll(page)).toContainText("Rain fell. One two");
 });
 
 test("in a Scroll's Markdown view, deleting or pasting across a boundary keeps each file's own text", async ({

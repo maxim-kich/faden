@@ -41,6 +41,18 @@ export async function holdFrames(page: Page) {
     );
 }
 
+/** Holds back the page's requests for `url`, as a slow connection does,
+ *  until the returned function lets them go. */
+export async function holdRequests(page: Page, url: RegExp) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(url, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
 /** Holds back the page's zero-delay timers, as a busy page does by running
  *  them late, until the returned function runs them, in order, before it
  *  returns. Radix gives the focus back after a dialog has closed in such a
