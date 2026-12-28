@@ -1191,6 +1191,50 @@ test("a Scroll opened in Markdown: keys typed at once after the switch back go i
   await expect(scroll(page)).toContainText("Rain fell. One two");
 });
 
+test("a Scroll switched to Markdown the moment it's on the page opens there, and keys typed at once go into the text", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const load = await holdRequests(page, /ScrollEditor/);
+  await openWithScrolls(page);
+  await importScroll(page);
+  const loaded = (files: string[]) =>
+    page.evaluate(
+      (files) => Promise.all(files.map((file) => import(file))).then(() => {}),
+      files,
+    );
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  await folderName(page, "Novel").click();
+  await expect(page.getByText("Opening…")).toBeVisible();
+  // Pointing at the switch loads the Markdown view.
+  await button(page, "Markdown").hover();
+  await loaded(["/src/ui/ScrollSource.tsx", "/src/ui/proofreadPlaces.ts"]);
+  load();
+  await loaded(["/src/ui/ScrollEditor.tsx"]);
+  await button(page, "Markdown").evaluate(async (markdown: HTMLElement) => {
+    // React has drawn the Scroll once the messages it works by are through.
+    for (let i = 0; i < 5; i++)
+      await new Promise((done) => {
+        const { port1, port2 } = new MessageChannel();
+        port1.onmessage = done;
+        port2.postMessage(null);
+      });
+    // The click comes as the Scroll gets on the page, before anything else.
+    new MutationObserver((_, observer) => {
+      if (!document.querySelector(".scroll-editor")) return;
+      observer.disconnect();
+      markdown.click();
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  await expect(page.locator(".scroll-editor")).toHaveCount(0);
+  // React puts it there only 300 ms after "Opening…".
+  await page.clock.runFor(300);
+  await page.clock.resume();
+  await expect(source(page)).toBeFocused();
+  await page.keyboard.type("At once. ");
+  await expect(source(page)).toContainText("At once. ");
+});
+
 test("in a Scroll, text that starts like a Markdown mark stays text through a visit to Markdown", async ({
   page,
 }) => {

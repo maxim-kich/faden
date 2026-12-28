@@ -259,7 +259,9 @@ export default function ScrollEditor({
     }
   };
   useEffect(() => {
-    if (!editor || refused.length) return;
+    // Drawn a moment before it's on the page, the editor can be destroyed
+    // already (TipTap's useEditor does that). A new one follows, and is ready.
+    if (!editor || editor.isDestroyed || refused.length) return;
     // An editor that couldn't read what it was given starts empty: never
     // taken for the files, and never saved over them.
     let files = 0;
