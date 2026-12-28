@@ -1,9 +1,10 @@
 import { test, expect, _electron as electron } from "@playwright/test";
 import {
   mkdir,
-  mkdtemp,
+  mkdtemp as makeTemporary,
   readFile,
   readdir,
+  realpath,
   rename,
   writeFile,
   rm,
@@ -14,6 +15,9 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { openImport, savedWorkspace } from "../browser/helpers";
+/** By its real name, which the app saves under: macOS's temporary folder is
+ *  reached through a link. */
+const mkdtemp = async (prefix: string) => realpath(await makeTemporary(prefix));
 /** The apps tests have started and that still run. */
 const running = new Set<Awaited<ReturnType<typeof electron.launch>>>();
 const launch = async (
@@ -182,6 +186,14 @@ const askToClose = (app: Awaited<ReturnType<typeof launch>>) =>
     // Not before the caller has its answer: closing can end the app.
     setTimeout(() => BrowserWindow.getAllWindows()[0]?.close());
   });
+/** Waits until the window has closed and the app has ended. On macOS the app
+ *  goes on without a window, so there it is quit after that. */
+const closing = async (app: Awaited<ReturnType<typeof launch>>) => {
+  if (process.platform !== "darwin")
+    return void (await app.waitForEvent("close"));
+  await app.windows()[0].waitForEvent("close");
+  await app.close();
+};
 /** The writing as the app has saved it, read in the page. */
 const stored = (page: any) => savedWorkspace(page);
 /** The text of the first file, in what the app has saved. */
@@ -261,7 +273,7 @@ test("closing waits for a save to a file on disk, and remembers what it wrote", 
     await writing.fill("New text.");
     await save(page);
     await expect.poll(writes.texts).toEqual(["New text."]);
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     closed.catch(() => {});
     await page.evaluate(() => {
       window.fadenDesktop!.onBeforeClose(() => ((window as any).asked = true));
@@ -317,7 +329,7 @@ test("if a save to a file on disk fails while the app's own copy is being saved,
     await expect(page.getByRole("alert")).toContainText("The disk is full.");
 
     // The writer has been told. Closing again closes.
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     closed.catch(() => {});
     await askToClose(app);
     await closed;
@@ -354,7 +366,7 @@ test("if a save to a file on disk fails as the window closes, it stays open and 
     await expect(writing).toHaveText("New text.");
 
     // The writer has been told. Closing again closes.
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     await askToClose(app);
     await closed;
     app = undefined;
@@ -395,7 +407,7 @@ for (const outcome of ["works", "fails"])
       );
       await page.keyboard.insertText(" Two.");
       await reached("One. Two.");
-      let closed = app.waitForEvent("close");
+      let closed = closing(app);
       closed.catch(() => {});
       await page.evaluate(() => {
         window.fadenDesktop!.onBeforeClose(
@@ -818,7 +830,7 @@ test("something typed once the window may close keeps it open until that is save
     await page.evaluate(() => window.fadenDesktop!.confirmClose());
     await page.keyboard.insertText(" Two.");
     await reached("One. Two.");
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     closed.catch(() => {});
     await app.evaluate(() => {
       setTimeout((globalThis as any).closeHeld);
@@ -862,7 +874,7 @@ test("a late Save keeps the window open until the file on disk is saved", async 
     await page.evaluate(() => window.fadenDesktop!.confirmClose());
     await save(page);
     await expect.poll(writes.texts).toEqual(["New text."]);
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     closed.catch(() => {});
     await app.evaluate(() => {
       setTimeout((globalThis as any).closeHeld);
@@ -1430,7 +1442,7 @@ test("the data folder, moved whole, opens with its writing, and its automatic ba
     });
     const open = writing(await stored(page));
     // Closing writes the backup.
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     await askToClose(app);
     await closed;
     app = undefined;
@@ -1486,7 +1498,7 @@ test("if the app's database is lost, the newest automatic backup opens, not the 
     // Writing since, backed up as the window closes.
     await page.locator(".tiptap").fill("Newer words.");
     await expect.poll(() => savedText(page)).toBe("Newer words.");
-    const closed = app.waitForEvent("close");
+    const closed = closing(app);
     await askToClose(app);
     await closed;
     app = undefined;
