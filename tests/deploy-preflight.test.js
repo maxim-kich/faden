@@ -921,7 +921,11 @@ test("the staging step publishes to staging from one config, with only the allow
       "--env-file",
       os.devNull,
     ]);
-    assert.deepEqual(Object.keys(call.env).sort(), [
+    // macOS adds this one to every program it starts.
+    const names = Object.keys(call.env).filter(
+      (name) => name !== "__CF_USER_TEXT_ENCODING",
+    );
+    assert.deepEqual(names.sort(), [
       "CI",
       "CLOUDFLARE_ACCOUNT_ID",
       "CLOUDFLARE_API_TOKEN",
