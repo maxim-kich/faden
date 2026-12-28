@@ -76,8 +76,9 @@ server that holds your text.
   makes by itself are, when Settings → AI shows a saved OpenRouter key,
   one asking OpenRouter about that key and its credit, and OpenRouter's
   list of models.
-- The key and the AI settings stay on the device. They are never part of
-  the writing, a backup or an export.
+- The key stays on the device. The other AI settings travel only between a
+  writer's own devices, encrypted, once they have an account. Neither is
+  ever part of the writing, a backup or an export.
 - No sign-in with Claude or Gemini subscriptions: their terms forbid it for
   third-party apps.
 - Build the suggestion layer and one internal "AI provider" interface
@@ -113,16 +114,17 @@ server that holds your text.
   suggest, review, accept, reject. Never: commit, branch, merge conflict,
   staging, rebase.
 - Restore first saves the current text as a version, so nothing is lost.
-- Merging someone's work looks like reviewing suggestions, never like a
-  conflict screen.
+- Merging someone's work looks like reviewing suggestions. When a writer's
+  own devices both changed the same paragraph, the writer sees the two side
+  by side and chooses.
 - Faden keeps its own versions. No git underneath.
 
 ### Accounts and waitlist
 
 - Sync and sharing are only for people with an account. There is no sync
   without one.
-- Sign-in at launch: a code sent by email, and Google. Passkeys, Apple,
-  Facebook and X come later. Apple sign-in is required before any App Store
+- Sign-in at launch: a code sent by email. Google comes soon after, then
+  passkeys, Apple, Facebook and X. Apple sign-in is required before any App Store
   build.
 - Sign-in only says who someone is. It never unlocks writing.
 - The waitlist is Faden's own: a table, invite codes, a check against
@@ -138,14 +140,18 @@ server that holds your text.
 
 - Each document has its own key. Text, title and comments are encrypted
   with it on the device.
-- Each person has a key pair, made silently on their first device. The
-  private half never leaves their devices unencrypted.
-- The server stores only encrypted documents, and document keys locked for
-  a specific person.
+- The first device makes one account key, which locks the document keys. It
+  never leaves the writer's devices unencrypted.
+- Sharing (Stage 3) needs a key pair for each person. It is made silently
+  when sharing is built.
+- The server stores only encrypted documents, and document keys locked with
+  the account key or, for sharing, for a specific person.
 - Sign-up shows one key screen: save the recovery key (download, print or
   password manager). Setup cannot finish without it.
-- A new device is approved from an existing one (scan a code or tap
-  Approve). With no device left, the recovery key gets the writing back.
+- A new device shows six digits, and the writer types them on an existing
+  one. Both devices work the digits out from their own keys, so the server
+  can't put itself in between. Tapping Approve alone would trust the
+  server. With no device left, the recovery key gets the writing back.
 - There is no passphrase to remember, and no mode in which the server
   holds a key.
 - All devices and the recovery key lost means the synced copy cannot be
@@ -157,12 +163,17 @@ server that holds your text.
 - The device is the truth. Sync copies; the app works fully offline.
 - One sync engine in the core code, working in encrypted records with ids
   and version numbers. The server only stores and passes them on.
+- The whole account travels: files, folders, comments, versions, goals and
+  settings. Looks, dictation settings and AI keys stay on each device.
 - Own-device sync sends whole encrypted documents with a version check.
   It needs no change to how documents are saved.
-- Never overwrite or merge silently. On a conflict both are kept, as
-  versions. A version is saved before any incoming change is applied.
+- Never overwrite or merge silently. When two devices changed different
+  paragraphs, both changes are put together and the app says so. When both
+  changed the same paragraph, the later one stands until the writer chooses.
+  Both whole texts are saved as versions first.
 - Deletions travel as markers, so an old device cannot bring a deleted
-  document back.
+  document back. Deleted documents stay in a bin for 30 days.
+- Each writer has 100 MB at the start, versions included.
 - A device that meets a newer format than it knows stops syncing and says
   so, rather than risk damage.
 - The app shows honest status: when it last synced, and when it could not.
