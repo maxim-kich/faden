@@ -817,9 +817,9 @@ for (const width of [390, 320])
 
       // A dialog: the shell, its buttons 44px to tap in 15px text.
       await remove.click();
-      const dialog = page.getByRole("dialog", { name: "Delete file" });
+      const dialog = page.getByRole("dialog", { name: "Move to Trash?" });
       await expect(dialog).toHaveCSS("border-radius", "2px");
-      for (const name of ["Cancel", "Delete"]) {
+      for (const name of ["Cancel", "Move to Trash"]) {
         const button = dialog.getByRole("button", { name, exact: true });
         await expect(button).toHaveCSS("height", "44px");
         await expect(button).toHaveCSS("font-size", "15px");

@@ -299,8 +299,8 @@ test("a Scroll takes over a file of it changed in another tab, and a file open t
   await other.getByRole("button", { name: "File menu", exact: true }).click();
   await other.getByRole("menuitem", { name: "Delete file" }).click();
   await other
-    .getByRole("dialog", { name: "Delete file" })
-    .getByRole("button", { name: "Delete", exact: true })
+    .getByRole("dialog", { name: "Move to Trash?" })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(button(page, "Middle")).toHaveCount(0);
   await expect(writing(page)).not.toContainText("Rain fell.");

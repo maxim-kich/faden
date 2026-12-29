@@ -76,6 +76,17 @@ test("kept proofreads keep their names on this device", async () => {
   assert.match(text, /PROOFREADS_STORE = "proofreads";/);
 });
 
+test("the trash keeps its names on this device", () => {
+  // Under another name, what a writer deleted by mistake would be out of
+  // reach, and stay in the browser for good.
+  const text = readFileSync(
+    new URL("../src/platform/trash.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /TRASH_DATABASE = "faden-trash";/);
+  assert.match(text, /TRASH_STORE = "files";/);
+});
+
 test("each file's view keeps its key on this device", () => {
   const text = readFileSync(
     new URL("../src/platform/sourceViews.ts", import.meta.url),

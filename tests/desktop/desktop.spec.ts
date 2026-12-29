@@ -2498,7 +2498,7 @@ test("a new install starts with its own welcome document in light, and later sta
     await page.getByRole("menuitem", { name: "Delete file" }).click();
     await page
       .getByRole("dialog")
-      .getByRole("button", { name: "Delete", exact: true })
+      .getByRole("button", { name: "Move to Trash" })
       .click();
     await expect(title()).toHaveValue("Untitled");
     await page.keyboard.press("ControlOrMeta+,");

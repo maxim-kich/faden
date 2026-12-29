@@ -64,6 +64,7 @@ import {
   loadWorkspace,
   newerSaved,
   OUT_OF_SPACE,
+  trashProblem,
   saveWorkspace,
   restoring,
   download,
@@ -137,6 +138,8 @@ import {
   planMoveFolder,
   planRename,
 } from "./core/files";
+import { TRASH_DAYS, moveToTrash } from "./core/trash";
+import { trash, emptyExpired } from "./platform/trash";
 import { FOLDER_WORDS, folderWords } from "./core/folderWords";
 import { isScrollFolder, setScrollFolder } from "./core/scrollMarks";
 import { FolderIcon, FolderWordsProvider } from "./ui/folderWords";
@@ -186,6 +189,7 @@ import {
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
 import { forgetUndo } from "./ui/forgetUndo";
+import { TrashRow } from "./ui/TrashRow";
 import { usePanelMotion } from "./ui/panelMotion";
 import { useFocusMotion } from "./ui/focusMotion";
 import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
@@ -215,6 +219,7 @@ const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
 import type { SettingsSectionId } from "./settings/SettingsDialog";
 const ProjectReplaceDialog = lazy(() => import("./ProjectReplaceDialog"));
 const ExportDialog = lazy(() => import("./ExportDialog"));
+const TrashWindow = lazy(() => import("./ui/TrashWindow"));
 type Dialog = {
   type:
     | "newFile"
@@ -230,6 +235,8 @@ type Dialog = {
   value: string;
   id?: string;
   folder?: string;
+  /** Why the file can't go in the trash: deleting it now is for good. */
+  forGood?: string;
 };
 
 /** A dialog gives the focus back a moment after it has left the page, and
@@ -248,31 +255,35 @@ function focusMovedOn() {
 }
 function DeleteFileSummary({
   target,
+  forGood,
   onComputer,
   docs,
 }: {
   target?: WritingDoc;
+  forGood?: string;
   /** It is linked to a file on the computer (the desktop app). */
   onComputer: boolean;
   docs: WritingDoc[];
 }) {
   if (!target) return null;
-  const linking = incomingLinks(target, docs);
+  // Moved to the trash, it can come back and the links with it.
+  const linking = forGood ? incomingLinks(target, docs) : [];
+  const names = new Intl.ListFormat("en-GB").format(
+    linking.map((d) => `“${d.title}”`),
+  );
   return (
     <div className="grid gap-2 text-sm">
-      <p>
-        “{target.title}” and its version history will be removed from Faden.{" "}
-        {onComputer
-          ? "The file on your computer stays as it is."
-          : "Only a backup or an export can bring it back."}
+      <p role={forGood && "alert"}>
+        {forGood
+          ? `${forGood} Its text and version history can’t be brought back.`
+          : `“${target.title}” stays there for ${TRASH_DAYS} days.`}
+        {onComputer && " The file on your computer stays as it is."}
       </p>
       {linking.length > 0 && (
         <p className="text-muted-foreground">
           {linking.length === 1
-            ? "1 file links"
-            : `${linking.length} files link`}{" "}
-          here and will have a broken link:{" "}
-          {linking.map((d) => documentPath(d)).join(", ")}
+            ? `${names} links to it. That link will stop working.`
+            : `${names} link to it. Those links will stop working.`}
         </p>
       )}
     </div>
@@ -382,6 +393,7 @@ export default function App() {
   });
   const [menu, setMenu] = useState<string | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [trashOpen, setTrashOpen] = useState(false);
   const [exportScope, setExportScope] = useState<ExportScope | null>(null);
   // Mounted on first open, then kept so it can animate closed.
   const [settingsOpen, setSettingsOpen] = useState<boolean | null>(null);
@@ -536,6 +548,18 @@ export default function App() {
    *  or a file's id, as in `data-tree-path`. */
   const dialogReturnRow = useRef<string | null>(null);
   const resumeWritingAfterDialog = useRef(false);
+  /** The dialog as shown, for a deletion that waits for the trash. */
+  const dialogShown = useRef(dialog);
+  dialogShown.current = dialog;
+  const trashing = useRef<Dialog | null>(null);
+  // Deleting for good is asked anew, from Cancel: a second Enter meant for
+  // the first question never answers it.
+  useEffect(() => {
+    if (dialog?.forGood)
+      modal.current
+        ?.querySelector<HTMLElement>("[data-dialog-cancel]")
+        ?.focus();
+  }, [dialog?.forGood]);
   /** Whether the open dialog refused what it was asked. */
   const dialogRefused = useRef(false);
   useEffect(() => {
@@ -781,6 +805,11 @@ export default function App() {
       });
   };
   useEffect(load, []);
+  // Files whose time in the trash is over go, once the writing has opened.
+  const loaded = !!workspace;
+  useEffect(() => {
+    if (loaded) void emptyExpired();
+  }, [loaded]);
   /** Saves the newest writing after the saves before it (see the session). */
   function save(): Promise<boolean> {
     return session.save();
@@ -2013,7 +2042,8 @@ export default function App() {
     },
     // Not while the writer is in the middle of something that isn't in the
     // writing yet: a composed character, dictation, a note, a field, a
-    // dialog or a menu.
+    // dialog or a menu. The trash and a phone's file list only show what
+    // there is, and must show it as it is now.
     ready() {
       const field = document.activeElement?.closest("input, textarea");
       return !(
@@ -2023,7 +2053,7 @@ export default function App() {
         comments?.editing ||
         (field && !field.closest(".file-search, .document-find")) ||
         document.querySelector(
-          '[role="dialog"]:not(.history-panel, .comments-panel), [role="alertdialog"], [role="menu"], [role="listbox"]',
+          '[role="dialog"]:not(.history-panel, .comments-panel, .trash-window, :has(> .sidebar)), [role="alertdialog"], [role="menu"], [role="listbox"]',
         )
       );
     },
@@ -2511,6 +2541,40 @@ export default function App() {
       document.removeEventListener("keydown", handler);
     };
   }, []);
+  /** Takes a file out of the writing. */
+  function removeFile(id: string) {
+    const open = latest.current?.activeId === id;
+    setWorkspace((w) => (w ? deleteFile(w, id, makeDoc) : w));
+    if (open) {
+      setEditor(null);
+      setSource(null);
+    }
+    setDialog(null);
+    setMenu(null);
+  }
+  /** Deletes the file `asked` is about: into the trash or, if that couldn't
+   *  take it and the writer agreed, for good. Closing the dialog while the
+   *  copy is being stored calls it off. */
+  async function deleteAsked(asked: Dialog) {
+    if (asked.forGood) return removeFile(asked.id!);
+    if (trashing.current === asked) return;
+    trashing.current = asked;
+    const wanted = () => dialogShown.current === asked;
+    try {
+      const deleted = await moveToTrash(asked.id!, {
+        session,
+        trash,
+        flush: flushTyping,
+        asked: wanted,
+        remove: () => removeFile(asked.id!),
+      });
+      if (!deleted && wanted()) setDialog(null);
+    } catch (e) {
+      const title = session.get()?.docs.find((d) => d.id === asked.id)?.title;
+      if (title !== undefined && wanted())
+        setDialog({ ...asked, forGood: trashProblem(e, title) });
+    }
+  }
   function submitDialog(event: FormEvent) {
     event.preventDefault();
     if (!dialog || !workspace || !doc) return;
@@ -2546,11 +2610,8 @@ export default function App() {
       dialogReturnRow.current = renamed;
     }
     if (dialog.type === "deleteFile") {
-      setWorkspace(deleteFile(workspace, dialog.id, makeDoc));
-      if (workspace.activeId === dialog.id) {
-        setEditor(null);
-        setSource(null);
-      }
+      void deleteAsked(dialog);
+      return;
     }
     if (dialog.type === "deleteFolder") {
       const deleted = deleteFolder(workspace, dialog.folder!, dialogWords);
@@ -2868,6 +2929,7 @@ export default function App() {
       openSettings={openSettings}
       updateGoals={updateGoals}
       updateProps={updateProps}
+      openTrash={() => setTrashOpen(true)}
     >
       {fileTree()}
     </Sidebar>
@@ -2929,6 +2991,16 @@ export default function App() {
               },
             })
           }
+          trash={(close) => (
+            <TrashRow
+              docs={workspace.docs}
+              inList
+              open={() => {
+                close();
+                setTrashOpen(true);
+              }}
+            />
+          )}
           openSettings={() => openSettings()}
           update={
             <UpdateButton {...updateProps} side="right" className="size-7" />
@@ -3664,7 +3736,9 @@ export default function App() {
                 moveFile: "Move file",
                 renameFolder: `Rename ${dialogWords.folder}`,
                 moveFolder: `Move ${dialogWords.folder}`,
-                deleteFile: "Delete file",
+                deleteFile: dialog.forGood
+                  ? "Delete for good?"
+                  : "Move to Trash?",
                 deleteFolder: `Delete ${dialogWords.folder}`,
                 link: linkTarget.current?.href ? "Edit link" : "Insert link",
                 quickopen: "Open a file",
@@ -3817,6 +3891,7 @@ export default function App() {
                   {dialog.type === "deleteFile" ? (
                     <DeleteFileSummary
                       target={dialogFile}
+                      forGood={dialog.forGood}
                       onComputer={!!desktop && !!dialogFile?.fileHandle}
                       docs={workspace.docs}
                     />
@@ -3872,7 +3947,11 @@ export default function App() {
                   </Button>
                   {keepsFolder ? null : deleting ? (
                     <Button variant="destructive" size="sm" data-confirm>
-                      Delete
+                      {dialog.forGood
+                        ? "Delete for good"
+                        : dialog.type === "deleteFile"
+                          ? "Move to Trash"
+                          : "Delete"}
                     </Button>
                   ) : (
                     <Button size="sm">{creating ? "Create" : "Rename"}</Button>
@@ -3883,6 +3962,22 @@ export default function App() {
           </Panel>
         )}
       </UiDialog>
+      {trashOpen && (
+        <Suspense fallback={null}>
+          <TrashWindow
+            docs={workspace.docs}
+            onClose={() => setTrashOpen(false)}
+            session={session}
+            flushTyping={flushTyping}
+            onOpen={(id) => {
+              setTrashOpen(false);
+              // The writer goes on in its text.
+              focusWhenReady.current = true;
+              selectDoc(id);
+            }}
+          />
+        </Suspense>
+      )}
       {exportScope && (
         <Suspense fallback={null}>
           <ExportDialog

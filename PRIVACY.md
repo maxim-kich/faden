@@ -23,13 +23,13 @@ Für Support, Datenschutzfragen oder rechtliche Anliegen verwenden Sie bitte die
 
 ## Privacy notice
 
-_Last updated: 27 December 2026_
+_Last updated: 29 December 2026_
 
 **Who is responsible.** Maxim Shevchenko-Tymchuk, Portitzer Straße 44, 04318 Leipzig, Germany. Email: contact@fdn.md.
 
 **Your writing stays on your device.** Faden, the app at writer.fdn.md, saves everything you write, your settings and your backups in your browser's storage, on your device. None of it is sent to us. We can't see it, and we can't restore it if it is deleted: make backups. Clearing the site's data in your browser deletes it.
 
-**Storage in your browser.** The app uses your browser's storage only to keep your writing and settings, its offline copy of the app, the languages you download for dictation, and, if you join the waitlist, the first name, last name and email address you joined with, so the app can show your name and knows you have joined. That is needed to provide the editor and the waitlist you asked for, so it needs no consent (§ 25 (2) no. 2 TDDDG). Clearing the site's data in your browser removes all of it. The app sets no cookies and uses no analytics, tracking or advertising.
+**Storage in your browser.** The app uses your browser's storage only to keep your writing and settings, files you deleted, which stay in Trash for at least 30 days unless you delete them sooner, its offline copy of the app, the languages you download for dictation, and, if you join the waitlist, the first name, last name and email address you joined with, so the app can show your name and knows you have joined. That is needed to provide the editor and the waitlist you asked for, so it needs no consent (§ 25 (2) no. 2 TDDDG). Clearing the site's data in your browser removes all of it. The app sets no cookies and uses no analytics, tracking or advertising.
 
 **Hosting.** The app's files are delivered by Cloudflare, Inc. (USA). When your browser loads them, Cloudflare processes technical data such as your IP address, the address requested, the time, and your browser's identification, to deliver the files and protect the service from attacks. The legal basis is our legitimate interest in a secure, working website (Art. 6 (1) (f) GDPR). We keep no logs of these requests ourselves. Cloudflare may process data outside the EU. It is certified under the EU-U.S. Data Privacy Framework (https://www.dataprivacyframework.gov/list), and its Data Processing Addendum, which applies to our self-serve plan, provides for the EU standard contractual clauses where a transfer isn't covered by that framework (https://www.cloudflare.com/cloudflare-customer-dpa/). Cloudflare's privacy policy: https://www.cloudflare.com/privacypolicy/
 

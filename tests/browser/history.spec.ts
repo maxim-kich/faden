@@ -610,7 +610,7 @@ test("each version is a record of its own: a reload keeps it, a failed write can
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await expect

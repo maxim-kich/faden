@@ -9,6 +9,7 @@
 import { useSyncExternalStore } from "react";
 import { createStore } from "idb-keyval";
 import { desktop } from "../desktop";
+import { storedInTrash } from "../platform/trash";
 import {
   HISTORY_PREFIX,
   RESTORE_COPY_PREFIX,
@@ -196,6 +197,7 @@ export type SpaceUsed = {
   writing: number;
   history: number;
   restoreCopies: number;
+  trash: number;
   offlineApp: number;
   /** The languages and the engine downloaded for it. */
   dictation: number;
@@ -295,13 +297,17 @@ async function estimate() {
 }
 
 export async function measureSpace(): Promise<SpaceUsed> {
-  const [records, offlineApp, dictation, browser] = await Promise.all([
+  const [records, trash, offlineApp, dictation, browser] = await Promise.all([
     measureRecords(),
+    storedInTrash().then(
+      (stored) => stored.reduce<number>((n, value) => n + sizeOf(value), 0),
+      () => 0,
+    ),
     measureOfflineApp().catch(() => 0),
     measureDictation().catch(() => 0),
     estimate(),
   ]);
-  return { ...records, offlineApp, dictation, ...browser };
+  return { ...records, trash, offlineApp, dictation, ...browser };
 }
 
 /** From this share of the browser's limit on, Space used shows it, with a bar. */
@@ -319,6 +325,7 @@ export function spaceShown(space: SpaceUsed) {
     space.writing +
     space.history +
     space.restoreCopies +
+    space.trash +
     space.offlineApp +
     space.dictation;
   const used =

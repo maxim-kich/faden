@@ -27,7 +27,7 @@ async function deleteFile(page: Page) {
   await page.getByRole("menuitem", { name: "Delete file" }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

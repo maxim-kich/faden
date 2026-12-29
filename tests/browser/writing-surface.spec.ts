@@ -979,7 +979,7 @@ test("word count ignores Markdown syntax and an emptied title restores the name"
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
-test("deleting a linked file names the files that link to it", async ({
+test("deleting a linked file for good names the files that link to it", async ({
   page,
 }) => {
   await openWriter(page);
@@ -991,9 +991,23 @@ test("deleting a linked file names the files that link to it", async ({
     .getByRole("button", { name: "File actions: Notes", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Delete file" })).toContainText(
-    "1 file links here and will have a broken link: Draft.md",
-  );
+  // In the trash it can come back, and the links with it: no warning.
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("“Notes” stays there for 30 days.");
+  await expect(dialog).not.toContainText("link");
+  // Without room there, it would be gone for good.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name === "faden-trash")
+        throw new DOMException("Full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  await dialog.getByRole("button", { name: "Move to Trash" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Delete for good?" }),
+  ).toContainText("“Draft” links to it. That link will stop working.");
 });
 
 test("Markdown has no formatting bar, and the usual page has it back as it was chosen", async ({

@@ -112,6 +112,11 @@ const outOfSpace = (e: unknown) =>
   typeof e === "object" &&
   ((e as { name?: string }).name === "QuotaExceededError" ||
     /quota/i.test(String((e as { message?: string }).message)));
+/** Why a deleted file couldn't be kept in the trash (platform/trash.ts). */
+export const trashProblem = (e: unknown, title: string) =>
+  outOfSpace(e)
+    ? `There is no room for “${title}” in Trash.`
+    : `Trash can’t be opened, so “${title}” can’t be kept there.`;
 /** Saves the workspace; each document's versions only when they changed. */
 export function saveWorkspace(w: Workspace): Promise<void> {
   return storage.save(w).then(

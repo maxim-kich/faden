@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
 import { Tool } from "./Tool";
 import { AccountButton } from "./AccountButton";
+import { TrashRow } from "./TrashRow";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
 /** Whether an Esc belongs to the file search: Esc in a search with text
@@ -44,6 +45,7 @@ export function Sidebar({
   openSettings,
   updateGoals,
   updateProps,
+  openTrash,
   children,
 }: {
   mobile: boolean;
@@ -61,6 +63,7 @@ export function Sidebar({
   openSettings: () => void;
   updateGoals: (update: (goals: Goals) => Goals) => void;
   updateProps: UpdateProps;
+  openTrash: () => void;
   /** The file tree, shown when there is no search. */
   children: ReactNode;
 }) {
@@ -164,6 +167,7 @@ export function Sidebar({
           )}
         </nav>
       </ScrollArea>
+      <TrashRow docs={workspace.docs} open={openTrash} mobile={mobile} />
       <footer className="sidebar-footer">
         <AccountButton />
         <Tool

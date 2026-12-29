@@ -2641,12 +2641,12 @@ test("dialogs share Settings' shell with quiet buttons and a calm red Delete, an
   // on a tint, all 28px tall, with no line over them.
   await page.getByRole("button", { name: "File menu", exact: true }).click();
   await page.getByRole("menuitem", { name: "Delete file" }).click();
-  const dialog = page.getByRole("dialog", { name: "Delete file" });
+  const dialog = page.getByRole("dialog", { name: "Move to Trash?" });
   await expect(dialog).toHaveCSS("border-radius", "2px");
   await expect(dialog).not.toHaveCSS("box-shadow", "none");
   await expect(dialog.getByRole("heading")).toHaveCSS("font-size", "15px");
   const cancel = dialog.getByRole("button", { name: "Cancel" });
-  const remove = dialog.getByRole("button", { name: "Delete" });
+  const remove = dialog.getByRole("button", { name: "Move to Trash" });
   await expect(cancel).toHaveCSS("height", "28px");
   await expect(cancel).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(remove).toHaveCSS("height", "28px");

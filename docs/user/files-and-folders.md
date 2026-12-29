@@ -10,9 +10,10 @@ folders. Everything lives in one workspace.
   opens ready to type in.
 - **Rename**, **Move** and **Delete** are in each file's and folder's **…**
   menu, and for the open file in the **File** menu at the top.
-- Deleting a file has no undo, and its version history goes with it: only a
-  backup or an export can bring it back. Faden asks first, and lists the files
-  whose links to it will break.
+- A deleted file goes to the trash with its version history and comments, and
+  stays there for 30 days. **Trash**, at the foot of the file panel, can bring
+  it back (see [The trash](storage-and-backups.md#the-trash)). Faden asks
+  before it moves a file there.
 - A folder can only be deleted when no file is left in it or in its
   folders. Empty folders inside it go with it.
 

@@ -519,7 +519,7 @@ test("restoring the open file and deleting another file keep the correct writing
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(
     page.getByRole("button", { name: "Bold", exact: true }),

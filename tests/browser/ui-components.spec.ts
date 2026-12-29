@@ -1363,7 +1363,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     ["Delete folder", fromMenu(folder, "Delete"), ["Cancel", "Delete"]],
     ["Rename file", fromMenu(file, "Rename"), ["Cancel", "Rename"]],
     ["Move file", fromMenu(file, "Move"), []],
-    ["Delete file", fromMenu(file, "Delete"), ["Cancel", "Delete"]],
+    ["Move to Trash?", fromMenu(file, "Delete"), ["Cancel", "Move to Trash"]],
     ["Export", fromMenu("File menu", "Export"), ["Cancel", "Export"]],
   ];
   const frame = () =>
@@ -1385,7 +1385,7 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
     frames.add(JSON.stringify(await frame()));
     await expect(dialog.locator("kbd")).toHaveCount(0);
     // Deleting starts on Cancel; a name, in its field.
-    if (name.startsWith("Delete"))
+    if (/^(Delete|Move to Trash)/.test(name))
       await expect(
         dialog.getByRole("button", { name: "Cancel" }),
       ).toBeFocused();
@@ -1423,15 +1423,15 @@ test("every dialog has the same frame, and its buttons stay above a keyboard", a
 
 test("the second click of a double-click never confirms", async ({ page }) => {
   await openWriter(page);
-  const dialog = page.getByRole("dialog", { name: "Delete file" });
+  const dialog = page.getByRole("dialog", { name: "Move to Trash?" });
   await page
     .getByRole("button", { name: "File actions: Untitled", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
-  const remove = dialog.getByRole("button", { name: "Delete", exact: true });
+  const remove = dialog.getByRole("button", { name: "Move to Trash" });
   await expect(remove).toBeVisible();
   await animationsDone(page);
-  // A menu item's double-click, whose second click lands on Delete.
+  // A menu item's double-click, whose second click lands on Move to Trash.
   const box = (await remove.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down({ clickCount: 2 });

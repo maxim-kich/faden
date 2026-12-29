@@ -3490,7 +3490,7 @@ test("deleting a file deletes its kept suggestions", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "Delete", exact: true })
+    .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(
     page.getByRole("button", { name: "Second", exact: true }),

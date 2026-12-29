@@ -200,6 +200,7 @@ function SpaceRow({
     ["Writing", space.writing],
     ["Version history", historyBytes],
     ["Safety copies", space.restoreCopies],
+    ["Trash", space.trash],
     ["Offline app", space.offlineApp],
   ];
   if (space.dictation) parts.push(["Dictation", space.dictation]);
@@ -230,7 +231,8 @@ function SpaceRow({
             >
               Remove old versions
             </button>
-            , or delete files you no longer need.
+            , or delete files you no longer need, then delete them from the
+            trash.
           </>
         ) : undefined
       }

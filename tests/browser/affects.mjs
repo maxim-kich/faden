@@ -347,6 +347,14 @@ export default [
     ["dictation-settings", "dictation-engine"],
   ],
   [/^src\/settings\/StorageSettings\.tsx$/, STORAGE],
+  // The trash: its rules, its database and its window. Space used
+  // counts it.
+  [
+    /^src\/(core|platform)\/trash\.ts$|^src\/core\/bringBack\.ts$|^src\/ui\/TrashWindow\.tsx$/,
+    ["trash", "storage"],
+  ],
+  // Its row in the file panel, on every page.
+  [/^src\/ui\/TrashRow\.tsx$/, ALL],
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],
   [/^src\/store\//, ALL],

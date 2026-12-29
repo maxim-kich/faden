@@ -475,6 +475,18 @@ export function validateWorkspace(value: unknown): Workspace {
   if (!w.docs.some((d) => d.id === w.activeId)) w.activeId = w.docs[0].id;
   return w;
 }
+/** One file from the trash, checked as the files of a backup are, so nothing
+ *  damaged gets into the writing. */
+export function checkTrashed(doc: WritingDoc): WritingDoc {
+  try {
+    return validateWorkspace({ ...initialWorkspace(false), docs: [doc] })
+      .docs[0];
+  } catch {
+    throw new Error(
+      `“${doc.title}” can’t be brought back: its copy in the trash is damaged.`,
+    );
+  }
+}
 /**
  * A backup to restore, ready to save, and what it will lack:
  * - `missingHistory`: files whose versions the backup doesn't hold. A

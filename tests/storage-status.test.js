@@ -12,6 +12,7 @@ const space = (usage, quota) => ({
   writing: 3_000,
   history: 2_000,
   restoreCopies: 1_000,
+  trash: 0,
   offlineApp: 4_000,
   dictation: 0,
   usage,

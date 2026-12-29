@@ -623,7 +623,7 @@ test("folders are named and renamed by name alone, and moved with Move", async (
   await expect(row(page, "Scene").locator(".tree-name")).toBeFocused();
   // A deleted file leaves no row; focus goes to the open file's.
   await menu("File actions: Scene", "Delete");
-  await button("Delete").click();
+  await button("Move to Trash").click();
   await closed();
   await expect(row(page, "Untitled").locator(".tree-name")).toBeFocused();
 });

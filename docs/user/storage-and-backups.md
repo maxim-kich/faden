@@ -65,6 +65,27 @@ restore** brings your writing back. Later, Settings → Storage and backup →
 A desktop app's automatic backup is an ordinary backup file: restore it the
 same way.
 
+## The trash
+
+A file you delete goes to the trash with its version history and comments, and
+stays there for 30 days. While there is something in it, **Trash** is at the
+foot of the file panel, and at the end of the file list that opens beside the
+closed panel. It opens the list of deleted files:
+
+- **Bring back** puts a file back in its old folder, or at the top level if
+  that folder is gone. If another file has its name by now, it gets a number.
+  **Open** then takes you to it.
+- **Delete now** removes it from the trash for good, after asking once more.
+
+The trash is only on this device, and **it isn't part of a backup**. Files in
+it still take up space; **Space used** counts them. If there is no room for a
+copy, or the trash can't be opened, Faden says so and asks before it deletes a
+file for good.
+
+After a restore, a file you deleted may be in your writing again. If its text
+is the same, the trash doesn't list it; if it differs, the trash still has the
+text you deleted.
+
 ## Version history
 
 Each file keeps earlier versions of itself, recorded as you write. Open

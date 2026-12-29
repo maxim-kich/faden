@@ -133,6 +133,7 @@ export function FilesStrip({
   newFolder,
   browse,
   tree,
+  trash,
   openSettings,
   update,
 }: {
@@ -146,6 +147,8 @@ export function FilesStrip({
   browse: () => void;
   /** The file tree, for the open file's button; `close` closes it. */
   tree: (close: () => void) => ReactNode;
+  /** The trash's row, under the tree. */
+  trash: (close: () => void) => ReactNode;
   openSettings: () => void;
   /** The update button, above Settings while a new version waits. */
   update?: ReactNode;
@@ -257,6 +260,7 @@ export function FilesStrip({
             <nav aria-label="Documents" className="file-tree-root">
               {tree(() => files.onOpenChange(false))}
             </nav>
+            {trash(() => files.onOpenChange(false))}
           </PopoverContent>
         </Popover>
       </div>

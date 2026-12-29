@@ -269,7 +269,7 @@ test("nearly full shows a warning and the bar", async ({ page }) => {
   const space = row(page, "Space used");
   await expect(space).toContainText("of 1 GB");
   await expect(space).toContainText(
-    "Almost full. Remove old versions, or delete files you no longer need.",
+    "Almost full. Remove old versions, or delete files you no longer need, then delete them from the trash.",
   );
   await expect(space.getByRole("meter")).toHaveAttribute("aria-valuenow", "90");
   // The line's link opens the version history by file.

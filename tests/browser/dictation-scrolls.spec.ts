@@ -321,7 +321,7 @@ test("the panel's changes move the files, never the words", async ({
   await hear(page, "onInterim", "Gone");
   await button(page, "File actions: Opening").click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Move to Trash" }).click();
   await expect(titles).toHaveText([
     "Later / Ending",
     "Empty",

@@ -49,7 +49,7 @@ export const FORMATS = [
   },
 ];
 
-/** Numbers of these kinds that aren't stored writing, and why. */
+/** Numbers of these kinds that no deploy has to compare, and why. */
 export const NOT_STORED = {
   // A theme file the writer exports and imports, never kept in storage.
   "src/appearance.ts THEME_FILE_VERSION": "theme file",
@@ -57,6 +57,10 @@ export const NOT_STORED = {
   // reads only records of its own format and discards any other, so no
   // deploy order matters for them.
   "src/core/proofreadKeep.ts KEPT_VERSION": "kept proofreads",
+  // Deleted files, in a database of their own: a version leaves an entry of
+  // a later format alone, and an older one never opens the trash. No save
+  // is refused because of them, and none is lost.
+  "src/core/trash.ts TrashEntry": "deleted files",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT
