@@ -19,7 +19,17 @@ export type FileUnit = {
   updated: string;
   /** The name of the device the text was last edited on. */
   editedOn: string;
+  /** The ids of the last times it was sent, by any device, oldest first. A
+   *  device whose answer got lost sees from them that its text arrived, also
+   *  after another device has gone on from it. */
+  sends: string[];
+  /** The version number of the last deletion this file was sent over, if any.
+   *  Nothing from before it is in common with who missed that deletion: the
+   *  text may have come back from a device that never had theirs. */
+  back?: number;
 };
+/** How many of them a file carries. */
+export const SENDS = 20;
 
 /** What a device and the server last had in common of a file. "Changed here"
  *  means that it differs from this. */
@@ -30,8 +40,15 @@ export type CommonFile = {
   /** The whole text, as merging needs it. */
   markdown: string;
   editedOn: string;
+  /** A fingerprint of the original text. */
+  original?: string;
   comments: CommonComment[];
+  sends: string[];
+  back?: number;
 };
+/** The same where the words may not be known any more: as nothing in common. */
+export type Known = Omit<CommonFile, "title" | "markdown"> &
+  Partial<Pick<CommonFile, "title" | "markdown">>;
 export type CommonComment = {
   id: string;
   /** Fingerprints of what was written. */
@@ -94,13 +111,30 @@ export const commonFile = (file: FileUnit, rev: number): CommonFile => ({
   title: file.title,
   markdown: file.markdown,
   editedOn: file.editedOn,
+  ...(file.originalMarkdown !== undefined
+    ? { original: fingerprint(file.originalMarkdown) }
+    : {}),
   comments: file.comments.map(commonComment),
+  sends: file.sends,
+  ...(file.back ? { back: file.back } : {}),
 });
+
+/** Whether a file says what is in common: nothing was changed since. */
+export const unchanged = (file: FileUnit, common: Known) => {
+  const said = (c: Known) =>
+    JSON.stringify([
+      c.title,
+      c.markdown,
+      c.original,
+      [...c.comments].sort((a, b) => (a.id < b.id ? -1 : 1)),
+    ]);
+  return said(commonFile(file, common.rev)) === said(common);
+};
 
 /** The file as this device would send it. */
 export const fileUnit = (
   doc: WritingDoc,
-  common: Pick<CommonFile, "markdown" | "editedOn"> | null,
+  common: Pick<Known, "markdown" | "editedOn" | "sends" | "back"> | null,
   device: string,
 ): FileUnit => ({
   id: doc.id,
@@ -113,4 +147,6 @@ export const fileUnit = (
   comments: doc.comments,
   updated: doc.updated,
   editedOn: common?.markdown === doc.markdown ? common.editedOn : device,
+  sends: common?.sends ?? [],
+  ...(common?.back ? { back: common.back } : {}),
 });

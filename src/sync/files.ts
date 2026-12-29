@@ -10,7 +10,7 @@ import {
   changedOn,
   copyId,
   fileUnit,
-  type CommonFile,
+  type Known,
   type FileUnit,
   type VersionUnit,
 } from "./units";
@@ -24,7 +24,7 @@ export type Meeting = {
   /** The file on this device. */
   doc: WritingDoc;
   /** What this device and the server last had in common; null if nothing. */
-  common: CommonFile | null;
+  common: Known | null;
   /** What came in. */
   there: FileUnit;
   /** Its version number on the server. */
@@ -126,6 +126,8 @@ export function meet({
     ),
     updated: text === "same" && hereIsLater ? here.updated : stands.updated,
     editedOn: stands.editedOn,
+    sends: there.sends,
+    ...(there.back ? { back: there.back } : {}),
   };
   const had = new Set(versions.map((v) => v.id));
   return {
@@ -184,6 +186,26 @@ function withUnit(
     );
   return next;
 }
+
+/** A file that is new on this device. It lies at the top level until its place
+ *  is known. */
+export const newDoc = (unit: FileUnit): WritingDoc => ({
+  id: unit.id,
+  title: unit.title,
+  folder: "",
+  markdown: unit.markdown,
+  ...(unit.content
+    ? { content: unit.content }
+    : { sourceOnlyReason: sourceOnlyReason(unit.markdown) }),
+  ...(unit.originalMarkdown !== undefined
+    ? { originalMarkdown: unit.originalMarkdown }
+    : {}),
+  updated: unit.updated,
+  comments: unit.comments,
+  proposals: [],
+  translations: {},
+  chat: [],
+});
 
 /** What is said of a version: its text and dates never change, its name
  *  and note may. */

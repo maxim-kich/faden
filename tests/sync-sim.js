@@ -1,0 +1,833 @@
+// Several devices of one writer, a server, and a round of sync at any moment:
+// the rules in src/sync/ in random order, to see that nothing written is lost
+// and all devices end the same. Each device has three stores (the writing,
+// sync's notes, Trash), each saved at its own moment. A crash throws away what
+// wasn't saved and starts again from all three.
+//
+// A short run is part of `npm test` (tests/sync-round.test.js). A long one by
+// hand, with the number of runs and the first one:
+//   node tests/sync-sim.js 30000 0
+import { pathToFileURL } from "node:url";
+import { loadChanged } from "./load-ts.js";
+
+/** Rules to switch off, each by one line of the app's code: the simulation
+ *  has to fail without any of them. `seenIn`: a run that does. */
+export const RULES = {
+  "keeping the text that gives way": {
+    seenIn: 1,
+    path: "sync/files.ts",
+    from: "if (markdown.trim() && !kept.some((v) => v.id === id))",
+    to: "if (false)",
+  },
+  "keeping the earlier words of a comment": {
+    seenIn: 17,
+    path: "sync/comments.ts",
+    from: 'if (side === "both" && other.text.trim())',
+    to: "if (false)",
+  },
+  "a changed file beats its deletion": {
+    seenIn: 0,
+    path: "sync/round.ts",
+    from: "!unchanged(fileUnit(doc, noted, device), noted) ||",
+    to: "",
+  },
+  "an unsent named version beats the deletion": {
+    seenIn: 53,
+    path: "sync/round.ts",
+    from: "doc.revisions?.some((v) => v.name && !isSent(p, id, v))",
+    to: "false",
+  },
+  "what was never sent isn't in common with a deleted file": {
+    seenIn: 1,
+    path: "sync/round.ts",
+    from: "beforeDeletion(noted, [here, there].filter(isThere))",
+    to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
+  },
+  "a text sent over a deletion doesn't go on from the deleted one": {
+    seenIn: 15,
+    path: "sync/round.ts",
+    from: "common.rev >= (there?.back ?? 0) ||",
+    to: "true ||",
+  },
+  "Trash before a file is taken away": {
+    seenIn: 0,
+    path: "sync/round.ts",
+    from: "    trash.push({",
+    to: "    [].push({",
+  },
+  "fetching what is missing": {
+    seenIn: 2,
+    path: "sync/round.ts",
+    from: "  return [\n    ...[...p.files]",
+    to: "  return [];\n  return [\n    ...[...p.files]",
+  },
+  "dropping a deletion that never happened": {
+    seenIn: 30,
+    path: "sync/progress.ts",
+    from: "[...p.deleting].filter((id) => !here.has(id))",
+    to: "p.deleting",
+  },
+  "a file that is there again counts as brought back": {
+    seenIn: 93,
+    path: "sync/progress.ts",
+    from: "if (!deleting.has(id) && noted && !isDeleted(noted))",
+    to: "if (false)",
+  },
+  "bringing back what was never sent": {
+    seenIn: 3,
+    path: "sync/round.ts",
+    from: "const kept = trashed(id);",
+    to: "const kept = null;",
+  },
+  "asking for a version that came before its file": {
+    seenIn: 44,
+    path: "sync/round.ts",
+    from: "(!versions.has(key) || !v.print) &&",
+    to: "!versions.has(key) &&",
+  },
+  "sending again what the server threw away": {
+    seenIn: 33,
+    path: "sync/round.ts",
+    from: "if (!noted || rev >= noted.rev)",
+    to: "if (false)",
+  },
+  // These are for the server and the order of saving, not in src/.
+  "the server refuses what builds on an older version": { seenIn: 3 },
+  "the writing is saved before the notes say so": { seenIn: 10 },
+  "a deletion is noted before the file goes": { seenIn: 75 },
+};
+const DAY = 24 * 60 * 60 * 1000;
+const START = Date.parse("2026-12-01T09:00:00Z");
+class Crash extends Error {}
+/** Whether the rules made a version: such an id is worked out (`derivedId`). */
+const isCopy = (version) => /^.{8}-.{4}-8/.test(version.id);
+
+export async function simulation(off) {
+  // workspace.ts reads the desktop bridge from `window` when it loads.
+  globalThis.window ??= {};
+  const changes = RULES[off]?.path ? [RULES[off]] : [];
+  const cache = new Map();
+  const load = (path) => loadChanged(path, changes, cache);
+  const rules = {
+    ...(await load("sync/round.ts")),
+    ...(await load("sync/progress.ts")),
+    ...(await load("sync/units.ts")),
+    ...(await load("sync/files.ts")),
+    ...(await load("history.ts")),
+    ...(await load("core/bringBack.ts")),
+    ...(await load("workspace.ts")),
+  };
+  return (run) => simulate(rules, off, run);
+}
+
+function simulate(rules, off, run) {
+  let seed = run * 7919 + 1;
+  const random = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+  const pick = (list) => list[Math.floor(random() * list.length)];
+  const chance = (p) => random() < p;
+  let clock = START;
+  let n = 0;
+  const fresh = (kind) => `${kind}${++n}`;
+  const blankDoc = (extra) => ({
+    ...rules.makeDoc("Untitled", ""),
+    id: fresh("f"),
+    updated: new Date(clock).toISOString(),
+    ...extra,
+  });
+
+  // What must be somewhere: on a page, in a version with a name, in a comment,
+  // as a title (or in the notice that it gave way), or in the Trash of a
+  // deleted file. `named`: each version with a name, by its key.
+  const lost = [];
+  const need = {
+    texts: new Set(),
+    named: new Set(),
+    notes: new Set(),
+    titles: new Set(),
+  };
+  /** Versions whose name the writer cleared on any device. */
+  const cleared = new Set();
+  /** The name each was last given: under it, it may be there as a copy. */
+  const names = new Map();
+  const namedIn = (doc) =>
+    (doc.revisions ?? [])
+      .filter((v) => v.name)
+      .map((v) => rules.versionKey(doc.id, v.id));
+  const notesIn = (doc) =>
+    doc.comments.flatMap((c) => [c.text, ...c.replies.map((r) => r.text)]);
+  /** The writer gave up all that is in `doc`, but for what `kept` has. */
+  const giveUp = (doc, kept) => {
+    const parts = (x) =>
+      !x
+        ? { texts: [], named: [], notes: [], titles: [] }
+        : {
+            texts: [
+              x.markdown,
+              ...(x.revisions ?? [])
+                .filter((v) => v.name)
+                .map((v) => v.markdown),
+            ],
+            named: namedIn(x),
+            notes: notesIn(x),
+            titles: [x.title],
+          };
+    const stays = parts(kept);
+    for (const [kind, list] of Object.entries(parts(doc)))
+      for (const x of list) if (!stays[kind].includes(x)) need[kind].delete(x);
+  };
+
+  // The server: one row for each unit, taken only if it builds on the last.
+  const rows = new Map();
+  /** Every text a file had on it. */
+  const arrived = new Set();
+  let seq = 0;
+  const server = {
+    put({ unit, base }) {
+      const key = rules.unitKey(unit);
+      const row = rows.get(key);
+      if (
+        row &&
+        row.rev !== base &&
+        off !== "the server refuses what builds on an older version"
+      )
+        return false;
+      rows.set(key, { key, unit, rev: base + 1, seq: ++seq, at: clock });
+      if (unit.kind === "file") arrived.add(unit.file.markdown);
+      return true;
+    },
+    after: (from) =>
+      [...rows.values()]
+        .filter((r) => r.seq > from)
+        .sort((a, b) => a.seq - b.seq),
+    /** The texts of versions go, long after their file was deleted. */
+    clean() {
+      for (const [key, row] of rows) {
+        const { file } = row.unit;
+        const deleted = rows.get(rules.fileKey(file));
+        if (
+          row.unit.kind === "version" &&
+          deleted?.unit.kind === "deleted" &&
+          clock - deleted.at > 30 * DAY
+        ) {
+          // Gone by itself on a device that hadn't asked for it in all this
+          // time: nobody may have it any more.
+          if (devices.some((d) => d.lacks(key))) {
+            need.texts.delete(row.unit.revision.markdown);
+            need.named.delete(key);
+          }
+          rows.set(key, {
+            ...row,
+            unit: { kind: "emptied", file, version: row.unit.revision.id },
+            seq: ++seq,
+          });
+        }
+      }
+    },
+  };
+
+  /** Whether a file is there, for the server. */
+  const isBack = (id) => rows.get(rules.fileKey(id))?.unit.kind === "file";
+
+  const devices = ["Mac", "iPhone", "iPad"]
+    .slice(0, 2 + (run % 2))
+    .map((name) => device(name, (Math.floor(random() * 7) - 3) * 6e5));
+  let nested = false;
+
+  function device(name, skew) {
+    const w = { ...rules.initialWorkspace(false), docs: [], folders: [] };
+    w.docs = [blankDoc({})];
+    w.activeId = w.docs[0].id;
+    const d = {
+      name,
+      crashing: false,
+      w,
+      s: rules.noProgress(),
+      t: new Map(),
+      /** Versions that went by themselves here. */
+      gone: new Set(),
+      /** Files the writer brought back here, not on the server yet. */
+      back: new Set(),
+    };
+    const saved = { w: d.w, s: d.s, t: d.t };
+    const stop = () => {
+      if (d.crashing && chance(0.06)) throw new Crash();
+    };
+    const save = (store) => {
+      stop();
+      saved[store] = d[store];
+      stop();
+    };
+    const now = () => new Date(clock + skew).toISOString();
+    const settle = () => {
+      const next = rules.settle(d.s, d.w.docs);
+      if (next === d.s) return;
+      d.s = next;
+      save("s");
+    };
+    const setDocs = (docs) => {
+      if (!docs.length) docs = [blankDoc({})];
+      d.w = { ...d.w, docs };
+    };
+    const change = (id, update) =>
+      setDocs(d.w.docs.map((x) => (x.id === id ? update(x) : x)));
+    /** Whether a text is still the file's, here or on another device. */
+    const current = (id, text) =>
+      rows.get(rules.fileKey(id))?.unit.file.markdown === text ||
+      devices.some((x) =>
+        [...x.w.docs, ...[...x.t.values()].map((y) => y.doc)].some(
+          (y) => y.id === id && y.markdown === text,
+        ),
+      );
+    /** The writer deletes a file while it, or a version of it, had gone by
+     *  itself here: that isn't in Trash then, and it is their doing. */
+    const deletedWithout = (file) => {
+      for (const [key, { unit }] of rows)
+        if (unit.kind === "version" && unit.file === file && d.lacks(key)) {
+          need.texts.delete(unit.revision.markdown);
+          need.named.delete(key);
+        }
+    };
+    /** Whether a version went by itself here, alone or with its file. */
+    d.lacks = (key) => {
+      const [file] = rules.readVersionKey(key);
+      const missing = rules.missing(d.w.docs, d.s);
+      return (
+        d.gone.has(key) &&
+        (missing.includes(key) || missing.includes(rules.fileKey(file)))
+      );
+    };
+    const writer = {
+      create() {
+        const markdown = fresh("text ");
+        const title = fresh("File ");
+        need.texts.add(markdown);
+        need.titles.add(title);
+        setDocs([...d.w.docs, blankDoc({ title, markdown, updated: now() })]);
+      },
+      write() {
+        const doc = pick(d.w.docs);
+        if (doc.title === "Untitled") writer.rename(doc);
+        const markdown = fresh("text ");
+        need.texts.delete(doc.markdown);
+        need.texts.add(markdown);
+        change(doc.id, (x) => ({
+          ...x,
+          markdown,
+          originalMarkdown: x.originalMarkdown ?? x.markdown,
+          updated: now(),
+          revisions: rules.autosaveRevisions(x, markdown, clock + skew),
+        }));
+      },
+      rename(doc = pick(d.w.docs)) {
+        const title = fresh("File ");
+        need.titles.delete(doc.title);
+        need.titles.add(title);
+        change(doc.id, (x) => ({ ...x, title }));
+      },
+      comment() {
+        const doc = pick(d.w.docs);
+        const text = fresh("note ");
+        need.notes.add(text);
+        const anchor = { text: "", prefix: "", suffix: "", offset: 0 };
+        const made = { created: now(), updated: now() };
+        const chosen = pick(doc.comments);
+        change(doc.id, (x) => ({
+          ...x,
+          comments:
+            !chosen || chance(0.3)
+              ? [
+                  ...x.comments,
+                  {
+                    id: fresh("c"),
+                    quote: "",
+                    text,
+                    author: "You",
+                    resolved: false,
+                    replies: [],
+                    ...made,
+                    anchor,
+                  },
+                ]
+              : x.comments.map((c) => {
+                  if (c !== chosen) return c;
+                  if (chance(0.5)) {
+                    need.notes.delete(c.text);
+                    return { ...c, text, updated: now() };
+                  }
+                  const reply = { id: fresh("r"), author: "You", text };
+                  return {
+                    ...c,
+                    updated: now(),
+                    replies: [...c.replies, { ...reply, created: now() }],
+                  };
+                }),
+        }));
+      },
+      uncomment() {
+        const doc = pick(d.w.docs);
+        const chosen = pick(doc.comments);
+        if (!chosen) return;
+        for (const x of [chosen, ...chosen.replies]) need.notes.delete(x.text);
+        change(doc.id, (x) => ({
+          ...x,
+          comments: x.comments.filter((c) => c !== chosen),
+        }));
+      },
+      nameVersion() {
+        const doc = pick(d.w.docs);
+        if (!doc.markdown) return;
+        const title = fresh("Version ");
+        change(doc.id, (x) => ({
+          ...x,
+          revisions: rules
+            .saveNamedVersion(x, title, "", clock + skew)
+            // Ids of its own, so that a run is the same each time.
+            .map((v) =>
+              /^v\d/.test(v.id) || isCopy(v) ? v : { ...v, id: fresh("v") },
+            ),
+        }));
+        const { revisions } = d.w.docs.find((x) => x.id === doc.id);
+        const v = revisions.find((x) => x.name === title);
+        need.named.add(rules.versionKey(doc.id, v.id));
+        names.set(rules.versionKey(doc.id, v.id), title);
+      },
+      renameVersion() {
+        const doc = pick(d.w.docs);
+        const v = pick(doc.revisions?.filter((x) => x.name) ?? []);
+        if (!v) return;
+        const title = fresh("Version ");
+        need.named.add(rules.versionKey(doc.id, v.id));
+        for (const [key, old] of names)
+          if (old === v.name) names.set(key, title);
+        names.set(rules.versionKey(doc.id, v.id), title);
+        change(doc.id, (x) => ({
+          ...x,
+          revisions: rules.renameVersion(
+            x.revisions,
+            v.id,
+            title,
+            "",
+            clock + skew,
+          ),
+        }));
+      },
+      clearVersion() {
+        const doc = pick(d.w.docs);
+        const v = pick(doc.revisions?.filter((x) => x.name) ?? []);
+        if (!v) return;
+        d.s = rules.noteCleared(d.s, doc.id, v.id);
+        save("s");
+        change(doc.id, (x) => ({
+          ...x,
+          revisions: rules.renameVersion(
+            x.revisions,
+            v.id,
+            "",
+            "",
+            clock + skew,
+          ),
+        }));
+        // From here on it is the writer's doing. A copy the rules made has
+        // been replaced as the file's text already, be it on another device.
+        need.named.delete(rules.versionKey(doc.id, v.id));
+        cleared.add(rules.versionKey(doc.id, v.id));
+        for (const [key, title] of names)
+          if (title === v.name) need.named.delete(key);
+        if (chance(0.3))
+          // Thinned out with the other automatic versions.
+          change(doc.id, (x) => ({
+            ...x,
+            revisions: x.revisions.filter((y) => y.id !== v.id),
+          }));
+        if (isCopy(v) || !current(doc.id, v.markdown))
+          need.texts.delete(v.markdown);
+      },
+      remove() {
+        const doc = pick(d.w.docs);
+        deletedWithout(doc.id);
+        d.back.delete(doc.id);
+        const entry = { version: 1, id: fresh("t"), deletedAt: clock, doc };
+        d.t = new Map(d.t).set(entry.id, entry);
+        save("t");
+        const note = () => {
+          d.s = rules.noteDeletion(d.s, doc.id);
+          save("s");
+        };
+        if (off !== "a deletion is noted before the file goes") note();
+        setDocs(d.w.docs.filter((x) => x !== doc));
+        save("w");
+        if (off === "a deletion is noted before the file goes") note();
+      },
+      bringBack() {
+        const entry = pick(
+          [...d.t.values()].filter(
+            // One that went by itself is fetched first: an older one from
+            // Trash would count as what the writer wants instead.
+            ({ doc }) =>
+              !d.w.docs.some((y) => y.id === doc.id) &&
+              !rules.missing(d.w.docs, d.s).includes(rules.fileKey(doc.id)),
+          ),
+        );
+        if (!entry) return;
+        // Brought back as it was then, whatever other entries have. Had the file
+        // gone by itself here before it was deleted, the newer ones are only
+        // in the Trash of other devices.
+        const noted = d.s.files.get(entry.doc.id);
+        const older = noted?.deleted && !noted.trashed;
+        for (const x of (older ? devices : [d]).flatMap((y) => [
+          ...y.t.values(),
+        ]))
+          if (x !== entry && x.doc.id === entry.doc.id)
+            giveUp(x.doc, entry.doc);
+        for (const key of namedIn(entry.doc))
+          if (cleared.has(key)) need.named.delete(key);
+        d.w = rules.withFileBack(d.w, entry.doc, rules.makeDoc).workspace;
+        save("w");
+        d.back.add(entry.doc.id);
+        d.t = new Map(d.t);
+        d.t.delete(entry.id);
+        save("t");
+        settle();
+      },
+      /** A file or a version goes by itself, once the server has it. */
+      vanish() {
+        const settled = (x) => {
+          const common = d.s.files.get(x.id);
+          return (
+            common &&
+            !common.deleted &&
+            rules.unchanged(rules.fileUnit(x, common, name), common) &&
+            (x.revisions ?? []).every((v) => !v.name || known(x, v))
+          );
+        };
+        const known = (x, v) => {
+          const key = rules.versionKey(x.id, v.id);
+          const row = rows.get(key);
+          return (
+            row?.unit.revision?.name &&
+            d.s.versions.get(key)?.print === rules.versionFingerprint(v)
+          );
+        };
+        const doc = pick(d.w.docs);
+        const version = pick(
+          doc.revisions?.filter((v) => v.name && known(doc, v)) ?? [],
+        );
+        if (version && chance(0.5)) {
+          d.gone.add(rules.versionKey(doc.id, version.id));
+          change(doc.id, (x) => ({
+            ...x,
+            revisions: x.revisions.filter((v) => v !== version),
+          }));
+        } else if (settled(doc)) {
+          for (const key of namedIn(doc)) d.gone.add(key);
+          setDocs(d.w.docs.filter((x) => x !== doc));
+        }
+      },
+    };
+    const act = (what) => {
+      const before = Object.entries(need).map(([k, v]) => [k, new Set(v)]);
+      try {
+        writer[what]();
+        save("w");
+      } catch (e) {
+        // It stopped before this was stored: it was never written.
+        if (saved.w !== d.w) Object.assign(need, Object.fromEntries(before));
+        throw e;
+      }
+    };
+    d.write = () => {
+      const r = random();
+      act(
+        r < 0.09
+          ? "create"
+          : r < 0.29
+            ? "write"
+            : r < 0.38
+              ? "rename"
+              : r < 0.53
+                ? "comment"
+                : r < 0.57
+                  ? "uncomment"
+                  : r < 0.65
+                    ? "nameVersion"
+                    : r < 0.7
+                      ? "renameVersion"
+                      : r < 0.77
+                        ? "clearVersion"
+                        : r < 0.9
+                          ? "remove"
+                          : r < 0.97
+                            ? "bringBack"
+                            : "vanish",
+      );
+    };
+
+    /** Trash is safe, but no place for what another device never saw. */
+    const checkDeletions = (next, trash) => {
+      const unseen = (doc) =>
+        !!doc.markdown &&
+        (!arrived.has(doc.markdown) ||
+          !!doc.revisions?.some(
+            (v) => v.name && !rows.has(rules.versionKey(doc.id, v.id)),
+          ));
+      for (const doc of d.w.docs)
+        if (!next.some((x) => x.id === doc.id) && unseen(doc))
+          lost.push(`${doc.markdown} went to Trash, never sent`);
+      for (const id of d.back)
+        if (!next.some((x) => x.id === id)) {
+          lost.push(`${id} was brought back, and went again`);
+          d.back.delete(id);
+        }
+      // And whole: with every version, comment and the title.
+      for (const doc of d.w.docs)
+        if (
+          !rules.isUntouched(doc) &&
+          !next.some((x) => x.id === doc.id) &&
+          !trash.some((x) => x.doc === doc)
+        )
+          lost.push(`${doc.title} isn't in Trash as it was`);
+      const missing = rules.missing(d.w.docs, d.s);
+      for (const doc of next) {
+        // Only one that was deleted comes back with what Trash has.
+        if (
+          d.w.docs.some((x) => x.id === doc.id) ||
+          missing.includes(rules.fileKey(doc.id))
+        )
+          continue;
+        const kept = trashed(doc.id);
+        if (!kept || arrived.has(kept.markdown) || !kept.markdown) continue;
+        if (
+          ![doc, ...(doc.revisions ?? [])].some(
+            (x) => x.markdown === kept.markdown,
+          )
+        )
+          lost.push(`${kept.markdown} stayed in Trash, never sent`);
+      }
+    };
+    const trashed = (id) =>
+      [...d.t.values()].filter((x) => x.doc.id === id).at(-1)?.doc;
+    const batch = (incoming) => {
+      for (const { unit } of incoming)
+        if (unit.kind === "deleted") deletedWithout(unit.file);
+      const plan = rules.planBatch({
+        workspace: d.w,
+        progress: d.s,
+        incoming,
+        trashed,
+        device: name,
+        now: now(),
+        nameOf: (kept) =>
+          kept.why === "original text" ? "Original" : `From ${kept.device}`,
+        blank: () => blankDoc({}),
+      });
+      checkDeletions(plan.workspace.docs, plan.trash);
+      for (const { unit } of incoming)
+        if (unit.kind === "file") d.back.delete(unit.file.id);
+      if (plan.trash.length) {
+        d.t = new Map(d.t);
+        for (const entry of plan.trash) d.t.set(entry.id, entry);
+        save("t");
+      }
+      d.s = plan.progress;
+      save("s");
+      if (d.crashing && chance(0.05)) {
+        // Another window saved first: this is dropped and worked out again.
+        const { expecting: _, ...rest } = d.s;
+        d.s = rest;
+        save("s");
+        act("write");
+        return batch(incoming);
+      }
+      const finish = () => {
+        d.s = rules.finish(d.s, d.w.docs);
+        save("s");
+      };
+      if (off === "the writing is saved before the notes say so") finish();
+      const had = new Set(d.w.docs.flatMap(namedIn));
+      d.w = plan.workspace;
+      try {
+        save("w");
+      } finally {
+        // From now on a copy the rules made is to be kept like any version.
+        if (saved.w === d.w)
+          for (const key of d.w.docs.flatMap(namedIn))
+            if (!had.has(key) && !cleared.has(key)) need.named.add(key);
+      }
+      // The writer goes on before the notes are stored.
+      if (d.crashing && chance(0.35))
+        act(
+          pick([
+            "write",
+            "rename",
+            "comment",
+            "uncomment",
+            "nameVersion",
+            "clearVersion",
+            "remove",
+          ]),
+        );
+      if (off !== "the writing is saved before the notes say so") finish();
+    };
+    const send = () => {
+      const plan = rules.planSends(d.w.docs, d.s, name, () => fresh("s"));
+      if (plan.progress !== d.s) {
+        d.s = plan.progress;
+        save("s");
+      }
+      let refused = false;
+      for (const out of plan.sends) {
+        if (d.crashing && chance(0.1)) return false;
+        const took = server.put(out);
+        if (took && out.unit.kind === "file") d.back.delete(out.unit.file.id);
+        stop(); // The answer gets lost.
+        if (took) d.s = rules.accepted(d.s, out);
+        else refused = true;
+        if (chance(0.3)) save("s");
+      }
+      save("s");
+      return refused || plan.sends.length > 0;
+    };
+    d.sync = () => {
+      for (let i = 0; i < 40; i++) {
+        settle();
+        const asked = rules.missing(d.w.docs, d.s);
+        if (asked.length)
+          batch(asked.map((key) => ({ ...rows.get(key), seq: undefined })));
+        const list = server.after(d.s.cursor);
+        const size = 1 + Math.floor(random() * 5);
+        for (let at = 0; at < list.length; at += size)
+          batch(list.slice(at, at + size));
+        if (d.crashing && !nested && chance(0.4)) {
+          // Another device syncs between this one's fetch and its send.
+          nested = true;
+          const other = pick(devices.filter((x) => x !== d));
+          other.attempt(other.sync);
+          nested = false;
+        }
+        if (d.crashing && chance(0.2)) return;
+        if (
+          !send() &&
+          !server.after(d.s.cursor).length &&
+          !rules.missing(d.w.docs, d.s).length
+        )
+          return;
+      }
+      throw Error("a round without an end");
+    };
+    /** Trash is emptied after 30 days, or later. What was in it is given up,
+     *  unless its file came back here and should have it. */
+    d.expire = () => {
+      for (const entry of d.t.values()) {
+        if (clock - entry.deletedAt <= 30 * DAY || chance(0.7)) continue;
+        d.t = new Map(d.t);
+        d.t.delete(entry.id);
+        const { id } = entry.doc;
+        if (!d.w.docs.some((x) => x.id === id)) giveUp(entry.doc);
+      }
+      saved.t = d.t;
+    };
+    d.restore = (docs) => {
+      setDocs(docs);
+      save("w");
+    };
+    d.attempt = (what) => {
+      d.crashing = true;
+      try {
+        what();
+      } catch (e) {
+        if (!(e instanceof Crash)) throw e;
+        Object.assign(d, saved);
+        d.crashing = false;
+        settle();
+      } finally {
+        d.crashing = false;
+      }
+    };
+    return d;
+  }
+
+  if (run % 3 === 0) {
+    // One backup on each device, written in since on some.
+    const doc = blankDoc({ title: "Backup", markdown: "text 0" });
+    for (const d of devices) d.restore([doc]);
+    need.texts.add("text 0");
+  }
+  // In some runs one device isn't opened for most of the time.
+  const away = chance(0.3) ? pick(devices) : undefined;
+  for (let step = 0; step < 50; step++) {
+    clock += Math.floor(random() * 80) * 60_000;
+    if (chance(0.05)) clock += 31 * DAY;
+    server.clean();
+    for (const d of devices) d.expire();
+    const d = pick(
+      step > 10 && step < 42 ? devices.filter((x) => x !== away) : devices,
+    );
+    d.attempt(chance(0.6) ? d.write : d.sync);
+  }
+  for (let i = 0; i < 6; i++) for (const d of devices) d.sync();
+
+  const said = (d) =>
+    JSON.stringify(
+      d.w.docs
+        .filter((doc) => !rules.isUntouched(doc))
+        .map((doc) => {
+          const {
+            rev: _,
+            sends: __,
+            back: ___,
+            editedOn: ____,
+            ...file
+          } = rules.commonFile(rules.fileUnit(doc, null, ""), 0);
+          file.comments.sort((a, b) => (a.id < b.id ? -1 : 1));
+          return [
+            doc.id,
+            file,
+            (doc.revisions ?? [])
+              .filter((v) => v.name)
+              .map((v) => [v.id, rules.versionFingerprint(v)])
+              .sort(),
+          ];
+        })
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+  for (const d of devices)
+    if (said(d) !== said(devices[0])) lost.push(`${d.name} isn't the same`);
+  // In Trash is enough only for what is still deleted.
+  const docs = devices.flatMap((d) => [
+    ...d.w.docs,
+    ...[...d.t.values()].map((x) => x.doc).filter((x) => !isBack(x.id)),
+  ]);
+  const has = {
+    texts: docs.flatMap((doc) => [
+      doc.markdown,
+      ...(doc.revisions ?? []).filter((v) => v.name).map((v) => v.markdown),
+    ]),
+    named: docs.flatMap(namedIn),
+    notes: docs.flatMap(notesIn),
+    titles: [
+      ...docs.map((doc) => doc.title),
+      ...devices.flatMap((d) => d.s.titles.map((t) => t.gaveWay)),
+    ],
+  };
+  const given = new Set(
+    docs.flatMap((doc) => (doc.revisions ?? []).map((v) => v.name)),
+  );
+  for (const [key, title] of names) if (given.has(title)) has.named.push(key);
+  for (const [kind, list] of Object.entries(has))
+    for (const x of need[kind])
+      if (!list.includes(x)) lost.push(kind === "named" ? `named ${x}` : x);
+  return lost;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [runs = 30000, first = 0, off] = process.argv.slice(2);
+  const simulate = await simulation(off);
+  for (let run = +first; run < +first + +runs; run++) {
+    const lost = simulate(run);
+    if (lost.length) {
+      console.log(`Run ${run}:`, lost.join(", "));
+      process.exit(1);
+    }
+  }
+  console.log(`${runs} runs: nothing lost, all devices the same`);
+}

@@ -2,28 +2,44 @@
 // imports are transpiled the same way, packages resolve from node_modules.
 import { existsSync, readFileSync } from "node:fs";
 import ts from "typescript";
-const cache = new Map();
-function url(file) {
+const plain = new Map();
+const transpiled = new Map();
+function transpile(code) {
+  if (!transpiled.has(code))
+    transpiled.set(
+      code,
+      ts.transpileModule(code, {
+        compilerOptions: {
+          target: ts.ScriptTarget.ES2022,
+          module: ts.ModuleKind.ES2022,
+        },
+      }).outputText,
+    );
+  return transpiled.get(code);
+}
+/** `changes`: lines to change in some files, for `loadChanged`. */
+function url(file, changes = [], cache = plain) {
   if (cache.has(file.href)) return cache.get(file.href);
   if (file.pathname.endsWith(".json"))
     return `data:text/javascript,export default ${encodeURIComponent(readFileSync(file, "utf8"))}`;
-  const source = ts
-    .transpileModule(readFileSync(file, "utf8"), {
-      compilerOptions: {
-        target: ts.ScriptTarget.ES2022,
-        module: ts.ModuleKind.ES2022,
-      },
-    })
-    .outputText.replace(/from "([^"]+)"/g, (_, name) =>
+  let code = readFileSync(file, "utf8");
+  for (const { path, from, to } of changes)
+    if (file.pathname.endsWith(`/src/${path}`)) {
+      if (code.split(from).length !== 2)
+        throw Error(`${path} must have this once: ${from}`);
+      code = code.replace(from, () => to);
+    }
+  const source = transpile(code)
+    .replace(/from "([^"]+)"/g, (_, name) =>
       name.startsWith(".")
-        ? `from ${JSON.stringify(url(new URL(name.endsWith(".json") ? name : `${name}.ts`, file)))}`
+        ? `from ${JSON.stringify(url(new URL(name.endsWith(".json") ? name : `${name}.ts`, file), changes, cache))}`
         : `from ${JSON.stringify(import.meta.resolve(name))}`,
     )
     // A module loaded on demand, as `import("./name")`, the same way.
     .replace(/import\("(\.[^"]+)"\)/g, (call, name) => {
       const target = new URL(`${name}.ts`, file);
       return existsSync(target)
-        ? `import(${JSON.stringify(url(target))})`
+        ? `import(${JSON.stringify(url(target, changes, cache))})`
         : call;
     });
   const result = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
@@ -35,3 +51,8 @@ export const loadTs = (path, copy = "") =>
   import(
     url(new URL(`../src/${path}`, import.meta.url)) + (copy && `#${copy}`)
   );
+/** A module as it would be with some lines changed, in it or in a module it
+ *  imports: to see that a check notices a rule that is missing. Throws if a
+ *  line isn't there. `cache`: for several modules with the same changes. */
+export const loadChanged = (path, changes, cache = new Map()) =>
+  import(url(new URL(`../src/${path}`, import.meta.url), changes, cache));

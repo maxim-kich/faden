@@ -1,0 +1,234 @@
+// What a device notes about sync, apart from the writing: what it last had in
+// common with the server, how far it has read, and what it is in the middle
+// of. The writing and these notes can't be saved in one go, so each function
+// here says when its result has to be stored.
+import type { WritingDoc } from "../types";
+import { fingerprint, type CommonFile, type Known } from "./units";
+
+/** A deleted file, and what was in common of it before: each part, as any of
+ *  them may have been changed here and not sent. Only fingerprints, so that no
+ *  words stay behind once Trash is emptied. */
+export type DeletedFile = {
+  rev: number;
+  deleted: true;
+  was?: CommonFile;
+  /** Whether it went to Trash here with this deletion. If it had gone by
+   *  itself before, an entry there is an older one. */
+  trashed: boolean;
+};
+export type VersionProgress = {
+  rev: number;
+  /** The version's fingerprint; empty once its name was cleared, or if it came
+   *  while its file wasn't here. */
+  print: string;
+  /** Named on the server. Only a named one is fetched again if it is missing. */
+  named: boolean;
+};
+/** Changes to `Progress` once the writing they belong to is stored. */
+export type Expecting = {
+  /** When it was worked out. */
+  at: string;
+  cursor: number;
+  files: Map<string, CommonFile | DeletedFile>;
+  versions: Map<string, VersionProgress>;
+  /** Versions this batch adds: once one is there, all of it was stored. */
+  proof: { file: string; version: string }[];
+  /** Versions whose name was cleared here before, and which come with a new
+   *  one from another device: that name stays. */
+  anew: Set<string>;
+  /** Files it adds, with their text. */
+  added: Map<string, string>;
+  titles: TitleGaveWay[];
+};
+/** A title from this device that gave way to one from another. */
+export type TitleGaveWay = { file: string; gaveWay: string; stands: string };
+
+export type Progress = {
+  /** The server's number of the last change read. */
+  cursor: number;
+  files: Map<string, CommonFile | DeletedFile>;
+  versions: Map<string, VersionProgress>;
+  /** Each file as sent, until its fate is known: the answer may get lost. */
+  sent: Map<string, { base: number; common: CommonFile }[]>;
+  /** Files the writer deleted, not told the server yet. */
+  deleting: Set<string>;
+  /** Versions whose name the writer cleared, likewise. */
+  clearing: Set<string>;
+  expecting?: Expecting;
+  /** To be told to the writer. */
+  titles: TitleGaveWay[];
+};
+export const noProgress = (): Progress => ({
+  cursor: 0,
+  files: new Map(),
+  versions: new Map(),
+  sent: new Map(),
+  deleting: new Set(),
+  clearing: new Set(),
+  titles: [],
+});
+
+export const isDeleted = (
+  file: CommonFile | DeletedFile | undefined,
+): file is DeletedFile => !!file && "deleted" in file;
+
+export const deletedFile = (
+  rev: number,
+  was: CommonFile | undefined,
+  trashed: boolean,
+): DeletedFile => ({
+  rev,
+  deleted: true,
+  trashed,
+  ...(was && {
+    was: {
+      ...was,
+      title: fingerprint(was.title),
+      markdown: fingerprint(was.markdown),
+    },
+  }),
+});
+/** What was in common of a deleted file. Its title and its text are known only
+ *  if one of `files` still has them. */
+export function beforeDeletion(
+  { was }: DeletedFile,
+  files: readonly { title: string; markdown: string }[],
+): Known | null {
+  if (!was) return null;
+  const find = (words: string[], print: string) =>
+    words.find((x) => fingerprint(x) === print);
+  return {
+    ...was,
+    title: find(
+      files.map((f) => f.title),
+      was.title,
+    ),
+    markdown: find(
+      files.map((f) => f.markdown),
+      was.markdown,
+    ),
+  };
+}
+
+/** The key of a file on the server. */
+export const fileKey = (file: string) => JSON.stringify([file]);
+/** A version's key: ids are only sure to differ within a file. */
+export const versionKey = (file: string, version: string) =>
+  JSON.stringify([file, version]);
+export const readVersionKey = (key: string) =>
+  JSON.parse(key) as [file: string, version: string];
+export const versionIn = (docs: readonly WritingDoc[], key: string) => {
+  const [file, version] = readVersionKey(key);
+  return docs
+    .find((d) => d.id === file)
+    ?.revisions?.find((v) => v.id === version);
+};
+
+/** The writer deletes a file. Stored before the file leaves the writing. */
+export const noteDeletion = (p: Progress, file: string): Progress => ({
+  ...p,
+  deleting: new Set(p.deleting).add(file),
+});
+/** The writer clears a version's name. Stored before the name goes. */
+export const noteCleared = (
+  p: Progress,
+  file: string,
+  version: string,
+): Progress => {
+  const key = versionKey(file, version);
+  const clearing = new Set(p.clearing).add(key);
+  const { expecting: e } = p;
+  if (!e?.anew.has(key)) return { ...p, clearing };
+  // Its new name came just now, and is what the writer clears.
+  const anew = new Set([...e.anew].filter((x) => x !== key));
+  return { ...p, clearing, expecting: { ...e, anew } };
+};
+
+/** `p` without the deletion of a file that is there (again), and the clearing
+ *  of a name that is. Left over, they would count later. The deletion may have
+ *  reached the server all the same, its answer lost: so the file counts as
+ *  brought back and is sent again, or it would go once more. */
+function withoutLeftovers(p: Progress, docs: readonly WritingDoc[]): Progress {
+  const here = new Set(docs.map((d) => d.id));
+  const deleting = new Set([...p.deleting].filter((id) => !here.has(id)));
+  const clearing = new Set(
+    [...p.clearing].filter((key) => !versionIn(docs, key)?.name),
+  );
+  if (deleting.size === p.deleting.size && clearing.size === p.clearing.size)
+    return p;
+  const files = new Map(p.files);
+  for (const id of p.deleting) {
+    const noted = files.get(id);
+    if (!deleting.has(id) && noted && !isDeleted(noted))
+      files.set(id, deletedFile(noted.rev, noted, false));
+  }
+  return { ...p, files, deleting, clearing };
+}
+
+/** `p` once the writing of the batch it expects is stored: `docs`. */
+export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
+  const { expecting: e, ...rest } = p;
+  if (!e) return p;
+  const next: Progress = {
+    ...rest,
+    cursor: Math.max(p.cursor, e.cursor),
+    files: new Map([...p.files, ...e.files]),
+    versions: new Map([...p.versions, ...e.versions]),
+    sent: new Map(p.sent),
+    deleting: new Set(p.deleting),
+    clearing: new Set(p.clearing),
+    titles: [...p.titles, ...e.titles],
+  };
+  for (const key of e.anew) next.clearing.delete(key);
+  const here = new Set(docs.map((d) => d.id));
+  for (const [id, file] of e.files) {
+    next.sent.delete(id);
+    // Told the server, or it came back.
+    if (isDeleted(file) || here.has(id)) next.deleting.delete(id);
+  }
+  return withoutLeftovers(next, docs);
+}
+
+/**
+ * The notes as they are true for the writing as stored. To be done at every
+ * start and whenever a tab has taken over what is stored, before anything is
+ * typed, deleted or synced; the result is stored first.
+ *
+ * What never happened goes. And if a batch was being saved, it is found out
+ * whether its writing was stored: then it is in common, and what was written
+ * since isn't taken for a clash.
+ */
+export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
+  const byId = new Map(docs.map((d) => [d.id, d]));
+  const settled = withoutLeftovers(p, docs);
+  const e = p.expecting;
+  if (!e) return settled;
+  if (e.proof.some((v) => versionIn(docs, versionKey(v.file, v.version))))
+    return finish(settled, docs);
+  // Not proven, or it changed nothing that proves it: what isn't noted is
+  // fetched and done again. A new file proves only itself, and so does one
+  // that went to Trash.
+  const gone = [...e.files].filter(
+    ([id, f]) => isDeleted(f) && f.trashed && !byId.has(id),
+  );
+  const added = [...e.added].filter(([id, markdown]) => {
+    const doc = byId.get(id);
+    return (
+      doc &&
+      (doc.markdown === markdown || Date.parse(doc.updated) >= Date.parse(e.at))
+    );
+  });
+  const expecting: Expecting = {
+    ...e,
+    cursor: p.cursor,
+    files: new Map([
+      ...gone,
+      ...added.map(([id]) => [id, e.files.get(id)!] as const),
+    ]),
+    versions: new Map(),
+    anew: new Set(),
+    // Where the old title still is, doing it again finds the clash again.
+    titles: e.titles.filter((t) => byId.get(t.file)?.title !== t.gaveWay),
+  };
+  return finish({ ...settled, expecting }, docs);
+}
