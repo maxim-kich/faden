@@ -62,6 +62,7 @@ import "./dictation.css";
 
 export {
   dictatedFiles,
+  dictationActive,
   finishDictating,
   keepWords,
   wordsPending,

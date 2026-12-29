@@ -14,6 +14,7 @@ import {
 import { flushSync } from "react-dom";
 import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
 import { Selection, TextSelection } from "@tiptap/pm/state";
+import type { EditorView } from "@tiptap/pm/view";
 import {
   Clock,
   FileText,
@@ -61,6 +62,7 @@ import {
   newRestoreCopyId,
   readRestoreCopy,
   loadWorkspace,
+  newerSaved,
   OUT_OF_SPACE,
   saveWorkspace,
   restoring,
@@ -68,6 +70,7 @@ import {
   downloadBackup,
 } from "./platform/index";
 import { watchLeaving } from "./platform/leaving";
+import { watchOtherTabs } from "./platform/otherTabs";
 import { watchClose } from "./platform/closing";
 import {
   findVersion,
@@ -89,6 +92,7 @@ import { useWritingFocus } from "./useWritingFocus";
 import { desktop, type DesktopFile } from "./desktop";
 import { makeDoc, workspaceSave, readBackup } from "./workspace";
 import { sourceOnlyReason } from "./markdownPolicy";
+import { movedOffset } from "./core/movedOffset";
 import { countWords } from "./wordCount";
 import { useTreeReorder } from "./treeReorder";
 import { allFolders, parentOf, treeDocs } from "./treeOrder";
@@ -181,6 +185,7 @@ import {
   type ScrollPlace,
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
+import { forgetUndo } from "./ui/forgetUndo";
 import { usePanelMotion } from "./ui/panelMotion";
 import { useFocusMotion } from "./ui/focusMotion";
 import { FilesStrip, ViewsCard } from "./ui/PanelStrips";
@@ -274,7 +279,7 @@ function DeleteFileSummary({
   );
 }
 /** Shown in a tab that has nothing unsaved when another tab or window has
- *  saved since. */
+ *  saved since, and what it saved can't be taken over here. */
 const NEWER_SAVED =
   "Newer writing was saved in another tab or window. Reload this page to see it before you change anything here.";
 /** Long enough for any save that still works, in milliseconds. */
@@ -863,8 +868,19 @@ export default function App() {
       Dictation && session.beforeFinish(flushTyping, Dictation.wordsPending),
     [Dictation],
   );
-  // Leaving the page, and coming back to it once another tab saved.
-  useEffect(() => watchLeaving(session, () => setError(NEWER_SAVED)), []);
+  useEffect(() => watchLeaving(session), []);
+  // Writing another tab saved is taken over here (below: `otherTabs`).
+  useEffect(
+    () =>
+      watchOtherTabs(session, {
+        read: newerSaved,
+        prepare: () => otherTabs.current.prepare(),
+        ready: () => otherTabs.current.ready(),
+        show: (...change) => otherTabs.current.show(...change),
+        behind: () => setError(NEWER_SAVED),
+      }),
+    [],
+  );
   // The desktop app's automatic backups, started as it opens (below). The
   // app lives as long as its page, so they are never stopped.
   const backups = useRef<Promise<void | { now(): Promise<void> }>>(null);
@@ -1845,16 +1861,15 @@ export default function App() {
     : scrollSource
       ? ScrollEditor
       : ScrollSource;
+  const loadCaretPlaces = () =>
+    import("./ui/proofreadPlaces").then(
+      (places) => void (caretPlaces.current = places),
+      () => {},
+    );
   /** Loads what a switch to the other view needs: that view, and the
    *  caret's map. */
   const loadOtherView = () =>
-    Promise.all([
-      otherView.preload(),
-      import("./ui/proofreadPlaces").then(
-        (places) => void (caretPlaces.current = places),
-        () => {},
-      ),
-    ]);
+    Promise.all([otherView.preload(), loadCaretPlaces()]);
   /** With what the switch needs loaded: false while it loads, and `then`
    *  runs once it has (or couldn't). */
   function otherViewReady(then: () => void, focus: boolean): boolean {
@@ -1908,6 +1923,11 @@ export default function App() {
     latest.current?.docs.find((d) => d.id === id)?.markdown ??
     workspace?.docs.find((d) => d.id === id)?.markdown ??
     "";
+  /** Where the caret's line is on screen, in the view ready last. */
+  const caretLine = useRef<() => number | null>(() => null);
+  const otherTabs = useRef<
+    Pick<Parameters<typeof watchOtherTabs>[1], "prepare" | "ready" | "show">
+  >(null!);
   const toggles = useRef({ toggleSource, toggleScrollSource });
   /** The file or Scroll open now, and in which view. */
   const openView = useRef("");
@@ -1985,6 +2005,124 @@ export default function App() {
     setEditorEpoch((v) => v + 1);
   }
   toggles.current = { toggleSource, toggleScrollSource };
+  /** Taking over what another tab saved (platform/otherTabs.ts). */
+  otherTabs.current = {
+    prepare: async () => {
+      if (!caretPlaces.current) await loadCaretPlaces();
+    },
+    // Not while the writer is in the middle of something that isn't in the
+    // writing yet: a composed character, dictation, a note, a field, a
+    // dialog or a menu.
+    ready() {
+      const field = document.activeElement?.closest("input, textarea");
+      return !(
+        (writing && !writing.isDestroyed && writing.view.composing) ||
+        source?.view.composing ||
+        Dictation?.dictationActive() ||
+        comments?.editing ||
+        (field && !field.closest(".file-search, .document-find")) ||
+        document.querySelector(
+          '[role="dialog"]:not(.history-panel, .comments-panel), [role="alertdialog"], [role="menu"], [role="listbox"]',
+        )
+      );
+    },
+    show(tell, before, after) {
+      // The file the caret is in: it stays at its words, and its line where
+      // it was on screen, or the page if the line isn't there.
+      const place = !scroll
+        ? { id: before.activeId, block: 0 }
+        : scrollSource
+          ? scrollSourcePlace.current()
+          : scrollEditor && !scrollEditor.isDestroyed
+            ? visualPlace(scrollEditor)
+            : null;
+      const was = before.docs.find((d) => d.id === place?.id);
+      const now = after.docs.find(
+        (d) => d.id === (scroll ? place?.id : after.activeId),
+      );
+      const same = !!was && was.id === now?.id;
+      let offset: number | null = null;
+      if (same && was.markdown !== now.markdown) {
+        if (scroll && scrollEditor && !scrollSource)
+          proofreadInScroll(scrollEditor, was.id);
+        offset = scrollSource
+          ? (scrollSourcePlace.current()?.offset ?? null)
+          : usingSource
+            ? (source?.getSelection().from ?? null)
+            : writing
+              ? caretOffset(writing, was.markdown)
+              : null;
+      }
+      const caret =
+        same && offset !== null
+          ? {
+              id: now.id,
+              offset: movedOffset(was.markdown, now.markdown, offset),
+            }
+          : null;
+      const scroller = documentScroll.current;
+      const top = scroller?.scrollTop ?? 0;
+      const line = ready ? caretLine.current() : null;
+      const area = scroller?.getBoundingClientRect();
+      const seen =
+        line !== null && !!area && line >= area.top && line < area.bottom;
+      // At once: no key can come between the writing and the page.
+      flushSync(() => {
+        tell();
+        setError((message) => (message === NEWER_SAVED ? "" : message));
+        if (scroll) {
+          // A Scroll reads its files again by itself, or, in Markdown, is
+          // drawn again if its files or their names changed.
+          focusWhenReady.current =
+            scrollSource && !!document.activeElement?.closest(".cm-content");
+          if (scrollSource && caret)
+            setScrollJump((last) => ({
+              place: { ...caret, block: 0 },
+              round: (last?.round ?? 0) + 1,
+            }));
+        } else if (
+          !same ||
+          was.markdown !== now.markdown ||
+          JSON.stringify(was.content) !== JSON.stringify(now.content)
+        ) {
+          // The file opens anew. If it was deleted there, another does,
+          // without the focus: keys pressed now aren't meant for it.
+          switchCaret.current = caret;
+          focusWhenReady.current =
+            same && !!document.activeElement?.closest(".tiptap, .cm-content");
+          setEditorEpoch((v) => v + 1);
+          setEditor(null);
+          setSource(null);
+          setSelection("");
+        }
+      });
+      if (scroll) {
+        focusWhenReady.current = false;
+        // Reading a file again is a step of undo there. Undo must never take
+        // back, and save over, what the other tab wrote: it starts afresh, as
+        // in a file opened anew.
+        const texts = new Map(before.docs.map((d) => [d.id, d.markdown]));
+        const read = after.docs.some(
+          (d) =>
+            folderInScroll(scroll, d.folder) !== null &&
+            texts.has(d.id) &&
+            texts.get(d.id) !== d.markdown,
+        );
+        if (read && scrollSource) source?.forgetUndo();
+        else if (read && scrollEditor && !scrollEditor.isDestroyed)
+          forgetUndo(scrollEditor.view);
+      }
+      if (scroll && caret && !scrollSource && scrollEditor) {
+        switchCaret.current = caret;
+        caretBack(scrollEditor, caret.id);
+      }
+      if (!same) return;
+      scroller?.scrollTo({ top, behavior: "instant" });
+      const moved = seen ? caretLine.current() : null;
+      if (moved !== null)
+        scroller?.scrollBy({ top: moved - line!, behavior: "instant" });
+    },
+  };
   /** Proofreading's way to the Markdown source, for fixes the visual
    *  editor can't make: from a Scroll, the file opens on its own there. */
   function openProofreadSource() {
@@ -2068,7 +2206,6 @@ export default function App() {
   const [historyNotice, setHistoryNotice] = useState("");
   // The new file's text takes focus once its editor is ready (duplicate).
   const focusWhenReady = useRef(false);
-  type Focusable = { focus(): void; hasFocus(): boolean };
   useEffect(() => setPreviewId(null), [historyDoc?.id]);
   useEffect(() => {
     // The previewed version was removed (its name taken off an old one).
@@ -2196,7 +2333,13 @@ export default function App() {
         : `Duplicated ${versionTitle(version)} as a new file.`,
     );
   }
-  function editorReady(focusable: Focusable) {
+  function editorReady(focusable: EditorView | SourceHandle) {
+    caretLine.current = () =>
+      "coordsAtPos" in focusable
+        ? focusable.isDestroyed
+          ? null
+          : focusable.coordsAtPos(focusable.state.selection.head).top
+        : (focusable.caret()?.top ?? null);
     if (!focusWhenReady.current) return;
     // At once: a key pressed before the next frame would be lost. But not
     // where the focus is there already: taking it again would put back the

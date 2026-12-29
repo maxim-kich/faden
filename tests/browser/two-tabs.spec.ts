@@ -1,6 +1,21 @@
 import { test as fromNothing } from "@playwright/test";
 import { test, expect, type Page } from "./test";
-import { backUp, keys, savedWorkspace, waitForSave } from "./helpers";
+import {
+  button,
+  folderName,
+  importNovel,
+  importScroll,
+  stored,
+  switchScroll,
+} from "./novel";
+import {
+  backUp,
+  keepSavesQuiet,
+  keys,
+  savedWorkspace,
+  switchSource,
+  waitForSave,
+} from "./helpers";
 
 const writing = (page: Page) =>
   page.getByRole("textbox", { name: "Document text" });
@@ -76,6 +91,7 @@ test("an older tab never saves over writing another tab saved, and keeps its own
   page,
   context,
 }) => {
+  await keepSavesQuiet(context);
   await start(page);
   const other = await context.newPage();
   await start(other);
@@ -111,10 +127,11 @@ test("an older tab never saves over writing another tab saved, and keeps its own
   await expect(writing(reopened)).toHaveText("Written in the other tab.");
 });
 
-test("a second tab that only opens the writing doesn't stop the first from saving, and is told when it falls behind, on focus or on being shown", async ({
+test("a second tab that only opens the writing doesn't stop the first from saving, and takes over what it saved on focus or on being shown", async ({
   page,
   context,
 }) => {
+  await keepSavesQuiet(context);
   await start(page);
   const other = await context.newPage();
   await start(other);
@@ -127,25 +144,238 @@ test("a second tab that only opens the writing doesn't stop the first from savin
 
   // Back in the other tab, which has nothing unsaved.
   await other.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(alert(other)).toContainText(
-    "Newer writing was saved in another tab or window.",
-  );
-  await alert(other).getByRole("button", { name: "Reload" }).click();
   await expect(writing(other)).toHaveText("Written in the first tab.");
-  await expect(alert(other)).toHaveCount(0);
 
   // Written in the first tab again. The other tab is shown again, as when
   // the writer switches back to it, without a focus event of its own.
   await add(page, " More.");
   await waitForSave(page);
-  expect(await savedText(page)).toBe("Written in the first tab. More.");
   await other.evaluate(() =>
     document.dispatchEvent(new Event("visibilitychange")),
   );
-  await expect(alert(other)).toContainText(
-    "Newer writing was saved in another tab or window.",
-  );
-  await expect(writing(other)).toHaveText("Written in the first tab.");
+  await expect(writing(other)).toHaveText("Written in the first tab. More.");
+  await expect(alert(other)).toHaveCount(0);
+});
+
+test("two tabs writing in one file by turns keep up with each other and keep saving, with the caret where it was", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await add(page, "One.");
+  await waitForSave(page);
+  const other = await context.newPage();
+  await start(other);
+  // Never loaded again from here on.
+  for (const p of [page, other])
+    await p.evaluate(() => ((window as any).sameLoad = true));
+  await add(other, " Two.");
+  await expect(writing(page)).toHaveText("One. Two.");
+  // Typed on, with no press in the text first: at the end, as before.
+  await page.keyboard.insertText(" Three.");
+  await expect(writing(other)).toHaveText("One. Two. Three.");
+  await other.keyboard.insertText(" Four.");
+  await expect(writing(page)).toHaveText("One. Two. Three. Four.");
+  // The caret between two words stays there.
+  for (let i = 0; i < " Two. Three. Four.".length; i++)
+    await page.keyboard.press("ArrowLeft");
+  await other.keyboard.press(keys.documentStart);
+  await other.keyboard.insertText("Zero. ");
+  await expect(writing(page)).toHaveText("Zero. One. Two. Three. Four.");
+  await page.keyboard.insertText(" Then.");
+  const all = "Zero. One. Then. Two. Three. Four.";
+  await expect(writing(other)).toHaveText(all);
+  for (const p of [page, other]) {
+    await expect(status(p)).toHaveText("Saved");
+    await expect(alert(p)).toHaveCount(0);
+    expect(await p.evaluate(() => (window as any).sameLoad)).toBe(true);
+  }
+  expect(await savedText(page)).toBe(all);
+});
+
+for (const view of ["the usual view", "Markdown"])
+  test(`text added above in another tab doesn't move the line being written, in ${view}`, async ({
+    page,
+    context,
+  }) => {
+    await start(page);
+    await writing(page).click();
+    for (let i = 1; i <= 40; i++) {
+      await page.keyboard.insertText(`Paragraph ${i}.`);
+      await page.keyboard.press("Enter");
+    }
+    await waitForSave(page);
+    // Opened first: the choice of Markdown is the device's.
+    const other = await context.newPage();
+    await start(other);
+    // Markdown opens with the caret, and the page, at the same line.
+    await writing(page).getByText("Paragraph 30.", { exact: true }).click();
+    if (view === "Markdown") await switchSource(page);
+    const text =
+      view === "Markdown"
+        ? page.getByRole("textbox", { name: "Markdown source editor" })
+        : writing(page);
+    const line = text.getByText("Paragraph 30.", { exact: true });
+    await line.click();
+    await waitForSave(page);
+    const before = (await line.boundingBox())!.y;
+    await writing(other).getByText("Paragraph 1.", { exact: true }).click();
+    await other.keyboard.press(keys.lineStart);
+    for (const added of ["New one.", "New two.", "New three."]) {
+      await other.keyboard.insertText(added);
+      await other.keyboard.press("Enter");
+    }
+    await waitForSave(other);
+    // By its words: Markdown draws only the lines near those on screen.
+    await expect(page.locator(".word-count")).toContainText("86");
+    // Within a pixel or two: the browser rounds where the page scrolls to.
+    await expect
+      .poll(async () => Math.abs((await line.boundingBox())!.y - before))
+      .toBeLessThan(3);
+    await page.keyboard.insertText("Here: ");
+    await expect(writing(other)).toContainText("Here: ");
+  });
+
+test("a tab in Markdown takes over too, and a title being typed is left alone until it is done", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await add(page, "One.");
+  await waitForSave(page);
+  const other = await context.newPage();
+  await start(other);
+  await switchSource(other);
+  const source = other.getByRole("textbox", { name: "Markdown source editor" });
+  await expect(source).toBeFocused();
+  await other.keyboard.press(keys.documentEnd);
+  await add(page, " Two.");
+  await expect(source).toHaveText("One. Two.");
+  await other.keyboard.insertText(" Three.");
+  await expect(writing(page)).toHaveText("One. Two. Three.");
+
+  const title = other.getByRole("textbox", { name: "Document title" });
+  await title.fill("A new na");
+  await add(page, " Four.");
+  await waitForSave(page);
+  await other.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await other.waitForTimeout(1000); // On purpose: it would have come by now.
+  await expect(source).toHaveText("One. Two. Three.");
+  await expect(title).toHaveValue("A new na");
+  await title.fill("");
+  await title.press("Escape");
+  await expect(source).toHaveText("One. Two. Three. Four.");
+  await expect(alert(other)).toHaveCount(0);
+});
+
+test("a Scroll takes over a file of it changed in another tab, and a file open there and deleted here gives way to another", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await importNovel(page);
+  await button(page, "Middle").click();
+  await expect(writing(page)).toContainText("Rain fell.");
+  await waitForSave(page);
+  const other = await context.newPage();
+  await start(other);
+  await expect(writing(other)).toContainText("Rain fell.");
+  await switchScroll(page, "Novel");
+  // The folder's switch is taken over; its Scroll opens in the other tab.
+  await expect(button(other, "Scroll actions: Novel")).toBeVisible();
+  await folderName(other, "Novel").click();
+  const scroll = other.locator(".scroll-editor .tiptap");
+  await scroll.getByText("Rain fell.").click();
+  await other.keyboard.press(keys.lineStart);
+  await add(page, " And more.");
+  await expect(scroll).toContainText("Rain fell. And more.");
+  await other.keyboard.insertText("Cold ");
+  await expect(writing(page)).toContainText("Cold Rain fell. And more.");
+
+  // Deleted in the other tab, which shows the Scroll.
+  await button(other, "Middle").click();
+  await expect(writing(other)).toContainText("Cold Rain fell. And more.");
+  await waitForSave(other);
+  await other.getByRole("button", { name: "File menu", exact: true }).click();
+  await other.getByRole("menuitem", { name: "Delete file" }).click();
+  await other
+    .getByRole("dialog", { name: "Delete file" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await expect(button(page, "Middle")).toHaveCount(0);
+  await expect(writing(page)).not.toContainText("Rain fell.");
+  await add(page, " Goes on.");
+  await waitForSave(page);
+  for (const p of [page, other]) await expect(alert(p)).toHaveCount(0);
+});
+
+for (const view of ["the usual view", "Markdown"])
+  test(`Undo in a Scroll never takes back what another tab wrote, in ${view}`, async ({
+    page,
+    context,
+  }) => {
+    await start(page);
+    await importScroll(page);
+    await button(page, "Middle").click();
+    await expect(writing(page)).toContainText("Rain fell.");
+    await waitForSave(page);
+    const other = await context.newPage();
+    await start(other);
+    await folderName(other, "Novel").click();
+    if (view === "Markdown") await switchSource(other);
+    const scroll =
+      view === "Markdown"
+        ? other.getByRole("textbox", { name: /Markdown/ })
+        : other.locator(".scroll-editor .tiptap");
+    // Its own edit, which also leaves an automatic version moments old.
+    await scroll.getByText("Rain fell.").click();
+    await other.keyboard.press(keys.lineStart);
+    await other.keyboard.insertText("Own words. ");
+    await expect(writing(page)).toContainText("Own words. Rain fell.");
+
+    await add(page, " Fresh words.");
+    const all = "Own words. Rain fell. Fresh words.";
+    await expect(scroll).toContainText(all);
+    // As in a file opened anew: nothing to take back.
+    await expect(
+      other.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
+    await other.keyboard.press("ControlOrMeta+z");
+    // What is typed now can be taken back, and only that.
+    await other.keyboard.insertText("Later words. ");
+    await expect(writing(page)).toContainText("Later words.");
+    await other.keyboard.press("ControlOrMeta+z");
+    await expect(scroll).not.toContainText("Later words.");
+    await other.keyboard.press("ControlOrMeta+z");
+    await expect(scroll).toContainText(all);
+    await waitForSave(other);
+    expect((await stored(other)).Middle.markdown).toContain(all);
+    await expect(writing(page)).toContainText(all);
+  });
+
+test("a Markdown Scroll drawn again for a file renamed in another tab keeps the focus", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await importScroll(page);
+  await button(page, "Beginning").click();
+  await expect(writing(page)).toContainText("dark night.");
+  await waitForSave(page);
+  const other = await context.newPage();
+  await start(other);
+  await folderName(other, "Novel").click();
+  await switchSource(other);
+  const scroll = other.getByRole("textbox", { name: /Markdown/ });
+  await scroll.getByText("Rain fell.").click();
+  await other.keyboard.press(keys.lineStart);
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await title.fill("Opening");
+  await title.press("Enter");
+  await expect(button(other, "Opening")).toBeVisible();
+  // With no press in the text first.
+  await other.keyboard.insertText("Then wind. ");
+  await expect(scroll).toContainText("Then wind. Rain fell.");
 });
 
 test("a second tab that opens writing with a daily goal doesn't stop the first from saving", async ({
@@ -240,6 +470,7 @@ test("a tab that read no save id doesn't save over another tab's writing, even i
   page,
   context,
 }) => {
+  await keepSavesQuiet(context);
   // The workspace is saved without an id, as before this version, and this
   // tab opens it.
   await start(page);
@@ -351,6 +582,7 @@ for (const then of ["Retry save", "leaving and coming back"])
     page,
     context,
   }) => {
+    await keepSavesQuiet(context);
     await start(page);
     await waitForSave(page);
     const other = await context.newPage();

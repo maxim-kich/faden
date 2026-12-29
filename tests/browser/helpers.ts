@@ -1,4 +1,9 @@
-import { expect, type FileChooser, type Page } from "@playwright/test";
+import {
+  expect,
+  type BrowserContext,
+  type FileChooser,
+  type Page,
+} from "@playwright/test";
 import { toV1 } from "../../src/store/convert";
 import { FORMAT_KEY, parseKey, readMap } from "../../src/store/records";
 
@@ -91,6 +96,14 @@ export async function holdTimers(page: Page) {
       (window as unknown as { releaseTimers(): void }).releaseTimers(),
     );
 }
+
+/** Tabs opened from now on don't tell each other of their saves, as one
+ *  running an older version of Faden doesn't: a tab hears of another's only
+ *  when it is shown or gets the focus. */
+export const keepSavesQuiet = (context: BrowserContext) =>
+  context.addInitScript(() => {
+    BroadcastChannel.prototype.postMessage = () => {};
+  });
 
 /** Settings save after a short pause; waits for that save, e.g. before a
  *  reload. (Waiting on the pending-save marker instead was tried; WebKit

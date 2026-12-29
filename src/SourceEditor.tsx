@@ -104,6 +104,8 @@ export type SourceHandle = {
   replaceBlock(id: string, before: string, after: string): void;
   undo(): void;
   redo(): void;
+  /** Undo starts afresh: nothing before now can be taken back. */
+  forgetUndo(): void;
   canUndo(): boolean;
   canRedo(): boolean;
   moveSection(id: string, direction: -1 | 1): void;
@@ -137,6 +139,7 @@ export default function SourceEditor(props: Props) {
   const container = useRef<HTMLDivElement>(null);
   const editorView = useRef<EditorView | null>(null);
   const focusOptions = useRef(new Compartment());
+  const undoHistory = useRef(new Compartment());
   const callbacks = useRef(props);
   callbacks.current = props;
   // Reading and parsing a long text is the costliest part of a keystroke:
@@ -226,7 +229,7 @@ export default function SourceEditor(props: Props) {
           EditorState.lineSeparator.of("\n"),
           EditorState.allowMultipleSelections.of(false),
           callbacks.current.extensions ?? [],
-          history(),
+          undoHistory.current.of(history()),
           findMarks,
           keymap.of([
             {
@@ -452,6 +455,13 @@ export default function SourceEditor(props: Props) {
       undo: () => {
         undoCommand(view);
         view.focus();
+      },
+      // Without it and with it again: it comes back empty.
+      forgetUndo: () => {
+        for (const extension of [[], history()])
+          view.dispatch({
+            effects: undoHistory.current.reconfigure(extension),
+          });
       },
       redo: () => {
         redoCommand(view);

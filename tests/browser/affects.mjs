@@ -313,13 +313,19 @@ export default [
   [/^src\/platform\/licenses(\.ts|-module\.d\.ts)$/, ["settings", "offline"]],
   // Storage, downloads and what the app asks about the platform.
   [/^src\/platform\/(download|index|storage)\.ts$/, ALL],
-  // Leaving the page (the warning, the last save, the check for writing
-  // another tab saved) and closing the desktop app's window, whose
-  // agreement to leave saves unfinished the warning honours.
+  // Leaving the page (the warning, the last save) and closing the desktop
+  // app's window, whose agreement to leave saves unfinished the warning
+  // honours.
   [
     /^src\/platform\/(closing|leaving)\.ts$/,
     [...CORE, "offline", "two-tabs"],
     desktop,
+  ],
+  // Taking over what another tab saved, and where the caret goes then:
+  // checked on coming back to any page, after every save.
+  [
+    /^src\/platform\/otherTabs\.ts$|^src\/core\/movedOffset\.ts$/,
+    [...CORE, "history", "offline", "settings", "two-tabs"],
   ],
   // Which version a press of Update moves to.
   [/^src\/platform\/newestUpdate\.ts$/, BUILT],
@@ -497,6 +503,7 @@ export default [
     /^src\/core\/scroll(Files)?\.ts$|^src\/ui\/(ScrollEditor\.tsx|ScrollRail\.tsx|scrollCaret\.ts|scrollNodes\.ts|scroll\.css)$/,
     ["scrolls", "dictation-scrolls"],
   ],
+  [/^src\/ui\/forgetUndo\.ts$/, ["two-tabs"]],
   // A Scroll's Markdown view: its rules and its editor, loaded only when a
   // Scroll opens in it.
   [

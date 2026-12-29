@@ -209,7 +209,7 @@ async function logStorage(page: Page) {
   return () => page.evaluate(() => [...(window as any).storageLog]);
 }
 
-test("a save reaches storage only once the one before it is done, after a check asked for meanwhile", async ({
+test("a save reaches storage only once the one before it is done, and a check asked for meanwhile after both", async ({
   page,
 }) => {
   await page.goto("/");
@@ -219,9 +219,8 @@ test("a save reaches storage only once the one before it is done, after a check 
   await add(page, "One.");
   await saves.reached("One.");
   // A save of more is asked for (Ctrl/⌘+S saves at once), and then a check
-  // whether another tab saved, as on coming back to the tab. Storage takes
-  // one thing at a time, in the order asked: the check is asked of it
-  // first, as the save waits in the app until the one before it is done.
+  // whether another tab saved, as on coming back to the tab. Each waits for
+  // what was asked before it.
   await page.keyboard.insertText(" Two.");
   await expect(writing(page)).toHaveText("One. Two.");
   await page.keyboard.press("ControlOrMeta+s");
@@ -230,10 +229,11 @@ test("a save reaches storage only once the one before it is done, after a check 
 
   await saves.letEnd("One.");
   await saves.reached("One. Two.");
-  expect(await log()).toEqual(["write One.", "check", "write One. Two."]);
+  expect(await log()).toEqual(["write One.", "write One. Two."]);
   await expect(status(page)).toHaveText("Saving…");
   await saves.letEnd("One. Two.");
   await expect(status(page)).toHaveText("Saved");
+  await expect.poll(log).toEqual(["write One.", "write One. Two.", "check"]);
   expect((await savedWorkspace(page)).docs[0].markdown).toBe("One. Two.");
   expect(await leavingWarns(page)).toBe(false);
   await expect(writing(page)).toHaveText("One. Two.");

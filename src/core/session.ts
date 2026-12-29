@@ -21,6 +21,14 @@ export type SaveEvent =
   | { kind: "saved"; count: number }
   | { kind: "failed"; error: Error };
 
+/** Newer writing found in storage. Called, it becomes what storage's next
+ *  saves are checked against, and is given back as the writing to show in
+ *  place of `shown`: at once, with nothing left to wait for. */
+export type Newer = (shown: Workspace) => Workspace;
+/** How taking over newer writing went: "later" if something here was unsaved
+ *  or in the way, "current" if there was nothing newer. */
+export type Adopted = "adopted" | "current" | "later";
+
 export interface Session {
   get(): Workspace | null;
   set(
@@ -44,6 +52,20 @@ export interface Session {
   waiting(): boolean;
 
   save(): Promise<boolean>;
+  /**
+   * Takes over newer writing stored by someone else (another tab), in place
+   * of the writing here, once the saves before it are done. Only while
+   * nothing here is unsaved, held or waiting, and `ready` agrees: checked
+   * before `read`, and again in the same step as the exchange, so nothing
+   * typed meanwhile is lost. It isn't counted as words written. `show` tells
+   * the listeners (`tell`), and must do so before it returns. Rejects, with
+   * nothing changed, if the newer writing can't be read.
+   */
+  adopt(
+    read: () => Promise<Newer | null>,
+    ready?: () => boolean,
+    show?: (tell: () => void, before: Workspace, after: Workspace) => void,
+  ): Promise<Adopted>;
   /** The writing last saved. Any newer writing isn't saved yet. */
   stored(): Workspace | null;
   /** Whether the newest writing, or an edit held for it, isn't saved. */
@@ -230,6 +252,34 @@ export function createSession(ports: SessionPorts): Session {
       // Told once queued, so a save asked for by a listener queues after it.
       // Writing already stored isn't told: if this save fails, nothing is.
       if (snapshot !== stored) tell({ kind: "saving" });
+      return done;
+    },
+    adopt(read, ready = () => true, show = (tell) => tell()) {
+      // A save asked for since holds the writing from before: it goes first.
+      const count = saveCount;
+      const free = () =>
+        latest !== null &&
+        !unsaved() &&
+        !session.waiting() &&
+        saveCount === count &&
+        ready();
+      const done = saveQueue.then(async (): Promise<Adopted> => {
+        if (!free()) return "later";
+        const newer = await read();
+        if (!newer) return "current";
+        if (!free()) return "later";
+        const before = latest!;
+        const after = (latest = stored = newer(before));
+        show(
+          () => {
+            for (const listener of [...listeners]) listener();
+          },
+          before,
+          after,
+        );
+        return "adopted";
+      });
+      saveQueue = done.catch(() => {});
       return done;
     },
     stored: () => stored,

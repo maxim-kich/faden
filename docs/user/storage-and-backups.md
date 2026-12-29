@@ -12,6 +12,15 @@ your last backup, version history and the space it uses.
 Your writing is saved in the browser's own storage (IndexedDB), for
 writer.fdn.md only. It doesn't sync between browsers or devices.
 
+You can have Faden open in several tabs or windows. What you write in one
+shows in the others, without a reload. A tab that holds changes it hasn't
+saved yet, or where you are in the middle of something (a dialog, a title,
+dictation), waits until that is done. If the same text was changed in two
+tabs before either could catch up, the tab that comes second says that its
+changes aren't saved, and nothing saved is replaced.
+
+If the file you have open is deleted in another tab, another file opens.
+
 Browsers may clear a site's storage when the device runs low on space. Faden
 asks the browser to keep its storage. Most browsers decide by themselves,
 from how you use the site; installing Faden usually helps. Where the browser

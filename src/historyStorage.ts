@@ -24,6 +24,7 @@
  */
 import { createStore, type UseStore } from "idb-keyval";
 import type { DesktopBridge } from "./desktop";
+import type { Newer } from "./core/session";
 import { uid } from "./id";
 import type * as Split from "./storage/split";
 import type { Revision, Workspace } from "./types";
@@ -116,6 +117,14 @@ export interface StorageBackend {
    *  since this one last read or saved it. Only a backend that can be
    *  shared has one. */
   savedElsewhere?(doc?: string): Promise<boolean>;
+  /** What is stored, if another tab saved any of it since this one last
+   *  read or saved it; null if none did. Throws if it can't be taken over.
+   *  `accept` makes it what this tab's saves are checked against, showing
+   *  `w`; until then nothing changes. */
+  newer?(): Promise<{
+    workspace: unknown;
+    accept(w: Workspace): void;
+  } | null>;
   /** `w` is a restore: its save is checked as one. */
   restoring?(w: Workspace): void;
 }
@@ -197,6 +206,27 @@ export function createStorage(
     return (opened = w);
   }
 
+  /** The writing another tab saved since this one last read or saved, checked
+   *  as when it is opened, for the session to take over (`Session.adopt`);
+   *  null if there is none. */
+  async function newer(): Promise<Newer | null> {
+    const found = await backend.newer?.();
+    if (!found) return null;
+    const w = validate(found.workspace);
+    for (const d of w.docs)
+      if (d.revisions && !d.revisions.length) delete d.revisions;
+    return (shown) => {
+      // This tab's own: the file it shows, while it is there, and the words
+      // written since it opened.
+      if (w.docs.some((d) => d.id === shown.activeId))
+        w.activeId = shown.activeId;
+      if (shown.goals?.session)
+        w.goals = { ...w.goals, session: shown.goals.session };
+      found.accept(w);
+      return (opened = w);
+    };
+  }
+
   /** What is saved, as one file with every version inline, without
    *  validating the workspace: the copy to download when it can't be
    *  opened. */
@@ -212,6 +242,7 @@ export function createStorage(
     load: serial(load),
     save: serial(save),
     recoveryCopy: serial(recoveryCopy),
+    newer: serial(newer),
     savedElsewhere: serial(
       async (doc?: string) => (await backend.savedElsewhere?.(doc)) ?? false,
     ),

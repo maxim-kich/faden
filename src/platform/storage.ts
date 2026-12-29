@@ -51,6 +51,9 @@ export async function loadWorkspace(): Promise<Workspace> {
 /** Whether another tab or window saved since this one opened the writing
  *  or last saved it. */
 export const savedElsewhere = (doc?: string) => storage.savedElsewhere(doc);
+/** The writing another tab saved since, for the session to take over
+ *  (`Session.adopt`); null if there is none. */
+export const newerSaved = () => storage.newer();
 /** `w` is a restore: once it is saved, what other tabs typed before it is
  *  refused. */
 export const restoring = (w: Workspace) => storage.restoring(w);

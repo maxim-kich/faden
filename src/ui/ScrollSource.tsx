@@ -7,7 +7,7 @@
 // files left alone are never written. The rules are in core/scrollSource.ts.
 // Loaded only when a Scroll opens in this view.
 import "./scroll.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   EditorSelection,
   EditorState,
@@ -357,8 +357,9 @@ export default function ScrollSource({
 
   // Files changed elsewhere, or the panel changed: saved first, then the
   // view is drawn again from what is stored, or, when only files' text
-  // changed, those files are read again where they are.
-  useEffect(() => {
+  // changed, those files are read again where they are. Before the page is
+  // drawn: a key pressed in the view about to go would be lost.
+  useLayoutEffect(() => {
     const stored = new Map(docs().map((d) => [d.id, d.markdown]));
     const stale = [...known.current].some(
       ([id, markdown]) => stored.has(id) && stored.get(id) !== markdown,

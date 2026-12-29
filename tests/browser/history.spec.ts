@@ -3,6 +3,7 @@ import {
   animationsDone,
   backUp,
   holdFrames,
+  keepSavesQuiet,
   keys,
   pressTab,
   savedWorkspace,
@@ -702,6 +703,7 @@ test("an older tab never saves over another tab's workspace or its history", asy
   page,
   context,
 }) => {
+  await keepSavesQuiet(context);
   await start(page);
   const at = new Date(Date.now() - 10 * 60_000).toISOString();
   await page.locator('input[accept=".json"]').setInputFiles({

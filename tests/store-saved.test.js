@@ -1455,3 +1455,280 @@ test("a new desktop install, with no files, starts empty and saves records", asy
   await s.save(initialWorkspace(false));
   assert.equal(mem.map.get(R.FORMAT_KEY).format, R.FORMAT);
 });
+
+// Taking over what another tab saved: `Session.adopt` over `newer`.
+const { createSession } = await loadTs("core/session.ts");
+const { trackWriting, dayKey } = await loadTs("goals.ts");
+
+/** Two tabs as the app has them, each with a session, everything saved. */
+async function twoSessions() {
+  const tabs = await twoTabs();
+  const open = async (storage, w) => {
+    const session = createSession({
+      track: trackWriting,
+      save: (w) => storage.save(w),
+      slow: () => new Promise(() => {}),
+    });
+    session.set(w);
+    assert.equal(await session.save(), true);
+    return session;
+  };
+  return {
+    ...tabs,
+    a: await open(tabs.a, tabs.wa),
+    b: await open(tabs.b, tabs.wb),
+    storageA: tabs.a,
+    storageB: tabs.b,
+  };
+}
+const type = (session, text, i) => session.set((w) => edit(w, text, i));
+const textOf = (w, i = chapter(w)) => w.docs[i].markdown;
+const words = (w) => w.goals?.days?.[dayKey(new Date())]?.words ?? 0;
+
+test("a tab with nothing unsaved takes over another's text and folders, and both go on saving", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  type(a, "typed in a", chapter(a.get()));
+  a.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+  assert.equal(await a.save(), true);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  assert.ok(textOf(b.get()).endsWith(" typed in a"));
+  assert.ok(b.get().folders.includes("Later"));
+  assert.equal(b.unsaved(), false);
+  // Saving it again, as the app does after every change, writes nothing.
+  const dump = mem.dump();
+  assert.equal(await b.save(), true);
+  assert.equal(mem.dump(), dump);
+  assert.equal(await b.adopt(storageB.newer), "current");
+  // Text and the workspace both save, and go back the other way.
+  type(b, "then in b", chapter(b.get()));
+  b.set((w) => ({ ...w, folders: [...w.folders, "Last"] }));
+  assert.equal(await b.save(), true);
+  assert.equal(await a.adopt(storageA.newer), "adopted");
+  type(a, "and a", chapter(a.get()));
+  assert.equal(await a.save(), true);
+  const w = await tab(mem).load();
+  assert.ok(textOf(w).endsWith(" typed in a then in b and a"));
+  assert.ok(w.folders.includes("Last"));
+});
+
+test("text saved in a file the other tab doesn't show is taken over too", async () => {
+  const { a, b, storageB } = await twoSessions();
+  const notes = b.get().docs.findIndex((d) => d.title === "Notes");
+  type(a, "typed in a", notes);
+  await a.save();
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  type(b, "typed in b", notes);
+  assert.equal(await b.save(), true);
+});
+
+for (const [how, act] of [
+  ["applied", (b) => type(b, "typed here", chapter(b.get()))],
+  ["still held", (b) => b.hold(() => {})],
+  [
+    "held back by Settings or still being heard",
+    (b) =>
+      b.beforeFinish(
+        () => {},
+        () => true,
+      ),
+  ],
+])
+  test(`typing during a take-over (${how}) stops it, and changes nothing the tab knows`, async () => {
+    const { mem, a, b, storageB } = await twoSessions();
+    type(a, "typed in a", chapter(a.get()));
+    await a.save();
+    const dump = mem.dump();
+    let mine;
+    const result = await b.adopt(async () => {
+      const newer = await storageB.newer();
+      act(b);
+      mine = b.get();
+      return newer;
+    });
+    assert.equal(result, "later");
+    assert.equal(b.get(), mine);
+    // Its typing is protected as before: refused, and nothing written over.
+    type(b, "more", chapter(b.get()));
+    assert.equal(await b.save(), false);
+    assert.equal(b.saveFailure(), S.SAVED_ELSEWHERE);
+    assert.equal(mem.dump(), dump);
+    assert.ok(textOf(b.get()).endsWith(" more"));
+  });
+
+test("a take-over waits for the save under way, and one asked for meanwhile goes first", async () => {
+  const { a, b, storageB } = await twoSessions();
+  const notes = b.get().docs.findIndex((d) => d.title === "Notes");
+  type(a, "typed in a", chapter(a.get()));
+  await a.save();
+  type(b, "typed in b", notes);
+  const saving = b.save();
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  assert.equal(await saving, true);
+  assert.ok(textOf(b.get(), notes).endsWith(" typed in b"));
+  assert.ok(textOf(b.get()).endsWith(" typed in a"));
+
+  // A save asked for during the read holds the writing from before it: were
+  // it to follow the take-over, it would put the old folders back.
+  const { a: c, b: d, storageB: storageD, mem: other } = await twoSessions();
+  c.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+  await c.save();
+  let again;
+  const result = await d.adopt(async () => {
+    const newer = await storageD.newer();
+    again = d.save();
+    return newer;
+  });
+  assert.equal(result, "later");
+  await again;
+  assert.ok((await tab(other).load()).folders.includes("Later"));
+  assert.equal(await d.adopt(storageD.newer), "adopted");
+  assert.ok(d.get().folders.includes("Later"));
+});
+
+test("a save that failed keeps the writing here: nothing is taken over it", async () => {
+  const { a, b, storageB } = await twoSessions();
+  type(a, "typed in a", chapter(a.get()));
+  await a.save();
+  type(b, "typed in b", chapter(b.get()));
+  const mine = b.get();
+  assert.equal(await b.save(), false);
+  assert.equal(await b.adopt(storageB.newer), "later");
+  assert.equal(b.get(), mine);
+});
+
+test("a read that fails, or finds damage or a newer version's writing, changes nothing; the next one works", async () => {
+  const { mem, a, b, storageB } = await twoSessions();
+  type(a, "typed in a", chapter(a.get()));
+  a.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+  await a.save();
+  const mine = b.get();
+  const format = mem.map.get(R.FORMAT_KEY);
+  const body = R.keys.body(format.scope, mine.docs[chapter(mine)].id);
+  const node = R.keys.node(format.scope, mine.docs[chapter(mine)].id);
+  const kept = { body: mem.map.get(body), node: mem.map.get(node) };
+  const fails = async () => {
+    const dump = mem.dump();
+    await assert.rejects(b.adopt(storageB.newer));
+    assert.equal(b.get(), mine);
+    assert.equal(b.unsaved(), false);
+    // Still behind: it can't save over what it hasn't read.
+    await assert.rejects(
+      storageB.save({ ...mine, folders: [...mine.folders, "Mine"] }),
+    );
+    assert.equal(mem.dump(), dump);
+  };
+  await assert.rejects(
+    b.adopt(async () => {
+      await storageB.newer();
+      throw new Error("cut short");
+    }),
+  );
+  assert.equal(b.get(), mine);
+  mem.map.delete(node);
+  await fails();
+  mem.map.set(node, kept.node);
+  mem.map.set(R.FORMAT_KEY, { ...format, format: R.FORMAT + 1 });
+  await fails();
+  mem.map.set(R.FORMAT_KEY, format);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  type(b, "typed in b", chapter(b.get()));
+  assert.equal(await b.save(), true);
+});
+
+test("a restore in the other tab is taken over, whatever workspace it restores, and writing from before it stays refused", async () => {
+  for (const id of [undefined, "restored-workspace"]) {
+    const { mem, a, b, storageA, storageB } = await twoSessions();
+    const old = b.get();
+    const backup = validateWorkspace(
+      JSON.parse(
+        JSON.stringify({
+          ...edit(a.get(), "restored", chapter(a.get())),
+          ...(id ? { id } : {}),
+        }),
+      ),
+    );
+    storageA.restoring(backup);
+    a.set(backup);
+    assert.equal(await a.save(), true);
+    assert.equal(await b.adopt(storageB.newer), "adopted");
+    assert.ok(textOf(b.get()).endsWith(" restored"));
+    // A document still held from before it is never saved over it.
+    const i = chapter(old);
+    await assert.rejects(
+      storageB.save({
+        ...b.get(),
+        docs: b
+          .get()
+          .docs.map((d, n) =>
+            n === i ? { ...old.docs[i], markdown: "stale" } : d,
+          ),
+      }),
+      refusedHere,
+    );
+    type(b, "typed in b", chapter(b.get()));
+    assert.equal(await b.save(), true);
+    // And a restore here, after taking one over.
+    const next = validateWorkspace(JSON.parse(JSON.stringify(b.get())));
+    storageB.restoring(next);
+    b.set(next);
+    assert.equal(await b.save(), true);
+    const w = await tab(mem).load();
+    assert.ok(textOf(w).endsWith(" restored typed in b"));
+    assert.equal(w.id, id ?? old.id);
+  }
+});
+
+test("text taken over isn't counted as written, and neither tab's words of today are lost", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  const at = words(a.get());
+  const inOpen = (session, text) =>
+    type(
+      session,
+      text,
+      session.get().docs.findIndex((d) => d.id === session.get().activeId),
+    );
+  inOpen(b, "one two");
+  await b.save();
+  await a.adopt(storageA.newer);
+  assert.equal(words(a.get()), at + 2);
+  inOpen(a, "three four five");
+  await a.save();
+  await b.adopt(storageB.newer);
+  assert.equal(words(b.get()), at + 5);
+  assert.equal(b.get().goals.session.words, 2, "written in this tab");
+  inOpen(b, "six");
+  await b.save();
+  assert.equal(words(await tab(mem).load()), at + 6);
+  assert.equal(b.get().goals.session.words, 3);
+});
+
+test("each tab keeps the file it shows; one deleted in the other gives way to another file", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  const notes = b.get().docs.find((d) => d.title === "Notes").id;
+  const essay = b.get().docs[chapter(b.get())].id;
+  a.set((w) => ({ ...w, activeId: essay }));
+  await a.save();
+  b.set((w) => ({ ...w, activeId: notes }));
+  await b.save();
+  a.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+  await a.save();
+  await b.adopt(storageB.newer);
+  assert.equal(b.get().activeId, notes);
+  a.set((w) => ({ ...w, docs: w.docs.filter((d) => d.id !== notes) }));
+  // A is behind on nothing: B's choice of a file is no newer writing.
+  assert.equal(await a.save(), true);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  assert.ok(b.get().docs.some((d) => d.id === b.get().activeId));
+  // Taking over never changes which file opens next.
+  const dump = mem.dump();
+  await b.save();
+  assert.equal(mem.dump(), dump);
+  assert.equal(await a.adopt(storageA.newer), "current");
+});
+
+test("with nothing newer stored, the records aren't read", async () => {
+  const { mem, b, storageB } = await twoSessions();
+  const reads = mem.rangeReads;
+  assert.equal(await b.adopt(storageB.newer), "current");
+  assert.equal(mem.rangeReads, reads);
+});

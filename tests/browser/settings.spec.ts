@@ -11,6 +11,7 @@ import {
   dialogClosed,
   followDialogs,
   holdSaveEnds,
+  keepSavesQuiet,
   keys,
   keysMode,
   savedWorkspace,
@@ -1590,6 +1591,7 @@ test("a download from the recovery screen never lets the writing opened after it
   page,
   context,
 }) => {
+  await keepSavesQuiet(context);
   await start(page);
   await page.locator(".tiptap").fill("Older.");
   await waitForSave(page);

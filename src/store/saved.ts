@@ -320,8 +320,9 @@ export function recordsBackend(
   let held: Held | null = null;
   /** This session saves as before records: the move couldn't be made. */
   let asBefore = false;
-  /** This tab's writing session: its own day counts. */
-  const session = uid();
+  /** This tab's writing session: its own day counts. A new one once it
+   *  takes over another tab's writing, whose days hold this tab's too. */
+  let session = uid();
   /** A restore asked for and not yet written: the reading each restored
    *  file is marked with. Only a save of those files is the restore. */
   let restore: Map<string, number> | null = null;
@@ -895,6 +896,52 @@ export function recordsBackend(
         w.docs.map((d) => [d.id, (held?.reads.get(d.id) ?? 0) + 1]),
       );
       for (const d of w.docs) mark(d, restore.get(d.id)!);
+    },
+
+    newer: async () => {
+      const h = held;
+      if (asBefore || !h?.scope) throw new Error(SAVED_ELSEWHERE);
+      const scope = h.scope;
+      const texts = [...h.revs];
+      // The texts alone first: the versions are most of what is stored.
+      const behind = await transact<boolean>("readonly", (kv, done) =>
+        kv.read(
+          [SAVE_ID_KEY, ...texts.map(([doc]) => keys.body(scope, doc))],
+          null,
+          ([id, ...bodies]) =>
+            done(
+              saveId(id) !== seen ||
+                bodies.some((body, i) => revOf(body) !== texts[i][1]),
+            ),
+        ),
+      );
+      if (!behind) return null;
+      const found = await transact<Found>("readonly", (kv, done) =>
+        find(kv, done, false),
+      );
+      if (found.kind !== "records") throw new Error(SAVED_ELSEWHERE);
+      const { workspace, held: next } = open(found.format, found.records);
+      return {
+        workspace,
+        accept: (w) => {
+          // A new reading of every file: a document held from before is
+          // refused, as after a restore.
+          const reads = new Map(h.reads);
+          for (const d of w.docs) {
+            reads.set(d.id, (reads.get(d.id) ?? 0) + 1);
+            mark(d, reads.get(d.id)!);
+          }
+          // The file this tab shows isn't a new choice: the one stored stays.
+          const openKey = keys.open(next.scope!);
+          const shown = { doc: w.activeId };
+          next.records.set(openKey, shown);
+          next.texts.set(openKey, canonical(shown));
+          seen = saveId(found.id);
+          held = { ...next, reads };
+          restore = null;
+          session = uid();
+        },
+      };
     },
 
     savedElsewhere: (doc) => {
