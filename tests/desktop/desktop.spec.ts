@@ -1959,21 +1959,21 @@ test("a folder's manual order is kept beside the files, which keep their names",
     app = await launch(directory);
     const page = await openBook(app);
     await expect(names(page)).toHaveText([
+      "Welcome",
       "Book",
       "Beginning",
       "End",
       "Middle",
-      "Welcome",
     ]);
     await page
       .getByRole("button", { name: "Middle", exact: true })
       .press("Alt+ArrowUp");
     await expect(names(page)).toHaveText([
+      "Welcome",
       "Book",
       "Beginning",
       "Middle",
       "End",
-      "Welcome",
     ]);
     await expect
       .poll(async () => (await stored(page)).order?.Book?.length)
@@ -1985,12 +1985,12 @@ test("a folder's manual order is kept beside the files, which keep their names",
     app = await launch(directory);
     const reopened = await openBook(app);
     await expect(names(reopened)).toHaveText([
+      "Welcome",
       "Book",
       "Beginning",
       "Middle",
       "End",
       "Aside",
-      "Welcome",
     ]);
     expect((await readdir(book)).sort()).toEqual([
       "Aside.md",

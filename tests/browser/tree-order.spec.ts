@@ -37,17 +37,18 @@ test("files can be put in the writer's own order by drag or keyboard, and it las
   await expect(page.locator(".tiptap")).toBeVisible();
   for (const name of ["Chapter 2", "Chapter 3", "Chapter 1"])
     await createFile(page, name);
+  // Each new one is last.
   await expect(names(page)).toHaveText([
-    "Chapter 1",
+    "Untitled",
     "Chapter 2",
     "Chapter 3",
-    "Untitled",
+    "Chapter 1",
   ]);
 
   // Dragging onto the upper edge of a row shows a line, then puts it there.
-  const target = row(page, "Chapter 1");
+  const target = row(page, "Chapter 2");
   const box = (await target.boundingBox())!;
-  await row(page, "Untitled").hover();
+  await row(page, "Chapter 1").hover();
   await page.mouse.down();
   await page.mouse.move(box.x + 40, box.y + 4, { steps: 4 });
   await page.mouse.move(box.x + 40, box.y + 3, { steps: 2 });
@@ -156,33 +157,33 @@ test("a folder dragged between files keeps its contents and lands in place", asy
     page.getByRole("textbox", { name: "Document title" }),
   ).toHaveValue("Scene");
   await expect(names(page)).toHaveText([
+    "Untitled",
+    "Afterword",
     "Part One",
     "Scene",
-    "Afterword",
-    "Untitled",
   ]);
-  // Below the last file: the folder moves after both files.
+  // Above the first file: the folder moves before both files.
   const target = row(page, "Untitled");
   const box = (await target.boundingBox())!;
   await row(page, "Part One").hover();
   await page.mouse.down();
-  await page.mouse.move(box.x + 40, box.y + box.height - 4, { steps: 4 });
-  await page.mouse.move(box.x + 40, box.y + box.height - 3, { steps: 2 });
-  await expect(target).toHaveClass(/drop-after/);
+  await page.mouse.move(box.x + 40, box.y + 4, { steps: 4 });
+  await page.mouse.move(box.x + 40, box.y + 3, { steps: 2 });
+  await expect(target).toHaveClass(/drop-before/);
   await page.mouse.up();
   await expect(names(page)).toHaveText([
-    "Afterword",
-    "Untitled",
     "Part One",
     "Scene",
+    "Untitled",
+    "Afterword",
   ]);
   await saved(page);
   await page.reload();
   await expect(names(page)).toHaveText([
-    "Afterword",
-    "Untitled",
     "Part One",
     "Scene",
+    "Untitled",
+    "Afterword",
   ]);
   // Renaming the folder in place keeps its spot.
   await page
@@ -194,18 +195,88 @@ test("a folder dragged between files keeps its contents and lands in place", asy
     .fill("Act I");
   await page.getByRole("button", { name: "Rename", exact: true }).click();
   await expect(names(page)).toHaveText([
-    "Afterword",
-    "Untitled",
     "Act I",
     "Scene",
+    "Untitled",
+    "Afterword",
   ]);
   await saved(page);
   await page.reload();
   await expect(names(page)).toHaveText([
-    "Afterword",
-    "Untitled",
     "Act I",
     "Scene",
+    "Untitled",
+    "Afterword",
+  ]);
+});
+
+test("a new folder is last, and open folders can be put in any order, also below the last one", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await followDialogs(page);
+  for (const name of ["Zoo", "Middle", "Attic"]) {
+    await page.getByRole("button", { name: "New folder", exact: true }).click();
+    await page
+      .getByRole("textbox", { name: "Folder name", exact: true })
+      .fill(name);
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await dialogClosed(page);
+  }
+  await expect(names(page)).toHaveText(["Untitled", "Zoo", "Middle", "Attic"]);
+  await page
+    .getByRole("button", { name: "Folder actions: Attic", exact: true })
+    .click();
+  await page.getByRole("menuitem", { name: "New file", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "File name", exact: true })
+    .fill("Scene");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await dialogClosed(page);
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Zoo",
+    "Middle",
+    "Attic",
+    "Scene",
+  ]);
+  // Below the last file of the open "Attic": after "Attic", not in it, and
+  // the line starts where the folders do.
+  const target = row(page, "Scene");
+  const box = (await target.boundingBox())!;
+  await row(page, "Zoo").hover();
+  await page.mouse.down();
+  await page.mouse.move(box.x + 40, box.y + box.height - 5, { steps: 4 });
+  await page.mouse.move(box.x + 40, box.y + box.height - 4, { steps: 2 });
+  await expect(target).toHaveClass(/drop-after/);
+  expect(
+    await target.evaluate((el) =>
+      getComputedStyle(el).getPropertyValue("--drop-depth"),
+    ),
+  ).toBe("0");
+  await page.mouse.up();
+  const after = ["Untitled", "Middle", "Attic", "Scene", "Zoo"];
+  await expect(names(page)).toHaveText(after);
+  await expect(row(page, "Zoo")).toHaveCSS("--depth", "0");
+  await saved(page);
+  await page.reload();
+  await expect(names(page)).toHaveText(after);
+  // The lower edge of an open folder with nothing in it is below it.
+  const empty = row(page, "Zoo");
+  const edge = (await empty.boundingBox())!;
+  await row(page, "Middle").hover();
+  await page.mouse.down();
+  await page.mouse.move(edge.x + 40, edge.y + edge.height - 5, { steps: 4 });
+  await page.mouse.move(edge.x + 40, edge.y + edge.height - 4, { steps: 2 });
+  await expect(empty).toHaveClass(/drop-after/);
+  await page.mouse.up();
+  await expect(names(page)).toHaveText([
+    "Untitled",
+    "Attic",
+    "Scene",
+    "Zoo",
+    "Middle",
   ]);
 });
 
@@ -224,7 +295,7 @@ test("replace in all files lists files in the tree's order", async ({
   await page
     .getByRole("button", { name: "Gamma", exact: true })
     .press("Alt+ArrowUp");
-  await expect(names(page)).toHaveText(["Gamma", "Alpha", "Beta", "Untitled"]);
+  await expect(names(page)).toHaveText(["Untitled", "Gamma", "Alpha", "Beta"]);
   await page.keyboard.press("ControlOrMeta+Shift+h");
   const dialog = page.getByRole("dialog", { name: "Replace in all files" });
   await dialog.getByRole("textbox", { name: "Find in all files" }).fill("Anna");
@@ -638,8 +709,8 @@ test("a folder that only a file's path makes is never merged into by a move, ren
   await expect(names(page)).toHaveText([
     "Archive",
     "Draft",
-    "One",
     "Two",
+    "One",
     "Final",
     "Three",
     "Draft",

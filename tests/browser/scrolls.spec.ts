@@ -712,9 +712,8 @@ test("the Scroll follows the panel and keeps what was typed", async ({
   await expect(titles(page)).toHaveText([
     "Later / Ending",
     "Beginning",
-    // A–Z in the panel, which has no order of the writer's own here.
-    "Epilogue",
     "Storm",
+    "Epilogue",
   ]);
 });
 

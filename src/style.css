@@ -299,7 +299,7 @@
   }
   :root .tree-row.drop-before::before,
   :root .tree-row.drop-after::after {
-    left: calc(var(--tree-base) + var(--depth, 0) * var(--tree-step));
+    left: calc(var(--tree-base) + var(--drop-depth, 0) * var(--tree-step));
   }
   :root .tree-row.selected {
     background: var(--sidebar-row-selected);

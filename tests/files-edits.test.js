@@ -11,6 +11,7 @@ const {
   deleteFolder,
   addFolder,
 } = await loadTs("core/files.ts");
+const { treeChildren } = await loadTs("treeOrder.ts");
 const { uniqueTitle } = await loadTs("core/names.ts");
 const { HISTORY_TARGET } = await loadTs("history.ts");
 // workspace.ts reads the desktop bridge from `window` when it loads.
@@ -291,7 +292,8 @@ test("planMoveFolder moves the folder's files, subfolders, links and order", () 
     "Archive",
   ]);
   assert.deepEqual(next.order, {
-    "": ["/Books", "/Book", "b"],
+    "": ["/Books", "b", "/Archive"],
+    Archive: ["/Novel"],
     "Archive/Novel": ["/Part", "/Empty"],
   });
   // A rename in place keeps its spot in the order.
@@ -601,4 +603,65 @@ test("planMoveFolder keeps links between files that move together, and fixes the
       "See [one](Archive/Book/One.md), [two](Book/Part/Two.md).",
     ],
   );
+});
+
+const shown = (w, parent = "") => treeChildren(w, parent).map((c) => c.key);
+
+test("a new, imported or moved file or folder is the last in its folder, and a rename keeps its place", () => {
+  let w = workspace(
+    [doc("m", "Middle"), doc("z", "Zoo"), doc("in", "Inside", "Book")],
+    ["Book"],
+  );
+  assert.deepEqual(shown(w), ["/Book", "m", "z"]);
+  w = addFolder(w, "", "Attic").workspace;
+  w = addFile(w, doc("a", "Aardvark"), "");
+  assert.deepEqual(shown(w), ["/Book", "m", "z", "/Attic", "a"]);
+  // Two levels at once.
+  w = addFolder(w, "Book", "Act/Early").workspace;
+  assert.deepEqual(shown(w, "Book"), ["in", "/Act"]);
+  // Moved in.
+  w = planRename(w, "a", "Aardvark", "Book").update(w);
+  w = planMoveFolder(w, "Attic", "Book/Attic").workspace;
+  assert.deepEqual(shown(w, "Book"), ["in", "/Act", "a", "/Attic"]);
+  // Imported together: A–Z among themselves.
+  const input = ["Bee", "Ant"].map((name) => ({
+    name,
+    folder: "",
+    markdown: "",
+  }));
+  w = addImported(w, input, [doc("bee", "Bee"), doc("ant", "Ant")], makeDoc);
+  assert.deepEqual(shown(w), ["/Book", "m", "z", "ant", "bee"]);
+
+  // Renames in a folder without an order of its own.
+  const plain = workspace([doc("m", "Middle"), doc("z", "Zoo")], ["A", "B"]);
+  assert.deepEqual(shown(planRename(plain, "z", "Aardvark").update(plain)), [
+    "/A",
+    "/B",
+    "m",
+    "z",
+  ]);
+  assert.deepEqual(shown(planMoveFolder(plain, "A", "Z").workspace), [
+    "/Z",
+    "/B",
+    "m",
+    "z",
+  ]);
+});
+
+test("a folder made again under a deleted or moved one's name is last, not in its old place", () => {
+  const w = workspace([doc("a", "A")], ["One", "Two"], {
+    order: { "": ["/One", "/Two", "a"] },
+  });
+  const deleted = deleteFolder(w, "One").workspace;
+  assert.deepEqual(shown(addFolder(deleted, "", "One").workspace), [
+    "/Two",
+    "a",
+    "/One",
+  ]);
+  const moved = planMoveFolder(w, "One", "Two/One").workspace;
+  assert.deepEqual(shown(planMoveFolder(moved, "Two/One", "One").workspace), [
+    "/Two",
+    "a",
+    "/One",
+  ]);
 });

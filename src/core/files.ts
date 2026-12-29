@@ -8,7 +8,15 @@
 import { carriedComments } from "../commentAnchors";
 import { rewriteDocumentLinks } from "../documentLinks";
 import { limitHistory } from "../history";
-import { allFolders, moveFolderOrder } from "../treeOrder";
+import {
+  allFolders,
+  folderKey,
+  keepOrder,
+  moveFolderOrder,
+  parentOf,
+  placeInOrder,
+  withNewLast,
+} from "../treeOrder";
 import type { Revision, Workspace, WritingDoc } from "../types";
 import {
   collision,
@@ -41,25 +49,26 @@ export function patchDoc(
   return history ? limitHistory({ ...w, docs }) : { ...w, docs };
 }
 
-/** Adds a new document `d` in `folder` and opens it. */
+/** Adds a new document `d` as the last in `folder` and opens it. */
 export function addFile(
   w: Workspace,
   d: WritingDoc,
   folder: string,
   revisions?: Revision[],
 ): Workspace {
-  const next = {
+  const next = withNewLast(w, {
     ...w,
     docs: [...w.docs, d],
     folders: [...new Set([...w.folders, ...folderPathsOf(folder)])],
     activeId: d.id,
-  };
+  });
   // A fork's copied history has the same safety cap.
   return revisions?.length ? limitHistory(next) : next;
 }
 
 /**
- * A file renamed or moved, with the links to and from it rewritten. Null
+ * A file renamed or moved, with the links to and from it rewritten. Renamed,
+ * it keeps its place; moved, it is the last in its new folder. Null
  * when there is no such file. `update` applies it to the newest workspace:
  * the documents come from `workspace`, the folders from the one it's given.
  */
@@ -100,18 +109,25 @@ export function planRename(
     return { ok: true, unchanged: true };
   const docs = rewriteDocumentLinks(workspace.docs, before, after);
   // Rewritten links record versions of the files they change.
-  const update = (w: Workspace) =>
-    limitHistory({
+  const update = (w: Workspace) => {
+    const next = {
       ...w,
       docs,
       folders: [...new Set([...w.folders, ...folderPathsOf(after.folder)])],
-    });
+    };
+    return limitHistory(
+      after.folder === before.folder
+        ? { ...next, order: keepOrder(w, after.folder) }
+        : withNewLast(w, next),
+    );
+  };
   return { ok: true, unchanged: false, after, update };
 }
 
 /**
  * A folder renamed or moved from `before` to `value` with everything inside
- * it; links follow. `remap` turns an old folder path into its new one.
+ * it; links follow. Renamed, it keeps its place; moved, it is the last in
+ * its new folder. `remap` turns an old folder path into its new one.
  */
 export function planMoveFolder(
   workspace: Workspace,
@@ -169,22 +185,37 @@ export function planMoveFolder(
       folder: remap(item.folder),
     });
   }
+  const from = parentOf(before);
+  const renamed = parentOf(value) === from;
+  const next = {
+    ...workspace,
+    docs,
+    folders: [
+      ...new Set([...workspace.folders.map(remap), ...folderPathsOf(value)]),
+    ],
+    order: moveFolderOrder(
+      renamed ? keepOrder(workspace, from) : workspace.order,
+      before,
+      value,
+    ),
+  };
+  if (!renamed) {
+    const had = new Set(allFolders(workspace));
+    for (const path of folderPathsOf(value))
+      if (!had.has(path))
+        next.order = placeInOrder(
+          next,
+          parentOf(path),
+          folderKey(path),
+          Infinity,
+        );
+  }
   return {
     ok: true,
     unchanged: false,
     workspace: limitHistory(
       withScrollFolders(
-        {
-          ...workspace,
-          docs,
-          folders: [
-            ...new Set([
-              ...workspace.folders.map(remap),
-              ...folderPathsOf(value),
-            ]),
-          ],
-          order: moveFolderOrder(workspace.order, before, value),
-        },
+        next,
         // A Scroll's switch moves with it.
         (workspace.scrollFolders ?? []).map(remap),
       ),
@@ -202,8 +233,9 @@ export type ImportEntry = {
 };
 
 /**
- * Adds imported files to `w` and opens the first. `made` holds one new
- * document per entry, made once, so building twice gives the same result.
+ * Adds imported files to `w`, last in their folders, and opens the first.
+ * `made` holds one new document per entry, made once, so building twice
+ * gives the same result.
  * A desktop file already here unchanged is opened instead of added again.
  */
 export function addImported(
@@ -237,12 +269,12 @@ export function addImported(
     folderPathsOf(item.folder).forEach((f) => folders.add(f));
     first ||= d.id;
   });
-  return {
+  return withNewLast(w, {
     ...w,
     docs,
     folders: [...folders],
     activeId: first || w.activeId,
-  };
+  });
 }
 
 /** Deletes a file; the last one is replaced by an empty "Untitled". */
@@ -289,7 +321,7 @@ export function deleteFolder(
   };
 }
 
-/** Adds a folder named `value` inside `parent`. */
+/** Adds a folder named `value` as the last inside `parent`. */
 export function addFolder(
   workspace: Workspace,
   parent: string,
@@ -304,9 +336,9 @@ export function addFolder(
     return { ok: false, error: `That ${words.folder} already exists.` };
   return {
     ok: true,
-    workspace: {
+    workspace: withNewLast(workspace, {
       ...workspace,
       folders: [...new Set([...workspace.folders, ...folderPathsOf(path)])],
-    },
+    }),
   };
 }

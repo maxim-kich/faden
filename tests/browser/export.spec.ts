@@ -315,11 +315,11 @@ test("a compiled export follows the order the writer gave the chapters", async (
     ".tree-row .tree-name:has(svg.lucide-file) > span",
   );
   await expect(names).toHaveText([
+    "Untitled",
     "Storm",
     "Arrival",
     "Morning",
     "People",
-    "Untitled",
   ]);
 
   await page

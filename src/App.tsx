@@ -1273,6 +1273,7 @@ export default function App() {
     );
     const d = revisions?.length ? { ...made, revisions } : made;
     setWorkspace((w) => (w ? addFile(w, d, folder, revisions) : w));
+    dialogReturnRow.current = d.id;
     // A new file in the open Scroll shows there, and the caret stays; any
     // other opens alone, ready to type in.
     if (!scroll || (folder !== scroll && !folder.startsWith(`${scroll}/`))) {
@@ -2531,6 +2532,7 @@ export default function App() {
       );
       if (!added.ok) return setError(added.error);
       setWorkspace(added.workspace);
+      dialogReturnRow.current = inFolder(dialog.folder || "", value);
     }
     if (dialog.type === "renameFile" && !renameDocument(dialog.id!, value))
       return;
@@ -3691,6 +3693,15 @@ export default function App() {
               event.preventDefault();
               const resume = resumeWritingAfterDialog.current;
               resumeWritingAfterDialog.current = false;
+              const row = dialogReturnRow.current;
+              const rowName =
+                row === null
+                  ? null
+                  : document.querySelector<HTMLElement>(
+                      `[data-tree-path="${CSS.escape(row)}"] .tree-name`,
+                    );
+              // What was just made is last, so it may be out of view.
+              rowName?.scrollIntoView({ block: "nearest" });
               if (focusMovedOn()) return;
               if (resume) {
                 focusWriting();
@@ -3700,13 +3711,9 @@ export default function App() {
               // row in the file list, and deleting leaves none, so there
               // focus goes to the open file's.
               const previous = dialogReturnFocus.current;
-              const row = dialogReturnRow.current;
               const next = previous?.isConnected
                 ? previous
-                : (row !== null &&
-                    document.querySelector<HTMLElement>(
-                      `[data-tree-path="${CSS.escape(row)}"] .tree-name`,
-                    )) ||
+                : rowName ||
                   document.querySelector<HTMLElement>(
                     '.tree-name[aria-current="page"]',
                   );

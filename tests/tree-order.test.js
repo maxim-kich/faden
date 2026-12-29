@@ -10,6 +10,7 @@ const {
   moveFolderOrder,
   sanitizeOrder,
   hasManualOrder,
+  landingBelow,
 } = await loadTs("treeOrder.ts");
 // workspace.ts reads the desktop bridge from `window` when it loads.
 globalThis.window ??= {};
@@ -82,7 +83,7 @@ test("treeDocs lists every file in the tree's order, depth first", () => {
   );
 });
 
-test("files without an entry, like ones found on disk later, follow A–Z", () => {
+test("files without an entry follow A–Z", () => {
   const w = book();
   w.order = { "Part One": ["c", "a"] };
   w.docs.push({ ...makeDoc("Aardvark", "Part One"), id: "new" });
@@ -150,4 +151,27 @@ test("the order is saved with the workspace and restored from a backup", () => {
   // A damaged order falls back to A–Z instead of refusing the restore.
   w.order = "nonsense";
   assert.equal("order" in validateWorkspace(structuredClone(w)), false);
+});
+
+test("below the last row of open folders, something lands at the level it comes from", () => {
+  const w = book();
+  w.order = {
+    "Part One": ["a", "b", "c", "/Notes"],
+    "": ["/Appendix", "/Part One"],
+  };
+  w.docs = w.docs.filter((d) => d.id !== "pre");
+  const child = (parent, key) =>
+    treeChildren(w, parent).find((c) => c.key === key);
+  const lands = (parent, key, home) => {
+    const at = landingBelow(w, child(parent, key), parent, home);
+    return [at.parent, at.child.key];
+  };
+  const idea = ["Part One/Notes", "idea"];
+  assert.deepEqual(lands(...idea, ""), ["", "/Part One"]);
+  assert.deepEqual(lands(...idea, "Part One"), ["Part One", "/Notes"]);
+  // From its own folder, or from one that isn't above: right there.
+  assert.deepEqual(lands(...idea, "Part One/Notes"), idea);
+  assert.deepEqual(lands(...idea, "Appendix"), idea);
+  // Not the last row of its folder.
+  assert.deepEqual(lands("Part One", "b", ""), ["Part One", "b"]);
 });

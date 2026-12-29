@@ -9,9 +9,9 @@ import type { Workspace, WritingDoc } from "./types";
  * Files keep their names on disk; the order is metadata saved with the
  * workspace, and so travels with backups.
  *
- * Children without an entry, such as files opened from disk later, follow
- * the ordered ones: folders A–Z, then files A–Z. A folder with no entry is
- * all alphabetical, as before manual order existed.
+ * Whatever is made in, moved to or imported into a folder is written down as
+ * its last child (`withNewLast`). Children without an entry, from writing
+ * saved before that, follow the ordered ones: folders A–Z, then files A–Z.
  */
 export type TreeOrder = Record<string, string[]>;
 export type TreeChild =
@@ -114,6 +114,44 @@ export function placeInOrder(
   return { ...w.order, [parent]: keys };
 }
 
+/** The order with `parent` written down as it is shown now, so a rename in
+ *  it moves nothing. */
+export function keepOrder(w: OrderSource, parent: string): TreeOrder {
+  return { ...w.order, [parent]: treeChildren(w, parent).map((c) => c.key) };
+}
+
+/**
+ * `after` with every file and folder that `before` didn't have there as the
+ * last of its folder. Several at once keep the order they are shown in.
+ */
+export function withNewLast<T extends OrderSource>(
+  before: OrderSource,
+  after: T,
+): T {
+  const had = new Set(allFolders(before));
+  const was = new Map(before.docs.map((d) => [d.id, d.folder]));
+  const folders = allFolders(after);
+  const added = new Map<string, Set<string>>();
+  const add = (parent: string, key: string) =>
+    added.set(parent, (added.get(parent) ?? new Set()).add(key));
+  for (const f of folders) if (!had.has(f)) add(parentOf(f), folderKey(f));
+  for (const d of after.docs)
+    if (was.get(d.id) !== d.folder) add(d.folder, docKey(d.id));
+  if (!added.size) return after;
+  let order = after.order ?? {};
+  for (const [parent, fresh] of added) {
+    const keys = treeChildren(after, parent, folders).map((c) => c.key);
+    order = {
+      ...order,
+      [parent]: [
+        ...keys.filter((k) => !fresh.has(k)),
+        ...keys.filter((k) => fresh.has(k)),
+      ],
+    };
+  }
+  return { ...after, order };
+}
+
 /** Moves a child one place up (-1) or down (1); unchanged at either end. */
 export function stepInOrder(
   w: OrderSource,
@@ -185,4 +223,30 @@ export function placeBeside(
   const at = others.findIndex((c) => c.key === beside);
   if (at < 0) return w.order ?? {};
   return placeInOrder(w, parent, key, edge === "before" ? at : at + 1);
+}
+
+/**
+ * Where something from the folder `home` lands when dropped below `child`.
+ * Below the last row of an open folder it goes after that folder, if that
+ * is the level it comes from: an open folder has no lower edge of its own.
+ */
+export function landingBelow(
+  w: OrderSource,
+  child: TreeChild,
+  parent: string,
+  home: string,
+): { child: TreeChild; parent: string } {
+  let at = { child, parent };
+  while (at.parent !== home) {
+    const folder = at.parent;
+    if (!folder || treeChildren(w, folder).at(-1)?.key !== at.child.key)
+      return { child, parent };
+    const above = parentOf(folder);
+    const next = treeChildren(w, above).find(
+      (c) => c.kind === "folder" && c.path === folder,
+    );
+    if (!next) return { child, parent };
+    at = { child: next, parent: above };
+  }
+  return at;
 }
