@@ -100,14 +100,11 @@ export function scopeDocs(
   );
 }
 
-/**
- * A file's own name, or for a folder the top-level folder it sits in: the
- * book is "The Lighthouse Keeper", not its "Chapters" folder.
- */
+/** The name of what is exported: the file's own, or the folder's own. */
 export function defaultTitle(docs: WritingDoc[], scope: ExportScope) {
   if (scope.kind === "doc")
     return docs.find((d) => d.id === scope.id)?.title || "Untitled";
-  return scope.folder.split("/")[0] || "Manuscript";
+  return scope.folder.split("/").at(-1) || "Manuscript";
 }
 
 function startsWithHeading(tokens: Token[]) {

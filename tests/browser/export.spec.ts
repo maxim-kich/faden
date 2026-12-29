@@ -331,13 +331,15 @@ test("a compiled export follows the order the writer gave the chapters", async (
   await page.getByRole("menuitem", { name: "Export" }).click();
   const dialog = page.getByRole("dialog", { name: "Export" });
   await expect(dialog.getByText("3 files compiled into one")).toBeVisible();
-  await expect(dialog.getByLabel("Title")).toHaveValue("The Lighthouse Keeper");
+  await expect(dialog.getByLabel("Title")).toHaveValue("Chapters");
   await dialog.getByText("Markdown", { exact: true }).click();
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Export", exact: true }).click();
-  const markdown = (await bytes(await pending)).toString("utf8");
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe("Chapters.md");
+  const markdown = (await bytes(download)).toString("utf8");
   expect([...markdown.matchAll(/^# (.+)$/gm)].map((m) => m[1])).toEqual([
-    "The Lighthouse Keeper",
+    "Chapters",
     "Storm",
     "Arrival",
     "Morning",
