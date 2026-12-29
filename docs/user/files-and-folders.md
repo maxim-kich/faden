@@ -75,7 +75,7 @@ the window's left edge; **Show files** there brings it back.
 | --------------------- | --------------------- |
 | Settings              | Ctrl+,                |
 | Go to file            | Ctrl+O                |
-| Go back               | Alt+←                 |
+| Go back               | Alt+← (⌘[ on a Mac)   |
 | Find                  | Ctrl+F                |
 | Find and replace      | Ctrl+H (⌘⌥F on a Mac) |
 | Replace in all files  | Ctrl+Shift+H          |

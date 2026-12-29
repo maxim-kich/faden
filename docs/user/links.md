@@ -29,8 +29,8 @@ file outside Markdown, Faden writes that link in full, as in
 ## Opening a link
 
 Ctrl+click the link, press Ctrl+Enter with the cursor in it, or choose
-**Open** in the small bar that appears over it. **Go back** (Alt+←) returns
-to where you were.
+**Open** in the small bar that appears over it. **Go back** (Alt+←, or ⌘[
+on a Mac) returns to where you were.
 
 A link that matches no file says so: "This link does not match a file."
 

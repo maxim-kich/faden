@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./test";
-import { appOnMac, waitForSave } from "./helpers";
+import { appOnMac, switchSource, waitForSave } from "./helpers";
 
 /** How the app shows keys: ⌘⇧L on a Mac, Ctrl+Shift+L elsewhere. */
 let mac = false;
@@ -205,4 +205,97 @@ test("keys another command uses swap, refused keys can't be saved, and changed r
   await page.locator(".tiptap").click();
   await page.keyboard.press("ControlOrMeta+Shift+f");
   await expect(page.getByRole("button", { name: /Exit focus/ })).toBeVisible();
+});
+
+test("on a Mac ⌥← stays with the caret and ⌘[ goes back, in Markdown too", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "platform", { value: "MacIntel" });
+    Object.defineProperty(navigator, "userAgentData", { value: undefined });
+  });
+  await start(page);
+  expect(mac).toBe(true);
+  const title = page.getByRole("textbox", { name: "Document title" });
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.keyboard.press("Enter");
+  await expect(title).toHaveValue("Second");
+  // Go back returns from a file that was opened, not from a new one.
+  const open = async (name: string) => {
+    await page.keyboard.press("Meta+o");
+    await page
+      .getByRole("combobox", { name: "Find file", exact: true })
+      .fill(name);
+    await expect(
+      page.getByRole("option").filter({ hasText: name }),
+    ).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(title).toHaveValue(name);
+  };
+  await open("Untitled");
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("one two");
+  // Whether the app took the key from the browser, which moves the caret.
+  const taken = page.evaluate(
+    () =>
+      new Promise((done) =>
+        window.addEventListener("keydown", (event) => {
+          if (event.key === "ArrowLeft") done(event.defaultPrevented);
+        }),
+      ),
+  );
+  await page.keyboard.press("Alt+ArrowLeft");
+  expect(await taken).toBe(false);
+  await expect(title).toHaveValue("Untitled");
+  await page.keyboard.press("Meta+[");
+  await expect(title).toHaveValue("Second");
+
+  await open("Untitled");
+  await switchSource(page);
+  await page.locator(".cm-content").click();
+  await page.keyboard.press("Meta+[");
+  await expect(title).toHaveValue("Second");
+});
+
+test("Markdown has no programmer's keys: none of them changes the text or the selection", async ({
+  page,
+}) => {
+  await start(page);
+  await switchSource(page);
+  const source = page.locator(".cm-content");
+  await source.click();
+  await page.keyboard.type("one two\nthree four\nfive six");
+  await page.keyboard.press("ArrowUp");
+  const lines = () => source.locator(".cm-line").allTextContents();
+  const text = ["one two", "three four", "five six"];
+  await expect.poll(lines).toEqual(text);
+  for (const key of [
+    "Alt+ArrowUp",
+    "Alt+ArrowDown",
+    "Alt+Shift+ArrowUp",
+    "Alt+Shift+ArrowDown",
+    "ControlOrMeta+b",
+    "ControlOrMeta+i",
+    "ControlOrMeta+u",
+    "ControlOrMeta+/",
+    "ControlOrMeta+]",
+  ]) {
+    await page.keyboard.press(key);
+    expect(await lines(), key).toEqual(text);
+  }
+  // Nothing was selected on the way: a letter replaces nothing. On a Mac
+  // the arrows with ⌥ move and select by paragraph, so not there.
+  if (!mac) {
+    await page.keyboard.type("!");
+    await expect
+      .poll(async () => (await lines()).join("").replace("!", ""))
+      .toBe(text.join(""));
+  }
+  // The usual keys still work.
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("new");
+  await expect.poll(lines).toEqual(["new"]);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect.poll(async () => (await lines()).length).toBe(3);
 });

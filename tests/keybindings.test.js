@@ -129,6 +129,9 @@ test("defaults differ only where a Mac needs it", () => {
   const other = resolveKeybindings(undefined, false);
   assert.equal(macKeys.replace, "mod+alt+f");
   assert.equal(other.replace, "mod+h");
+  // ⌥← belongs to the caret on a Mac.
+  assert.equal(macKeys.goBack, "mod+[");
+  assert.equal(other.goBack, "alt+arrowleft");
   assert.equal(other.find, "mod+f");
   assert.equal(other.focusMode, "mod+shift+f");
   // No two commands share a default.
@@ -242,6 +245,13 @@ test("keys the browser, the system or the editor keep are refused", () => {
   assert.ok(bindingProblem("shift+arrowleft", web).blocking);
   assert.ok(bindingProblem("alt+j", web).blocking);
   assert.equal(bindingProblem("alt+arrowright", web), null);
+  // On a Mac ⌥ with these goes by words.
+  for (const key of ["arrowleft", "arrowright", "backspace", "delete"])
+    for (const mods of ["alt", "alt+shift"])
+      assert.match(
+        bindingProblem(`${mods}+${key}`, macWeb, "goBack").message,
+        /Add ⌘/,
+      );
   assert.equal(bindingProblem("f6", web), null);
   assert.equal(bindingProblem("mod+j", web), null);
   assert.equal(bindingProblem("mod+shift+1", web), null);

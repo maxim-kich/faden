@@ -66,7 +66,8 @@ export const COMMANDS: CommandInfo[] = [
     label: "Go back",
     group: "General",
     description: "To the file you had open before.",
-    defaults: same("alt+arrowleft"),
+    // ⌥← moves the caret by a word on a Mac.
+    defaults: { mac: "mod+[", other: "alt+arrowleft" },
   },
   {
     id: "save",
@@ -290,6 +291,8 @@ const MAC_RESERVED = [
   "mod+`",
 ];
 const OTHER_RESERVED = ["mod+shift+q", "alt+f4", "alt+tab"];
+// With ⌥, and ⇧ or not, these go by words on a Mac.
+const MAC_WORD_KEYS = ["arrowleft", "arrowright", "backspace", "delete"];
 // The desktop window's own menu: quit, close, hide, minimize.
 const DESKTOP_RESERVED_OTHER = ["mod+w"];
 
@@ -648,9 +651,10 @@ export function bindingProblem(
     parsed.mods.has("meta");
   const typing = !NAMED_KEYS.has(parsed.key) || parsed.key === "space";
   const fkey = /^f\d+$/.test(parsed.key);
+  const words = mac && MAC_WORD_KEYS.includes(parsed.key);
   // Without ⌘/Ctrl only Alt with a key that doesn't type (Alt+←), or an
   // F key, leaves typing and selecting alone.
-  if (!command && !fkey && (typing || !parsed.mods.has("alt")))
+  if (!command && !fkey && (typing || words || !parsed.mods.has("alt")))
     return {
       message: `${label} types or moves the caret. Add ${mac ? "⌘" : "Ctrl"} to it.`,
       blocking: true,

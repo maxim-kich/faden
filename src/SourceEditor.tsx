@@ -17,12 +17,13 @@ import {
   type DecorationSet,
 } from "@codemirror/view";
 import {
-  defaultKeymap,
   history,
   historyKeymap,
+  insertBlankLine,
   isolateHistory,
   redo as redoCommand,
   redoDepth,
+  standardKeymap,
   undo as undoCommand,
   undoDepth,
 } from "@codemirror/commands";
@@ -244,8 +245,17 @@ export default function SourceEditor(props: Props) {
                 return true;
               },
             },
-            ...historyKeymap,
-            ...defaultKeymap,
+            // Bold, italic and underline do nothing in Markdown. Taken, so
+            // that the browser does nothing of its own with them either.
+            ...["Mod-b", "Mod-i", "Mod-u"].map((key) => ({
+              key,
+              run: () => true,
+            })),
+            { key: "Mod-Enter", run: insertBlankLine },
+            // The keys every text field has. CodeMirror's defaultKeymap adds
+            // a programmer's: ⌥⇧↓ copies the line, where on a Mac it selects.
+            ...historyKeymap.filter((k) => !/-u$/.test(k.key ?? "")),
+            ...standardKeymap,
           ]),
           EditorView.domEventHandlers({
             blur() {
