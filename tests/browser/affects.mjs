@@ -354,6 +354,7 @@ export default [
     ["trash", "storage"],
   ],
   // Its row in the file panel, on every page.
+  [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs"]],
   [/^src\/ui\/TrashRow\.tsx$/, ALL],
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],

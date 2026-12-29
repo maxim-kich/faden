@@ -1,4 +1,5 @@
 import { test as fromNothing } from "@playwright/test";
+import type { BrowserContext } from "@playwright/test";
 import { test, expect, type Page } from "./test";
 import {
   button,
@@ -66,6 +67,8 @@ const savedText = async (page: Page) =>
   (await savedWorkspace(page)).docs[0].markdown as string;
 
 const alert = (page: Page) => page.getByRole("alert");
+const deletedLine = (page: Page) =>
+  page.getByText("This file was deleted in another tab or window.");
 /** Puts a value under the save id's key, or removes it. */
 const setSaveId = (page: Page, value: unknown) =>
   page.evaluate(
@@ -193,6 +196,27 @@ test("two tabs writing in one file by turns keep up with each other and keep sav
   expect(await savedText(page)).toBe(all);
 });
 
+test("what another tab saved before this one listens for it is taken over too", async ({
+  page,
+  context,
+}) => {
+  await start(page);
+  await waitForSave(page);
+  const other = await context.newPage();
+  let listen = () => {};
+  const held = new Promise<void>((resolve) => (listen = resolve));
+  await other.route(/\/otherTabs\b/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await start(other);
+  await add(page, "Written meanwhile.");
+  await waitForSave(page);
+  await expect(writing(other)).toHaveText("");
+  listen();
+  await expect(writing(other)).toHaveText("Written meanwhile.");
+});
+
 for (const view of ["the usual view", "Markdown"])
   test(`text added above in another tab doesn't move the line being written, in ${view}`, async ({
     page,
@@ -236,6 +260,95 @@ for (const view of ["the usual view", "Markdown"])
     await expect(writing(other)).toContainText("Here: ");
   });
 
+for (const place of ["a file", "a Scroll"])
+  for (const view of ["the usual view", "Markdown"])
+    test(`a caret whose paragraph was removed in another tab goes to the end of the one before, in ${place} in ${view}`, async ({
+      page,
+      context,
+    }) => {
+      await start(page);
+      await importNovel(page, {
+        "Middle.md": "Rain fell.\n\nWind blew.\n\nSnow lay.\n",
+      });
+      if (place === "a Scroll") await switchScroll(page, "Novel");
+      await button(page, "Middle").click();
+      await expect(writing(page)).toContainText("Wind blew.");
+      await waitForSave(page);
+      const other = await context.newPage();
+      await start(other);
+      if (place === "a Scroll") await folderName(other, "Novel").click();
+      else await expect(writing(other)).toContainText("Wind blew.");
+      if (view === "Markdown") await switchSource(other);
+      const text =
+        view === "Markdown"
+          ? other.getByRole("textbox", { name: "Markdown source editor" })
+          : other.locator(".tiptap");
+      const remove = async (paragraph: string) => {
+        await writing(page).getByText(paragraph).selectText();
+        await page.keyboard.press("Backspace");
+        await expect(text).not.toContainText(paragraph);
+      };
+      await text.getByText("Wind blew.").click();
+      await remove("Wind blew.");
+      // With no press in the text first.
+      await other.keyboard.insertText(" Here.");
+      await expect(writing(page)).toContainText("Rain fell. Here.");
+      // None before it: the start of this file's text, not the file before.
+      await remove("Rain fell. Here.");
+      await other.keyboard.insertText("There. ");
+      await expect(writing(page)).toContainText("There. Snow lay.");
+      await waitForSave(other);
+      expect((await stored(other)).Middle.markdown).toContain(
+        "There. Snow lay.",
+      );
+      await expect(alert(other)).toHaveCount(0);
+    });
+
+for (const place of ["a file", "a Scroll"])
+  test(`a caret on an empty line above the text stays in its file when another tab removes that line, in ${place} in Markdown`, async ({
+    page,
+    context,
+  }) => {
+    await start(page);
+    await importNovel(page, { "Middle.md": "\n\nRain fell.\n\nWind blew.\n" });
+    if (place === "a Scroll") await switchScroll(page, "Novel");
+    await button(page, "Middle").click();
+    await expect(writing(page)).toContainText("Rain fell.");
+    await waitForSave(page);
+    const other = await context.newPage();
+    await start(other);
+    if (place === "a Scroll") await folderName(other, "Novel").click();
+    else await expect(writing(other)).toContainText("Rain fell.");
+    await switchSource(other);
+    await switchSource(page);
+    const source = (p: Page) =>
+      p.getByRole("textbox", { name: "Markdown source editor" });
+    const empty = (p: Page) =>
+      source(p)
+        .locator(".cm-line")
+        .evaluateAll((lines) => lines.filter((l) => !l.textContent).length);
+    // On the first empty line, just above the text.
+    await source(other).getByText("Rain fell.").click();
+    await other.keyboard.press(keys.lineStart);
+    await other.keyboard.press("ArrowUp");
+    await other.keyboard.press("ArrowUp");
+    const before = await empty(other);
+    await source(page).getByText("Rain fell.").click();
+    await page.keyboard.press(keys.lineStart);
+    await page.keyboard.press("Backspace");
+    await page.keyboard.press("Backspace");
+    await waitForSave(page);
+    expect((await stored(page)).Middle.markdown).toMatch(/^Rain fell/);
+    // Taken over.
+    await expect.poll(() => empty(other)).toBe(before - 2);
+    await other.keyboard.insertText("Cold ");
+    await waitForSave(other);
+    const files = await stored(other);
+    expect(files.Middle.markdown).toMatch(/^Cold Rain fell/);
+    expect(files.Beginning.markdown).toBe("It was a dark night.\n");
+    await expect(alert(other)).toHaveCount(0);
+  });
+
 test("a tab in Markdown takes over too, and a title being typed is left alone until it is done", async ({
   page,
   context,
@@ -268,7 +381,7 @@ test("a tab in Markdown takes over too, and a title being typed is left alone un
   await expect(alert(other)).toHaveCount(0);
 });
 
-test("a Scroll takes over a file of it changed in another tab, and a file open there and deleted here gives way to another", async ({
+test("a Scroll takes over a file of it changed in another tab, and a file open there and deleted here gives way to another once its line is closed", async ({
   page,
   context,
 }) => {
@@ -303,6 +416,8 @@ test("a Scroll takes over a file of it changed in another tab, and a file open t
     .getByRole("button", { name: "Move to Trash" })
     .click();
   await expect(button(page, "Middle")).toHaveCount(0);
+  await expect(deletedLine(page)).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss message" }).click();
   await expect(writing(page)).not.toContainText("Rain fell.");
   await add(page, " Goes on.");
   await waitForSave(page);
@@ -377,6 +492,204 @@ test("a Markdown Scroll drawn again for a file renamed in another tab keeps the 
   await other.keyboard.insertText("Then wind. ");
   await expect(scroll).toContainText("Then wind. Rain fell.");
 });
+
+/** Two tabs with "Middle", in the folder "Novel", open in both; in the
+ *  first in `view`, with the caret after "Rain". */
+async function openInBoth(page: Page, context: BrowserContext, view: string) {
+  await start(page);
+  await importNovel(page);
+  await button(page, "Middle").click();
+  await expect(writing(page)).toContainText("Rain fell.");
+  await waitForSave(page);
+  const other = await context.newPage();
+  await start(other);
+  await expect(writing(other)).toContainText("Rain fell.");
+  if (view === "Markdown") await switchSource(page);
+  const text = page.locator(".document :is(.tiptap, .cm-content)");
+  await text.getByText("Rain fell.").click();
+  await page.keyboard.press(keys.lineStart);
+  for (let i = 0; i < "Rain".length; i++)
+    await page.keyboard.press("ArrowRight");
+  return { other, text };
+}
+async function deleteOpenFile(page: Page) {
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete file" }).click();
+  await page
+    .getByRole("dialog", { name: "Move to Trash?" })
+    .getByRole("button", { name: "Move to Trash" })
+    .click();
+  await expect(button(page, "Middle")).toHaveCount(0);
+}
+const trashRow = (page: Page) => page.getByRole("button", { name: /^Trash/ });
+const keepIt = (page: Page) =>
+  page.getByRole("button", { name: "Keep it", exact: true });
+
+for (const view of ["the usual view", "Markdown"])
+  test(`the open file, deleted in another tab, stays on the page untouched, and "Keep it" goes on with it, in ${view}`, async ({
+    page,
+    context,
+  }) => {
+    const { other, text } = await openInBoth(page, context, view);
+    await page.keyboard.insertText("y");
+    await expect(writing(other)).toContainText("Rainy fell.");
+    await deleteOpenFile(other);
+    await expect(deletedLine(page)).toBeVisible();
+    await expect(text).toContainText("Rainy fell.");
+    await waitForSave(other);
+
+    // Nothing reaches it: not keys, a click, Undo, nor any shortcut.
+    const box = (await text.boundingBox())!;
+    await page.keyboard.insertText("lost");
+    await page.mouse.click(box.x + 40, box.y + 20);
+    await page.keyboard.insertText("lost");
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.press("ControlOrMeta+f");
+    await page.keyboard.press("ControlOrMeta+k");
+    await page.keyboard.press("ControlOrMeta+Alt+Shift+h");
+    await expect(page.getByRole("search")).toHaveCount(0);
+    await expect(page.locator(".history-panel")).toHaveCount(0);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    for (const name of [
+      "Undo",
+      "File menu",
+      "Find",
+      "Markdown",
+      "Version history",
+    ])
+      await expect(
+        page.getByRole("button", { name, exact: true }),
+      ).toBeDisabled();
+    // In focus mode too.
+    await page.getByRole("button", { name: /^Focus mode/ }).click();
+    await expect(deletedLine(page)).toBeVisible();
+    await page.keyboard.insertText("lost");
+    await page.keyboard.press("Escape");
+    // A copy of the header is there while focus mode ends.
+    await expect(page.locator(".save-indicator")).toHaveCount(1);
+    await expect(text).toContainText("Rainy fell.");
+    await expect(text).not.toContainText("lost");
+    await waitForSave(page);
+    expect((await stored(page)).Middle).toBeUndefined();
+    expect(JSON.stringify(await savedWorkspace(page))).not.toContain("lost");
+
+    await keepIt(page).click();
+    await expect(deletedLine(page)).toHaveCount(0);
+    await expect(text).toBeFocused();
+    // At once, where the caret was, and in its old folder.
+    await page.keyboard.insertText(" soon");
+    await expect(text).toContainText("Rainy soon fell.");
+    await waitForSave(page);
+    expect((await stored(page)).Middle.markdown).toContain("Rainy soon fell.");
+    for (const p of [page, other]) {
+      await expect(button(p, "Middle")).toBeVisible();
+      await expect(trashRow(p)).toHaveCount(0);
+      await expect(alert(p)).toHaveCount(0);
+    }
+  });
+
+test("a deleted file brought back in the other tab goes on here by itself", async ({
+  page,
+  context,
+}) => {
+  const { other, text } = await openInBoth(page, context, "the usual view");
+  await deleteOpenFile(other);
+  await expect(deletedLine(page)).toBeVisible();
+  // Other writing taken over meanwhile changes nothing here.
+  await add(other, " Meanwhile.");
+  await waitForSave(other);
+  await trashRow(other).click();
+  await other.getByRole("button", { name: "Bring back" }).click();
+  await expect(deletedLine(page)).toHaveCount(0);
+  await expect(text).toBeFocused();
+  await page.keyboard.insertText("y");
+  await expect(text).toContainText("Rainy fell.");
+  await waitForSave(page);
+  expect((await stored(page)).Middle.markdown).toContain("Rainy fell.");
+  await expect(alert(page)).toHaveCount(0);
+});
+
+for (const older of [false, true])
+  test(`"Keep it" keeps the text on the page when the trash ${older ? "has only an older one" : "no longer has it"}`, async ({
+    page,
+    context,
+  }) => {
+    const { other, text } = await openInBoth(page, context, "the usual view");
+    await deleteOpenFile(other);
+    await expect(deletedLine(page)).toBeVisible();
+    if (older)
+      await other.evaluate(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            const open = indexedDB.open("faden-trash");
+            open.onerror = () => reject(open.error);
+            open.onsuccess = () => {
+              const tx = open.result.transaction("files", "readwrite");
+              const at = tx.objectStore("files").openCursor();
+              at.onsuccess = () => {
+                const entry = at.result?.value;
+                if (entry?.doc)
+                  at.result!.update({
+                    ...entry,
+                    doc: {
+                      ...entry.doc,
+                      markdown: "Old.",
+                      content: undefined,
+                      updated: "2020-01-01T00:00:00.000Z",
+                    },
+                  });
+                at.result?.continue();
+              };
+              tx.oncomplete = () => {
+                open.result.close();
+                resolve();
+              };
+            };
+          }),
+      );
+    else {
+      await trashRow(other).click();
+      await other.getByRole("button", { name: /^Delete now/ }).click();
+      await other.getByRole("button", { name: /for good$/ }).click();
+      await expect(other.getByRole("dialog")).toContainText(
+        "The trash is empty.",
+      );
+      await other.keyboard.press("Escape");
+    }
+    await keepIt(page).click();
+    await expect(text).toBeFocused();
+    await page.keyboard.insertText("y");
+    await expect(text).toContainText("Rainy fell.");
+    await waitForSave(page);
+    expect((await stored(page)).Middle.markdown).toContain("Rainy fell.");
+    await expect(button(other, "Middle")).toBeVisible();
+    await expect(alert(page)).toHaveCount(0);
+  });
+
+for (const view of ["the usual view", "Markdown"])
+  test(`a file deleted in another tab leaves an open Scroll, and Undo doesn't bring it back, in ${view}`, async ({
+    page,
+    context,
+  }) => {
+    const { other } = await openInBoth(page, context, "the usual view");
+    await switchScroll(page, "Novel");
+    await folderName(page, "Novel").click();
+    if (view === "Markdown") await switchSource(page);
+    const scroll = page.locator(".document :is(.tiptap, .cm-content)");
+    await scroll.getByText("Rain fell.").click();
+    await page.keyboard.press(keys.lineStart);
+    await page.keyboard.insertText("Cold ");
+    await expect(writing(other)).toContainText("Cold Rain fell.");
+    await deleteOpenFile(other);
+    await expect(scroll).not.toContainText("Rain fell.");
+    await expect(deletedLine(page)).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+z");
+    await page.keyboard.insertText("x");
+    await waitForSave(page);
+    await expect(scroll).not.toContainText("Rain fell.");
+    expect((await stored(page)).Middle).toBeUndefined();
+    await expect(alert(page)).toHaveCount(0);
+  });
 
 test("a second tab that opens writing with a daily goal doesn't stop the first from saving", async ({
   page,

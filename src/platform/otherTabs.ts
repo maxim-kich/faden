@@ -79,6 +79,10 @@ export function watchOtherTabs(session: Session, options: Options) {
   });
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);
+  // Saved there before this was listening.
+  void read()
+    .catch(() => null)
+    .then((newer) => (newer ? takeOver() : undefined));
   return () => {
     stopped = true;
     again.cancel();

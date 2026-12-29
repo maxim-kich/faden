@@ -18,6 +18,16 @@ export const VersionPreview = part(
   async () => (await history()).VersionPreview,
 );
 
+// The Scroll's rail, and its step to the file before or after.
+const rail = () => import("./ui/ScrollRail");
+export const ScrollRail = part(async () => (await rail()).default);
+type Step = typeof import("./ui/ScrollRail").stepScroll;
+export const stepScroll = (...to: Parameters<Step>) =>
+  void rail().then(
+    (m) => m.stepScroll(...to),
+    () => {},
+  );
+
 // The search and list in Open a file, Insert link and Move.
 export const SearchList = part(
   async () => (await import("./SearchList")).default,

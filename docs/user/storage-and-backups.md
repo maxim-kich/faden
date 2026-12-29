@@ -19,7 +19,11 @@ dictation), waits until that is done. If the same text was changed in two
 tabs before either could catch up, the tab that comes second says that its
 changes aren't saved, and nothing saved is replaced.
 
-If the file you have open is deleted in another tab, another file opens.
+If the file you have open is deleted in another tab, its text stays on the
+page in grey, and can't be changed. **Keep it** brings the file back, with the
+text you see if it is no longer in the trash. If you close the message,
+another file opens. If the file is brought back in the other tab, you can go
+on with it here. A Scroll simply no longer shows a file that was deleted.
 
 Browsers may clear a site's storage when the device runs low on space. Faden
 asks the browser to keep its storage. Most browsers decide by themselves,

@@ -37,7 +37,6 @@ import {
 } from "./platform/scrollSourceViews";
 import FindBar, { type ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
-import ScrollRail, { stepScroll } from "./ui/ScrollRail";
 import {
   folderInScroll,
   proofreadInScroll,
@@ -71,7 +70,7 @@ import {
   downloadBackup,
 } from "./platform/index";
 import { watchLeaving } from "./platform/leaving";
-import { watchOtherTabs } from "./platform/otherTabs";
+import type { watchOtherTabs } from "./platform/otherTabs";
 import { watchClose } from "./platform/closing";
 import {
   findVersion,
@@ -93,7 +92,6 @@ import { useWritingFocus } from "./useWritingFocus";
 import { desktop, type DesktopFile } from "./desktop";
 import { makeDoc, workspaceSave, readBackup } from "./workspace";
 import { sourceOnlyReason } from "./markdownPolicy";
-import { movedOffset } from "./core/movedOffset";
 import { countWords } from "./wordCount";
 import { useTreeReorder } from "./treeReorder";
 import { allFolders, parentOf, treeDocs } from "./treeOrder";
@@ -161,7 +159,13 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { Dialog as UiDialog } from "@/components/ui/dialog";
-import { SearchList, HistoryPanel, VersionPreview } from "./onDemand";
+import {
+  SearchList,
+  HistoryPanel,
+  ScrollRail,
+  VersionPreview,
+  stepScroll,
+} from "./onDemand";
 import {
   Sheet,
   SheetContent,
@@ -188,7 +192,6 @@ import {
   type ScrollPlace,
 } from "./ui/scrollPlace";
 import { Sidebar, searchTakesEscape } from "./ui/Sidebar";
-import { forgetUndo } from "./ui/forgetUndo";
 import { TrashRow } from "./ui/TrashRow";
 import { usePanelMotion } from "./ui/panelMotion";
 import { useFocusMotion } from "./ui/focusMotion";
@@ -899,17 +902,26 @@ export default function App() {
   );
   useEffect(() => watchLeaving(session), []);
   // Writing another tab saved is taken over here (below: `otherTabs`).
-  useEffect(
-    () =>
-      watchOtherTabs(session, {
-        read: newerSaved,
-        prepare: () => otherTabs.current.prepare(),
-        ready: () => otherTabs.current.ready(),
-        show: (...change) => otherTabs.current.show(...change),
-        behind: () => setError(NEWER_SAVED),
-      }),
-    [],
-  );
+  // Without its code this tab stays behind, and never saves over another.
+  useEffect(() => {
+    let stop: (() => void) | null = () => {};
+    import("./platform/otherTabs").then(
+      ({ watchOtherTabs }) => {
+        stop &&= watchOtherTabs(session, {
+          read: newerSaved,
+          prepare: () => otherTabs.current.prepare(),
+          ready: () => otherTabs.current.ready(),
+          show: (...change) => otherTabs.current.show(...change),
+          behind: () => setError(NEWER_SAVED),
+        });
+      },
+      () => {},
+    );
+    return () => {
+      stop?.();
+      stop = null;
+    };
+  }, []);
   // The desktop app's automatic backups, started as it opens (below). The
   // app lives as long as its page, so they are never stopped.
   const backups = useRef<Promise<void | { now(): Promise<void> }>>(null);
@@ -921,7 +933,51 @@ export default function App() {
       );
     return watchClose(session, backups.current);
   }, []);
-  const doc = workspace?.docs.find((d) => d.id === workspace.activeId);
+  // The open file, deleted in another tab: its text stays on the page, and
+  // nothing reaches it there. No editor is known to the app meanwhile, and
+  // the writing has no file by its id to change. Until another file opens.
+  const [gone, setGone] = useState<{
+    doc: WritingDoc;
+    /** The file the writing has open instead, not shown yet. */
+    next: string;
+    caret: number | null;
+    /** It had the focus, or "Keep it" was pressed. */
+    focus: boolean;
+  } | null>(null);
+  const goneDoc =
+    gone && !scroll && gone.next === workspace?.activeId ? gone.doc : undefined;
+  const doc =
+    goneDoc ?? workspace?.docs.find((d) => d.id === workspace.activeId);
+  useLayoutEffect(() => {
+    if (!gone || !workspace) return;
+    if (!goneDoc) return setGone(null);
+    const back = workspace.docs.find((d) => d.id === goneDoc.id);
+    if (!back) return;
+    // Back in the writing, by "Keep it", from the trash or in the other tab:
+    // it goes on here, with the caret and the page where they were.
+    const active = document.activeElement;
+    focusWhenReady.current =
+      gone.focus &&
+      (!active || active === document.body || !!active.closest(".main"));
+    switchCaret.current =
+      gone.caret === null
+        ? null
+        : {
+            id: back.id,
+            offset: takingOver.current!.movedOffset(
+              goneDoc.markdown,
+              back.markdown,
+              gone.caret,
+            ),
+          };
+    const top = documentScroll.current?.scrollTop ?? 0;
+    setGone(null);
+    setWorkspace((w) => (w ? { ...w, activeId: back.id } : w));
+    setEditorEpoch((v) => v + 1);
+    requestAnimationFrame(() =>
+      documentScroll.current?.scrollTo({ top, behavior: "instant" }),
+    );
+  }, [gone, workspace, scroll]);
   // In a Scroll, the file the caret is in: the one a file's own tools act
   // on there (version history).
   const scrollFile = scroll
@@ -931,7 +987,7 @@ export default function App() {
       )
     : undefined;
   // The file whose versions show: the open file, or the Scroll's.
-  const historyDoc = scroll ? scrollFile : doc;
+  const historyDoc = scroll ? scrollFile : goneDoc ? undefined : doc;
   useEffect(() => {
     if (!doc?.fileHandle || !doc.fileHash) {
       setFileDirty(false);
@@ -997,6 +1053,7 @@ export default function App() {
   // the width stays, and the writing scrolls by as much as it moved.
   const errorBanner = useRef<HTMLDivElement>(null);
   const restoreBanner = useRef<HTMLDivElement>(null);
+  const deletedBanner = useRef<HTMLDivElement>(null);
   const banners = useRef({
     height: 0,
     width: 0,
@@ -1038,7 +1095,9 @@ export default function App() {
     // In whole pixels, as scroll positions are in some browsers: so a
     // fraction never adds up over several changes.
     const height = Math.round(
-      room(errorBanner.current) + room(restoreBanner.current),
+      room(errorBanner.current) +
+        room(restoreBanner.current) +
+        room(deletedBanner.current),
     );
     let by = height - last.height;
     const same = scroller === last.scroller;
@@ -1139,12 +1198,13 @@ export default function App() {
   const selectDoc = (id: string, term?: string, record = true) => {
     const previous = latest.current?.activeId;
     setScroll(null);
+    setGone(null);
     if (previous === id && !term && !scroll) {
       setDialog(null);
       setMenu(null);
       return;
     }
-    if (record && previous && previous !== id)
+    if (record && previous && previous !== id && !goneDoc)
       setNavigation((old) => [...old, previous]);
     setFindVisible(false);
     setWorkspace((w) => (w ? { ...w, activeId: id } : w));
@@ -1703,11 +1763,15 @@ export default function App() {
   // Undefined while comments are turned off (flags.ts). Their passages are
   // followed either way.
   const Comments = flagged.comments;
-  const dictates = !!Dictation && !preview;
+  const dictates = !!Dictation && !preview && !goneDoc;
   // In Markdown the writer types the marks: there the bar has only what a
   // phone shows nowhere else, and a computer has no bar.
   const barShown =
-    (!focus || !mobile) && toolbar && !preview && (mobile || !showingSource);
+    (!focus || !mobile) &&
+    toolbar &&
+    !preview &&
+    !goneDoc &&
+    (mobile || !showingSource);
   const commentTracker = useCommentTracking({
     doc,
     editor,
@@ -1743,7 +1807,7 @@ export default function App() {
       scroll && scrollFiles ? { folder: scroll, files: scrollFiles } : null,
     editor: scroll ? scrollEditor : editor,
     usingSource: scroll ? scrollSource : usingSource,
-    previewing: !!preview,
+    previewing: !!preview || !!goneDoc,
     focusMode: focus,
     findOpen: findVisible,
     historyOpen,
@@ -1757,7 +1821,13 @@ export default function App() {
   // reaches the documents and the open editor through this.
   // In a Scroll it reaches the file the caret is in, and only in the
   // Scroll's usual view: its Markdown view has no proofreading.
-  const proofreadDoc = scroll ? (scrollSource ? undefined : scrollFile) : doc;
+  const proofreadDoc = scroll
+    ? scrollSource
+      ? undefined
+      : scrollFile
+    : goneDoc
+      ? undefined
+      : doc;
   const proofreadView = useMemo<ProofreadView | null>(() => {
     if (scroll) {
       if (!scrollEditor || !proofreadDoc) return null;
@@ -1955,6 +2025,12 @@ export default function App() {
     "";
   /** Where the caret's line is on screen, in the view ready last. */
   const caretLine = useRef<() => number | null>(() => null);
+  /** What only taking over needs, loaded before the first time. */
+  const takingOver = useRef<{
+    movedOffset: typeof import("./core/movedOffset").movedOffset;
+    forgetUndo: typeof import("./ui/forgetUndo").forgetUndo;
+    DeletedElsewhere: typeof import("./ui/DeletedElsewhere").default;
+  }>(null);
   const otherTabs = useRef<
     Pick<Parameters<typeof watchOtherTabs>[1], "prepare" | "ready" | "show">
   >(null!);
@@ -2039,14 +2115,28 @@ export default function App() {
   otherTabs.current = {
     prepare: async () => {
       if (!caretPlaces.current) await loadCaretPlaces();
+      if (takingOver.current) return;
+      const parts = await Promise.all([
+        import("./core/movedOffset"),
+        import("./ui/forgetUndo"),
+        import("./ui/DeletedElsewhere"),
+      ]).catch(() => null);
+      if (parts)
+        takingOver.current = {
+          ...parts[0],
+          ...parts[1],
+          DeletedElsewhere: parts[2].default,
+        };
     },
     // Not while the writer is in the middle of something that isn't in the
     // writing yet: a composed character, dictation, a note, a field, a
     // dialog or a menu. The trash and a phone's file list only show what
-    // there is, and must show it as it is now.
+    // there is, and must show it as it is now. Nor without its parts: then
+    // this tab stays behind, and never saves over the other.
     ready() {
       const field = document.activeElement?.closest("input, textarea");
       return !(
+        !takingOver.current ||
         (writing && !writing.isDestroyed && writing.view.composing) ||
         source?.view.composing ||
         Dictation?.dictationActive() ||
@@ -2058,6 +2148,12 @@ export default function App() {
       );
     },
     show(tell, before, after) {
+      // Still deleted, or back (above).
+      if (goneDoc)
+        return flushSync(() => {
+          tell();
+          setGone((g) => g && { ...g, next: after.activeId });
+        });
       // The file the caret is in: it stays at its words, and its line where
       // it was on screen, or the page if the line isn't there.
       const place = !scroll
@@ -2073,7 +2169,13 @@ export default function App() {
       );
       const same = !!was && was.id === now?.id;
       let offset: number | null = null;
-      if (same && was.markdown !== now.markdown) {
+      // Deleted there: it stays on the page, unless there is nothing to keep.
+      const deleted =
+        !scroll &&
+        !!was &&
+        !same &&
+        !!(was.markdown.trim() || was.revisions?.length);
+      if (deleted || (same && was.markdown !== now.markdown)) {
         if (scroll && scrollEditor && !scrollSource)
           proofreadInScroll(scrollEditor, was.id);
         offset = scrollSource
@@ -2084,15 +2186,46 @@ export default function App() {
               ? caretOffset(writing, was.markdown)
               : null;
       }
+      const scroller = documentScroll.current;
+      const top = scroller?.scrollTop ?? 0;
+      if (deleted) {
+        const focused = document.activeElement?.closest<HTMLElement>(
+          ".tiptap, .cm-content",
+        );
+        focused?.blur();
+        flushSync(() => {
+          tell();
+          setError((message) => (message === NEWER_SAVED ? "" : message));
+          setGone({
+            doc: was,
+            next: after.activeId,
+            caret: offset,
+            focus: !!focused,
+          });
+          // Drawn anew: the browser's own Undo reaches what was typed, also
+          // without the focus.
+          setEditorEpoch((v) => v + 1);
+          setFindVisible(false);
+          setHistoryOpen(false);
+          setPreviewId(null);
+          setEditor(null);
+          setSource(null);
+          setSelection("");
+        });
+        scroller?.scrollTo({ top, behavior: "instant" });
+        return;
+      }
       const caret =
         same && offset !== null
           ? {
               id: now.id,
-              offset: movedOffset(was.markdown, now.markdown, offset),
+              offset: takingOver.current!.movedOffset(
+                was.markdown,
+                now.markdown,
+                offset,
+              ),
             }
           : null;
-      const scroller = documentScroll.current;
-      const top = scroller?.scrollTop ?? 0;
       const line = ready ? caretLine.current() : null;
       const area = scroller?.getBoundingClientRect();
       const seen =
@@ -2139,9 +2272,12 @@ export default function App() {
             texts.has(d.id) &&
             texts.get(d.id) !== d.markdown,
         );
-        if (read && scrollSource) source?.forgetUndo();
-        else if (read && scrollEditor && !scrollEditor.isDestroyed)
-          forgetUndo(scrollEditor.view);
+        if (read && scrollSource) {
+          source?.forgetUndo();
+          // For the Undo button, which asks as it is drawn.
+          setSourceViews((n) => n + 1);
+        } else if (read && scrollEditor && !scrollEditor.isDestroyed)
+          takingOver.current!.forgetUndo(scrollEditor.view);
       }
       if (scroll && caret && !scrollSource && scrollEditor) {
         switchCaret.current = caret;
@@ -2386,7 +2522,7 @@ export default function App() {
     flushTyping();
     // Browsers autosave to this device. Ctrl/⌘+S confirms that instead of
     // filling Downloads; File menu → Export… downloads a copy.
-    if (desktop) saveFile();
+    if (desktop && !goneDoc) saveFile();
     else save();
   }
   const actions = useRef({
@@ -2404,7 +2540,7 @@ export default function App() {
     escapeHistory,
     previewing: false,
     scrollOpen: false,
-    stepFile: (() => false) as (step: -1 | 1) => boolean,
+    stepFile: (() => {}) as (step: -1 | 1) => void,
     openSettings,
     disableCustomCss,
     settingsOpen: !!settingsOpen,
@@ -2422,7 +2558,8 @@ export default function App() {
     focus,
     toggleHistory: () => (historyOpen ? closeHistory() : openHistory()),
     escapeHistory,
-    previewing: !!preview,
+    // Nor in a deleted file, which has no editor.
+    previewing: !!preview || !!goneDoc,
     scrollOpen: !!scroll,
     stepFile: (step: -1 | 1) =>
       stepScroll(scrollEditor, documentScroll.current, step),
@@ -2736,6 +2873,7 @@ export default function App() {
         prepare={async () => !unsaved() && !stagedRestore.current}
       />
     );
+  const DeletedLine = takingOver.current?.DeletedElsewhere;
   if (!workspace || !doc)
     return (
       <main className="loading" role="status">
@@ -3069,6 +3207,7 @@ export default function App() {
                     placeholder="Untitled"
                     size={1}
                     spellCheck={false}
+                    readOnly={!!goneDoc}
                     value={titleDraft}
                     onChange={(e) => setTitleDraft(e.target.value)}
                     onBlur={() => {
@@ -3154,7 +3293,7 @@ export default function App() {
                   if (open) void loadOtherView();
                 }}
                 trigger={
-                  <Tool title="File menu">
+                  <Tool title="File menu" disabled={!!goneDoc}>
                     <MoreHorizontal size={19} />
                   </Tool>
                 }
@@ -3340,6 +3479,19 @@ export default function App() {
             }}
           />
         )}
+        {goneDoc && DeletedLine && (
+          <DeletedLine
+            key={goneDoc.id}
+            ref={deletedBanner}
+            file={goneDoc}
+            session={session}
+            onKeep={() => setGone((g) => g && { ...g, focus: true })}
+            onClose={() => {
+              notePlace();
+              setGone(null);
+            }}
+          />
+        )}
         {barShown && (
           <FormatBar
             resting={resting}
@@ -3417,7 +3569,12 @@ export default function App() {
             />
           )}
           {/* The editor stays mounted under a preview to keep its undo history. */}
-          <article className="document" hidden={!!preview}>
+          <article
+            className="document"
+            hidden={!!preview}
+            inert={!!goneDoc}
+            style={goneDoc && { opacity: 0.55 }}
+          >
             {usingSource && doc.sourceOnlyReason && (
               <p className="source-notice" role="note">
                 {doc.sourceOnlyReason} The visual editor returns when this
@@ -3504,9 +3661,10 @@ export default function App() {
                       ? switched.current.anchors
                       : doc.sourceAnchors
                   }
-                  fade={writingFocus.hyperFocus}
+                  fade={writingFocus.hyperFocus && !goneDoc}
                   onOpenLink={openLink}
                   onReady={(handle) => {
+                    if (goneDoc) return;
                     setSource(handle);
                     const caret = switchCaret.current;
                     if (caret?.id === doc.id) {
@@ -3534,10 +3692,11 @@ export default function App() {
               <WritingEditor
                 key={`${doc.id}-${editorEpoch}`}
                 doc={doc}
-                fade={writingFocus.hyperFocus}
+                fade={writingFocus.hyperFocus && !goneDoc}
                 commentHub={comments?.hub ?? commentTracker}
                 onOpenLink={openLink}
                 onReady={(ready) => {
+                  if (goneDoc) return;
                   setEditor(ready);
                   caretBack(ready, doc.id);
                   editorReady(ready.view);
@@ -3645,6 +3804,7 @@ export default function App() {
               title: "Find",
               icon: <TextSearch size={16} />,
               on: findVisible,
+              disabled: !!goneDoc,
               // Find searches the text, not a version shown in its place
               // (issue #112).
               blocked: findPaused
@@ -3665,7 +3825,7 @@ export default function App() {
                   }
                 : {
                     on: usingSource,
-                    disabled: !!doc.sourceOnlyReason,
+                    disabled: !!doc.sourceOnlyReason || !!goneDoc,
                     toggle: () => toggleSource(),
                   }),
             },
@@ -3677,6 +3837,7 @@ export default function App() {
                     title: "Formatting",
                     icon: <Type size={16} />,
                     on: toolbar,
+                    disabled: !!goneDoc,
                     toggle: () => setToolbar((on) => !on),
                   },
                 ]),

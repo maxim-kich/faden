@@ -15,7 +15,10 @@ import {
  * - with `idle`, it loads by itself once the page is idle after starting,
  *   for small parts a writer may open at any moment by a shortcut;
  * - once loaded it renders at once, so a Suspense never flashes a fallback;
- * - with `fallback`, it brings its own Suspense, showing that until loaded.
+ * - with `fallback`, it brings its own Suspense, showing that until loaded;
+ * - if it can't be loaded (offline, or replaced by a newer release), the
+ *   Suspense goes on showing its fallback, and the rest of the page stays:
+ *   it is tried again as the device comes online, and when it is next shown.
  */
 export function lazyPart<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
@@ -41,11 +44,24 @@ export function lazyPart<P extends object>(
       () => {},
     );
   if (options.idle) whenIdle(preload);
-  const Lazy = lazy(start) as unknown as ComponentType<P>;
+  // React takes the whole page away for a part that fails: it only waits.
+  let again: (() => void) | undefined;
+  const untilLoaded = (): ReturnType<typeof start> =>
+    start().catch(async () => {
+      await new Promise<void>((retry) => {
+        again = retry;
+        window.addEventListener("online", () => retry(), { once: true });
+      });
+      return untilLoaded();
+    });
+  const Lazy = lazy(untilLoaded) as unknown as ComponentType<P>;
   const ownSuspense = "fallback" in options;
   function Part(props: P) {
     // Chosen once per mount: switching between the two would remount it.
-    const [Ready] = useState(() => loaded);
+    const [Ready] = useState(() => {
+      again?.();
+      return loaded;
+    });
     if (Ready) return <Ready {...props} />;
     return ownSuspense ? (
       <Suspense fallback={options.fallback}>

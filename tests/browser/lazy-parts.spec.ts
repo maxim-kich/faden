@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "./test";
-import { viewsCard } from "./helpers";
+import { viewsCard, waitForSave } from "./helpers";
+import { button, folderName, importScroll, stored } from "./novel";
 
 const markdownButton = (page: Page) =>
   viewsCard(page).getByRole("button", { name: "Markdown", exact: true });
@@ -95,3 +96,39 @@ test("quick open works straight after starting, before it has loaded", async ({
     page.getByRole("option").filter({ hasText: "Untitled" }),
   ).toBeVisible();
 });
+
+// Offline before it was fetched, or gone with a newer release.
+for (const again of ["the device comes online", "a Scroll opens again"])
+  test(`a part that can't be loaded leaves the page as it is, and comes when ${again}`, async ({
+    page,
+  }) => {
+    let blocked = 0;
+    await page.route(/\/ScrollRail\b/, (route) => {
+      blocked++;
+      return route.abort();
+    });
+    await page.goto("/");
+    await importScroll(page);
+    await folderName(page, "Novel").click();
+    const scroll = page.locator(".scroll-editor .tiptap");
+    await scroll.getByText("Rain fell.").click();
+    await expect.poll(() => blocked).toBeGreaterThan(0);
+    await page.keyboard.press("ControlOrMeta+Alt+ArrowDown");
+    await page.keyboard.insertText("Still here. ");
+    await expect(scroll).toContainText("Still here. ");
+    await waitForSave(page);
+    expect(JSON.stringify(await stored(page))).toContain("Still here. ");
+    const rail = page.getByRole("navigation", { name: "Files" });
+    await expect(rail).toHaveCount(0);
+
+    await page.unroute(/\/ScrollRail\b/);
+    if (again === "the device comes online")
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    else {
+      await button(page, "Middle").click();
+      await expect(scroll).toHaveCount(0);
+      await folderName(page, "Novel").click();
+    }
+    await expect(rail).toBeVisible();
+    await expect(scroll).toContainText("Still here. ");
+  });
