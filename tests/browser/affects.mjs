@@ -358,6 +358,8 @@ export default [
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],
   [/^src\/store\//, ALL],
+  // Sync's rules: nothing in the app uses them yet.
+  [/^src\/sync\//, NONE],
   [/^src\/(style|theme)\.css$/, ALL],
   [/^src\/treeOrder\.ts$/, ALL],
   [/^src\/treeReorder\.tsx$/, [...TREE, ...CORE]],

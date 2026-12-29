@@ -15,6 +15,7 @@ const core = {
   files: [
     "src/core/**",
     "src/store/**",
+    "src/sync/**",
     "src/storage/split.ts",
     "src/appearance.ts",
     "src/color.ts",

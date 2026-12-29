@@ -16,7 +16,9 @@ folders, links between files, version history, search and replace, goals,
 the saved records and the checks that keep them whole. Core code is plain
 TypeScript. It imports no React, editor or icon packages, uses no browser
 globals (`window`, `document`, `fetch`, storage), and imports no platform or
-screen code. That keeps it easy to test with `node --test`.
+screen code. That keeps it easy to test with `node --test`. The rules of sync
+between a writer's own devices (`src/sync/`) are core code too; nothing in
+the app uses them yet.
 
 **Platform** is the only code that knows where the app runs: IndexedDB,
 `localStorage`, `navigator.storage`, the service worker and the desktop

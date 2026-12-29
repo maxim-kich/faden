@@ -1,0 +1,116 @@
+// What sync carries between a writer's own devices, and what a device
+// remembers of it. Plain rules, not connected to anything yet: no network,
+// no storage, no clock; times and names are passed in.
+import { derivedId } from "../id";
+import type { Comment, Revision, WritingDoc } from "../types";
+
+/** A file as it travels. Where it lies isn't part of it, nor is what stays
+ *  on a device: its link to a file on disk, AI chats and suggestions. */
+export type FileUnit = {
+  id: string;
+  title: string;
+  markdown: string;
+  /** The same text as the visual editor keeps it. It goes where the text
+   *  goes, and is never compared on its own. */
+  content?: WritingDoc["content"];
+  originalMarkdown?: string;
+  comments: Comment[];
+  /** When the text was last edited, by the clock of the device it was. */
+  updated: string;
+  /** The name of the device the text was last edited on. */
+  editedOn: string;
+};
+
+/** What a device and the server last had in common of a file. "Changed here"
+ *  means that it differs from this. */
+export type CommonFile = {
+  /** The server's version number. */
+  rev: number;
+  title: string;
+  /** The whole text, as merging needs it. */
+  markdown: string;
+  editedOn: string;
+  comments: CommonComment[];
+};
+export type CommonComment = {
+  id: string;
+  /** Fingerprints of what was written. */
+  text: string;
+  resolved: boolean;
+  replies: { id: string; text: string }[];
+};
+
+/** A version of a file, named or automatic. */
+export type VersionUnit = { file: string; revision: Revision };
+
+/** A short stand-in for a text: equal for equal texts. */
+export const fingerprint = (text: string) => derivedId("text", text);
+
+/**
+ * The id of a copy the rules make when both changed something: of `text`, as it
+ * was in `of`. It belongs to this one clash, as the server's version number
+ * `rev` is part of it: the file never meets that version again once it was
+ * joined with it. So the same copy made on a repeat finds itself, and a later
+ * clash over the same words makes a copy of its own, whatever the writer did
+ * with the earlier one: changed it, or deleted it, here or elsewhere.
+ *
+ * Whoever adds a copy leaves out one whose id is there already: it is this
+ * copy, perhaps changed by the writer since.
+ */
+export const copyId = (of: string[], text: string, rev: number) =>
+  derivedId("copy", String(rev), text, ...of);
+
+/** Which side changed a part of a file that both have: neither or both alike
+ *  ("same"), one, or both differently. Without anything in common, two that
+ *  differ count as changed on both. */
+export function changedOn<T extends string | boolean>(
+  common: T | undefined,
+  here: T,
+  there: T,
+): "same" | "here" | "there" | "both" {
+  if (here === there) return "same";
+  if (common === here) return "there";
+  if (common === there) return "here";
+  return "both";
+}
+
+export const commonComment = (c: Comment): CommonComment => ({
+  id: c.id,
+  text: fingerprint(c.text),
+  resolved: c.resolved,
+  replies: c.replies.map((r, i) => ({
+    id: replyId(c, i),
+    text: fingerprint(r.text),
+  })),
+});
+/** A reply's id. Every reply has one once its file was opened; the fallback
+ *  is the one it is given then (`migrateComment`). */
+export const replyId = (c: Pick<Comment, "id" | "replies">, i: number) =>
+  c.replies[i].id ?? `${c.id}-reply-${i}`;
+
+/** What is in common once the server has `file` as version `rev`. */
+export const commonFile = (file: FileUnit, rev: number): CommonFile => ({
+  rev,
+  title: file.title,
+  markdown: file.markdown,
+  editedOn: file.editedOn,
+  comments: file.comments.map(commonComment),
+});
+
+/** The file as this device would send it. */
+export const fileUnit = (
+  doc: WritingDoc,
+  common: Pick<CommonFile, "markdown" | "editedOn"> | null,
+  device: string,
+): FileUnit => ({
+  id: doc.id,
+  title: doc.title,
+  markdown: doc.markdown,
+  ...(doc.content ? { content: doc.content } : {}),
+  ...(doc.originalMarkdown !== undefined
+    ? { originalMarkdown: doc.originalMarkdown }
+    : {}),
+  comments: doc.comments,
+  updated: doc.updated,
+  editedOn: common?.markdown === doc.markdown ? common.editedOn : device,
+});
