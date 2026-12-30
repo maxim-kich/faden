@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -14,6 +12,7 @@ import { flushSync } from "react-dom";
 import type { Editor } from "@tiptap/react";
 import { MessageSquare, MessageSquarePlus } from "lucide-react";
 import { uid } from "./id";
+import { lazyPart } from "./lazyPart";
 import { useLeaving } from "./useLeaving";
 import { useShortcutLabel, withShortcut } from "./useKeybindings";
 import {
@@ -44,14 +43,18 @@ import "./ui/commentsMargin.css";
  * it goes on with the flag off too (commentTracking.ts).
  */
 const loadUI = () => import("./CommentsUI");
-const LazyMargin = lazy(() =>
-  loadUI().then((m) => ({ default: m.CommentMargin })),
+const name = "Comments";
+const LazyMargin = lazyPart(
+  () => loadUI().then((m) => ({ default: m.CommentMargin })),
+  { name },
 );
-const LazyPanel = lazy(() =>
-  loadUI().then((m) => ({ default: m.CommentsPanel })),
+const LazyPanel = lazyPart(
+  () => loadUI().then((m) => ({ default: m.CommentsPanel })),
+  { name },
 );
-const LazyPhone = lazy(() =>
-  loadUI().then((m) => ({ default: m.PhoneComments })),
+const LazyPhone = lazyPart(
+  () => loadUI().then((m) => ({ default: m.PhoneComments })),
+  { name },
 );
 
 /** Width of a margin card and the space kept between it and the text. */
@@ -211,7 +214,7 @@ export function useComments({
   // A file with comments: fetch the cards while the text opens.
   const hasComments = comments.length > 0;
   useEffect(() => {
-    if (hasComments) loadUI();
+    if (hasComments) void LazyMargin.preload();
   }, [hasComments]);
 
   /*
@@ -307,7 +310,7 @@ export function useComments({
     if (!fileId) return;
     const comment = markSelection(ed, body ?? undefined);
     if (!comment) return;
-    loadUI();
+    void LazyMargin.preload();
     patchRef.current(fileId, (cs) => [...cs, comment]);
     setActive(comment.id);
     setEditing(comment.id);
@@ -743,6 +746,12 @@ export function useComments({
     reply,
     editReply,
     escape,
+    /** Closes what couldn't be loaded. A comment just added goes too: there
+     *  is nowhere to write it. */
+    missing: () => {
+      escape();
+      setEditing(null);
+    },
     focusMode,
   };
 }
@@ -796,9 +805,11 @@ export function CommentMargin({ c }: { c: CommentsState }) {
       <AddCommentButton c={c} />
       {c.phone && <PassageIcon c={c} />}
       {(card || (c.marginOn && leaving)) && (
-        <Suspense fallback={null}>
-          <LazyMargin c={c} leaving={leaving} />
-        </Suspense>
+        <LazyMargin
+          c={c}
+          leaving={leaving}
+          onMissing={card ? c.missing : undefined}
+        />
       )}
     </>
   );
@@ -1024,20 +1035,21 @@ export function CommentsLayer({ c }: { c: CommentsState }) {
     <>
       <CommentStyles c={c} />
       {(open || leaving) && (
-        <Suspense fallback={null}>
-          <LazyPanel c={c} leaving={!open} />
-        </Suspense>
+        <LazyPanel
+          c={c}
+          leaving={!open}
+          onMissing={open ? c.missing : undefined}
+        />
       )}
       {phoneShown && (
-        <Suspense fallback={null}>
-          <LazyPhone
-            c={c}
-            list={list || !!listLeaving}
-            listLeaving={!list}
-            thread={thread ?? (threadLeaving ? lastThread.current : null)}
-            threadLeaving={!thread}
-          />
-        </Suspense>
+        <LazyPhone
+          c={c}
+          list={list || !!listLeaving}
+          listLeaving={!list}
+          thread={thread ?? (threadLeaving ? lastThread.current : null)}
+          threadLeaving={!thread}
+          onMissing={modal ? c.missing : undefined}
+        />
       )}
     </>
   );

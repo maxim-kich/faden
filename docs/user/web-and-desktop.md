@@ -19,6 +19,11 @@ After one visit, the web app opens without a connection. Where your browser
 supports it, Settings → About offers **Install**, which adds Faden to your
 apps like a desktop program.
 
+If the connection drops during that first visit, before Faden is kept on your
+device, a window or view may not open. Faden then says that it couldn't be
+opened. Your writing stays on the page; open the window again once you are
+connected.
+
 When a new version is out, an open Faden shows **Update available**. It never
 reloads by itself: choose **Reload** when it suits you, and it saves your
 writing first.

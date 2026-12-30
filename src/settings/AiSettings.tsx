@@ -9,8 +9,6 @@
 // at once and not through the dialog's draft. Each fact has a line of its
 // own. The longer explanations are in docs/user/ai.md.
 import {
-  lazy,
-  Suspense,
   useEffect,
   useId,
   useReducer,
@@ -77,10 +75,22 @@ import {
   subscribeAiOn,
 } from "../platform/aiSwitch";
 import { MoveHandle, useReorder, type MoveHandleProps } from "./reorder";
+import { lazyPart } from "../lazyPart";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 
 // With its list, on demand: see ModelPicker.tsx.
-const ModelPicker = lazy(() => import("./ModelPicker"));
+const ModelPicker = lazyPart(() => import("./ModelPicker"), {
+  fallback: ({ provider, value }) => (
+    <Button
+      type="button"
+      variant="outline"
+      disabled
+      className="w-full justify-start font-normal"
+    >
+      {value ? aiModelName(provider, value) : "Choose a model"}
+    </Button>
+  ),
+});
 
 /** The user guide's page, for all that isn't said here. */
 export const AI_GUIDE =
@@ -812,33 +822,18 @@ function ProviderItem({
               >
                 Model
               </label>
-              <Suspense
-                fallback={
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled
-                    className="w-full justify-start font-normal"
-                  >
-                    {about.model
-                      ? aiModelName(entry.id, about.model)
-                      : "Choose a model"}
-                  </Button>
+              <ModelPicker
+                key={entry.kind === "openai" ? entry.address : ""}
+                id={`${id}-model`}
+                provider={entry.id}
+                openRouter={entry.kind === "openrouter"}
+                value={about.model}
+                // An OpenAI-compatible one's list once its address reads.
+                canList={entry.kind === "openrouter" || !!where?.ok}
+                onChange={(model) =>
+                  saving(() => updateAiProvider(entry.id, { model }))
                 }
-              >
-                <ModelPicker
-                  key={entry.kind === "openai" ? entry.address : ""}
-                  id={`${id}-model`}
-                  provider={entry.id}
-                  openRouter={entry.kind === "openrouter"}
-                  value={about.model}
-                  // An OpenAI-compatible one's list once its address reads.
-                  canList={entry.kind === "openrouter" || !!where?.ok}
-                  onChange={(model) =>
-                    saving(() => updateAiProvider(entry.id, { model }))
-                  }
-                />
-              </Suspense>
+              />
             </div>
           )}
           <div className="provider-remove border-t pt-2">

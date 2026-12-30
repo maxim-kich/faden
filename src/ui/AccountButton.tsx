@@ -1,11 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,10 +15,13 @@ import {
   joinedWaitlist,
   onWaitlistChange,
 } from "../platform/waitlist";
+import { lazyPart } from "../lazyPart";
 import { Tool } from "./Tool";
 import "./account.css";
 
-const WaitlistDialog = lazy(() => import("./WaitlistDialog"));
+const WaitlistDialog = lazyPart(() => import("./WaitlistDialog"), {
+  name: "The waitlist",
+});
 
 /** Who joined the waitlist on this device, or null. */
 const useJoined = () => useSyncExternalStore(onWaitlistChange, joinedWaitlist);
@@ -141,9 +137,11 @@ export function AccountButton({
         trigger
       )}
       {open && (
-        <Suspense fallback={null}>
-          <WaitlistDialog close={close} joined={joined} />
-        </Suspense>
+        <WaitlistDialog
+          close={close}
+          joined={joined}
+          onMissing={() => setOpen(false)}
+        />
       )}
     </>
   );

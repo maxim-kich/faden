@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -175,7 +173,7 @@ import {
 import { cn } from "@/lib/utils";
 import { NEWER_FORMAT_SAVED, SAVED_ELSEWHERE } from "./historyStorage";
 import { OfflineBadge, UpdateButton, UpdateNotice } from "./offline/OfflineUi";
-import { lazyPart } from "./lazyPart";
+import { lazyPart, onMissingPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
 import { Tool, WriterMenu } from "./ui/Tool";
@@ -211,18 +209,31 @@ import {
   useProofreadingLoaded,
   type ProofreadView,
 } from "./ui/proofreadHub";
-const SourceEditor = lazyPart(() => import("./SourceEditor"));
+const SourceEditor = lazyPart(() => import("./SourceEditor"), {
+  fallback: <p>Opening source…</p>,
+  name: "The Markdown view",
+});
 const ScrollEditor = lazyPart(() => import("./ui/ScrollEditor"), {
   fallback: <p>Opening…</p>,
+  name: "The Scroll",
 });
 const ScrollSource = lazyPart(() => import("./ui/ScrollSource"), {
   fallback: <p>Opening…</p>,
+  name: "The Markdown view",
 });
-const SettingsDialog = lazy(() => import("./settings/SettingsDialog"));
+const SettingsDialog = lazyPart(() => import("./settings/SettingsDialog"), {
+  name: "Settings",
+});
 import type { SettingsSectionId } from "./settings/SettingsDialog";
-const ProjectReplaceDialog = lazy(() => import("./ProjectReplaceDialog"));
-const ExportDialog = lazy(() => import("./ExportDialog"));
-const TrashWindow = lazy(() => import("./ui/TrashWindow"));
+const ProjectReplaceDialog = lazyPart(() => import("./ProjectReplaceDialog"), {
+  name: "Replace in all files",
+});
+const ExportDialog = lazyPart(() => import("./ExportDialog"), {
+  name: "Export",
+});
+const TrashWindow = lazyPart(() => import("./ui/TrashWindow"), {
+  name: "Trash",
+});
 type Dialog = {
   type:
     | "newFile"
@@ -545,6 +556,17 @@ export default function App() {
   const modal = useRef<HTMLDivElement>(null);
   const [mobile, setMobile] = useState(
     () => window.matchMedia("(max-width: 759px)").matches,
+  );
+  useEffect(
+    () =>
+      onMissingPart((name) => {
+        // On phones the file sheet would cover the message.
+        if (mobile) setSidebar(false);
+        setError(
+          `${name} couldn’t be opened. Check your connection and try again.`,
+        );
+      }),
+    [mobile],
   );
   const dialogReturnFocus = useRef<HTMLElement | null>(null);
   /** The file list row to focus instead when that one is gone: a folder's path
@@ -1732,6 +1754,12 @@ export default function App() {
     const before = focusBeforeReplace.current;
     if (layer.contains(before)) before?.focus();
   }
+  /** For a window that couldn't be loaded: the focus goes back too, unless
+   *  the writer has it somewhere. */
+  function closeMissing(close: () => void) {
+    if (focusMovedOn()) close();
+    else closeOver(close);
+  }
   function closeFind() {
     setFindVisible(false);
     focusWriting();
@@ -1971,15 +1999,17 @@ export default function App() {
   const loadOtherView = () =>
     Promise.all([otherView.preload(), loadCaretPlaces()]);
   /** With what the switch needs loaded: false while it loads, and `then`
-   *  runs once it has (or couldn't). */
+   *  runs once it has. If the view can't be loaded, the one open stays. */
   function otherViewReady(then: () => void, focus: boolean): boolean {
     if (caretPlaces.current !== null && otherView.loaded()) return true;
     // Typing meanwhile goes on in the text: on the button it would be lost.
     if (focus) focusText.current();
     // Only for what is still open: not once the writer has moved on.
     const asked = openView.current;
+    const view = otherView;
     loadOtherView().then(() => {
       caretPlaces.current ??= false;
+      if (!view.loaded()) return view.missing();
       // In one go, as by a click: no key can come between the two views.
       if (openView.current === asked) flushSync(then);
     });
@@ -2971,6 +3001,7 @@ export default function App() {
     const address = linking && !files.length && webAddress(value);
     return (
       <SearchList
+        onMissing={() => closeMissing(() => setDialog(null))}
         kind={moving ? "folders" : address ? "web" : "files"}
         label={label}
         placeholder={placeholder}
@@ -3593,6 +3624,7 @@ export default function App() {
                   </p>
                 )}
                 <ScrollSource
+                  onMissing={() => {}}
                   key={`${scroll}-${restores}`}
                   folder={scroll}
                   workspace={workspace}
@@ -3621,6 +3653,7 @@ export default function App() {
               </>
             ) : scroll ? (
               <ScrollEditor
+                onMissing={() => {}}
                 key={`${scroll}-${restores}`}
                 commentHub={comments?.hub}
                 folder={scroll}
@@ -3652,42 +3685,41 @@ export default function App() {
                 urgent={() => !!scrollFileId && proofreadFollows(scrollFileId)}
               />
             ) : usingSource ? (
-              <Suspense fallback={<p>Opening source…</p>}>
-                <SourceEditor
-                  key={`source-${doc.id}-${editorEpoch}`}
-                  markdown={doc.markdown}
-                  anchors={
-                    switched.current?.id === doc.id
-                      ? switched.current.anchors
-                      : doc.sourceAnchors
+              <SourceEditor
+                onMissing={() => {}}
+                key={`source-${doc.id}-${editorEpoch}`}
+                markdown={doc.markdown}
+                anchors={
+                  switched.current?.id === doc.id
+                    ? switched.current.anchors
+                    : doc.sourceAnchors
+                }
+                fade={writingFocus.hyperFocus && !goneDoc}
+                onOpenLink={openLink}
+                onReady={(handle) => {
+                  if (goneDoc) return;
+                  setSource(handle);
+                  const caret = switchCaret.current;
+                  if (caret?.id === doc.id) {
+                    handle.select(caret.offset, caret.offset);
+                    forgetCaret(caret);
                   }
-                  fade={writingFocus.hyperFocus && !goneDoc}
-                  onOpenLink={openLink}
-                  onReady={(handle) => {
-                    if (goneDoc) return;
-                    setSource(handle);
-                    const caret = switchCaret.current;
-                    if (caret?.id === doc.id) {
-                      handle.select(caret.offset, caret.offset);
-                      forgetCaret(caret);
-                    }
-                    // A file that opened in the source for its syntax
-                    // stays there once the syntax is gone.
-                    if (!showsSource(doc.id)) {
-                      setShowsSource(doc.id, true);
-                      setSourceViews((n) => n + 1);
-                    }
-                    editorReady(handle);
-                  }}
-                  hold={holdTyping}
-                  urgent={() => proofreadFollows(doc.id)}
-                  onChange={(markdown, next, byWriter) => {
-                    if (byWriter)
-                      changed(doc.id, markdown, undefined, next, true);
-                  }}
-                  onSelection={(_, quote) => setSelection(quote)}
-                />
-              </Suspense>
+                  // A file that opened in the source for its syntax
+                  // stays there once the syntax is gone.
+                  if (!showsSource(doc.id)) {
+                    setShowsSource(doc.id, true);
+                    setSourceViews((n) => n + 1);
+                  }
+                  editorReady(handle);
+                }}
+                hold={holdTyping}
+                urgent={() => proofreadFollows(doc.id)}
+                onChange={(markdown, next, byWriter) => {
+                  if (byWriter)
+                    changed(doc.id, markdown, undefined, next, true);
+                }}
+                onSelection={(_, quote) => setSelection(quote)}
+              />
             ) : (
               <WritingEditor
                 key={`${doc.id}-${editorEpoch}`}
@@ -3750,6 +3782,7 @@ export default function App() {
           <HistoryPanel
             key={historyOpen ? historyRound : historyLeaving!}
             leaving={!historyOpen}
+            onMissing={historyOpen ? () => closeHistory() : undefined}
             doc={historyDoc}
             file={
               scroll
@@ -4124,122 +4157,115 @@ export default function App() {
         )}
       </UiDialog>
       {trashOpen && (
-        <Suspense fallback={null}>
-          <TrashWindow
-            docs={workspace.docs}
-            onClose={() => setTrashOpen(false)}
-            session={session}
-            flushTyping={flushTyping}
-            onOpen={(id) => {
-              setTrashOpen(false);
-              // The writer goes on in its text.
-              focusWhenReady.current = true;
-              selectDoc(id);
-            }}
-          />
-        </Suspense>
+        <TrashWindow
+          onMissing={() => closeMissing(() => setTrashOpen(false))}
+          docs={workspace.docs}
+          onClose={() => setTrashOpen(false)}
+          session={session}
+          flushTyping={flushTyping}
+          onOpen={(id) => {
+            setTrashOpen(false);
+            // The writer goes on in its text.
+            focusWhenReady.current = true;
+            selectDoc(id);
+          }}
+        />
       )}
       {exportScope && (
-        <Suspense fallback={null}>
-          <ExportDialog
-            onClose={() => closeOver(() => setExportScope(null))}
-            scope={exportScope}
-            docs={latest.current?.docs ?? workspace.docs}
-            layout={workspace}
-            desktop={desktop}
-          />
-        </Suspense>
+        <ExportDialog
+          onMissing={() => closeMissing(() => setExportScope(null))}
+          onClose={() => closeOver(() => setExportScope(null))}
+          scope={exportScope}
+          docs={latest.current?.docs ?? workspace.docs}
+          layout={workspace}
+          desktop={desktop}
+        />
       )}
       {settingsOpen !== null && (
-        <Suspense fallback={null}>
-          <SettingsDialog
-            open={settingsOpen}
-            onOpenChange={setSettingsOpen}
-            section={settingsSection}
-            settings={workspace.settings}
-            onChange={updateSettings}
-            docs={workspace.docs}
-            onKeepVersions={keepVersionsFor}
-            onRemoveOldVersions={removeOldVersions}
-            desktop={!!desktop}
-            onBackup={(settings) =>
-              downloadBackup(
-                JSON.stringify({ ...latest.current, settings }, null, 2),
-              )
+        <SettingsDialog
+          onMissing={() => closeMissing(() => setSettingsOpen(null))}
+          open={settingsOpen}
+          onOpenChange={setSettingsOpen}
+          section={settingsSection}
+          settings={workspace.settings}
+          onChange={updateSettings}
+          docs={workspace.docs}
+          onKeepVersions={keepVersionsFor}
+          onRemoveOldVersions={removeOldVersions}
+          desktop={!!desktop}
+          onBackup={(settings) =>
+            downloadBackup(
+              JSON.stringify({ ...latest.current, settings }, null, 2),
+            )
+          }
+          onRestore={() => {
+            // Close first so the result or an error shows in the app.
+            setSettingsOpen(false);
+            backupInput.current?.click();
+          }}
+          listRestoreCopies={listRestoreCopies}
+          onDownloadRestoreCopy={async (copy) => {
+            try {
+              const kept = await readRestoreCopy(copy.id);
+              if (!kept)
+                throw new Error("That copy of your writing is no longer kept.");
+              download(
+                `faden-before-restore-${copy.savedAt.slice(0, 10)}.json`,
+                JSON.stringify(kept.workspace, null, 2),
+                "application/json",
+              );
+            } catch (e) {
+              setError((e as Error).message);
             }
-            onRestore={() => {
-              // Close first so the result or an error shows in the app.
-              setSettingsOpen(false);
-              backupInput.current?.click();
-            }}
-            listRestoreCopies={listRestoreCopies}
-            onDownloadRestoreCopy={async (copy) => {
-              try {
-                const kept = await readRestoreCopy(copy.id);
-                if (!kept)
-                  throw new Error(
-                    "That copy of your writing is no longer kept.",
-                  );
-                download(
-                  `faden-before-restore-${copy.savedAt.slice(0, 10)}.json`,
-                  JSON.stringify(kept.workspace, null, 2),
-                  "application/json",
-                );
-              } catch (e) {
-                setError((e as Error).message);
-              }
-            }}
-            onRestoreCopy={(copy) => {
-              setSettingsOpen(false);
-              restoreFromCopy(copy.id);
-            }}
-            flushRef={flushSettings}
-            waitingRef={settingsWaiting}
-            newVersion={updateProps}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              const previous = settingsReturnFocus.current;
-              settingsReturnFocus.current = null;
-              if (focusMovedOn()) return;
-              if (previous?.isConnected && previous !== document.body)
-                previous.focus();
-              else focusWriting();
-            }}
-          />
-        </Suspense>
+          }}
+          onRestoreCopy={(copy) => {
+            setSettingsOpen(false);
+            restoreFromCopy(copy.id);
+          }}
+          flushRef={flushSettings}
+          waitingRef={settingsWaiting}
+          newVersion={updateProps}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            const previous = settingsReturnFocus.current;
+            settingsReturnFocus.current = null;
+            if (focusMovedOn()) return;
+            if (previous?.isConnected && previous !== document.body)
+              previous.focus();
+            else focusWriting();
+          }}
+        />
       )}
       {projectReplace && workspace && (
-        <Suspense fallback={null}>
-          <ProjectReplaceDialog
-            docs={treeDocs(workspace)}
-            initial={projectReplace}
-            desktop={!!desktop}
-            onClose={() => closeOver(() => setProjectReplace(null))}
-            onOpen={(id, text) => {
-              // Gone since the search, as after a restore.
-              if (!latest.current?.docs.some((d) => d.id === id)) return;
-              setProjectReplace(null);
-              selectDoc(id, text);
-            }}
-            onReplace={async (plans, description) => {
-              const { replaceAcrossProject } = await import("./projectReplace");
-              const replacing = replaceAcrossProject(plans, description, {
-                read: () => latest.current,
-                update: (change) => setWorkspace((w) => (w ? change(w) : w)),
-                reload: () => {
-                  setEditorEpoch((v) => v + 1);
-                  setEditor(null);
-                  setSource(null);
-                },
-                desktop,
-              });
-              // It saves files on disk too, and reports any that fail.
-              if (desktop)
-                trackFileSave(replacing.then((r) => !r.failed.length));
-              return replacing;
-            }}
-          />
-        </Suspense>
+        <ProjectReplaceDialog
+          onMissing={() => closeMissing(() => setProjectReplace(null))}
+          docs={treeDocs(workspace)}
+          initial={projectReplace}
+          desktop={!!desktop}
+          onClose={() => closeOver(() => setProjectReplace(null))}
+          onOpen={(id, text) => {
+            // Gone since the search, as after a restore.
+            if (!latest.current?.docs.some((d) => d.id === id)) return;
+            setProjectReplace(null);
+            selectDoc(id, text);
+          }}
+          onReplace={async (plans, description) => {
+            const { replaceAcrossProject } = await import("./projectReplace");
+            const replacing = replaceAcrossProject(plans, description, {
+              read: () => latest.current,
+              update: (change) => setWorkspace((w) => (w ? change(w) : w)),
+              reload: () => {
+                setEditorEpoch((v) => v + 1);
+                setEditor(null);
+                setSource(null);
+              },
+              desktop,
+            });
+            // It saves files on disk too, and reports any that fail.
+            if (desktop) trackFileSave(replacing.then((r) => !r.failed.length));
+            return replacing;
+          }}
+        />
       )}
       {/* The file panel has its own update button while it's in view, and
           the closed file list's strip has one: no note there. */}

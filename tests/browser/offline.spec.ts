@@ -24,6 +24,7 @@ import {
   switchSource,
   viewButton,
 } from "./helpers";
+import { button, folderName, importScroll } from "./novel";
 import { NEWEST_WAIT, TAKE_OVER_WAIT } from "../../src/platform/newestUpdate";
 
 let dist = "";
@@ -218,8 +219,41 @@ test("after one visit the app opens and edits with no network", async ({
   await history.getByRole("button", { name: "Close version history" }).click();
   await expect(history).toHaveCount(0);
 
+  // The rest, after another start without a network.
   await page.reload();
   await expect(page.locator(".tiptap")).toContainText("Written offline.");
+  await page.getByRole("button", { name: "Join waitlist" }).click();
+  await expect(page.getByRole("dialog").getByRole("textbox")).not.toHaveCount(
+    0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("button", { name: /^Writing statistics/ }).click();
+  const statistics = page.getByRole("dialog", { name: "Writing statistics" });
+  await expect(statistics.getByRole("heading")).not.toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(statistics).toHaveCount(0);
+
+  // A Scroll, in both views.
+  await importScroll(page);
+  await folderName(page, "Novel").click();
+  await expect(page.locator(".scroll-editor .tiptap")).toContainText(
+    "Rain fell.",
+  );
+  await switchSource(page);
+  await expect(page.locator(".cm-content").first()).toBeVisible();
+  await switchSource(page);
+  await expect(page.locator(".scroll-editor .tiptap")).toBeVisible();
+  await button(page, "Middle").click();
+  await page.getByRole("button", { name: "File menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete file" }).click();
+  await page.getByRole("button", { name: "Move to Trash" }).click();
+  await page.getByRole("button", { name: /^Trash/ }).click();
+  const trash = page.getByRole("dialog", { name: "Trash" });
+  await expect(trash).toContainText("Middle");
+  await page.keyboard.press("Escape");
+  await expect(trash).toHaveCount(0);
+  await expect(page.getByText(/couldn’t be opened/)).toHaveCount(0);
 });
 
 test("the licenses load only when asked, from this build's own file, and say where they are when they can't load", async ({

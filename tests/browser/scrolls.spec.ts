@@ -1208,26 +1208,18 @@ test("a Scroll switched to Markdown the moment it's on the page opens there, and
   // Pointing at the switch loads the Markdown view.
   await button(page, "Markdown").hover();
   await loaded(["/src/ui/ScrollSource.tsx", "/src/ui/proofreadPlaces.ts"]);
-  load();
-  await loaded(["/src/ui/ScrollEditor.tsx"]);
-  await button(page, "Markdown").evaluate(async (markdown: HTMLElement) => {
-    // React has drawn the Scroll once the messages it works by are through.
-    for (let i = 0; i < 5; i++)
-      await new Promise((done) => {
-        const { port1, port2 } = new MessageChannel();
-        port1.onmessage = done;
-        port2.postMessage(null);
-      });
+  await button(page, "Markdown").evaluate((markdown: HTMLElement) => {
     // The click comes as the Scroll gets on the page, before anything else.
     new MutationObserver((_, observer) => {
       if (!document.querySelector(".scroll-editor")) return;
       observer.disconnect();
+      document.body.dataset.pressed = "";
       markdown.click();
     }).observe(document.body, { childList: true, subtree: true });
   });
   await expect(page.locator(".scroll-editor")).toHaveCount(0);
-  // React puts it there only 300 ms after "Opening…".
-  await page.clock.runFor(300);
+  load();
+  await expect(page.locator("body")).toHaveAttribute("data-pressed");
   await page.clock.resume();
   await expect(source(page)).toBeFocused();
   await page.keyboard.type("At once. ");

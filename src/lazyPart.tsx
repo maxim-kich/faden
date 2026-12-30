@@ -1,77 +1,111 @@
 import {
-  lazy,
-  Suspense,
+  useEffect,
+  useRef,
   useState,
+  type ComponentProps,
   type ComponentType,
   type ReactNode,
 } from "react";
 
+let tell: (name: string) => void = () => {};
+/** Hears the name of each part a writer opened that couldn't be loaded. */
+export const onMissingPart = (listener: typeof tell) => void (tell = listener);
+
+// The build asks for a part's styles only once, even if that fails: without
+// this, a part loaded at the second try would come without its styles.
+// Each with its next try, once that is under way, for all who wait for it.
+const failedStyles = new Map<HTMLLinkElement, Promise<unknown> | undefined>();
+if (typeof window !== "undefined")
+  window.addEventListener(
+    "error",
+    ({ target }) => {
+      if (target instanceof HTMLLinkElement && target.rel === "stylesheet")
+        failedStyles.set(target, undefined);
+    },
+    true,
+  );
+const stylesAgain = () =>
+  Promise.all(
+    [...failedStyles].map(([link, trying]) => {
+      trying ??= new Promise((done, failed) => {
+        const again = link.cloneNode() as HTMLLinkElement;
+        again.onload = done;
+        again.onerror = failed;
+        link.replaceWith(again);
+      }).finally(() => failedStyles.delete(link));
+      failedStyles.set(link, trying);
+      return trying;
+    }),
+  );
+
 /**
- * A part of the app loaded only when it is first needed, like `lazy`, with
- * these differences:
+ * A part of the app loaded only when it is first needed. While it loads,
+ * its `fallback` shows; once loaded it renders at once.
  * - `preload()` starts loading it early, for example when the pointer or
  *   focus reaches the control that opens it, and is done once it has loaded
  *   or couldn't; `loaded()` says whether it has;
  * - with `idle`, it loads by itself once the page is idle after starting,
  *   for small parts a writer may open at any moment by a shortcut;
- * - once loaded it renders at once, so a Suspense never flashes a fallback;
- * - with `fallback`, it brings its own Suspense, showing that until loaded;
  * - if it can't be loaded (offline, or replaced by a newer release), the
- *   Suspense goes on showing its fallback, and the rest of the page stays:
- *   it is tried again as the device comes online, and when it is next shown.
+ *   rest of the page stays: React's own `lazy` would take the whole app
+ *   away. It is tried again as the device comes online, and when it is next
+ *   shown;
+ * - `onMissing` is given while the writer waits for it: called when it can't
+ *   be loaded, to close what was opening, after which `onMissingPart` hears
+ *   its `name`.
  */
-export function lazyPart<P extends object>(
-  load: () => Promise<{ default: ComponentType<P> }>,
-  options: { idle?: boolean; fallback?: ReactNode } = {},
+export function lazyPart<C extends ComponentType<any>>(
+  load: () => Promise<{ default: C }>,
+  options: {
+    idle?: boolean;
+    fallback?: ReactNode | ((props: ComponentProps<C>) => ReactNode);
+    name?: string;
+  } = {},
 ) {
+  type P = ComponentProps<C>;
   let loaded: ComponentType<P> | undefined;
-  let loading: Promise<{ default: ComponentType<P> }> | undefined;
+  let loading: Promise<void> | undefined;
   const start = () =>
-    (loading ??= load().then(
-      (module) => {
-        loaded = module.default;
-        return module;
-      },
+    (loading ??= Promise.all([load(), stylesAgain()]).then(
+      ([module]) => void (loaded = module.default),
       (error) => {
         // A failed load (say, offline) may be tried again later.
         loading = undefined;
         throw error;
       },
     ));
-  const preload = () =>
-    start().then(
-      () => {},
-      () => {},
-    );
+  const preload = () => start().catch(() => {});
+  const missing = () => tell(options.name ?? "");
   if (options.idle) whenIdle(preload);
-  // React takes the whole page away for a part that fails: it only waits.
-  let again: (() => void) | undefined;
-  const untilLoaded = (): ReturnType<typeof start> =>
-    start().catch(async () => {
-      await new Promise<void>((retry) => {
-        again = retry;
-        window.addEventListener("online", () => retry(), { once: true });
-      });
-      return untilLoaded();
-    });
-  const Lazy = lazy(untilLoaded) as unknown as ComponentType<P>;
-  const ownSuspense = "fallback" in options;
-  function Part(props: P) {
-    // Chosen once per mount: switching between the two would remount it.
-    const [Ready] = useState(() => {
-      again?.();
-      return loaded;
-    });
-    if (Ready) return <Ready {...props} />;
-    return ownSuspense ? (
-      <Suspense fallback={options.fallback}>
-        <Lazy {...props} />
-      </Suspense>
-    ) : (
-      <Lazy {...props} />
-    );
+  function Part({ onMissing, ...props }: P & { onMissing?: () => void }) {
+    const [Ready, setReady] = useState(() => loaded);
+    const latest = useRef(onMissing);
+    latest.current = onMissing;
+    const waiting = !!onMissing;
+    useEffect(() => {
+      if (Ready) return;
+      let shown = true;
+      const get = () =>
+        void preload().then(() => {
+          if (!shown) return;
+          if (loaded) return setReady(() => loaded);
+          if (!latest.current) return;
+          latest.current();
+          missing();
+        });
+      get();
+      window.addEventListener("online", get);
+      return () => {
+        shown = false;
+        window.removeEventListener("online", get);
+      };
+    }, [Ready, waiting]);
+    const own = props as unknown as P;
+    if (Ready) return <Ready {...own} />;
+    const { fallback } = options;
+    return typeof fallback === "function" ? fallback(own) : fallback;
   }
-  return Object.assign(Part, { preload, loaded: () => !!loaded });
+  return Object.assign(Part, { preload, loaded: () => !!loaded, missing });
 }
 
 /** Runs `task` once the page has loaded and the browser is idle. */

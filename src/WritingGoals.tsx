@@ -87,6 +87,7 @@ export default function WritingGoals({
   selectedWords: number;
   onGoals: OnGoals;
 }) {
+  const [open, setOpen] = useState(false);
   useToday();
   const now = new Date();
   const count = scroll ? folderWords(workspace.docs, scroll) : docWords(doc);
@@ -95,7 +96,7 @@ export default function WritingGoals({
   const label =
     (selectedWords > 0 ? `${n(selectedWords)} of ` : "") + words(count);
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -120,6 +121,7 @@ export default function WritingGoals({
         aria-label={scroll ? "This Scroll" : "This document"}
       >
         <DocumentPanel
+          onMissing={() => setOpen(false)}
           workspace={workspace}
           doc={scroll ? null : doc}
           count={count}
@@ -166,6 +168,7 @@ export function WritingStats({
   workspace: Workspace;
   onGoals: OnGoals;
 }) {
+  const [open, setOpen] = useState(false);
   useToday();
   const now = new Date();
   const goals = workspace.goals;
@@ -173,7 +176,7 @@ export function WritingStats({
   const today = todayWords(goals, now);
   const label = `Writing statistics${daily ? `, today ${n(today)} of ${words(daily)}` : ""}`;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
         <TooltipTrigger asChild>
           <PopoverTrigger asChild>
@@ -200,7 +203,12 @@ export function WritingStats({
         className="goals-panel w-80"
         aria-label="Writing statistics"
       >
-        <StatsPanel goals={goals} now={now} onGoals={onGoals} />
+        <StatsPanel
+          onMissing={() => setOpen(false)}
+          goals={goals}
+          now={now}
+          onGoals={onGoals}
+        />
       </PopoverContent>
     </Popover>
   );
