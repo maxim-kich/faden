@@ -18,8 +18,10 @@ import { openImport, savedWorkspace } from "../browser/helpers";
 /** By its real name, which the app saves under: macOS's temporary folder is
  *  reached through a link. */
 const mkdtemp = async (prefix: string) => realpath(await makeTemporary(prefix));
-/** The apps tests have started and that still run. */
-const running = new Set<Awaited<ReturnType<typeof electron.launch>>>();
+type App = Awaited<ReturnType<typeof electron.launch>>;
+/** The apps tests have started and that still run, each with its process: an
+ *  app that has just ended can't be asked for it any more. */
+const running = new Map<App, ReturnType<App["process"]>>();
 const launch = async (
   directory: string,
   env: Record<string, string> = {},
@@ -41,7 +43,7 @@ const launch = async (
     env: { ...process.env, FADEN_USER_DATA: directory, ...env },
     timeout: 25000,
   });
-  running.add(app);
+  running.set(app, app.process());
   app.on("close", () => running.delete(app));
   // Not before the window has loaded the page. Serving its first request
   // loads the main process's web Response, and with it perf_hooks; Node
@@ -69,9 +71,9 @@ const launch = async (
  */
 const CLOSING = 30000;
 /** Ends the app and its other processes outright, and waits for that. */
-async function end(app: Awaited<ReturnType<typeof launch>>, why: string) {
-  const child = app.process();
-  if (child.exitCode !== null || child.signalCode !== null) return;
+async function end(app: App, why: string) {
+  const child = running.get(app);
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
   console.warn(`"${test.info().title}": ${why}, so it was ended.`);
   const exited = new Promise((done) => child.once("exit", done));
   try {
@@ -110,7 +112,7 @@ async function closeApp(app?: Awaited<ReturnType<typeof launch>>) {
 // A test that ran out of time never got to its `finally`: its app would
 // keep Playwright's own clean-up waiting.
 test.afterEach(async () => {
-  for (const app of running) await end(app, "the app was still running");
+  for (const app of running.keys()) await end(app, "the app was still running");
 });
 async function selectFile(
   app: Awaited<ReturnType<typeof launch>>,
