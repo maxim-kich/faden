@@ -409,9 +409,11 @@ test("an unconfirmed email joining again within a day answers 'sent-recently' an
 test("two joins of one email at once send one email", async () => {
   const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
   const both = await Promise.all([send(env, entry), send(env, entry)]);
-  assert.deepEqual(await Promise.all(both.map((r) => r.json())), [
-    { status: "added" },
-    { status: "sent-recently" },
+  // Either of the two may be first.
+  const answers = await Promise.all(both.map((r) => r.json()));
+  assert.deepEqual(answers.map(({ status }) => status).sort(), [
+    "added",
+    "sent-recently",
   ]);
   assert.equal(env.EMAIL.sent.length, 1);
   const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
