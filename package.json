@@ -135,7 +135,7 @@
   },
   "overrides": {
     "minimatch@>=7.0.0 <11.0.25": "^11.0.25",
-    "tar@>=7.0.0 <8.2.1": "^8.2.1"
+    "tar@>=7.0.0 <8.2.2": "^8.2.2"
   },
   "license": "MIT",
   "desktopName": "Faden.desktop"

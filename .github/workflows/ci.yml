@@ -11,8 +11,10 @@ on:
     branches: [main]
   # Start it by hand on any branch, from the Actions tab or `gh workflow run`.
   workflow_dispatch:
+# A newer push to a pull request cancels the run before it. Every other run has
+# a group of its own, so a merge never cancels the run of the merge before.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 # Read-only, and no secrets: pull requests from forks run this too.
 permissions:
