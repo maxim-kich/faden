@@ -53,6 +53,10 @@ test("the form is trimmed, its email in lower case, and checked before it goes",
 
 test("each answer of the server means one thing to the writer", () => {
   assert.deepEqual(readAnswer(201, { status: "added" }), { kind: "added" });
+  // An app from before "later" reads only the status: added.
+  assert.deepEqual(readAnswer(201, { status: "added", email: "later" }), {
+    kind: "later",
+  });
   assert.deepEqual(readAnswer(200, { status: "already" }), {
     kind: "already",
   });

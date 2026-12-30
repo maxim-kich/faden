@@ -52,7 +52,7 @@ function WaitlistPhoto() {
   );
 }
 
-type Done = "added" | "sent-recently" | "already";
+type Done = "added" | "later" | "sent-recently" | "already";
 const EMPTY: WaitlistForm = {
   firstName: "",
   lastName: "",
@@ -165,14 +165,18 @@ export default function WaitlistDialog({
               <DialogTitle>
                 {done === "already"
                   ? "You’re already on the waitlist"
-                  : "Check your email"}
+                  : done === "later"
+                    ? "Almost on the waitlist"
+                    : "Check your email"}
               </DialogTitle>
               <DialogDescription>
                 {done === "added"
                   ? "Open the link in the email Faden sent you to confirm your address. The link is valid for 7 days."
-                  : done === "sent-recently"
-                    ? "Faden sent you an email less than a day ago. Check your spam folder. You can ask for a new one tomorrow."
-                    : "When accounts open, your invitation comes by email."}
+                  : done === "later"
+                    ? "Faden will email you a link to confirm your address, usually within a day. There is nothing to do until then."
+                    : done === "sent-recently"
+                      ? "Faden sent you an email less than a day ago. Check your spam folder. You can ask for a new one tomorrow."
+                      : "When accounts open, your invitation comes by email."}
               </DialogDescription>
             </div>
             <div className="panel-body">

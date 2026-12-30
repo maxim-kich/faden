@@ -7,9 +7,12 @@
 // /api/waitlist/confirm (cloudflare/email.js). Only a hash of the link's
 // token is stored, in waitlist_token. Opening the link confirms and shows
 // the page that says so (cloudflare/confirm-page.js). Each link is valid
-// for 7 days, and a newer one doesn't stop an older one. Every day the
+// for 7 days, and a newer one doesn't stop an older one. The site sends only
+// so many emails a day (EMAILS_AT_MOST). Past that, or when one can't be
+// sent, the entry waits: unconfirmed, with no sent_at. Every hour the
 // Worker's scheduled run deletes the entries left unconfirmed for 7 days
-// since their latest join (forgetUnconfirmed).
+// since their latest join and email (forgetUnconfirmed), then sends to those
+// waiting, oldest first (sendWaiting).
 //
 // The app sends a random key with the join (`key`, base64url) and keeps it.
 // Only the key's SHA-256 is stored, one row per join in waitlist_key, the
@@ -19,12 +22,12 @@
 // It never takes an email, so nobody can ask about someone else's.
 //
 // Answers to joining: 201 {"status":"added"} for a new or still unconfirmed
-// email whose email was sent, 200 {"status":"sent-recently"} for an
+// email whose email was sent, the same with "email":"later" if it waits (an
+// older app reads that as added), 200 {"status":"sent-recently"} for an
 // unconfirmed one emailed less than 24 hours ago (nothing is sent), 200
 // {"status":"already"} for a confirmed one (nothing is changed), 400 for
 // missing or invalid input, 429 for too many requests and 503 when no
-// database is bound (a local preview, or before one is set up) or the email
-// couldn't be sent.
+// database is bound (a local preview, or before one is set up).
 //
 // The desktop app's page is faden://app and sends here across origins, so
 // that origin alone gets CORS headers. The web app sends from its own origin.
@@ -49,12 +52,29 @@ export const DESKTOP_ORIGIN = "faden://app";
 export const KEEP_UNCONFIRMED = 7 * 24 * 60 * 60 * 1000;
 /** The least time between two emails to one unconfirmed address. */
 export const RESEND_AFTER = 24 * 60 * 60 * 1000;
+/** How many emails the site sends in any EMAILS_WITHIN, to everyone together. */
+export const EMAILS_AT_MOST = 20;
+export const EMAILS_WITHIN = 24 * 60 * 60 * 1000;
+/** How many of those waiting one hourly run tries: more than it may send, so
+ *  that an address AhaSend refuses doesn't hold up the ones behind it. */
+const TRIED_AT_ONCE = 40;
+/** Where the links go when no request says: in the hourly run. */
+const SITES = {
+  live: "https://writer.fdn.md",
+  staging: "https://staging.writer.fdn.md",
+};
 const TOKEN = /^[0-9a-f]{64}$/;
 /** The app's key: at least 128 random bits, in base64url. */
 const KEY = /^[A-Za-z0-9_-]{22,128}$/;
 export const KEY_HEADER = "X-Waitlist-Key";
 /** How many keys of one email are kept: the newest. */
 export const KEYS_KEPT = 5;
+
+/** Adds a token for an unconfirmed entry whose last email, if any, was sent
+ *  at ?5 or before, while fewer than ?6 were made since ?4. `reserved`: how
+ *  many of those are kept for others. */
+const addToken = (reserved) =>
+  `INSERT INTO waitlist_token (token_hash, email, created_at) SELECT ?1, entry.email, ?3 FROM waitlist AS entry WHERE entry.email = ?2 AND entry.confirmed_at IS NULL AND (entry.sent_at IS NULL OR entry.sent_at <= ?5) AND (SELECT COUNT(*) FROM waitlist_token WHERE created_at > ?4) + ${reserved} < ?6`;
 
 // Every statement the waitlist runs (the unit tests' stand-in database
 // answers these).
@@ -74,11 +94,26 @@ export const SQL = {
   status:
     "SELECT waitlist.confirmed_at FROM waitlist_key JOIN waitlist ON waitlist.email = waitlist_key.email WHERE waitlist_key.key_hash = ?1",
   // Every link has its own token; any one younger than 7 days confirms.
-  addToken:
-    "INSERT INTO waitlist_token (token_hash, email, created_at) VALUES (?1, ?2, ?3)",
+  // Added only if the entry is due an email and the site may still send one:
+  // checked by the statement that adds it, so two at once never send twice or
+  // past the limit. A join leaves room for those who have waited longer; the
+  // hourly run, which sends to them, doesn't.
+  addToken: addToken(
+    "(SELECT COUNT(*) FROM waitlist WHERE confirmed_at IS NULL AND sent_at IS NULL AND rowid < entry.rowid)",
+  ),
+  addTokenWaiting: addToken("0"),
+  // In one transaction with either, and only if that added the token: from
+  // here on the entry counts as sent, and nobody else sends to it.
+  sent: "UPDATE waitlist SET sent_at = ?1 WHERE email = ?2 AND EXISTS (SELECT 1 FROM waitlist_token WHERE token_hash = ?3)",
+  // It couldn't be sent after all: the entry waits.
+  notSent:
+    "UPDATE waitlist SET sent_at = NULL WHERE email = ?1 AND sent_at = ?2",
+  // Joined again, long enough after the last email, but there is no room.
+  wait: "UPDATE waitlist SET sent_at = NULL WHERE email = ?1 AND confirmed_at IS NULL AND sent_at <= ?2",
+  // By rowid: in the order they first joined. Joining again keeps the row.
+  waiting:
+    "SELECT email FROM waitlist WHERE confirmed_at IS NULL AND sent_at IS NULL AND added_at >= ?1 ORDER BY rowid LIMIT ?2",
   dropToken: "DELETE FROM waitlist_token WHERE token_hash = ?1",
-  // When an email was last taken by AhaSend.
-  sent: "UPDATE waitlist SET sent_at = ?1 WHERE email = ?2",
   byToken: "SELECT email, created_at FROM waitlist_token WHERE token_hash = ?1",
   confirm:
     "UPDATE waitlist SET confirmed_at = ?1 WHERE email = ?2 AND confirmed_at IS NULL",
@@ -86,8 +121,10 @@ export const SQL = {
   // The keys go with their entry, in one batch (one transaction), keys
   // first: a join in between can't keep an old key.
   forgetKeys:
-    "DELETE FROM waitlist_key WHERE email IN (SELECT email FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1)",
-  forget: "DELETE FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1",
+    "DELETE FROM waitlist_key WHERE email IN (SELECT email FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1 AND (sent_at IS NULL OR sent_at < ?1))",
+  // An email that went out late still has its 7 days.
+  forget:
+    "DELETE FROM waitlist WHERE confirmed_at IS NULL AND added_at < ?1 AND (sent_at IS NULL OR sent_at < ?1)",
 };
 const MAX_BODY = 4096;
 const MAX_NAME = 100;
@@ -234,40 +271,86 @@ export async function waitlist(request, env) {
     // new one is sent.
     if (known?.sent_at && Date.parse(known.sent_at) > now - RESEND_AFTER)
       return answer({ status: "sent-recently" }, 200, origin);
-    // Two joins at once may both get here: two emails, both links work.
-    const token = newToken();
-    const hash = await hashOf(token);
-    await db.prepare(SQL.addToken).bind(hash, email, at).run();
-    const link = `${own}/api/waitlist/confirm?token=${token}`;
-    try {
-      await sendEmail(env, { to: email, ...confirmationEmail(link) });
-    } catch {
-      // Not sent (too many requests, or no credits left, say). Joining
-      // again sends at once; untouched, the entry is deleted after 7 days.
-      await db
-        .prepare(SQL.dropToken)
-        .bind(hash)
-        .run()
-        .catch(() => {});
-      return answer(
-        { error: "Faden couldn't send the email just now. Try again later." },
-        503,
-        origin,
-      );
-    }
-    // Sent, and its link works. Should this fail, the next join only sends
-    // another.
+    if ((await sendLink(env, email, own, now)) === "sent")
+      return answer({ status: "added" }, 201, origin);
+    // Another join at the same moment may have sent it, or its link may be
+    // confirmed by now.
+    const then = await db.prepare(SQL.find).bind(email).first();
+    if (then?.confirmed_at) return answer({ status: "already" }, 200, origin);
+    if (then?.sent_at && Date.parse(then.sent_at) > now - RESEND_AFTER)
+      return answer({ status: "sent-recently" }, 200, origin);
     await db
-      .prepare(SQL.sent)
-      .bind(at, email)
-      .run()
-      .catch(() => {});
-    return answer({ status: "added" }, 201, origin);
+      .prepare(SQL.wait)
+      .bind(email, new Date(now - RESEND_AFTER).toISOString())
+      .run();
+    return answer({ status: "added", email: "later" }, 201, origin);
   } catch {
     // No tables yet, or the database can't be reached. Nothing about the
     // request is logged.
     return answer({ error: NOT_AVAILABLE }, 503, origin);
   }
+}
+
+/**
+ * Sends the entry a new link, if it is due one and the site may still send:
+ * "sent", "no" (nothing changed), or "failed" (AhaSend didn't take it; the
+ * entry waits). `waiting`: it is that entry's turn.
+ */
+async function sendLink(env, email, site, now, waiting = false) {
+  const db = env.WAITLIST;
+  const at = new Date(now).toISOString();
+  const token = newToken();
+  const hash = await hashOf(token);
+  const [added] = await db.batch([
+    db
+      .prepare(waiting ? SQL.addTokenWaiting : SQL.addToken)
+      .bind(
+        hash,
+        email,
+        at,
+        new Date(now - EMAILS_WITHIN).toISOString(),
+        new Date(now - RESEND_AFTER).toISOString(),
+        EMAILS_AT_MOST,
+      ),
+    db.prepare(SQL.sent).bind(at, email, hash),
+  ]);
+  if (added.meta.changes === 0) return "no";
+  try {
+    const link = `${site}/api/waitlist/confirm?token=${token}`;
+    await sendEmail(env, { to: email, ...confirmationEmail(link) });
+    return "sent";
+  } catch {
+    // Too many requests, no credits left, an address it refuses. If this
+    // fails too, the entry counts as sent, and can join again after a day.
+    await db
+      .batch([
+        db.prepare(SQL.dropToken).bind(hash),
+        db.prepare(SQL.notSent).bind(email, at),
+      ])
+      .catch(() => {});
+    return "failed";
+  }
+}
+
+/** The hourly run: sends to the entries that wait, the oldest first, as far
+ *  as the day's limit allows. Sending can take a while, so each reads the
+ *  clock for itself. Returns how many were sent. */
+export async function sendWaiting(env, clock = Date.now) {
+  const site = SITES[env.SITE];
+  if (!env.WAITLIST || !canSend(env) || !site || !(await ownDatabase(env)))
+    return 0;
+  const { results } = await env.WAITLIST.prepare(SQL.waiting)
+    .bind(new Date(clock() - KEEP_UNCONFIRMED).toISOString(), TRIED_AT_ONCE)
+    .all();
+  let sent = 0;
+  for (const { email } of results) {
+    const outcome = await sendLink(env, email, site, clock(), true);
+    // No room left. (Or this one joined again just now; the rest follow in
+    // an hour.)
+    if (outcome === "no") break;
+    if (outcome === "sent") sent++;
+  }
+  return sent;
 }
 
 /** Whether the bound database names this site (see the top of this file). */
@@ -398,9 +481,9 @@ export async function confirm(request, env) {
   }
 }
 
-/** The daily scheduled run: deletes the tokens older than 7 days, and the
- *  entries left unconfirmed for more than 7 days since their latest join
- *  (whose tokens are all older still). Only in this site's own database. */
+/** In every scheduled run: deletes the tokens older than 7 days, and the
+ *  entries left unconfirmed for more than 7 days since their latest join and
+ *  their latest email (whose tokens are all older still). Only in this site's own database. */
 export async function forgetUnconfirmed(env, now = Date.now()) {
   if (!env.WAITLIST || !(await ownDatabase(env))) return 0;
   const before = new Date(now - KEEP_UNCONFIRMED).toISOString();

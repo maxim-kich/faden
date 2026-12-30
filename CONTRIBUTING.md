@@ -25,7 +25,7 @@ typed. Saying that you used them is up to you.
 
 ## Setting up
 
-You need Node 22.12 or newer (`.nvmrc` has the version).
+You need Node 22.13 or newer (`.nvmrc` has the version).
 
 ```sh
 npm ci

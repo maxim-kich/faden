@@ -54,6 +54,8 @@ export function formProblem(form: WaitlistEntry): string | null {
 
 export type WaitlistAnswer =
   | { kind: "added" }
+  /** Added, but the email with the link goes out later. */
+  | { kind: "later" }
   /** Still unconfirmed, and an email went out less than a day ago: no new
    *  one is sent. */
   | { kind: "sent-recently" }
@@ -69,7 +71,10 @@ export function readAnswer(status: number, body: unknown): WaitlistAnswer {
     body && typeof body === "object" && "status" in body
       ? (body as { status: unknown }).status
       : undefined;
-  if (status === 201 && said === "added") return { kind: "added" };
+  if (status === 201 && said === "added")
+    return {
+      kind: (body as { email?: unknown }).email === "later" ? "later" : "added",
+    };
   if (status === 200 && said === "already") return { kind: "already" };
   if (status === 200 && said === "sent-recently")
     return { kind: "sent-recently" };

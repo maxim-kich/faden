@@ -44,9 +44,10 @@
       "simple": { "limit": 5, "period": 60 },
     },
   ],
-  // Every day at 03:00 UTC the Worker deletes the waitlist's entries left
-  // unconfirmed for more than 7 days (cloudflare/worker.js, scheduled).
-  "triggers": { "crons": ["0 3 * * *"] },
+  // Every hour the Worker deletes the waitlist's entries left unconfirmed for
+  // more than 7 days, and sends the waitlist's emails that had to wait
+  // (cloudflare/worker.js, scheduled).
+  "triggers": { "crons": ["0 * * * *"] },
   // Staging: the same build, served the same way from the same zone, for
   // checking (npm run deploy:staging). Its own Worker and address,
   // so its browser storage is its own too. dist-staging is dist with two more
@@ -74,7 +75,7 @@
           "simple": { "limit": 5, "period": 60 },
         },
       ],
-      "triggers": { "crons": ["0 3 * * *"] },
+      "triggers": { "crons": ["0 * * * *"] },
     },
   },
 }

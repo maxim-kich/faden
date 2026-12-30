@@ -16,9 +16,15 @@
 // The page always carries the Cache-Control that public/_headers gives
 // /index.html: "no-transform" keeps Cloudflare from adding its own script
 // (Web Analytics) to it.
-// Once a day (triggers in wrangler.jsonc) it deletes the waitlist's entries
-// left unconfirmed for more than 7 days.
-import { confirm, forgetUnconfirmed, status, waitlist } from "./waitlist.js";
+// Once an hour (triggers in wrangler.jsonc) it deletes the waitlist's entries
+// left unconfirmed for more than 7 days, and sends the emails that wait.
+import {
+  confirm,
+  forgetUnconfirmed,
+  sendWaiting,
+  status,
+  waitlist,
+} from "./waitlist.js";
 import { speech } from "./speech.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
@@ -56,5 +62,6 @@ export default {
   },
   async scheduled(_controller, env) {
     await forgetUnconfirmed(env);
+    await sendWaiting(env);
   },
 };

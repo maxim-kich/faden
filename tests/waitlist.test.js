@@ -79,7 +79,12 @@ function standInDatabase(site = ["live"]) {
         let n = 0;
         for (const [hash, key] of keys) {
           const row = rows.get(key.email);
-          if (row && !row.confirmed_at && row.added_at < values[0])
+          if (
+            row &&
+            !row.confirmed_at &&
+            row.added_at < values[0] &&
+            !(row.sent_at >= values[0])
+          )
             n += keys.delete(hash) ? 1 : 0;
         }
         return changes(n);
@@ -91,8 +96,11 @@ function standInDatabase(site = ["live"]) {
           : null;
       }
       case SQL.addToken: {
-        const [token_hash, email, created_at] = values;
+        // What it keeps to is tested on SQLite (waitlist-later.test.js).
+        const [token_hash, email, created_at, , resend] = values;
         assert.ok(!tokens.has(token_hash));
+        const row = rows.get(email);
+        if (!row || row.confirmed_at || row.sent_at > resend) return changes(0);
         tokens.set(token_hash, { email, created_at });
         return changes(1);
       }
@@ -100,9 +108,21 @@ function standInDatabase(site = ["live"]) {
         return changes(tokens.delete(values[0]) ? 1 : 0);
       case SQL.sent: {
         const row = rows.get(values[1]);
-        if (!row) return changes(0);
+        if (!row || !tokens.has(values[2])) return changes(0);
         row.sent_at = values[0];
         return changes(1);
+      }
+      case SQL.notSent:
+      case SQL.wait: {
+        const row = rows.get(values[0]);
+        if (row) row.sent_at = null;
+        return changes(1);
+      }
+      case SQL.waiting: {
+        const results = [...rows]
+          .filter(([, r]) => !r.confirmed_at && !r.sent_at)
+          .map(([email]) => ({ email }));
+        return { results };
       }
       case SQL.byToken:
         return tokens.get(values[0]) ?? null;
@@ -121,7 +141,11 @@ function standInDatabase(site = ["live"]) {
       case SQL.forget: {
         let n = 0;
         for (const [email, row] of rows)
-          if (!row.confirmed_at && row.added_at < values[0])
+          if (
+            !row.confirmed_at &&
+            row.added_at < values[0] &&
+            !(row.sent_at >= values[0])
+          )
             n += rows.delete(email) ? 1 : 0;
         return changes(n);
       }
@@ -152,6 +176,7 @@ function standInDatabase(site = ["live"]) {
         bind: (...values) => ({
           sql,
           first: async () => run(sql, values),
+          all: async () => run(sql, values),
           run: async () => run(sql, values),
         }),
       };
@@ -381,21 +406,16 @@ test("an unconfirmed email joining again within a day answers 'sent-recently' an
   assert.match(await newer.text(), /already on the waitlist/);
 });
 
-test("two joins at once may both send, and both links work", async () => {
+test("two joins of one email at once send one email", async () => {
   const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
   const both = await Promise.all([send(env, entry), send(env, entry)]);
-  assert.deepEqual(
-    both.map((r) => r.status),
-    [201, 201],
-  );
-  assert.equal(env.EMAIL.sent.length, 2);
-  const [first, second] = env.EMAIL.sent.map(tokenIn);
-  assert.notEqual(first, second);
-  // Either link confirms; the other then says so.
-  const confirmed = await confirmWith(env, second);
+  assert.deepEqual(await Promise.all(both.map((r) => r.json())), [
+    { status: "added" },
+    { status: "sent-recently" },
+  ]);
+  assert.equal(env.EMAIL.sent.length, 1);
+  const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
   assert.match(await confirmed.text(), /You’re on the waitlist/);
-  const again = await confirmWith(env, first);
-  assert.match(await again.text(), /already on the waitlist/);
 });
 
 test("a new link that can't be sent leaves the earlier link working, and isn't kept", async (t) => {
@@ -408,7 +428,7 @@ test("a new link that can't be sent leaves the earlier link working, and isn't k
   t.mock.timers.tick(24 * 60 * 60 * 1000 + 1);
   env.EMAIL.refuse = { status: 429, body: { message: "Too many requests" } };
   const failed = await send(env, { ...entry, firstName: "Augusta" });
-  assert.equal(failed.status, 503);
+  assert.deepEqual(await failed.json(), { status: "added", email: "later" });
   assert.equal(env.WAITLIST.tokens.size, 1);
   const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
   assert.equal(confirmed.status, 200);
@@ -425,17 +445,15 @@ test("a link whose entry the daily run just deleted says the link doesn't work, 
   assert.match(await page.text(), /Join the waitlist again/);
 });
 
-test("when the database fails after the email went out, the link works and the next join sends again", async () => {
+test("when the database can't note that an email goes out, none does, and the next join sends it", async () => {
   const env = environment({ WAITLIST_LIMIT: standInLimit(100) });
-  env.WAITLIST.fail.add(SQL.sent);
-  const joined = await send(env, entry);
-  assert.equal(joined.status, 201);
+  env.WAITLIST.fail.add(SQL.addToken);
+  assert.equal((await send(env, entry)).status, 503);
+  assert.equal(env.EMAIL.sent.length, 0);
   assert.equal(env.WAITLIST.rows.get("ada@example.com").sent_at, null);
   env.WAITLIST.fail.clear();
   assert.equal((await send(env, entry)).status, 201);
-  assert.equal(env.EMAIL.sent.length, 2);
-  const confirmed = await confirmWith(env, tokenIn(env.EMAIL.sent[0]));
-  assert.match(await confirmed.text(), /You’re on the waitlist/);
+  assert.equal(env.EMAIL.sent.length, 1);
 });
 
 test("joining again after 7 days unconfirmed starts afresh, and the daily run keeps it", async (t) => {
@@ -631,7 +649,7 @@ test("a link more than 7 days old doesn't confirm, and the daily run deletes wha
   await worker.scheduled({}, environment({ WAITLIST: undefined }));
 });
 
-test("an email AhaSend doesn't take answers 503 and the entry stays unconfirmed, so joining again sends it", async () => {
+test("an email AhaSend doesn't take goes out later: the entry waits unconfirmed, and joining again sends it", async () => {
   const refusals = [
     { status: 429, body: { message: "Too many requests, rate limited." } },
     { status: 401, body: { message: "Invalid API key" } },
@@ -656,8 +674,8 @@ test("an email AhaSend doesn't take answers 503 and the entry stays unconfirmed,
       WAITLIST_LIMIT: standInLimit(100),
     });
     const failed = await send(env, entry);
-    assert.equal(failed.status, 503, String(refuse.status));
-    assert.match((await failed.json()).error, /couldn't send the email/);
+    assert.equal(failed.status, 201, String(refuse.status));
+    assert.deepEqual(await failed.json(), { status: "added", email: "later" });
     const row = env.WAITLIST.rows.get("ada@example.com");
     assert.equal(row.sent_at, null);
     assert.equal(row.confirmed_at, null);
@@ -673,7 +691,8 @@ test("an email AhaSend doesn't take answers 503 and the entry stays unconfirmed,
     throw new TypeError("fetch failed");
   };
   try {
-    assert.equal((await send(env, entry)).status, 503);
+    const later = await (await send(env, entry)).json();
+    assert.equal(later.email, "later");
   } finally {
     globalThis.fetch = fetched;
   }
@@ -936,7 +955,7 @@ test("only the newest keys of an email are kept, and the daily run deletes them 
   t.mock.timers.tick(KEEP_UNCONFIRMED + 1000);
   assert.equal(await forgetUnconfirmed(env), 1);
   // Keys and entry in one batch, keys first.
-  assert.deepEqual(env.WAITLIST.batches, [[SQL.forgetKeys, SQL.forget]]);
+  assert.deepEqual(env.WAITLIST.batches.at(-1), [SQL.forgetKeys, SQL.forget]);
   assert.deepEqual(
     [...env.WAITLIST.keys.values()].map((k) => k.email),
     ["grace@example.com"],

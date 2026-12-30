@@ -171,6 +171,8 @@ export default [
   [/^scripts\/old-names\.mjs$/, ALL],
 
   [/^server\/index\.js$/, ["offline", "welcome"]],
+  // For tests of the Worker's code.
+  [/^server\/d1\.js$/, NONE],
   [/^server\/storage\.js$/, ["offline", "welcome"], desktop],
 
   [/^src\/App\.tsx$/, ALL],

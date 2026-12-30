@@ -17,8 +17,8 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
   whose link opens `/api/waitlist/confirm`; the rest of `/api` and `/api/*`
   answers `404` (reserved for a future API); `/speech/*` answers with
   [dictation's files](#dictations-files) (`cloudflare/speech.js`); anything else answers a plain
-  `404`. Once a day it deletes the waitlist's entries left unconfirmed for
-  more than 7 days.
+  `404`. Every hour it deletes the waitlist's entries left unconfirmed for
+  more than 7 days, and sends the waitlist's emails that had to wait.
 - **`wrangler.jsonc`** holds the settings, and **`public/_headers`** the
   response headers, including the Content-Security-Policy. The build copies
   `_headers` into `dist/`; Cloudflare reads it and never serves it.
@@ -33,7 +33,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `run_worker_first: ["/api", "/api/*"]`      | `/api` never belongs to the app.                                                                                     |
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
 | `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
-| `triggers.crons`: `0 3 * * *`               | Every day at 03:00 UTC the Worker deletes waitlist entries left unconfirmed for more than 7 days.                    |
+| `triggers.crons`: `0 * * * *`               | Every hour the Worker deletes waitlist entries left unconfirmed for more than 7 days, and sends emails that waited.  |
 
 **The address never changes.** Browser storage belongs to an address, so
 moving the app, or adding a second address, would leave people's writing
@@ -366,12 +366,24 @@ the link confirms and shows a small page that says so; a mail program
 checking the link confirms too. Each link is valid for 7 days, and a newer
 one doesn't stop an older one. Joining again while unconfirmed starts the entry's 7 days
 afresh (`added_at` is the latest join) and sends a new link, unless one
-was sent in the last 24 hours (`sent_at`, written once AhaSend has taken
-the email): then it answers `sent-recently` and sends nothing. The account
-menu's "Send the email again" opens the form filled in, for this. Two joins at the same moment may both send;
-both links work. Every day at 03:00 UTC the Worker's scheduled run deletes
-links older than 7 days and the entries left unconfirmed for 7 days since
-their latest join. The email goes out through AhaSend's HTTPS API (AhaSend
+was sent in the last 24 hours (`sent_at`): then it answers `sent-recently`
+and sends nothing. The account menu's "Send the email again" opens the form
+filled in, for this.
+
+**When the email goes out later.** In any 24 hours the site sends only a
+limited number of these emails, to everyone together (`EMAILS_AT_MOST`),
+counted in `waitlist_token`. Past that, or when AhaSend doesn't take an
+email, the entry waits: unconfirmed, with no `sent_at`. Joining then answers
+`"email":"later"`. Every hour the Worker's scheduled run sends to those
+waiting, in the order they first joined, as far as the limit allows; one that
+AhaSend refuses is tried again an hour later and doesn't hold up the others.
+Someone who joins meanwhile leaves room for them. A link and its entry's
+`sent_at` are written in one transaction before the email goes out, so nobody
+gets two at once.
+
+Every hour the scheduled run also deletes links older than 7 days and the
+entries left unconfirmed for 7 days since their latest join, or since their
+email if that went out later. The email goes out through AhaSend's HTTPS API (AhaSend
 B.V., the Netherlands; `cloudflare/email.js`, `sendEmail`: the one function
 to change for another provider), with open and click tracking off and
 AhaSend keeping the message for one day. The Worker needs two secrets,
@@ -382,7 +394,7 @@ answers `503` and nothing is stored.
 **Asking whether it was confirmed.** The app sends a random key with each
 join and keeps it on the device. Only the key's SHA-256 is stored, one row
 per join in `waitlist_key`, so every device that joined can ask; the newest
-5 of an email are kept, and the daily run deletes them with their entry.
+5 of an email are kept, and the scheduled run deletes them with their entry.
 `GET /api/waitlist/status`, with the key in the `X-Waitlist-Key` header,
 answers `200 {"status":"confirmed"}` or `{"status":"pending"}`, and `404
 {"status":"not-found"}` when no entry has that key. It takes no email, and
@@ -399,15 +411,16 @@ waitlist kept in memory: it sends no email, but logs the link and lists
 each email at `/api/waitlist/outbox`, so joining can be clicked through to
 the confirm page.
 
-| Answer                           | When                                                                                                                                                                               |
-| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `201 {"status":"added"}`         | A new or still unconfirmed entry, its email sent; or the hidden `website` field was filled (nothing stored).                                                                       |
-| `200 {"status":"sent-recently"}` | Still unconfirmed, and an email went out less than a day ago. Nothing is sent; the dialog says to check the spam folder and ask again tomorrow.                                    |
-| `200 {"status":"already"}`       | The email is confirmed already. Nothing changes.                                                                                                                                   |
-| `400 {"error": …}`               | Missing or invalid names or email.                                                                                                                                                 |
-| `403 {"error": …}`               | Sent from a page on another site.                                                                                                                                                  |
-| `429 {"error": …}`               | More than 5 requests a minute from one address.                                                                                                                                    |
-| `503 {"error": …}`               | No database or email binding, the database belongs to the other site or has no tables yet, or the email couldn't be sent (the entry stays unconfirmed, so joining again sends it). |
+| Answer                                   | When                                                                                                                                            |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `201 {"status":"added"}`                 | A new or still unconfirmed entry, its email sent; or the hidden `website` field was filled (nothing stored).                                    |
+| `201 {"status":"added","email":"later"}` | As above, but the email goes out later by itself. An app from before this reads it as added.                                                    |
+| `200 {"status":"sent-recently"}`         | Still unconfirmed, and an email went out less than a day ago. Nothing is sent; the dialog says to check the spam folder and ask again tomorrow. |
+| `200 {"status":"already"}`               | The email is confirmed already. Nothing changes.                                                                                                |
+| `400 {"error": …}`                       | Missing or invalid names or email.                                                                                                              |
+| `403 {"error": …}`                       | Sent from a page on another site.                                                                                                               |
+| `429 {"error": …}`                       | More than 5 requests a minute from one address.                                                                                                 |
+| `503 {"error": …}`                       | No database or email binding, the database belongs to the other site or has no tables yet, or no secrets for sending are set.                   |
 
 The desktop app's page is `faden://app` and sends to
 `https://writer.fdn.md/api/waitlist`: that origin alone gets CORS headers,

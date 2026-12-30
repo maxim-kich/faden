@@ -219,3 +219,30 @@ test("the menu says when the waitlist entry wasn't found, and once the email is 
   await expect(menu).toContainText("You’re on the waitlist");
   await expect(menu.getByRole("menuitem")).toHaveCount(0);
 });
+
+test("when the email goes out later, the dialog says so and the writer counts as joined", async ({
+  page,
+}) => {
+  await page.route("**/api/waitlist", (route: Route) =>
+    route.fulfill({ status: 201, json: { status: "added", email: "later" } }),
+  );
+  await page.route("**/api/waitlist/status", (route: Route) =>
+    route.fulfill({ status: 200, json: { status: "pending" } }),
+  );
+  await start(page);
+  await footer(page).getByRole("button", { name: "Join waitlist" }).click();
+  const dialog = page.getByRole("dialog", { name: "Accounts are coming" });
+  await dialog.getByLabel("First name").fill("Ada");
+  await dialog.getByLabel("Last name").fill("Lovelace");
+  await dialog.getByLabel("Email").fill("ada@example.org");
+  await dialog.getByLabel("Email").press("Enter");
+  const later = page.getByRole("dialog", { name: "Almost on the waitlist" });
+  await expect(later).toContainText(
+    "Faden will email you a link to confirm your address, usually within a day. There is nothing to do until then.",
+  );
+  await later.getByRole("button", { name: "Done" }).click();
+  await footer(page).getByRole("button", { name: "Ada", exact: true }).click();
+  await expect(page.getByRole("menu")).toContainText(
+    "On the waitlist once your email is confirmed",
+  );
+});
