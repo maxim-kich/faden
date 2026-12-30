@@ -262,6 +262,150 @@ test("a file brought back stays, also if its deletion reached the server unnotic
   assert.equal(iPhone.docs.a.markdown, "One.");
 });
 
+test("a file brought back a second time stays, also if the answer to the first time got lost", () => {
+  for (const isTold of [false, true]) {
+    const { mac, iPhone } = both([file("a", "One."), file("b", "Other.")]);
+    mac.delete("a");
+    if (isTold) for (const d of [mac, iPhone]) d.sync();
+    mac.bringBack("a");
+    mac.sync("before the answers");
+    iPhone.sync();
+    assert.equal(iPhone.docs.a.markdown, "One.");
+    iPhone.delete("a");
+    iPhone.sync();
+    mac.delete("a");
+    mac.bringBack("a");
+    for (const d of [mac, iPhone]) d.sync();
+    for (const { docs } of [mac, iPhone])
+      assert.equal(docs.a?.markdown, "One.", String(isTold));
+  }
+  // Likewise one whose very first answer got lost.
+  const { mac, iPhone } = both([file("b", "Other.")]);
+  mac.make(file("a", "One."));
+  mac.sync("before the answers");
+  iPhone.sync();
+  iPhone.delete("a");
+  iPhone.sync();
+  mac.delete("a");
+  mac.bringBack("a");
+  for (const d of [mac, iPhone]) d.sync();
+  assert.equal(iPhone.docs.a?.markdown, "One.");
+});
+
+test("a version whose answer got lost keeps its file only if whoever deleted it didn't know it", () => {
+  const start = () => {
+    const devices = both([file("a", "One."), file("b", "Other.")]);
+    devices.mac.change("a", { revisions: [named("v1", "Zero.")] });
+    return devices;
+  };
+  // The iPhone had it.
+  const known = start();
+  known.mac.sync("before the answers");
+  known.iPhone.sync();
+  known.iPhone.delete("a");
+  known.iPhone.sync();
+  known.mac.sync();
+  assert.equal(known.mac.docs.a, undefined);
+  // It reached the server only after the deletion.
+  const late = start();
+  const { sends } = plain.planSends(late.mac.w, late.mac.s, "Mac", () => "x");
+  late.iPhone.delete("a");
+  late.iPhone.sync();
+  assert.deepEqual(sends.map(late.server.take, late.server), [true]);
+  // It has another name here by now.
+  const renamed = start();
+  renamed.mac.sync("before the answers");
+  renamed.iPhone.sync();
+  renamed.iPhone.delete("a");
+  renamed.iPhone.sync();
+  renamed.mac.change("a", { revisions: [named("v1", "Zero.", "Anew")] });
+  for (const { mac, iPhone } of [late, renamed]) {
+    const [name] = mac.named("a");
+    for (const d of [mac, iPhone]) d.sync();
+    assert.equal(iPhone.docs.a?.markdown, "One.");
+    assert.ok(iPhone.named("a").includes(name));
+  }
+});
+
+test("a deletion takes along what its device had seen, also if the answer here got lost", () => {
+  const { server, mac, iPhone } = both([
+    file("a", "One.", { revisions: [named("v1", "Zero.")] }),
+    file("b", "Other."),
+  ]);
+  mac.change("a", {
+    markdown: "Two.",
+    updated: at(2),
+    revisions: [...mac.docs.a.revisions, named("v2", "One.", "Second")],
+  });
+  mac.sync("before the answers");
+  iPhone.sync();
+  assert.equal(iPhone.docs.a.markdown, "Two.");
+  iPhone.minute = 5;
+  iPhone.delete("a");
+  iPhone.sync();
+  const { unit } = server.rows.get(plain.fileKey("a"));
+  assert.deepEqual(Object.keys(unit.deletion).sort(), [
+    "at",
+    "device",
+    "sends",
+  ]);
+  assert.equal(unit.deletion.at, at(5));
+  assert.equal(unit.deletion.device, "iPhone");
+  mac.sync();
+  assert.equal(mac.docs.a, undefined);
+  assert.equal(mac.t.at(-1).doc.markdown, "Two.");
+  // Written in since, it stays.
+  const again = both([file("a", "One."), file("b", "Other.")]);
+  again.mac.write("a", "Two.", 2);
+  again.mac.sync("before the answers");
+  again.iPhone.sync();
+  again.iPhone.delete("a");
+  again.iPhone.sync();
+  again.mac.write("a", "Three.", 3);
+  for (const d of [again.mac, again.iPhone]) d.sync();
+  assert.equal(again.iPhone.docs.a.markdown, "Three.");
+});
+
+test("a text the server had taken and then left out isn't lost", () => {
+  for (const what of ["a text", "a deletion"]) {
+    const { server, mac, iPhone } = both([
+      file("a", "One."),
+      file("b", "Other."),
+    ]);
+    // Both go on from "One."; the server takes the Mac's.
+    mac.write("a", "Mine.", 2);
+    mac.sync();
+    if (what === "a text") iPhone.write("a", "Theirs.", 3);
+    else iPhone.delete("a");
+    const { sends } = plain.planSends(iPhone.w, iPhone.s, "iPhone", () => "x");
+    // It shows the Mac the other one as what came after.
+    const { unit } = sends.find((x) => /file|deleted/.test(x.unit.kind));
+    const key = plain.fileKey("a");
+    const { rev } = server.rows.get(key);
+    server.take({ unit, base: rev });
+    mac.sync();
+    const { a } = mac.docs;
+    assert.ok(
+      [
+        a.markdown,
+        ...(a.revisions ?? []).map((v) => v.name && v.markdown),
+      ].includes("Mine."),
+      what,
+    );
+  }
+});
+
+test("a file changed on others more than 20 times is no clash for who stayed away", () => {
+  const { mac, iPhone } = both([file("a", "0")]);
+  for (let i = 1; i < 30; i++) {
+    iPhone.write("a", String(i), i);
+    iPhone.sync();
+  }
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, "29");
+  assert.deepEqual(mac.named("a"), []);
+});
+
 test("an older entry in Trash isn't taken for what was deleted last", () => {
   const { mac, iPhone } = both([file("a", "One."), file("b", "Other.")]);
   mac.delete("a");
@@ -460,8 +604,8 @@ test("a deletion that was only noted never happened", () => {
     file("b", "Other."),
   ]);
   // The app was closed before the file, or the name, was gone.
-  mac.s = plain.noteDeletion(mac.s, "a");
-  mac.s = plain.noteCleared(mac.s, "a", "v1");
+  mac.s = plain.noteDeletion(mac.s, "a", at(1));
+  mac.s = plain.noteCleared(mac.s, "a", "v1", at(1));
   mac.sync();
   // So it doesn't count when they go by themselves later.
   mac.lose("a");

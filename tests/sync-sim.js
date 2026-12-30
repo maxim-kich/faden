@@ -28,13 +28,13 @@ export const RULES = {
   "a changed file beats its deletion": {
     seenIn: 10,
     path: "sync/round.ts",
-    from: "!unchanged(fileUnit(doc, noted, device), noted) ||",
+    from: "!unchanged(fileUnit(doc, common, device), common) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
     seenIn: 1,
     path: "sync/round.ts",
-    from: "doc.revisions?.some((v) => v.name && !isSent(p, id, v))",
+    from: "v.name && !isSent(p, id, v) && !cameBefore(v)",
     to: "false",
   },
   "what was never sent isn't in common with a deleted file": {
@@ -43,11 +43,11 @@ export const RULES = {
     from: "beforeDeletion(noted, [here, there].filter(isThere))",
     to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
   },
-  "a text sent over a deletion doesn't go on from the deleted one": {
+  "a text that never saw what was in common doesn't go on from it": {
     seenIn: 15,
     path: "sync/round.ts",
-    from: "if (common.rev >= (there?.back ?? 0)) return common;",
-    to: "return common;",
+    from: "if (common.rev >= (there?.back ?? 0))",
+    to: "return common;\n  if (false)",
   },
   "Trash before a file is taken away": {
     seenIn: 0,
@@ -62,9 +62,9 @@ export const RULES = {
     to: "  return [];\n  return [\n    ...[...p.files]",
   },
   "dropping a deletion that never happened": {
-    seenIn: 100,
+    seenIn: 15,
     path: "sync/progress.ts",
-    from: "[...p.deleting].filter((id) => !here.has(id))",
+    from: "[...p.deleting].filter(([id]) => !here.has(id))",
     to: "p.deleting",
   },
   "a file that is there again counts as brought back": {
@@ -80,13 +80,13 @@ export const RULES = {
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 15,
+    seenIn: 39,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 9,
+    seenIn: 7,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
@@ -116,13 +116,19 @@ export const RULES = {
     to: "false",
   },
   "one of two files of one name is renamed": {
-    seenIn: 15,
+    seenIn: 31,
     path: "sync/round.ts",
     from: "if (!twin) break;",
     to: "break;",
   },
+  "a deletion says what its device had seen": {
+    seenIn: 246,
+    path: "sync/round.ts",
+    from: "const arrived = arrivedIn(p, id, sends);",
+    to: "const arrived = arrivedIn(p, id);",
+  },
   // These are for the server and the order of saving, not in src/.
-  "the server refuses what builds on an older version": { seenIn: 0 },
+  "the server refuses what builds on an older version": { seenIn: 33 },
   "the writing is saved before the notes say so": { seenIn: 10 },
   "a deletion is noted before the file goes": { seenIn: 2 },
 };
@@ -240,19 +246,37 @@ function simulate(rules, off, run) {
   const rows = new Map();
   /** Every text a file had on it. */
   const arrived = new Set();
+  /** In some runs the server is dishonest: it shows what it refused to others,
+   *  as the version it would have been. */
+  const isDishonest = run % 4 === 3;
+  const refused = [];
+  /** Files the writer deleted at some time. */
+  const removed = new Set();
+  /** Whether it did: then two devices may have different things as the same
+   *  version, until the file is changed again. */
+  let isTwisted = false;
   const sentParts = { notes: new Set(), titles: new Set() };
   let seq = 0;
   const server = {
-    put({ unit, base }) {
+    put({ unit, base }, by) {
       const key = rules.unitKey(unit);
       const row = rows.get(key);
       if (
         row &&
         row.rev !== base &&
         off !== "the server refuses what builds on an older version"
-      )
+      ) {
+        if (/^(file|deleted)$/.test(unit.kind))
+          refused.push({ key, unit, rev: base + 1, by });
         return false;
-      rows.set(key, { key, unit, rev: base + 1, seq: ++seq, at: clock });
+      }
+      rows.set(key, {
+        key,
+        unit,
+        rev: base + 1,
+        seq: ++seq,
+        at: clock,
+      });
       if (unit.kind === "file") {
         arrived.add(unit.file.markdown);
         for (const x of notesIn(unit.file)) sentParts.notes.add(x);
@@ -550,7 +574,7 @@ function simulate(rules, off, run) {
         const doc = pick(d.w.docs);
         const v = pick(doc.revisions?.filter((x) => x.name) ?? []);
         if (!v) return;
-        d.s = rules.noteCleared(d.s, doc.id, v.id);
+        d.s = rules.noteCleared(d.s, doc.id, v.id, now());
         save("s");
         change(doc.id, (x) => ({
           ...x,
@@ -581,11 +605,12 @@ function simulate(rules, off, run) {
         const doc = pick(d.w.docs);
         deletedWithout(doc.id);
         d.back.delete(doc.id);
+        removed.add(doc.id);
         const entry = { version: 1, id: fresh("t"), deletedAt: clock, doc };
         d.t = new Map(d.t).set(entry.id, entry);
         save("t");
         const note = () => {
-          d.s = rules.noteDeletion(d.s, doc.id);
+          d.s = rules.noteDeletion(d.s, doc.id, now());
           save("s");
         };
         if (off !== "a deletion is noted before the file goes") note();
@@ -628,8 +653,10 @@ function simulate(rules, off, run) {
         save("t");
         settle();
       },
-      /** A file or a version goes by itself, once the server has it. */
+      /** A file or a version goes by itself, once the server has it. Not with
+       *  a dishonest one, which may have shown others something else. */
       vanish() {
+        if (isDishonest) return;
         const settled = (x) => {
           const common = d.s.files.get(x.id);
           return (
@@ -681,13 +708,21 @@ function simulate(rules, off, run) {
         if (now.has(path)) continue;
         const [first] = now;
         if (
+          first &&
           now.size === 1 &&
           !names.has(first.toLowerCase()) &&
           !all.includes(path)
         )
           continue;
         for (const x of files) beside.delete(x);
-        for (const x of d.w.docs) if (now.has(x.folder)) beside.delete(x.id);
+        // All that was in it left: any folder unknown so far may be it.
+        const isLost = !all.includes(path) && [...now].every((x) => !x);
+        for (const x of d.w.docs)
+          if (
+            now.has(x.folder) ||
+            (isLost && x.folder && !names.has(x.folder.toLowerCase()))
+          )
+            beside.delete(x.id);
       }
     };
     /** Nobody knows the place of a file that goes before the list was sent. */
@@ -800,6 +835,37 @@ function simulate(rules, off, run) {
           lost.push(`${kept.markdown} stayed in Trash, never sent`);
       }
     };
+    /** A file goes if whoever deleted it knew all that was sent from here. */
+    const checkKnown = (incoming, next) => {
+      for (const { unit } of incoming) {
+        if (unit.kind !== "deleted" || d.back.has(unit.file) || isTwisted)
+          continue;
+        const doc = d.w.docs.find((x) => x.id === unit.file);
+        if (!doc || !next.some((x) => x.id === doc.id)) continue;
+        const noted = d.s.files.get(doc.id);
+        // Once it was brought back, only what was sent since counts.
+        const sent = (d.s.sent.get(doc.id) ?? [])
+          .map((x) => x.common)
+          .filter((x) => !noted?.deleted || x.back === noted.rev);
+        const last = [noted, ...sent].findLast(
+          (x) => x?.comments && unit.deletion.sends.includes(x.sends.at(-1)),
+        );
+        const isKnown =
+          last && rules.unchanged(rules.fileUnit(doc, last, name), last);
+        const isNamed = (v) => {
+          const row = rows.get(rules.versionKey(doc.id, v.id));
+          return (
+            row?.unit.revision?.name === v.name &&
+            row.seq < rows.get(rules.unitKey(unit)).seq
+          );
+        };
+        if (
+          isKnown &&
+          (doc.revisions ?? []).every((v) => !v.name || isNamed(v))
+        )
+          lost.push(`${doc.id} came back, though all of it was known`);
+      }
+    };
     const trashed = (id) =>
       [...d.t.values()].filter((x) => x.doc.id === id).at(-1)?.doc;
     const batch = (incoming) => {
@@ -817,6 +883,7 @@ function simulate(rules, off, run) {
         blank: () => blankDoc({}),
       });
       checkDeletions(plan.workspace.docs, plan.trash);
+      checkKnown(incoming, plan.workspace.docs);
       for (const { unit } of incoming)
         if (unit.kind === "file") d.back.delete(unit.file.id);
       if (plan.trash.length) {
@@ -875,7 +942,7 @@ function simulate(rules, off, run) {
       let refused = false;
       for (const out of plan.sends) {
         if (d.crashing && chance(0.1)) return false;
-        const took = server.put(out);
+        const took = server.put(out, name);
         if (took && out.unit.kind === "file") d.back.delete(out.unit.file.id);
         stop(); // The answer gets lost.
         if (took) d.s = rules.accepted(d.s, out);
@@ -892,6 +959,21 @@ function simulate(rules, off, run) {
         if (asked.length)
           batch(asked.map((key) => ({ ...rows.get(key), seq: undefined })));
         const list = server.after(d.s.cursor);
+        for (const row of isDishonest ? list : []) {
+          const id = row.unit.file?.id ?? row.unit.file;
+          const known = d.s.files.get(id)?.rev ?? 0;
+          const shown = refused.find(
+            (x) =>
+              x.key === row.key &&
+              x.by !== name &&
+              x.rev > known &&
+              x.rev <= row.rev,
+          );
+          if (!shown || chance(0.2)) continue;
+          isTwisted = true;
+          if (shown.unit.kind === "file") arrived.add(shown.unit.file.markdown);
+          batch([shown]);
+        }
         const size = 1 + Math.floor(random() * 5);
         for (let at = 0; at < list.length; at += size)
           batch(list.slice(at, at + size));
@@ -1010,7 +1092,7 @@ function simulate(rules, off, run) {
         })
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     ]);
-  for (const d of devices)
+  for (const d of isTwisted ? [] : devices)
     if (said(d) !== said(devices[0])) lost.push(`${d.name} isn't the same`);
 
   // Folders: sound, none missing, no two files of a name, and what the writer
@@ -1024,10 +1106,9 @@ function simulate(rules, off, run) {
   );
   // Two of a name are left if one was deleted by the device that was to rename
   // it, and another one kept it: there, links may mean either.
-  const wasDeleted = written.filter(
-    ({ id }) => rows.get(rules.fileKey(id))?.unit.file?.back,
-  );
+  const wasDeleted = written.filter(({ id }) => removed.has(id));
   const mayStay = (text) =>
+    isTwisted ||
     wasDeleted.some(({ title }) =>
       text.startsWith(`same file ${title.toLowerCase()}.md: `),
     );
@@ -1047,10 +1128,13 @@ function simulate(rules, off, run) {
       lost.push(`${doc.id} was moved`);
     together.set(group, doc.folder);
   }
-  // In Trash is enough only for what is still deleted.
+  // In Trash is enough only for what is still deleted, or for a device that was
+  // told so by a dishonest server.
+  const isGone = (d, id) =>
+    !isBack(id) || (isTwisted && !d.w.docs.some((x) => x.id === id));
   const docs = devices.flatMap((d) => [
     ...d.w.docs,
-    ...[...d.t.values()].map((x) => x.doc).filter((x) => !isBack(x.id)),
+    ...[...d.t.values()].map((x) => x.doc).filter((x) => isGone(d, x.id)),
   ]);
   const has = {
     texts: docs.flatMap((doc) => [

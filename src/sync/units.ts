@@ -105,6 +105,14 @@ export const commonComment = (c: Comment): CommonComment => ({
 export const replyId = (c: Pick<Comment, "id" | "replies">, i: number) =>
   c.replies[i].id ?? `${c.id}-reply-${i}`;
 
+/** Whether something with the last sends `sends` never saw the last one in
+ *  `common`, though the server had taken it. The list may only have gone on
+ *  for so long that it isn't in it any more: then none before it is either. */
+export const lacksLast = ({ sends: had }: Known, sends: string[]) =>
+  had.length > 0 &&
+  !sends.includes(had.at(-1)!) &&
+  (sends.length < SENDS || had.some((id) => sends.includes(id)));
+
 /** What is in common once the server has `file` as version `rev`. */
 export const commonFile = (file: FileUnit, rev: number): CommonFile => ({
   rev,

@@ -12,6 +12,8 @@ import { fingerprint, type CommonFile, type Known } from "./units";
 export type DeletedFile = {
   rev: number;
   deleted: true;
+  /** The last sends whoever deleted it knew. */
+  sends: string[];
   was?: CommonFile;
   /** Whether it went to Trash here with this deletion. If it had gone by
    *  itself before, an entry there is an older one. */
@@ -58,10 +60,10 @@ export type Progress = {
   versions: Map<string, VersionProgress>;
   /** Each file as sent, until its fate is known: the answer may get lost. */
   sent: Map<string, { base: number; common: CommonFile }[]>;
-  /** Files the writer deleted, not told the server yet. */
-  deleting: Set<string>;
+  /** Files the writer deleted, not told the server yet, and when. */
+  deleting: Map<string, string>;
   /** Versions whose name the writer cleared, likewise. */
-  clearing: Set<string>;
+  clearing: Map<string, string>;
   list?: ListProgress;
   /** The list as sent, until its fate is known. */
   sentLists: ListUnit[];
@@ -78,8 +80,8 @@ export const noProgress = (): Progress => ({
   files: new Map(),
   versions: new Map(),
   sent: new Map(),
-  deleting: new Set(),
-  clearing: new Set(),
+  deleting: new Map(),
+  clearing: new Map(),
   sentLists: [],
   unplaced: new Set(),
   namedHere: new Set(),
@@ -94,9 +96,11 @@ export const deletedFile = (
   rev: number,
   was: CommonFile | undefined,
   trashed: boolean,
+  sends = was?.sends ?? [],
 ): DeletedFile => ({
   rev,
   deleted: true,
+  sends,
   trashed,
   ...(was && {
     was: {
@@ -143,18 +147,23 @@ export const versionIn = (docs: readonly WritingDoc[], key: string) => {
 };
 
 /** The writer deletes a file. Stored before the file leaves the writing. */
-export const noteDeletion = (p: Progress, file: string): Progress => ({
+export const noteDeletion = (
+  p: Progress,
+  file: string,
+  now: string,
+): Progress => ({
   ...p,
-  deleting: new Set(p.deleting).add(file),
+  deleting: new Map(p.deleting).set(file, now),
 });
 /** The writer clears a version's name. Stored before the name goes. */
 export const noteCleared = (
   p: Progress,
   file: string,
   version: string,
+  now: string,
 ): Progress => {
   const key = versionKey(file, version);
-  const clearing = new Set(p.clearing).add(key);
+  const clearing = new Map(p.clearing).set(key, now);
   const { expecting: e } = p;
   if (!e?.anew.has(key)) return { ...p, clearing };
   // Its new name came just now, and is what the writer clears.
@@ -168,19 +177,22 @@ export const noteCleared = (
  *  brought back and is sent again, or it would go once more. */
 function withoutLeftovers(p: Progress, docs: readonly WritingDoc[]): Progress {
   const here = new Set(docs.map((d) => d.id));
-  const deleting = new Set([...p.deleting].filter((id) => !here.has(id)));
-  const clearing = new Set(
-    [...p.clearing].filter((key) => !versionIn(docs, key)?.name),
+  const deleting = new Map([...p.deleting].filter(([id]) => !here.has(id)));
+  const clearing = new Map(
+    [...p.clearing].filter(([key]) => !versionIn(docs, key)?.name),
   );
   if (deleting.size === p.deleting.size && clearing.size === p.clearing.size)
     return p;
   const files = new Map(p.files);
-  for (const id of p.deleting) {
+  const sent = new Map(p.sent);
+  for (const id of p.deleting.keys()) {
     const noted = files.get(id);
     if (!deleting.has(id) && noted && !isDeleted(noted))
       files.set(id, deletedFile(noted.rev, noted, false));
+    // Sent, and not known to have arrived: nothing is in common for now.
+    if (!deleting.has(id) && (!noted || isDeleted(noted))) sent.delete(id);
   }
-  return { ...p, files, deleting, clearing };
+  return { ...p, files, sent, deleting, clearing };
 }
 
 /** `p` once the writing of the batch it expects is stored: `docs`. */
@@ -193,8 +205,8 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     files: new Map([...p.files, ...e.files]),
     versions: new Map([...p.versions, ...e.versions]),
     sent: new Map(p.sent),
-    deleting: new Set(p.deleting),
-    clearing: new Set(p.clearing),
+    deleting: new Map(p.deleting),
+    clearing: new Map(p.clearing),
     titles: [...p.titles, ...e.titles],
     ...(e.list && { list: e.list, sentLists: [] }),
     unplaced: e.unplaced,

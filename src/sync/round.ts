@@ -21,7 +21,11 @@
 // (folders.ts), which may come later than a new file. Until then the file is
 // at the top level, and this device doesn't say that this is its place
 // (`unplaced`). Of two files of one name one is renamed (names.ts).
+//
+// Each file and each deletion says which sends its device had seen. So a
+// deletion takes along only what whoever deleted the file knew of it.
 import { derivedId } from "../id";
+import type { Deletion } from "../keys";
 import type { TrashEntry } from "../core/trash";
 import { allFolders } from "../treeOrder";
 import type { Revision, Workspace, WritingDoc } from "../types";
@@ -62,6 +66,7 @@ import {
   commonFile,
   fileUnit,
   fingerprint,
+  lacksLast,
   unchanged,
   type CommonFile,
   type FileUnit,
@@ -73,10 +78,10 @@ import {
 export type Unit = Sent | Emptied;
 type Sent =
   | ({ kind: "file" } & { file: FileUnit })
-  | { kind: "deleted"; file: string }
+  | { kind: "deleted"; file: string; deletion: Deletion }
   | ({ kind: "version" } & VersionUnit)
   /** The name of a version was cleared; its text may be gone by now. */
-  | { kind: "cleared"; file: string; version: string }
+  | { kind: "cleared"; file: string; version: string; deletion: Deletion }
   /** The one folder list. */
   | ({ kind: "list" } & ListUnit);
 /** The server threw away the text of a version, long after its file was
@@ -140,9 +145,10 @@ export function missing(docs: readonly WritingDoc[], p: Progress): string[] {
 /** What this device and the server last had in common of a file that came in
  *  as `there` (null: its deletion): the last one this device sent that `there`
  *  goes on from, or what is noted, also from before a deletion. Nothing, if
- *  `there` was sent over a deletion by a device that never had that. If the
- *  writer brought it back here too (`isBack`), nothing is either: neither
- *  side changed what was deleted, each chose an entry in Trash. */
+ *  `there` was sent over a deletion by a device that never had that, or lacks
+ *  what the server had taken. If the writer brought it back here too
+ *  (`isBack`), nothing is either: neither side changed what was deleted, each
+ *  chose an entry in Trash. */
 function commonWith(
   p: Progress,
   id: string,
@@ -150,21 +156,27 @@ function commonWith(
   here: WritingDoc | undefined,
   isBack = false,
 ): Known | null {
-  const arrived = p.sent
-    .get(id)
-    ?.filter((s) => there?.sends.includes(s.common.sends.at(-1)!))
-    .at(-1);
+  const arrived = arrivedIn(p, id, there?.sends);
   const noted = p.files.get(id);
   const common =
-    arrived?.common ??
+    arrived ??
     (isDeleted(noted)
       ? beforeDeletion(noted, [here, there].filter(isThere))
       : noted);
   if (!common) return null;
-  if (common.rev >= (there?.back ?? 0)) return common;
+  if (common.rev >= (there?.back ?? 0))
+    return there && lacksLast(common, there.sends) ? null : common;
   if (isBack && !arrived && isDeleted(noted)) return null;
   return there!.sends.includes(common.sends.at(-1)!) ? common : null;
 }
+
+/** The last state of a file this device sent that is among `sends`: it
+ *  arrived, though the answer got lost. */
+const arrivedIn = (p: Progress, id: string, sends: string[] = []) =>
+  p.sent
+    .get(id)
+    ?.filter((s) => sends.includes(s.common.sends.at(-1)!))
+    .at(-1)?.common;
 
 const isThere = <T>(x: T | null | undefined): x is T => !!x;
 
@@ -200,6 +212,7 @@ function unlisted(
 export type BatchInput = {
   workspace: Workspace;
   progress: Progress;
+  /** None of them twice. */
   incoming: readonly Incoming[];
   /** The newest entry of a file in Trash. */
   trashed: (file: string) => WritingDoc | undefined;
@@ -292,25 +305,46 @@ export function planBatch(
       });
   };
 
-  const takeDeletion = (id: string, rev: number) => {
+  const takeDeletion = (
+    id: string,
+    { sends }: Deletion,
+    rev: number,
+    seq = 0,
+  ) => {
     const noted = p.files.get(id);
     if (noted && rev <= noted.rev && (docs.has(id) || isDeleted(noted))) return;
     const doc = docs.get(id);
     const trashed = !!doc || p.deleting.has(id);
+    const arrived = arrivedIn(p, id, sends);
+    // Once it was brought back here, only what was sent since is in common.
+    const common = isDeleted(noted)
+      ? arrived?.back === noted.rev
+        ? arrived
+        : undefined
+      : (arrived ?? noted);
     e.files.set(
       id,
-      isDeleted(noted)
-        ? { ...noted, rev, trashed: noted.trashed || trashed }
-        : deletedFile(rev, noted, trashed),
+      !common && isDeleted(noted)
+        ? { ...noted, rev, sends, trashed: noted.trashed || trashed }
+        : deletedFile(rev, common, trashed, sends),
     );
-    // Changed or brought back here since, or never in common: it stays, and
-    // is sent again.
+    /** A version whose answer got lost: the server had it by then. */
+    const cameBefore = (v: Revision) =>
+      incoming.some(
+        (i) =>
+          i.unit.kind === "version" &&
+          (i.seq ?? seq) < seq &&
+          unitKey(i.unit) === versionKey(id, v.id) &&
+          versionFingerprint(i.unit.revision) === versionFingerprint(v),
+      );
+    // Changed or brought back here since, never in common, or deleted by who
+    // didn't know what is: it stays, and is sent again.
     if (
       !doc ||
-      !noted ||
-      isDeleted(noted) ||
-      !unchanged(fileUnit(doc, noted, device), noted) ||
-      doc.revisions?.some((v) => v.name && !isSent(p, id, v))
+      !common ||
+      lacksLast(common, sends) ||
+      !unchanged(fileUnit(doc, common, device), common) ||
+      doc.revisions?.some((v) => v.name && !isSent(p, id, v) && !cameBefore(v))
     )
       return;
     trash.push({
@@ -387,9 +421,10 @@ export function planBatch(
   // Files first, so that a version finds the file it came with. The list last:
   // what is deleted by then has no place any more.
   let list: ListUnit | undefined;
-  for (const { unit, rev } of incoming)
+  for (const { unit, rev, seq } of incoming)
     if (unit.kind === "file") takeFile(unit.file, rev);
-    else if (unit.kind === "deleted") takeDeletion(unit.file, rev);
+    else if (unit.kind === "deleted")
+      takeDeletion(unit.file, unit.deletion, rev, seq);
     else if (unit.kind === "list" && rev > (p.list?.rev ?? 0)) {
       list = unit;
       e.list = { rev, unit };
@@ -576,19 +611,34 @@ export function planSends(
   }
   const here = new Set(docs.map((d) => d.id));
   const versionsHere = versionKeys(docs);
-  for (const key of p.clearing) {
+  for (const [key, at] of p.clearing) {
     const [file, version] = readVersionKey(key);
     const known = p.versions.get(key);
     if (known?.named && here.has(file) && !versionsHere.has(key))
       versions.push({
-        unit: { kind: "cleared", file, version },
+        unit: {
+          kind: "cleared",
+          file,
+          version,
+          // Versions don't carry their sends.
+          deletion: { sends: [], at, device },
+        },
         base: known.rev,
       });
   }
-  const deletions = [...p.deleting].flatMap((file): Outgoing[] => {
+  const deletions = [...p.deleting].flatMap(([file, at]): Outgoing[] => {
     const noted = p.files.get(file);
     return noted && !here.has(file)
-      ? [{ unit: { kind: "deleted", file }, base: noted.rev }]
+      ? [
+          {
+            unit: {
+              kind: "deleted",
+              file,
+              deletion: { sends: noted.sends, at, device },
+            },
+            base: noted.rev,
+          },
+        ]
       : [];
   });
 
@@ -629,8 +679,8 @@ export function accepted(p: Progress, { unit, base }: Outgoing): Progress {
   const files = new Map(p.files);
   const versions = new Map(p.versions);
   const sent = new Map(p.sent);
-  const deleting = new Set(p.deleting);
-  const clearing = new Set(p.clearing);
+  const deleting = new Map(p.deleting);
+  const clearing = new Map(p.clearing);
   const key = unitKey(unit);
   if (unit.kind === "file") {
     files.set(unit.file.id, commonFile(unit.file, rev));

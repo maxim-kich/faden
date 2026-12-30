@@ -92,7 +92,7 @@ export function makeDevice(name, server, docs, rules = plain) {
     write: (id, markdown, minute = 1) =>
       d.change(id, { markdown, updated: at(minute) }),
     clearName(id, version) {
-      d.s = rules.noteCleared(d.s, id, version);
+      d.s = rules.noteCleared(d.s, id, version, at(d.minute));
       const revisions = d.docs[id].revisions.map((v) =>
         v.id === version ? { ...v, name: undefined } : v,
       );
@@ -100,7 +100,7 @@ export function makeDevice(name, server, docs, rules = plain) {
     },
     delete(id) {
       d.t.push({ id: `trash ${d.t.length}`, deletedAt: 0, doc: d.docs[id] });
-      d.s = rules.noteDeletion(d.s, id);
+      d.s = rules.noteDeletion(d.s, id, at(d.minute));
       d.lose(id);
     },
     make(file) {
@@ -188,7 +188,7 @@ export function makeDevice(name, server, docs, rules = plain) {
           d.w,
           d.s,
           name,
-          () => `${name} ${++sends}`,
+          () => `${name}-${++sends}`,
         );
         d.s = plan.progress;
         for (const out of plan.sends) {
