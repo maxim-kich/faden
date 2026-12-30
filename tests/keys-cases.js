@@ -56,6 +56,7 @@ const deflated = async (pieces) =>
 
 const FILE = { kind: "file", file: "one" };
 const VERSION = { kind: "version", file: "one", version: "two" };
+const LIST = { kind: "list" };
 const text = (id, markdown = "It was raining.") => ({
   deleted: false,
   content: { id, markdown },
@@ -210,9 +211,12 @@ export const cases = [
       equal(opened.id, id);
       for (const [name, e] of Object.entries(x.items)) {
         const [file, version] = e.parts;
-        const item = version
-          ? { kind: "version", file, version }
-          : { kind: "file", file };
+        const item = !file
+          ? LIST
+          : version
+            ? { kind: "version", file, version }
+            : { kind: "file", file };
+        equal(await k.itemId(account, item), bytes(e.id), name);
         const { key } = await k.makeItemKeyWith(
           account,
           bytes(e.id),
@@ -248,11 +252,15 @@ export const cases = [
         await k.itemId(account, VERSION),
       );
       const content = { file: "one", revision: { id: "two", name: "Früh 😀" } };
+      const list = await k.makeItemKey(account, await k.itemId(account, LIST));
+      // A later Faden may put more into the list.
+      const folders = { folders: [], places: [], sends: ["a"], more: 1 };
       for (const [item, key, state] of [
         [FILE, fileKey, text("one", "x\ud83d\ufeff\u0000")],
         [FILE, fileKey, gone({ sends: [] })],
         [VERSION, other.key, { deleted: false, content }],
         [VERSION, other.key, gone()],
+        [LIST, list.key, { deleted: false, content: folders }],
       ]) {
         const locked = await k.lockItem(account, key, item, 3, state);
         equal(await k.openItem(account, key, 3, locked), {
@@ -346,9 +354,10 @@ export const cases = [
       for (const e of x.refused) {
         // Node ignores what follows a packed text. The app never runs there.
         if (e.where && e.where !== where) continue;
+        const its = e.id ? new k.ItemKey(account, bytes(e.id), key.key) : key;
         await refused(
           e.reason,
-          () => k.openItem(account, key, x.refusedVersion, bytes(e.locked)),
+          () => k.openItem(account, its, x.refusedVersion, bytes(e.locked)),
           e.name,
         );
       }
@@ -442,6 +451,22 @@ export const cases = [
         { toJSON: () => ({}) },
       ])
         await no(lock(FILE, 1, gone(more)), Object.keys(more).join());
+      const list = await k.makeItemKey(account, await k.itemId(account, LIST));
+      const folders = { folders: [], places: [], sends: [] };
+      const lockList = (state) => () =>
+        k.lockItem(account, list.key, LIST, 1, state);
+      await lockList({ deleted: false, content: folders })();
+      await no(lockList(gone()), "a deleted folder list");
+      for (const field of Object.keys(folders))
+        for (const value of [undefined, {}, "", null])
+          await no(
+            lockList({
+              deleted: false,
+              content: { ...folders, [field]: value },
+            }),
+            `a folder list with ${value} as ${field}`,
+          );
+      await no(lockList(text("one")), "a file as the folder list");
       const circle = { id: "one" };
       circle.circle = circle;
       for (const content of [

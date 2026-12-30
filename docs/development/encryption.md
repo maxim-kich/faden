@@ -107,8 +107,9 @@ in its place. None of the other keys can be worked out from the proof.
 
 ## Items
 
-An item is a file or a version of a file. The server knows it by an id that
-every device works out alike and that says nothing about it:
+An item is a file, a version of a file, or the folder list, of which an account
+has one. The server knows it by an id that every device works out alike and
+that says nothing about it:
 
 `id` = the first 16 bytes of HMAC-SHA-256(id key, `F(kind, part, …)`)
 
@@ -116,6 +117,7 @@ every device works out alike and that says nothing about it:
 | ----------- | ------------------------------------ |
 | 1, file     | the file's id                        |
 | 2, version  | the file's id, then the version's id |
+| 3, list     | none                                 |
 
 A part is 1 to 1,000 bytes. As text, `id` and the key set are 32 characters,
 `0-9a-f`.
@@ -135,14 +137,19 @@ bound to `F("faden/item/1", key set, id, version as u64)`. It has at most
    (`deflate-raw`), at most 64,000,000 bytes unpacked.
 
 The content of a file is an object whose `id` is the file's id. That of a
-version has the file's id as `file` and the version's as `revision.id`. A
-deletion has exactly three fields, and none of them is the writer's text:
-`sends` (up to 20 ids of the last changes the device knew of, each 1 to 64
-characters `0-9A-Za-z-`), `at` (the time, as `2026-12-28T14:20:00.000Z`) and
-`device` (the device's name, 1 to 200 bytes).
+version has the file's id as `file` and the version's as `revision.id`. That of
+the folder list has three arrays: `folders`, `places` and `sends`. More fields
+than these are left to sync and not checked here.
 
-A kind of 3 or more, or 2 or more in the second place, comes from a newer
-Faden: the item is left as it is.
+A file or a version can be deleted, the folder list can't. A deletion has
+exactly three fields, and none of them is the writer's text: `sends` (up to 20
+ids of the last changes the device knew of, each 1 to 64 characters
+`0-9A-Za-z-`), `at` (the time, as `2026-12-28T14:20:00.000Z`) and `device` (the
+device's name, 1 to 200 bytes).
+
+A kind of 4 or more, or 2 or more in the second place, comes from a newer
+Faden: the item is left as it is. The numbers 4, the settings, and 5, the words
+of a day, are already given away.
 
 Browsers pack the same text into different bytes. So neither packed nor
 locked bytes say whether two contents are equal, and every valid packing is
@@ -198,9 +205,9 @@ The checks are made in this order, and the first that fails is the answer.
 2. An item is longer than 10,000,000 bytes: `too-large`. It is shorter than a
    format and a box, or an item key isn't 61 bytes: `damaged`.
 3. The box doesn't open with this key, key set, id and version: `cannot-open`.
-4. The kind is 3 or more, or the second byte 2 or more: `newer-format`.
-5. The kind is 0, it has the wrong number of parts, or a part is empty, too
-   long, cut off or not UTF-8: `damaged`.
+4. The kind is 4 or more, or the second byte 2 or more: `newer-format`.
+5. The kind is 0, it has the wrong number of parts, a part is empty, too long,
+   cut off or not UTF-8, or it is a deleted folder list: `damaged`.
 6. The id worked out from the kind and the parts isn't the one asked for:
    `damaged`.
 7. The content unpacks to more than 64,000,000 bytes: `too-large`; unpacking

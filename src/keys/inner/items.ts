@@ -1,5 +1,6 @@
-// Locking what sync carries: a file, a version of a file, or that one of them
-// was deleted. Each item has a key of its own, locked with the account key.
+// Locking what sync carries: a file, a version of a file, that one of them was
+// deleted, or the folder list. Each item has a key of its own, locked with the
+// account key.
 import type { AccountKey } from "./accountKey";
 import {
   aesKey,
@@ -25,12 +26,14 @@ import {
 } from "./bytes";
 
 /** What is locked. A version needs its file's id too: version ids are unique
- *  only within one file. */
+ *  only within one file. An account has one folder list, never deleted. */
 export type Item =
   | { kind: "file"; file: string }
-  | { kind: "version"; file: string; version: string };
-/** A file as `FileUnit` has it, a version as `VersionUnit` has it. Only the
- *  ids are looked at here. */
+  | { kind: "version"; file: string; version: string }
+  | { kind: "list" };
+/** A file as `FileUnit` has it, a version as `VersionUnit`, the folder list as
+ *  `ListUnit`. Only the ids are looked at here, and that a list has its three
+ *  arrays. */
 export type Content = Record<string, unknown>;
 /** All that is said about a deletion. None of it is the writer's text. */
 export type Deletion = {
@@ -55,9 +58,14 @@ const SENDS_LIMIT = 20;
 
 // ---- Its id and its key ----
 
-const parts = (item: Item) =>
-  item.kind === "file" ? [item.file] : [item.file, item.version];
-const kindNumber = (item: Item) => (item.kind === "file" ? 1 : 2);
+const KINDS = { file: 1, version: 2, list: 3 };
+/** How many parts each kind has, by its number. */
+const PARTS = [-1, 1, 2, 0];
+const kindNumber = (item: Item) => KINDS[item.kind];
+function parts(item: Item): string[] {
+  if (item.kind === "list") return [];
+  return item.kind === "file" ? [item.file] : [item.file, item.version];
+}
 
 /** The id the server sees: the same from every device, and saying nothing. */
 export async function itemId(account: AccountKey, item: Item): Promise<Bytes> {
@@ -128,6 +136,10 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** A content belongs to its item: it has the same ids. */
 function belongs(item: Item, content: unknown): content is Content {
   if (!isObject(content)) return false;
+  if (item.kind === "list")
+    return [content.folders, content.places, content.sends].every(
+      Array.isArray,
+    );
   if (item.kind === "file") return content.id === item.file;
   return (
     content.file === item.file &&
@@ -165,6 +177,7 @@ function isName(name: unknown) {
 /** The JSON of `state`, checked as it will be read: making it can change a
  *  value, or leave it out. */
 function jsonOf(item: Item, state: State): Bytes {
+  if (item.kind === "list" && state.deleted) refuse("bad-input");
   let json: string;
   let read: unknown;
   try {
@@ -300,9 +313,10 @@ export async function openItem(
 function readInside(inside: Bytes) {
   // What is missing is undefined, and more than nothing.
   const [kind, state, count] = inside;
-  if (kind > 2 || state > 1) refuse("newer-format");
+  if (kind > 3 || state > 1) refuse("newer-format");
   if (inside.length < 3) refuse("damaged");
-  if (kind !== count) refuse("damaged"); // a file has one part, a version two
+  if (count !== PARTS[kind]) refuse("damaged");
+  if (kind === KINDS.list && state === 1) refuse("damaged");
   const names: string[] = [];
   let at = 3;
   for (let i = 0; i < count; i++) {
@@ -314,9 +328,15 @@ function readInside(inside: Bytes) {
     names.push(textOf(inside.subarray(at, at + length)));
     at += length;
   }
-  if (kind === 0) refuse("damaged");
-  const [file, version] = names;
-  const item: Item =
-    kind === 1 ? { kind: "file", file } : { kind: "version", file, version };
-  return { item, deleted: state === 1, packed: inside.slice(at) };
+  return {
+    item: itemOf(kind, names),
+    deleted: state === 1,
+    packed: inside.slice(at),
+  };
+}
+function itemOf(kind: number, [file, version]: string[]): Item {
+  if (kind === KINDS.list) return { kind: "list" };
+  return kind === KINDS.file
+    ? { kind: "file", file }
+    : { kind: "version", file, version };
 }

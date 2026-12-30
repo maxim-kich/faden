@@ -58,6 +58,41 @@ test("without Web Crypto or packing, it says so", async (t) => {
   );
 });
 
+test("the folder list as sync makes it is locked and opens as it was", async (t) => {
+  const { listHere, listUnit, NO_LIST, readList, sameList } =
+    await loadTs("sync/folders.ts");
+  const account = await keys.makeAccountKey();
+  const item = { kind: "list" };
+  const id = await keys.itemId(account, item);
+  const { key } = await keys.makeItemKey(account, id);
+  const writing = {
+    docs: [
+      { id: "one", folder: "Früh/Old" },
+      { id: "two", folder: "" },
+    ],
+    folders: ["Früh", "Früh/Old", "Empty"],
+    order: { "": ["/Früh", "two", "/Empty"] },
+    scrollFolders: ["Früh"],
+  };
+  const { list } = listHere(writing, NO_LIST, {
+    isGone: () => false,
+    unlisted: () => false,
+    newId: (path) => `id of ${path}`,
+  });
+  t.assert.equal(list.places.size, 2);
+  for (const [said, sends] of [
+    [list, ["a1-B2", "c3"]],
+    [NO_LIST, []],
+  ]) {
+    const content = listUnit(said, sends);
+    const state = { deleted: false, content };
+    const locked = await keys.lockItem(account, key, item, 1, state);
+    const opened = await keys.openItem(account, key, 1, locked);
+    t.assert.deepEqual(opened, { item, ...state });
+    t.assert.ok(sameList(readList(opened.content), said));
+  }
+});
+
 test("the app uses only src/keys/index.ts", async (t) => {
   const src = new URL("../src/", import.meta.url);
   for (const file of readdirSync(src, { recursive: true })) {

@@ -97,6 +97,24 @@
       "packed": "ab562a4ecd4b2956b28a564a34d4753252d2514a36568ad5514a2c51b25232323032d33534d235b2083134b13232b03230d03330308802aa4a492dcb4c4e05aac90cc8c8cf4bd551084e4c4b2cca54aa0500",
       "json": "{\"sends\":[\"a1-B2\",\"c3\"],\"at\":\"2026-12-28T14:20:00.000Z\",\"device\":\"iPhone, Safari\"}",
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd58e043fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d9e5eec03aada7d63528ecb773db813fbd75ceae4f5b1b482712e94cca9040b1c0fd42e65db912a8bef5c770cf6bbd7d7e3e0cfaeb52cc1719ca006829d92a9c735867207fc0b40f8ad1d7aa67a149ed609af786ab1d06cea5cb009fadf10c8cc0b9ddcfefac63de8a4a69d31f1be773450748f3889637873eb0c51c2c7966f9c2d4ea6ba6748a938ab30"
+    },
+    "folder list": {
+      "parts": [],
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "deleted": false,
+      "version": 4,
+      "packed": "8d8e3b0ec2301044ef32b52de27c084949c125508a8dbd164826899c5045be191d17c35610a241a29bd1cebc9d15767486fd8cf6bce26ad0020203dd785313791e964d8f3e06630e3babd009ccda8fcea1b5e4660ee25d8fb70fe0e49f8fcb2f4a61f3fea015cbca94b52ca9c964a30b9675af6c467b9373557dbf59fc9d43f49323cd69ef9f0891267509c483493d9092c71c5d7801",
+      "json": "{\"folders\":[{\"id\":\"\",\"name\":\"\",\"parent\":\"\",\"order\":[\"/f1\"],\"scroll\":false},{\"id\":\"f1\",\"name\":\"Früh\",\"parent\":\"\",\"order\":[\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\"],\"scroll\":true}],\"places\":[[\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\",\"f1\"]],\"sends\":[\"a1-B2\"]}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f06b26cd092ef497f0511bb091d14931fbc8e2d4ad5a76f61f8d2cf4be2a81f296b5ed79372b14a1b0a058f229b54f73a73e01675e4ac381a4de773dd08e8d48ac30e88bb6ea7305c20551ccf5e277b9577e5bfb9243512a30ee66579001e777f6c8413a4360bd1e8d8f07972ff873dd1c10b5a06ff08bd381754e3f3827f7f9f2cff43f7a30007c2f767a1f8f135c105d2ff6d49a446f496dadd5d34f0e4e76ece97185ab38d1c"
+    },
+    "empty folder list": {
+      "parts": [],
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "deleted": false,
+      "version": 1,
+      "packed": "ab564acbcf49492d2a56b28a8ed5512ac8494c4e85b28b53f352c0cc5a00",
+      "json": "{\"folders\":[],\"places\":[],\"sends\":[]}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b4a157e230266cd4df0eba783a46df0fa523cba85057bd69bb02b2a25a541ef0855df36c88abe588cf63c1b8b8"
     }
   },
   "refusedId": "935ed40c943d0c5e799d3bf55fded9ea",
@@ -108,8 +126,8 @@
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaab3e5abf7a7c6fa4749f440d21721387ae"
     },
     {
-      "name": "a later kind and no more",
-      "reason": "newer-format",
+      "name": "a folder list and no more",
+      "reason": "damaged",
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd4cd23f818c6905f4db7166321a2ae001d"
     },
     {
@@ -138,8 +156,8 @@
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd78f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e923c24b67b5f00a4d2b8b2c89bee8478bb0"
     },
     {
-      "name": "a later kind",
-      "reason": "newer-format",
+      "name": "a folder list for a file",
+      "reason": "damaged",
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e9239f07ba8b3a75e904e65c97bafed97298"
     },
     {
@@ -237,6 +255,74 @@
       "reason": "damaged",
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a538e93b6019a88ca7902b6b70713b93e5f9eca33d79c59150517bb3d23243c35a875ebf446bb1b107bcb6407a857409e75116db1ae07df3a0141e33233f516280f32aa10df5f927eb9efd11b7c398e8452c26f72b996654600a6e32cc3cf792bd7a45e3d8634b81ada12f825af5182e00046a80733efe0c68",
       "where": "browsers"
+    },
+    {
+      "name": "a later kind and no more",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd3d2aba55a0e876f71dd60cb47bdd41f52"
+    },
+    {
+      "name": "a later kind",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd38f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e923af5a4be3175fc2bf186ca1b12191282f"
+    },
+    {
+      "name": "the last kind",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaab288f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e9239fce522e2b983094d89a8eee6af34ea1"
+    },
+    {
+      "name": "a file's id in a folder list",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d13d0d7290bd25c4389d94c3ff2a678d4acb0fb851a0a24ac58387f7dc973813773a0dc01fb035b1bdfdb93fea6e588f5d79715123d1ade93cc705415d397306b7a5a13d9705f11c4a684799a821c24aaa02ba8bd8d008157db6fda2e701701490bb502cb169df388f91f7950f791016ece4f6c1fe3d2bfaabb71f74b5884a6bbf044b31c6210ba80ab7d513d0605b06ce788ccfb20cc9f4ab28112a586af0a1c4e126daaef4a"
+    },
+    {
+      "name": "a deleted folder list",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48e0694b4c1d2e03246174c03ea7ac23b62c7953e3ecf1bb4563bcba3ee2f4a08a54073f28311953a6f1a966fd896fbd0fc35563bca2220527237af38f31edcc99c10d9123e29567dea7f66f9531cc76b4e13410a1017d312ec73650e586fc81d255b0626"
+    },
+    {
+      "name": "one marked deleted",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48e06b26cd092ef497f0511bb091d14931fbc8e2d4ad5a76f61f8d2cf4be2a81f296b5ed79372b14a1b0a058f229b54f73a73e01675e4ac381a4de773dd08e8d48ac30e88bb6ea7305c20551ccf5e277b9577e5bfb9243512a30ee66579001e777f6c8413a4360bd1e8d8f07972ff873dd1c10b5a06ff08bd381754e3f3827f7f9f2cff43f7a30007c2f767a1f8f135c105d2ff6d49a446f4e6f13f6ec9e80667236c2c9a3dfa7255"
+    },
+    {
+      "name": "a folder list with a part",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d13d0d7290bd25c4389d94c3ff2a678d4acb0fb851a0a24ac58387f7dc973813773a0dc01fb035b1bdfdb93fea6e588f5d79715123d1ade93cc705415d397306b7a5a13d9705f11c4a684799a821c24aaa02ba8bd8d008157db6fda2e701701490bb502cb169df388f91f7950f791016ece4f6c1fe3d2bfaabb71f74b5884a6bbf044b31c6210ba80ab7d513d0605b06ce788ccfb20cc4e545e2c5c7ae4b75c798650e7c42c47"
+    },
+    {
+      "name": "a file's content as one",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e923cd528fe20c3a55dbf95fb0dbe283c5af"
+    },
+    {
+      "name": "one without its sends",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b4a157e230266cd4df0eba783a46df0fa523cb2851b7efb404bf97554ff78587df147ca5c4de0a"
+    },
+    {
+      "name": "one with other places",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b4a157e230266cd4df0eba783a46df0fa523cb28507785ef7d482d0b0857b0f6c0dfcd28317de9e70d80f78e51c7b0f258"
+    },
+    {
+      "name": "a list that isn't one",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f06b4d467992df416f7a71cfe3c7d403f05f8261d1fb4"
+    },
+    {
+      "name": "a file for the folder list",
+      "reason": "damaged",
+      "id": "0c413e8ba11d3ac5e1c90e5d9f7dc8ab",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a5383a7c6ee32bf5242b8af38037e004c34f"
     }
   ],
   "codes": [

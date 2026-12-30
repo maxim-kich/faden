@@ -202,6 +202,22 @@ PACKED = {
         "7bbf7b7fb552668a929592719a519245b261aaae698a89b9ae49a2a581ae65b271aa"
         "ae7992619a41a2598a51aaa9a9522d00"
     ),
+    "folder list": (
+        "8d8e3b0ec2301044ef32b52de27c084949c125508a8dbd164826899c5045be191d17"
+        "c35610a241a29bd1cebc9d15767486fd8cf6bce26ad0020203dd785313791e964d8f"
+        "3e06630e3babd009ccda8fcea1b5e4660ee25d8fb70fe0e49f8fcb2f4a61f3fea015"
+        "cbca94b52ca9c964a30b9675af6c467b9373557dbf59fc9d43f49323cd69ef9f0891"
+        "267509c483493d9092c71c5d7801"
+    ),
+    "empty folder list": (
+        "ab564acbcf49492d2a56b28a8ed5512ac8494c4e85b28b53f352c0cc5a00"
+    ),
+    "no sends": (
+        "ab564acbcf49492d2a56b28a8ed5512ac8494c4e05b36b01"
+    ),
+    "places by name": (
+        "ab564acbcf49492d2a56b28a8ed5512ac8494c4e05b2ab6b75948a53f352c0c2b500"
+    ),
 }
 
 
@@ -237,6 +253,13 @@ TEXTS = {
     "list": "[1]",
     "no JSON": '{"id":',
     "mark": '\ufeff{"id":"%s"}' % FILE_ID,
+    "folder list": '{"folders":['
+    '{"id":"","name":"","parent":"","order":["/f1"],"scroll":false},'
+    '{"id":"f1","name":"Früh","parent":"","order":["%s"],"scroll":true}],'
+    '"places":[["%s","f1"]],"sends":["a1-B2"]}' % (FILE_ID, FILE_ID),
+    "empty folder list": '{"folders":[],"places":[],"sends":[]}',
+    "no sends": '{"folders":[],"places":[]}',
+    "places by name": '{"folders":[],"places":{},"sends":[]}',
 }
 
 
@@ -246,6 +269,7 @@ def examples():
     p = {name: packed(name, text) for name, text in TEXTS.items()}
     file_id = a.id(1, FILE_ID)
     version_id = a.id(2, FILE_ID, VERSION_ID)
+    list_id = a.id(3)
 
     def item(kind, deleted, name, version, id=file_id, parts=(FILE_ID,)):
         content = inside(kind, int(deleted), parts, p[name])
@@ -263,6 +287,10 @@ def examples():
         locked = a.item(file_id, 7, ITEM_KEY, NONCE, content)
         example = {"name": name, "reason": reason, "locked": locked}
         return {**example, "where": where} if where else example
+
+    def refused_list(name, content):
+        locked = a.item(list_id, 7, ITEM_KEY, NONCE, content)
+        return {"name": name, "reason": "damaged", "id": list_id, "locked": locked}
 
     good = p["file"]
     mine = [FILE_ID]
@@ -300,18 +328,20 @@ def examples():
             "deleted version": item(
                 2, True, "deletion", 2, version_id, (FILE_ID, VERSION_ID)
             ),
+            "folder list": item(3, False, "folder list", 4, list_id, ()),
+            "empty folder list": item(3, False, "empty folder list", 1, list_id, ()),
         },
         "refusedId": file_id,
         "refusedVersion": 7,
         "refused": [
             refused("nothing in it", "damaged", b""),
-            refused("a later kind and no more", "newer-format", b"\x03"),
+            refused("a folder list and no more", "damaged", b"\x03"),
             refused("a later state and no more", "newer-format", b"\x01\x02"),
             refused("a kind and no more", "damaged", b"\x01"),
             refused("no count of parts", "damaged", b"\x01\x00"),
             refused("half a length", "damaged", b"\x01\x00\x01\x00\x00"),
             refused("no kind", "damaged", inside(0, 0, [], good)),
-            refused("a later kind", "newer-format", inside(3, 0, [], good)),
+            refused("a folder list for a file", "damaged", inside(3, 0, [], good)),
             refused("a later state", "newer-format", inside(1, 2, mine, good)),
             refused("too many parts", "damaged", inside(1, 0, mine * 2, good)),
             refused("parts missing", "damaged", inside(1, 0, [], b"", 1)),
@@ -348,6 +378,28 @@ def examples():
                 inside(1, 0, mine, good + good),
                 "browsers",
             ),
+            refused("a later kind and no more", "newer-format", b"\x04"),
+            refused("a later kind", "newer-format", inside(4, 0, [], good)),
+            refused("the last kind", "newer-format", inside(255, 0, [], good)),
+            refused(
+                "a file's id in a folder list",
+                "damaged",
+                inside(3, 0, mine, p["folder list"]),
+            ),
+            refused_list("a deleted folder list", inside(3, 1, [], p["deletion"])),
+            refused_list("one marked deleted", inside(3, 1, [], p["folder list"])),
+            refused_list(
+                "a folder list with a part",
+                inside(3, 0, mine, p["folder list"]),
+            ),
+            refused_list("a file's content as one", inside(3, 0, [], good)),
+            refused_list("one without its sends", inside(3, 0, [], p["no sends"])),
+            refused_list(
+                "one with other places",
+                inside(3, 0, [], p["places by name"]),
+            ),
+            refused_list("a list that isn't one", inside(3, 0, [], p["list"])),
+            refused_list("a file for the folder list", inside(1, 0, mine, good)),
         ],
         "codes": [
             {"key": key, "code": code(key)}
