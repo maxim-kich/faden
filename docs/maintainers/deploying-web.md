@@ -14,7 +14,9 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
   own: `/` and other page addresses answer with the app's page;
   `POST /api/waitlist` adds a writer to the [waitlist](#the-waitlist)
   (`cloudflare/waitlist.js`) and sends the email that asks them to confirm,
-  whose link opens `/api/waitlist/confirm`; the rest of `/api` and `/api/*`
+  whose link opens `/api/waitlist/confirm`; `/api/account/*` is for
+  [accounts](accounts.md), and answers `503` until a site has a database for
+  them; the rest of `/api` and `/api/*`
   answers `404` (reserved for a future API); `/speech/*` answers with
   [dictation's files](#dictations-files) (`cloudflare/speech.js`); anything else answers a plain
   `404`. Every hour it deletes the waitlist's entries left unconfirmed for
@@ -33,6 +35,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `run_worker_first: ["/api", "/api/*"]`      | `/api` never belongs to the app.                                                                                     |
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
 | `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
+| `ratelimits`: `ACCOUNT_LIMIT`               | The same for `/api/account`: 120 a minute from one network.                                                          |
 | `triggers.crons`: `0 * * * *`               | Every hour the Worker deletes waitlist entries left unconfirmed for more than 7 days, and sends emails that waited.  |
 
 **The address never changes.** Browser storage belongs to an address, so
@@ -219,7 +222,8 @@ secrets, `CLOUDFLARE_API_TOKEN` (the deploy token) and
 `CLOUDFLARE_ACCOUNT_ID`, and both require a maintainer's approval (see
 [Setting up GitHub](#setting-up-github)). Workflows for pull requests never
 see them. Each also holds the variable `WAITLIST_DATABASE_ID`, its site's
-waitlist database (see [The waitlist](#the-waitlist)), and `SPEECH_BUCKET`,
+waitlist database (see [The waitlist](#the-waitlist)), `ACCOUNTS_DATABASE_ID`,
+its database for [accounts](accounts.md), once there is one, and `SPEECH_BUCKET`,
 the bucket with [dictation's files](#dictations-files).
 
 **The live site is published only by the workflow.** From a checkout,

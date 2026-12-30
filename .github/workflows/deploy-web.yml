@@ -73,6 +73,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # This environment's waitlist database; unset, none is bound.
           WAITLIST_DATABASE_ID: ${{ vars.WAITLIST_DATABASE_ID }}
+          # This environment's accounts database; unset, /api/account answers 503.
+          ACCOUNTS_DATABASE_ID: ${{ vars.ACCOUNTS_DATABASE_ID }}
           # The bucket with dictation's files; unset, /speech/* answers 503.
           SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -141,6 +143,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # This environment's waitlist database; unset, none is bound.
           WAITLIST_DATABASE_ID: ${{ vars.WAITLIST_DATABASE_ID }}
+          # This environment's accounts database; unset, /api/account answers 503.
+          ACCOUNTS_DATABASE_ID: ${{ vars.ACCOUNTS_DATABASE_ID }}
           # The bucket with dictation's files; unset, /speech/* answers 503.
           SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
 

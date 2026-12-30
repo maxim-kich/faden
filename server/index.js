@@ -12,7 +12,8 @@ import {
 } from "../cloudflare/waitlist.js";
 
 // The starting app serves writing only. It starts no AI process and offers no
-// account, research, or model endpoints. Its waitlist is a stand-in for the
+// research or model endpoints. Accounts, which the app doesn't use yet, are the
+// live site's own code (server/account.js). Its waitlist is a stand-in for the
 // live one (cloudflare/worker.js), with the same answers, kept in memory
 // until the server stops, so `npm start` and previews can join it. Its
 // confirmation email isn't sent: /api/waitlist/outbox shows it, with the
@@ -165,6 +166,16 @@ export async function createApp({
         }</main>`,
       );
   });
+  // Loaded with the first request: only then is Node's SQLite needed.
+  let accounts;
+  app.use(
+    "/api/account",
+    express.raw({ type: () => true, limit: "1mb" }),
+    async (req, res) => {
+      accounts ??= import("./account.js").then((m) => m.localAccounts());
+      return (await accounts)(req, res);
+    },
+  );
   app.use("/api", (_req, res) =>
     res
       .status(404)

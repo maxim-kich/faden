@@ -172,7 +172,7 @@ async function textOf(request) {
 }
 
 /** Reads the request's JSON object, or null. */
-async function bodyOf(request) {
+export async function bodyOf(request) {
   try {
     const body = JSON.parse(await textOf(request));
     return body && typeof body === "object" && !Array.isArray(body)

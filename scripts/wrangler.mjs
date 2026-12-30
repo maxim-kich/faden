@@ -254,9 +254,45 @@ export function waitlistBinding(config, site, env = process.env) {
     );
   const settings = site === "live" ? config : config.env[site];
   settings.d1_databases = [
+    ...(settings.d1_databases ?? []),
     {
       binding: "WAITLIST",
       database_name: WAITLIST_DATABASES[site],
+      database_id: id,
+    },
+  ];
+  return true;
+}
+
+/** The accounts' database for each site (cloudflare/account/). */
+export const ACCOUNTS_DATABASES = Object.freeze({
+  live: "faden-accounts",
+  staging: "faden-accounts-staging",
+});
+
+/**
+ * Binds the accounts' database to `site` in a read `config`, when
+ * ACCOUNTS_DATABASE_ID is set, as waitlistBinding does with the waitlist's.
+ * Without it /api/account answers 503. Returns whether it bound one. The id
+ * is never printed.
+ */
+export function accountsBinding(config, site, env = process.env) {
+  const id = env.ACCOUNTS_DATABASE_ID;
+  if (!id) return false;
+  if (!UUID.test(id))
+    throw new Error(
+      "ACCOUNTS_DATABASE_ID isn't a database id (a UUID, as `wrangler d1 info` gives it). Not deployed.",
+    );
+  if (id.toLowerCase() === env.WAITLIST_DATABASE_ID?.toLowerCase())
+    throw new Error(
+      "ACCOUNTS_DATABASE_ID is the waitlist's database. Accounts have one of their own. Not deployed.",
+    );
+  const settings = site === "live" ? config : config.env[site];
+  settings.d1_databases = [
+    ...(settings.d1_databases ?? []),
+    {
+      binding: "ACCOUNTS",
+      database_name: ACCOUNTS_DATABASES[site],
       database_id: id,
     },
   ];

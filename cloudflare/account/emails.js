@@ -1,0 +1,124 @@
+// The account's emails. Every word is agreed with Faden's owner; so is how
+// they look: a card with one thing big on it, and no photo.
+//
+// None holds anything a stranger could have written: not the name a device
+// gives itself, for one.
+import {
+  button,
+  canSend,
+  emailPage,
+  escape,
+  MONO,
+  SANS,
+  sendEmail,
+} from "../email.js";
+
+/** Whether an email can go out. `env.MAIL` is the local server's: a function
+ *  that shows it on the terminal. A Worker's settings can't hold a function,
+ *  so a site never shows an email instead of sending it. */
+export const canMail = (env) => typeof env.MAIL === "function" || canSend(env);
+
+export const mail = (env, to, message) =>
+  typeof env.MAIL === "function"
+    ? env.MAIL({ to, ...message })
+    : sendEmail(env, { to, ...message });
+
+// The parts of an email. Each is [its HTML, its plain text].
+const paragraph = (kind, style) => (text) => [
+  `<p class="${kind}" style="margin:0 0 ${style}">${escape(text)}</p>`,
+  text,
+];
+const heading = (text) => [
+  `<h1 class="h" style="margin:0 0 14px;font-family:${SANS};font-size:26px;line-height:32px;font-weight:600;letter-spacing:-0.015em;color:#292c28">${escape(text)}</h1>`,
+  text,
+];
+const lead = paragraph(
+  "lead",
+  `20px;font-family:${SANS};font-size:16px;line-height:25px;color:#292c28`,
+);
+const small = paragraph(
+  "muted",
+  `12px;font-family:${SANS};font-size:14px;line-height:22px;color:#5f5c55`,
+);
+/** A code, in a table because Outlook gives only cells a colour and room. */
+const code = (text) => [
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr><td class="code" align="center" style="padding:16px 20px;background:#efece5;border-radius:8px;font-family:${MONO};font-size:28px;line-height:36px;font-weight:600;letter-spacing:0.04em;white-space:nowrap;color:#292c28">${escape(text)}</td></tr></table>`,
+  text,
+];
+const opens = (link, label, width) => [
+  `<div style="margin:0 0 22px">${button(link, label, width)}</div>`,
+  `${label}:\n${link}`,
+];
+const DARK =
+  ".code { background: #33312e !important; color: #eceae5 !important; }";
+
+function email(site, subject, ...parts) {
+  const card = `<tr><td class="inner" style="padding:36px 44px 28px;text-align:left">
+${parts.map(([html]) => html).join("\n")}
+</td></tr>`;
+  return {
+    subject,
+    text: [
+      ...parts.map(([, text]) => text),
+      "Questions? Reply to this email.",
+      "Faden, a simple editor for writers\nhttps://writer.fdn.md",
+    ].join("\n\n"),
+    html: emailPage({ title: escape(subject), site, card, dark: DARK }),
+  };
+}
+
+const MONTHS =
+  "January February March April May June July August September October November December".split(
+    " ",
+  );
+const dayAndMonth = (time) => {
+  const date = new Date(time);
+  return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+};
+
+/** `until`: the last day on which it works all day. */
+export const invitationEmail = (invitation, site, until) =>
+  email(
+    site,
+    `Your invitation: ${invitation}`,
+    heading("Your invitation"),
+    code(invitation),
+    lead(
+      "Open Faden where your writing is, choose Sign in, and type it there.",
+    ),
+    // After the "#", so the code is never sent to a server by opening it.
+    opens(
+      `${site}/#invitation=${invitation}`,
+      "Open Faden in this browser",
+      250,
+    ),
+    small(
+      `It works once, until ${dayAndMonth(until)}, with any email address.`,
+    ),
+  );
+
+/** Easier to read and to type. */
+const inTwo = (digits) => `${digits.slice(0, 4)} ${digits.slice(4)}`;
+
+export const codeEmail = (digits, site) =>
+  email(
+    site,
+    `${inTwo(digits)} is your Faden code`,
+    code(inTwo(digits)),
+    lead("Your code to sign in to Faden. It works for 10 minutes."),
+    small("Didn’t ask for it? Ignore this email, and give the code to nobody."),
+  );
+
+export const signedInEmail = (now, site) =>
+  email(
+    site,
+    "Did you just sign in to Faden?",
+    heading("Was this you?"),
+    lead(
+      `A device signed in to your account on ${dayAndMonth(now)} ${new Date(now).toISOString().slice(0, 4)} at ${new Date(now).toISOString().slice(11, 16)} UTC.`,
+    ),
+    small(
+      "If it was, you can delete this email. If not, sign the device out in Faden under Devices, and change the password of your email.",
+    ),
+    opens(site, "Open Faden", 140),
+  );

@@ -4,8 +4,10 @@
 //   /api/waitlist/confirm is the page its email links to, and
 //   /api/waitlist/status tells the app whether its join was confirmed
 //   (cloudflare/waitlist.js).
-// - The rest of /api/* is kept for the account and sync API to come. Until
-//   then it says that nothing is available here, never with the app.
+// - /api/account/* is accounts (cloudflare/account/). Nothing uses it yet, and
+//   without its database it says that it isn't available.
+// - The rest of /api/* is kept for the sync API to come. Until then it says
+//   that nothing is available here, never with the app.
 // - /speech/* is dictation's engine and languages (cloudflare/speech.js).
 // - "/" is the app. With html_handling "none" it has no file of its own, so
 //   the page at /index.html is served there.
@@ -17,7 +19,9 @@
 // /index.html: "no-transform" keeps Cloudflare from adding its own script
 // (Web Analytics) to it.
 // Once an hour (triggers in wrangler.jsonc) it deletes the waitlist's entries
-// left unconfirmed for more than 7 days, and sends the emails that wait.
+// left unconfirmed for more than 7 days, sends the emails that wait, and
+// deletes what is over of the accounts: old codes, invitations and sign-ins.
+import { account, forgetOver, isAccountPath } from "./account/index.js";
 import {
   confirm,
   forgetUnconfirmed,
@@ -33,11 +37,12 @@ const plain = {
   "X-Content-Type-Options": "nosniff",
 };
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const url = new URL(request.url);
     if (url.pathname === "/api/waitlist") return waitlist(request, env);
     if (url.pathname === "/api/waitlist/confirm") return confirm(request, env);
     if (url.pathname === "/api/waitlist/status") return status(request, env);
+    if (isAccountPath(url.pathname)) return account(request, env, context);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
       return Response.json(
         { error: "Not available: this version has no accounts or sync." },
@@ -61,7 +66,12 @@ export default {
     return new Response("Not found", { status: 404, headers: plain });
   },
   async scheduled(_controller, env) {
-    await forgetUnconfirmed(env);
-    await sendWaiting(env);
+    // One that fails doesn't keep the other from running.
+    const runs = await Promise.allSettled([
+      forgetUnconfirmed(env).then(() => sendWaiting(env)),
+      forgetOver(env),
+    ]);
+    const failed = runs.find((run) => run.status === "rejected");
+    if (failed) throw failed.reason;
   },
 };

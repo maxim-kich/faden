@@ -118,8 +118,11 @@ export default [
   ],
   // Dictation's files: the preview has no bucket, so it only says so.
   [/^cloudflare\/speech\.js$/, ["cloudflare"]],
-  // Applied by hand to the waitlist's database; no page reads it.
-  [/^cloudflare\/migrations\/.+\.sql$/, NONE],
+  // Applied by hand to the databases; no page reads them.
+  [/^cloudflare\/migrations(-accounts)?\/.+\.sql$/, NONE],
+  // Accounts: no page uses them yet. The local server has them too.
+  [/^cloudflare\/account\/.+\.js$/, ["cloudflare"]],
+  [/^server\/account\.js$|^scripts\/invite\.mjs$/, NONE],
   [/^desktop\//, NONE, desktop],
   [
     /^index\.html$|^package(-lock)?\.json$|^tsconfig\.json$|^vite\.config\.ts$/,
@@ -171,7 +174,7 @@ export default [
   [/^scripts\/old-names\.mjs$/, ALL],
 
   [/^server\/index\.js$/, ["offline", "welcome"]],
-  // For tests of the Worker's code.
+  // The local server's accounts, and tests of the Worker's code.
   [/^server\/d1\.js$/, NONE],
   [/^server\/storage\.js$/, ["offline", "welcome"], desktop],
 

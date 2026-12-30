@@ -6,7 +6,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "writer",
   "compatibility_date": "2026-11-01",
-  // Runs only for /api/* (the waitlist; the rest kept for a future sync API,
+  // Runs only for /api/* (the waitlist and accounts; the rest kept for a future sync API,
   // "not available" today) and for addresses with no file. Every file from dist/ is served without
   // starting it.
   "main": "cloudflare/worker.js",
@@ -34,6 +34,9 @@
   // waitlist's database (binding WAITLIST) isn't here: the deploy adds it
   // from the variable WAITLIST_DATABASE_ID, and without it /api/waitlist
   // answers 503 (scripts/wrangler.mjs, waitlistBinding).
+  // ACCOUNT_LIMIT is the same for /api/account: 120 a minute. Its database
+  // (binding ACCOUNTS) comes from ACCOUNTS_DATABASE_ID in the same way
+  // (accountsBinding), and without it /api/account answers 503.
   // Which site this is: the waitlist writes only to a database that names
   // the same site (cloudflare/waitlist.js).
   "vars": { "SITE": "live" },
@@ -42,6 +45,11 @@
       "name": "WAITLIST_LIMIT",
       "namespace_id": "1001",
       "simple": { "limit": 5, "period": 60 },
+    },
+    {
+      "name": "ACCOUNT_LIMIT",
+      "namespace_id": "1003",
+      "simple": { "limit": 120, "period": 60 },
     },
   ],
   // Every hour the Worker deletes the waitlist's entries left unconfirmed for
@@ -73,6 +81,11 @@
           "name": "WAITLIST_LIMIT",
           "namespace_id": "1002",
           "simple": { "limit": 5, "period": 60 },
+        },
+        {
+          "name": "ACCOUNT_LIMIT",
+          "namespace_id": "1004",
+          "simple": { "limit": 120, "period": 60 },
         },
       ],
       "triggers": { "crons": ["0 * * * *"] },

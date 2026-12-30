@@ -64,6 +64,7 @@ import {
   webVersion,
 } from "./web-version.mjs";
 import {
+  accountsBinding,
   checkTarget,
   confirmUpload,
   deployEvent,
@@ -283,6 +284,11 @@ export async function deploy(
       waitlistBinding(config, site, env)
         ? "The waitlist's database is bound (WAITLIST_DATABASE_ID)."
         : "WAITLIST_DATABASE_ID isn't set: no waitlist database is bound, and /api/waitlist will answer 503.",
+    );
+    say(
+      accountsBinding(config, site, env)
+        ? "The accounts' database is bound (ACCOUNTS_DATABASE_ID)."
+        : "ACCOUNTS_DATABASE_ID isn't set: no accounts database is bound, and /api/account will answer 503.",
     );
     say(
       speechBinding(config, site, env)
