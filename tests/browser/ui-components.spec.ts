@@ -533,9 +533,9 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
   await file.hover();
   await expect(tooltip).toHaveText(title);
   await folderName.hover();
-  // Leaving the file's name closes its tooltip, even over the row above.
-  await expect(tooltip).toHaveCount(1);
-  await expect(tooltip).toHaveText(folder);
+  // Leaving the file's name closes its tooltip, even over the row above. A list
+  // checks the number and the text at once: one may still be closing.
+  await expect(tooltip).toHaveText([folder]);
 
   // The first click still toggles the folder and opens the file.
   await folderName.click();
@@ -554,8 +554,7 @@ test("a shortened name in the file tree shows in full in a tooltip, a name that 
   await pressTab(page);
   await pressTab(page, { shift: true });
   await expect(folderName).toBeFocused();
-  await expect(tooltip).toHaveCount(1);
-  await expect(tooltip).toHaveText(folder);
+  await expect(tooltip).toHaveText([folder]);
   await page.keyboard.press("Escape");
   await expect(tooltip).toHaveCount(0);
 });
