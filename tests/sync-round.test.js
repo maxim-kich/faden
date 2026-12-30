@@ -582,6 +582,25 @@ test("a name given just before the file was deleted elsewhere keeps it, if it go
   assert.deepEqual(mac.named("a"), ["Draft"]);
 });
 
+test("a name given just before the file was deleted elsewhere keeps it, if its answer comes between the list and what is in it", () => {
+  const { server, mac, iPhone } = both([
+    file("a", "One.", { revisions: [named("v1", "Zero.")] }),
+    file("b", "Other."),
+  ]);
+  // The Mac reads everything from the start once more.
+  mac.s = { ...mac.s, cursor: 0 };
+  mac.change("a", { revisions: [named("v1", "Zero.", "Second")] });
+  const { sends } = plain.planSends(mac.w, mac.s, "Mac", () => "x");
+  iPhone.delete("a");
+  iPhone.sync();
+  mac.onListed = () => {
+    for (const out of sends)
+      mac.s = plain.accepted(mac.s, out, server.take(out).rev);
+  };
+  mac.sync();
+  assert.deepEqual(mac.named("a"), ["Second"]);
+});
+
 test("a deletion takes along what its device had seen, also if the answer here got lost", () => {
   const { server, mac, iPhone } = both([
     file("a", "One.", { revisions: [named("v1", "Zero.")] }),

@@ -288,6 +288,28 @@ export function onlyLinksFollowed(before: string, after: string): boolean {
     )
   );
 }
+/** `text` with its links following as they did from `before` to `after`, which
+ *  differ in nothing else (`onlyLinksFollowed`). */
+export function followToo(before: string, after: string, text: string): string {
+  const [was, is, parts] = [before, after, text].map((x) =>
+    x.split(LINK_TARGET),
+  );
+  const isTarget = (part: string, i: number) =>
+    !!part && (i % 5 === 2 || i % 5 === 4);
+  const [from, to] = [was.filter(isTarget), is.filter(isTarget)];
+  // One after the other: two may go to the same file, and only one follow.
+  let next = 0;
+  return parts
+    .map((part, i) => {
+      if (!isTarget(part, i)) return part;
+      const after = from.indexOf(part, next);
+      const n = after < 0 ? from.indexOf(part) : after;
+      if (n < 0) return part;
+      next = n + 1;
+      return to[n];
+    })
+    .join("");
+}
 export function linkAtPosition(text: string, pos: number): string | null {
   const pattern =
     /\[[^\]\n]*\]\(<?([^\s)>]+)>?(?:\s+["'][^\n]*?["'])?\)|\[\[([^\]\n]+)\]\]/g;
