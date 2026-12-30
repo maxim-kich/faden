@@ -30,7 +30,9 @@ export type Reason =
   | "code-long"
   | "code-mistyped"
   /** No recovery key can follow the one with the highest number. */
-  | "last-number";
+  | "last-number"
+  /** The browser couldn't do its part. */
+  | "failed";
 /** Says why, and nothing else: never a key, a code or a text. */
 export class KeysError extends Error {
   constructor(readonly reason: Reason) {
@@ -195,6 +197,7 @@ export async function openBox(
 /** The first byte of everything locked is its format. A higher one than this
  *  code knows is a newer Faden's, whatever its length. */
 export function checkFormat(bytes: Uint8Array, known: number) {
+  if (!(bytes instanceof Uint8Array)) refuse("bad-input");
   if (!bytes.length || bytes[0] === 0) refuse("damaged");
   if (bytes[0] > known) refuse("newer-format");
 }

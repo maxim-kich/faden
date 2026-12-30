@@ -263,5 +263,103 @@
     "first": "0100000001a0a1a2a3a4a5a6a7a8a9aaab88f78ed287dcfde4904a90bf1fd210d31a9e317ab0d990649ec26374e974595b5700a43b05f183041b8a9a3b621be7f922bb47249924609d83106b7fb58dfd8fec6efa50bce6b08739c09c5444586f05",
     "last": "01ffffffffa0a1a2a3a4a5a6a7a8a9aaab88f78ed287dcfde4904a90bf1fd210d31a9e317ab0d990649ec26374e974595bf4ecb0928706c0a29809d5152a4619cbeefc3f7f39b66e49ba852e3660144163ad01a8888d6b1d17ea7e052f3fb33840",
     "otherAccount": "0100000002a0a1a2a3a4a5a6a7a8a9aaab89f48fd586dffceb914991b81ed111cc1b9d307db1da916b9fc16273e8775864c70d2235a9e20904347d69e652a6d67cf80607c982830b0a5430df5f65f4873be820f244ab536f6763491572b61a1b4f"
+  },
+  "pairings": {
+    "ordinary": {
+      "accountId": "6163636f756e742d31",
+      "name": "Früh’s iPhone, Safari",
+      "newPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc",
+        "x": "jlM7b6C_e0YluzBmfAH7YH75-LioD-9bMAYocDGHsqM",
+        "y": "c-sdveAzGDZtBp-DpvWQAFPHNjPLBBshxV4ahsH0ALQ"
+      },
+      "newNumber": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+      "oldPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs",
+        "x": "PtETt4g7TFkGODedsMIc2hZ0LtAlUEi_QzOR03S8IdE",
+        "y": "kJkgmszEyKIkyEOvpPTGigkNBNpemIna4vju_OgqN0A"
+      },
+      "oldNumber": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+      "recovery": 3,
+      "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "digits": "597668",
+      "secret": "5821b002dba277251a9d18eb72d5c720f4efe021b38029c017d871340893be7b",
+      "messages": [
+        "0101f17be6123e56a670900dc5dfc4e0d8d355d1aeeaeaf541a9260a2b3900bfd352",
+        "0102a422cdcb86ce973e6893166fac32531a043ed113b7883b4c590638379db0c21cda16742ed0255048bf433391d374bc21d19099209accc4c8a224c843afa4f4c68a090d04da5e9889dae2f8eefce82a374047dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+        "0103048e533b6fa0bf7b4625bb30667c01fb607ef9f8b8a80fef5b300628703187b2a373eb1dbde03318366d069f83a6f5900053c73633cb041b21c55e1a86c1f400b496a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc74672c3bc68e2809973206950686f6e652c20536166617269",
+        "0104a0a1a2a3a4a5a6a7a8a9aaabdd7ace2747383d16df71e954da58d15f3f77374bbb30e707a241662c49150705a8875129a7dc1b371f412affeb82ae6397334741"
+      ]
+    },
+    "digits with a zero first": {
+      "accountId": "6163636f756e742d31",
+      "name": "Früh’s iPhone, Safari",
+      "newPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc",
+        "x": "jlM7b6C_e0YluzBmfAH7YH75-LioD-9bMAYocDGHsqM",
+        "y": "c-sdveAzGDZtBp-DpvWQAFPHNjPLBBshxV4ahsH0ALQ"
+      },
+      "newNumber": "c493f6f146685f76b44f0c77ca88120cb8bc89f534fe69b6828827b974e68849",
+      "oldPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAs",
+        "x": "PtETt4g7TFkGODedsMIc2hZ0LtAlUEi_QzOR03S8IdE",
+        "y": "kJkgmszEyKIkyEOvpPTGigkNBNpemIna4vju_OgqN0A"
+      },
+      "oldNumber": "115b498ce94335826baa16386cd1e2fde8ca408f6f50f3785964f263cdf37ebe",
+      "recovery": 3,
+      "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "digits": "001728",
+      "secret": "5821b002dba277251a9d18eb72d5c720f4efe021b38029c017d871340893be7b",
+      "messages": [
+        "0101cd5261cb8c76347c2ad544160853de79f621456aece492f611b9579d54eb094e",
+        "0102a422cdcb86ce973e6893166fac32531a043ed113b7883b4c590638379db0c21cda16742ed0255048bf433391d374bc21d19099209accc4c8a224c843afa4f4c68a090d04da5e9889dae2f8eefce82a3740115b498ce94335826baa16386cd1e2fde8ca408f6f50f3785964f263cdf37ebe",
+        "0103048e533b6fa0bf7b4625bb30667c01fb607ef9f8b8a80fef5b300628703187b2a373eb1dbde03318366d069f83a6f5900053c73633cb041b21c55e1a86c1f400b4c493f6f146685f76b44f0c77ca88120cb8bc89f534fe69b6828827b974e688494672c3bc68e2809973206950686f6e652c20536166617269",
+        "0104a0a1a2a3a4a5a6a7a8a9aaabc69adbb49c35bbc22adc6559cccd061b1de139d97a65ada6ef10618dca3c996ee3e82fbd63bf40ed02341aa4698b3a936ef7a115"
+      ]
+    },
+    "a secret with a zero first": {
+      "accountId": "6163636f756e742d31",
+      "name": "Früh’s iPhone, Safari",
+      "newPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAc",
+        "x": "jlM7b6C_e0YluzBmfAH7YH75-LioD-9bMAYocDGHsqM",
+        "y": "c-sdveAzGDZtBp-DpvWQAFPHNjPLBBshxV4ahsH0ALQ"
+      },
+      "newNumber": "96a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc7",
+      "oldPair": {
+        "kty": "EC",
+        "crv": "P-256",
+        "d": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHc",
+        "x": "BQ8Zc_AgR2hZ8zIXJm-gr0GvLq4rpLIj0ZybHU1aIMU",
+        "y": "46cj741k3yrR_qmlonL-rxPQ4Km2tUCusCs6EJLhbfA"
+      },
+      "oldNumber": "47dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+      "recovery": 4294967295,
+      "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+      "digits": "542395",
+      "secret": "00f909ebbc5335e5e9dfea6672f753e90db9e56dd1f0c6cae42c928710b141a2",
+      "messages": [
+        "0101f17be6123e56a670900dc5dfc4e0d8d355d1aeeaeaf541a9260a2b3900bfd352",
+        "0102a422cdcb86ce973e6893166fac32531a04050f1973f020476859f33217266fa0af41af2eae2ba4b223d19c9b1d4d5a20c5e3a723ef8d64df2ad1fea9a5a272feaf13d0e0a9b6b540aeb02b3a1092e16df047dc540c94ceb704a23875c11273e16bb0b8a87aed84de911f2133568115f254",
+        "0103048e533b6fa0bf7b4625bb30667c01fb607ef9f8b8a80fef5b300628703187b2a373eb1dbde03318366d069f83a6f5900053c73633cb041b21c55e1a86c1f400b496a296d224f285c67bee93c30f8a309157f0daa35dc5b87e410b78630a09cfc74672c3bc68e2809973206950686f6e652c20536166617269",
+        "0104a0a1a2a3a4a5a6a7a8a9aaabae8bd1531733c542d2789a5d85256a48b52086464ccf4b22053429c33ff91cbe2590a2b4920e6a0f317d21d80a4ea69053e8b6f9"
+      ]
+    }
+  },
+  "wrongHandovers": {
+    "another account's key": "0104a0a1a2a3a4a5a6a7a8a9aaabdc79cf20463b3c19de72e853db5bd0403e74364cba33e608a342672b4816063aa887512938c57503f333a7beece4d00928c8b7c1",
+    "no recovery key": "0104a0a1a2a3a4a5a6a7a8a9aaabdd7ace2747383d16df71e954da58d15f3f77374bbb30e707a241662c49150705a887512afa4d768cd75128385dcd72e556595383",
+    "no number": "0104a0a1a2a3a4a5a6a7a8a9aaabdd7ace2747383d16df71e954da58d15f3f77374bbb30e707a241662c49150705f919544b82619ec58b3b1e3e689ba67b",
+    "more than a key": "0104a0a1a2a3a4a5a6a7a8a9aaabdd7ace2747383d16df71e954da58d15f3f77374bbb30e707a241662c49150705a887512a7cb2cd80b821e4ee25569f817c30773076"
   }
 }

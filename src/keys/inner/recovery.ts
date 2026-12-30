@@ -96,7 +96,7 @@ export async function makeRecoveryWith(
   before: Uint8Array | null,
   random: Random,
 ): Promise<Recovery> {
-  const last = before ? await checkRecovery(account, before) : 0;
+  const last = before === null ? 0 : await checkRecovery(account, before);
   if (last === LAST) refuse("last-number");
   return makeNumbered(account, last + 1, random);
 }

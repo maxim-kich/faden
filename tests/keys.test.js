@@ -4,8 +4,9 @@ import test from "node:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { loadTs } from "./load-ts.js";
 import { cases } from "./keys-cases.js";
+import { pairingCases } from "./keys-pairing-cases.js";
 
-const parts = ["bytes", "accountKey", "items", "recovery"];
+const parts = ["bytes", "accountKey", "items", "recovery", "pairing"];
 const files = [...parts.map((part) => `inner/${part}`), "index"];
 const keys = Object.assign(
   {},
@@ -14,7 +15,7 @@ const keys = Object.assign(
 const examples = JSON.parse(
   readFileSync(new URL("keys-examples.json", import.meta.url), "utf8"),
 );
-for (const { name, run } of cases)
+for (const { name, run } of [...cases, ...pairingCases])
   test(name, () => run(keys, examples, "node"));
 
 test("without Web Crypto or packing, it says so", async (t) => {
@@ -39,6 +40,18 @@ test("without Web Crypto or packing, it says so", async (t) => {
   const locked = await lock();
   await without("crypto", () => keys.accountKeyFrom(new Uint8Array(32)));
   await without("crypto", () => keys.makeAccountKey());
+  const device = { account: new Uint8Array(3), now: 1 };
+  const { locked: recovery } = await keys.makeRecovery(account, null);
+  const old = await keys.startOldDevice({ ...device, key: account, recovery });
+  const { send } = await keys.startNewDevice({ ...device, name: "iPhone" });
+  // In the middle of a pairing it isn't the message's fault.
+  await without("crypto", async () => {
+    t.assert.deepEqual(await old.receive(send, 1), {
+      is: "ended",
+      why: "failed",
+    });
+    await keys.makeAccountKey();
+  });
   await without("CompressionStream", lock);
   await without("DecompressionStream", () =>
     keys.openItem(account, key, 1, locked),

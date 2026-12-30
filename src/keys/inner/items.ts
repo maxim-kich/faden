@@ -238,9 +238,11 @@ export async function lockItemWith(
   state: State,
   random: Random,
 ): Promise<Bytes> {
+  // As they are now, whatever the caller does with them meanwhile.
   const { deleted } = state;
-  const packed = await pack(jsonOf(item, state));
-  return lockPacked(account, key, item, version, deleted, packed, random);
+  const own = { ...item };
+  const packed = await pack(jsonOf(own, state));
+  return lockPacked(account, key, own, version, deleted, packed, random);
 }
 /** The part of it that gives the same bytes in every browser, for the fixed
  *  examples. */

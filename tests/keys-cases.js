@@ -3,36 +3,36 @@
 // So nothing here may need either of them. The fixed examples come from a
 // second implementation, tests/keys-examples.py.
 
-const bytes = (hex) =>
+export const bytes = (hex) =>
   Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
-const hex = (data) =>
+export const hex = (data) =>
   Array.from(new Uint8Array(data), (b) => b.toString(16).padStart(2, "0")).join(
     "",
   );
 const count = (length, start = 0) =>
   Uint8Array.from({ length }, (_, i) => start + i);
 /** Gives these bytes, one after another, where random ones are asked for. */
-const giving =
+export const giving =
   (...list) =>
   (length) => {
     const next = list.shift();
     if (next?.length !== length) throw new Error(`asked for ${length} bytes`);
     return next;
   };
-const changed = (data, at) => {
+export const changed = (data, at) => {
   const copy = data.slice();
   copy[at] ^= 1;
   return copy;
 };
 
-function equal(actual, expected, what = "") {
+export function equal(actual, expected, what = "") {
   const [a, b] = [actual, expected].map((v) =>
     v instanceof Uint8Array ? hex(v) : JSON.stringify(v),
   );
   if (a !== b) throw new Error(`${what}: ${a} isn't ${b}`);
 }
 /** `run` is refused for `reason`, and its error says nothing else. */
-async function refused(reason, run, what = reason) {
+export async function refused(reason, run, what = reason) {
   let error;
   try {
     await run();
@@ -346,6 +346,65 @@ export const cases = [
           () => k.openItem(account, key, x.refusedVersion, bytes(e.locked)),
           e.name,
         );
+      }
+    },
+  },
+  {
+    name: "an item changed right after the call is locked as it was",
+    async run(k) {
+      const { account, key } = await start(k);
+      const item = { ...FILE };
+      const state = text("one");
+      const locking = k.lockItem(account, key, item, 1, state);
+      item.file = "another";
+      state.deleted = true;
+      state.content.id = "another";
+      equal(await k.openItem(account, key, 1, await locking), {
+        item: FILE,
+        ...text("one"),
+      });
+    },
+  },
+  {
+    name: "a failure of the browser's own is told as one, by every function",
+    async run(k) {
+      const { account, id, key, locked: lockedKey } = await start(k);
+      const locked = await k.lockItem(account, key, FILE, 1, text("one"));
+      const { code, locked: box } = await k.makeRecovery(account, null);
+      const device = { account: count(3), now: 1 };
+      for (const [method, name, ...given] of [
+        ["importKey", "makeAccountKey"],
+        ["importKey", "accountKeyFrom", count(32)],
+        ["sign", "itemId", account, FILE],
+        ["encrypt", "makeItemKey", account, id],
+        ["importKey", "openItemKey", account, id, lockedKey],
+        ["encrypt", "lockItem", account, key, FILE, 1, text("one")],
+        ["sign", "openItem", account, key, 1, locked],
+        ["digest", "checkCode", code],
+        ["sign", "makeRecovery", account, null],
+        ["verify", "checkRecovery", account, box],
+        ["verify", "compareRecovery", account, box, box],
+        ["importKey", "openRecovery", code, account.set, box],
+        ["generateKey", "startNewDevice", { ...device, name: "iPhone" }],
+        [
+          "verify",
+          "startOldDevice",
+          { ...device, key: account, recovery: box },
+        ],
+      ]) {
+        const { subtle } = crypto;
+        Object.defineProperty(subtle, method, {
+          configurable: true,
+          value: async () => {
+            throw new DOMException("It rained.", "OperationError");
+          },
+        });
+        try {
+          await refused("failed", () => k[name](...given), name);
+        } finally {
+          delete subtle[method];
+        }
+        await k[name](...given);
       }
     },
   },
@@ -679,6 +738,8 @@ export const cases = [
       const last = await k.makeRecovery(account, almost.locked);
       equal(last.number, 2 ** 32 - 1);
       await refused("last-number", () => k.makeRecovery(account, last.locked));
+      // "None yet" has to be said: it starts again at number 1.
+      await refused("bad-input", () => k.makeRecovery(account, undefined));
       const stranger = bytes(x.recovery.otherAccount);
       await refused("damaged", () => k.makeRecovery(account, stranger));
       await refused("damaged", () =>

@@ -362,7 +362,10 @@ export default [
   // Sync's rules: nothing in the app uses them yet.
   [/^src\/sync\//, NONE],
   // Nor the keys, but each browser has its own cryptography.
-  [/^src\/keys\/|^tests\/keys-(cases\.js|examples\.(json|py))$/, ["keys"]],
+  [
+    /^src\/keys\/|^tests\/keys-((pairing-)?cases\.js|examples\.(json|py))$/,
+    ["keys"],
+  ],
   [/^src\/(style|theme)\.css$/, ALL],
   [/^src\/treeOrder\.ts$/, ALL],
   [/^src\/treeReorder\.tsx$/, [...TREE, ...CORE]],

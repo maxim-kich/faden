@@ -42,6 +42,9 @@ exactly what it does, so that anybody can check it, or write their own.
   key it was made with. See [below](#the-recovery-key): a new recovery key
   doesn't cancel an old one.
 - Not tell a device that the writer has started over with new keys.
+- Pretend to be a device being added, and send the writer six digits by email
+  or message, hoping they are typed in. The digits to type stand only on the
+  new device's own screen. Whoever types others hands over the key.
 
 **Two limits no encryption removes:**
 
@@ -53,7 +56,7 @@ exactly what it does, so that anybody can check it, or write their own.
 ## Building blocks
 
 Only the browser's own cryptography (Web Crypto) is used, no library:
-AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256 and SHA-256.
+AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256, SHA-256 and ECDH on P-256.
 
 - **Numbers** are big-endian: `u8`, `u32`, `u64` are 1, 4 and 8 bytes. A
   version number is a `u64` from 1 to 2^53 - 1.
@@ -63,7 +66,7 @@ AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256 and SHA-256.
   that no two lists of fields give the same bytes. Labels such as
   `faden/item/1` are ASCII.
 - **HKDF** takes a label as `info` (its bytes alone) and 32 zero bytes as
-  salt.
+  salt, unless a salt is named.
 - **A box** is 12 random bytes (the nonce, new each time), the locked bytes,
   and the 16-byte tag of AES-256-GCM. What it is _bound to_ is the additional
   data: not in the box, but it opens only with the same.
@@ -203,9 +206,111 @@ The checks are made in this order, and the first that fails is the answer.
 `cannot-open` means the wrong key or changed bytes; AES-GCM can't tell which.
 The other errors are `not-available` (the browser has no Web Crypto, as on a
 plain http address, or can't unpack), `bad-input` (a mistake in the code that
-calls: a wrong id, number, name or content, or the key of another item) and
-`last-number` (no recovery key can follow number 2^32 - 1). There are no more,
-and an error says nothing but its name.
+calls: a wrong id, number, name or content, or the key of another item),
+`last-number` (no recovery key can follow number 2^32 - 1) and `failed` (the
+browser couldn't do its part). There are no more, and an error says nothing but
+its name.
+
+## Adding a device
+
+The account key gets from a device that has it (the old one) to a new one
+through the server, which must not learn it. The new device shows six digits,
+the writer types them on the old one, and then tells the new one whether the
+old one says "added".
+
+The digits are no secret. They are a fingerprint of what the two devices saw,
+and differ if somebody stands between them and shows each a key of their own.
+
+Every message starts with the protocol (`u8`, 1) and its type (`u8`):
+
+| Type          | From | Then                                                                                      | Bytes      |
+| ------------- | ---- | ----------------------------------------------------------------------------------------- | ---------- |
+| 1, commitment | new  | SHA-256(`F("faden/pair-commit/1", new public key, new number, name)`)                     | 34         |
+| 2, answer     | old  | key set (16), old public key (65), old number (32)                                        | 115        |
+| 3, reveal     | new  | new public key (65), new number (32), name (1 to 200)                                     | 100 to 299 |
+| 4, handover   | old  | a box with the account key (32) and the number of its newest recovery key (`u32`, from 1) | 66         |
+
+- **Key pairs and numbers** are made for one pairing and never used again: a
+  P-256 pair and 32 random bytes on each side. Public keys are uncompressed.
+- **The transcript** is SHA-256(`F("faden/pair/1", account id, key set, new
+public key, new number, name, old public key, old number)`). Each side uses
+  the account id of its own sign-in.
+- **The digits** are the first 8 bytes of HKDF(transcript,
+  `faden/pair-digits/1`) as a number, modulo 1,000,000, with leading zeros.
+- **The box** is locked with HKDF(ECDH secret, `faden/pair-key/1`, salt:
+  transcript) and bound to `F("faden/pair-key/1", transcript)`. The ECDH secret
+  is the 32 bytes of the x coordinate.
+
+The old device compares the reveal with the commitment, and the typed digits
+with its own. Only if both fit does it hand over the key. The new device
+checks that the key belongs to the key set it was told, and gives it out only
+after the writer's yes.
+
+**Why six digits are enough.** Whoever stands in the middle has to settle on a
+key, a number and a name before learning the other side's number, so they
+can't try until the digits match. Each attempt succeeds once in a million, and
+each needs the writer to press the button again. That holds only while these
+rules do:
+
+- A pairing starts only by a press, and one that ended never goes on.
+- Everything in the transcript is settled on each side before the other
+  side's number is known. The name is therefore part of the commitment.
+- The same message again gets the same reply. The same type with other bytes,
+  a message out of order, or a wrong one ends the pairing.
+- Three wrong entries end it, and so do ten minutes on either device's own
+  clock.
+
+**What each side does with a message or a press,** in this order:
+
+1. The pairing has ended: it stays ended, for the same reason.
+2. Ten minutes or more since this side's start, or a time before the last one
+   seen: it ends, `late`.
+3. The message is the same, byte for byte, as one taken before: the same reply
+   again, and nothing changes.
+4. The protocol is higher: it ends, `newer-format`. It is 0, or there is no
+   type: `changed`.
+5. A message of this type was taken before: it ends, `changed`. It isn't the
+   type that comes next: `out-of-order`.
+6. It has the wrong length, a point that isn't on the curve, doesn't fit its
+   commitment, doesn't open, or holds something else than described: it ends,
+   `changed`.
+
+A press at the wrong moment, digits typed before the reveal has arrived or a yes
+before the handover, is answered "not yet" and changes nothing. Neither that nor
+an entry that isn't six digits counts as wrong. The separators of the recovery
+key may stand between the digits. The third wrong entry ends it,
+`wrong-digits`, and so does the writer or closing the page, `stopped`. After
+the yes the new device's side is over too, `done`. If the browser can't do its
+part, that side ends with `failed`. There are no other reasons.
+
+"Added" on the old device means that it handed the key over, not that it
+arrived. Digits typed after that are compared with nothing and answered with
+"done", never with "added" again. They could be those of a second new device,
+and somebody who reads "added" would say yes there, although the server may
+have played the old device to it.
+
+**What the screens around it have to do.** The code can't see to these itself:
+
+- Pass on the yes only when the writer presses Yes, after seeing "Added" on the
+  old device. Never do it by itself because the handover has arrived: without
+  the writer's look, a server that plays the old device could give the new one
+  a key of its own.
+- Start a side only when the writer presses the button for it. Each new device
+  needs a new press and a new pairing on the old one.
+- Show the digits once the reveal has reached the server. This isn't for
+  security: digits typed too early are answered "not yet".
+- Never go back to an earlier screen because a reply came again, and never show
+  the old device's "done" as another "Added".
+- Keep the handover, and send the same bytes again until the server has it. The
+  old device gives it out only once.
+- Stop the pairing when the writer says no or cancels, when the page is left,
+  and after ten minutes, also if the start is still under way then.
+- Take the account id from the device's own sign-in, the time from its own
+  clock, and as the locked account key the newest one the device has stored.
+- Treat the new device's name as something the server may have written: plain
+  text, on one line, set apart from the words around it.
+- Say on the old device that the digits to type stand only on the new device's
+  screen, and never come by email or message.
 
 ## Formats don't change
 
@@ -215,6 +320,8 @@ Once somebody's writing is locked in a format, it has to open for good. So:
   higher number than it knows says so and never writes over it.
 - Anything an older Faden would misread or drop, a new field in the JSON
   included, gets a new number.
+- The messages for adding a device live for ten minutes and are kept nowhere.
+  They can change, but both devices then need a Faden that knows the change.
 - The labels of the key set and the id stay the same in every format.
   Otherwise each file would be there twice.
 
@@ -222,9 +329,10 @@ Once somebody's writing is locked in a format, it has to open for good. So:
 
 `tests/keys-examples.py` is a second implementation, in Python, of what this
 page describes. It makes the examples in `tests/keys-examples.json`, and
-`src/keys/` must give the same bytes. The cases in `tests/keys-cases.js` run
+`src/keys/` must give the same bytes. The cases in `tests/keys-cases.js` and
+`tests/keys-pairing-cases.js` run
 in Node and, as browsers have cryptography of their own, in Chromium, Firefox
-and WebKit. They also hold two published sets of test vectors, change every
+and WebKit. They also hold three published sets of test vectors, change every
 byte once, and try what a dishonest server might.
 
 ```sh

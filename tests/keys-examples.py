@@ -13,6 +13,7 @@ way. A new format gets examples of its own beside them.
 All keys and nonces here are made up and in the open.
 """
 
+import base64
 import hashlib
 import hmac
 import json
@@ -21,6 +22,7 @@ import struct
 import sys
 import zlib
 
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.hashes import SHA256
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
@@ -74,6 +76,74 @@ class Account:
         return start + mac(
             self.proofs, fields("faden/recovery-proof/1", self.set, start)
         )
+
+
+class Pair:
+    """A key pair whose secret half is the number `secret`."""
+
+    def __init__(self, secret):
+        self.secret = secret
+        self.key = ec.derive_private_key(secret, ec.SECP256R1())
+        n = self.key.public_key().public_numbers()
+        self.x, self.y = n.x.to_bytes(32, "big"), n.y.to_bytes(32, "big")
+        self.public = b"\x04" + self.x + self.y
+
+    def shared(self, other):
+        return self.key.exchange(ec.ECDH(), other.key.public_key())
+
+    def jwk(self):
+        def text(b):
+            return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+        d = text(self.secret.to_bytes(32, "big"))
+        return {
+            "kty": "EC",
+            "crv": "P-256",
+            "d": d,
+            "x": text(self.x),
+            "y": text(self.y),
+        }
+
+
+class Pairing:
+    """Both sides of adding a device, and the four messages."""
+
+    def __init__(self, account, account_id, new, new_number, name, old, old_number):
+        commitment = fields("faden/pair-commit/1", new.public, new_number, name)
+        seen = fields(
+            "faden/pair/1",
+            account_id,
+            account.set,
+            new.public,
+            new_number,
+            name,
+            old.public,
+            old_number,
+        )
+        self.seen = hashlib.sha256(seen).digest()
+        number = int.from_bytes(hkdf(self.seen, "faden/pair-digits/1", 8), "big")
+        self.digits = f"{number % 1_000_000:06}"
+        self.secret = old.shared(new)
+        assert self.secret == new.shared(old)
+        self.lock = hkdf(self.secret, "faden/pair-key/1", 32, self.seen)
+        self.account = account
+        self.messages = [
+            b"\x01\x01" + hashlib.sha256(commitment).digest(),
+            b"\x01\x02" + account.set + old.public + old_number,
+            b"\x01\x03" + new.public + new_number + name.encode(),
+        ]
+        self.example = {
+            "accountId": account_id,
+            "name": name,
+            "newPair": new.jwk(),
+            "newNumber": new_number,
+            "oldPair": old.jwk(),
+            "oldNumber": old_number,
+        }
+
+    def handover(self, nonce, inside):
+        bound = fields("faden/pair-key/1", self.seen)
+        return b"\x01\x04" + box(self.lock, nonce, bound, inside)
 
 
 def code(recovery_key):
@@ -292,10 +362,55 @@ def examples():
     }
 
 
+def pairing_examples():
+    a = Account(ACCOUNT_KEY)
+
+    def pairing(new=7, old=11, number=0, name="Früh’s iPhone, Safari"):
+        numbers = [hashlib.sha256(bytes([side, number])).digest() for side in (0, 1)]
+        return Pairing(
+            a, b"account-1", Pair(new), numbers[0], name, Pair(old), numbers[1]
+        )
+
+    def example(p, recovery=3):
+        n = struct.pack(">I", recovery)
+        return {
+            **p.example,
+            "recovery": recovery,
+            "nonce": NONCE,
+            "digits": p.digits,
+            "secret": p.secret,
+            "messages": [*p.messages, p.handover(NONCE, a.key + n)],
+        }
+
+    # Zeros at the start are easily lost: in the digits, and in the secret.
+    digits = next(p for i in range(256) if (p := pairing(number=i)).digits[0] == "0")
+    secret = next(
+        p for i in range(12, 9999) if (p := pairing(old=i)).secret[0] == 0
+    )
+    p = pairing()
+    zero = struct.pack(">I", 0)
+    return {
+        "pairings": {
+            "ordinary": example(p),
+            "digits with a zero first": example(digits),
+            "a secret with a zero first": example(secret, 2**32 - 1),
+        },
+        # Handed over rightly locked in the ordinary pairing, but not right.
+        "wrongHandovers": {
+            "another account's key": p.handover(
+                NONCE, ordered(1, 32) + struct.pack(">I", 3)
+            ),
+            "no recovery key": p.handover(NONCE, a.key + zero),
+            "no number": p.handover(NONCE, a.key),
+            "more than a key": p.handover(NONCE, a.key + zero + b"\x00"),
+        },
+    }
+
+
 def main():
     text = (
         json.dumps(
-            examples(),
+            {**examples(), **pairing_examples()},
             default=lambda value: value.hex(),
             ensure_ascii=False,
             indent=2,
