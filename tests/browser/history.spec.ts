@@ -745,6 +745,9 @@ test("an older tab never saves over another tab's workspace or its history", asy
   await expect(writing(page)).toHaveText("Essay now");
   await expect(page.locator(".save-indicator")).toHaveText("Saved");
   const other = await context.newPage();
+  // It stays behind: whether it took over what this tab saves before it is
+  // typed in was a matter of chance (two-tabs.spec.ts covers that).
+  await other.route(/\/otherTabs\b/, (route) => route.abort());
   await start(other);
   await expect(writing(other)).toHaveText("Essay now");
   // This tab saves a version: a new record replaces the one both tabs had.

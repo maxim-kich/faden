@@ -1038,7 +1038,7 @@ test("find shown again just after closing, with motion now reduced, is fully sho
   });
 });
 
-test("version history and find show tooltips on icon buttons only, and none on close buttons", async ({
+test("version history shows tooltips on icon buttons only, and none on close buttons", async ({
   page,
 }) => {
   await closeFiles(page);
@@ -1085,11 +1085,24 @@ test("version history and find show tooltips on icon buttons only, and none on c
   await expect(banner).toBeVisible();
   await history.getByText("Draft", { exact: true }).click();
   await expect(banner).toHaveCount(0);
+});
 
+test("find shows tooltips on icon buttons only, and none on its close button", async ({
+  page,
+}) => {
+  await closeFiles(page);
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("A note to find");
+  const card = viewsCard(page);
+  const tips = page.getByRole("tooltip");
   // Find: its option and step icons name themselves; the Replace text
   // button and the close button don't.
   await card.getByRole("button", { name: /^Find/ }).click();
   const find = page.getByRole("form", { name: "Find and replace" });
+  // It takes the focus a moment after it shows.
+  await expect(
+    find.getByRole("textbox", { name: "Find in document" }),
+  ).toBeFocused();
   await page.keyboard.type("note");
   await expect(find.getByRole("button", { name: "Next match" })).toBeEnabled();
   await find.getByRole("button", { name: "Match case" }).hover();

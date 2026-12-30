@@ -1399,10 +1399,12 @@ test("a restore keeps the replaced workspace in the data folder, even when the d
         buffer: Buffer.from(JSON.stringify(backup)),
       });
     await expect(page.locator(".tiptap")).toHaveText("Restored writing.");
-    const copies = await readdir(path.join(directory, "before-restore"));
-    expect(copies).toHaveLength(1);
+    // The copy gets its lasting name once the restored writing is saved.
+    const copies = () => readdir(path.join(directory, "before-restore"));
+    await expect.poll(copies).toEqual([expect.stringMatching(/^[^.]+\.json$/)]);
+    const [name] = await copies();
     const copy = JSON.parse(
-      await readFile(path.join(directory, "before-restore", copies[0]), "utf8"),
+      await readFile(path.join(directory, "before-restore", name), "utf8"),
     );
     expect(copy.workspace.docs[0].markdown).toBe("My only draft.");
 
@@ -1566,6 +1568,9 @@ async function savingTheOldWay(directory: string) {
       return put.call(this, value, key);
     };
   });
+  // Its first save done: until then the page asks to stay, and the reload
+  // would never come.
+  await expect(page.locator(".save-indicator")).toHaveText("Saved");
   await page.evaluate(() => {
     indexedDB.deleteDatabase("keyval-store");
   });

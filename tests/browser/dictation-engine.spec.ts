@@ -451,7 +451,8 @@ test.describe("a slow engine", () => {
     await page.keyboard.type(" Then");
     await microphone(page).click();
     await expect(microphone(page)).toHaveAttribute("aria-pressed", "true");
-    expect(await live(page)).toBe(1);
+    // The button shows as pressed before the microphone has opened.
+    await expect.poll(() => live(page)).toBe(1);
     // The accepted words are put right, then the new ones follow the caret.
     await expect(writing(page)).toHaveText(
       new RegExp(`^${SAID}\\. Then ${SAID}x$`),
