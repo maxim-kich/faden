@@ -65,6 +65,10 @@ export const NOT_STORED = {
   // sends or keeps any of it has to move these two to FORMATS.
   "src/keys/inner/items.ts FORMAT": "locked items, not used yet",
   "src/keys/inner/recovery.ts FORMAT": "locked account key, not used yet",
+  // What a signed-in device keeps, in a database of its own. An older version
+  // leaves a later format alone, and no save of the writing depends on it. The
+  // change that first signs somebody in decides whether to compare it.
+  "src/core/account/kept.ts FORMAT": "sign-in and keys, not used yet",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT

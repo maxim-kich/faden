@@ -28,6 +28,7 @@ const AS = await loadTs("platform/aiSecrets.ts");
 const AO = await loadTs("platform/aiSwitch.ts");
 const DS = await loadTs("platform/dictationSettings.ts");
 const DO = await loadTs("platform/dictationSwitch.ts");
+const K = await loadTs("core/account/kept.ts");
 const SK = await loadTs("platform/speech/kept.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
@@ -85,6 +86,25 @@ test("the trash keeps its names on this device", () => {
   );
   assert.match(text, /TRASH_DATABASE = "faden-trash";/);
   assert.match(text, /TRASH_STORE = "files";/);
+});
+
+test("an account's sign-in and keys keep their names on this device", () => {
+  // Under other names a device would be signed out, and without the keys that
+  // open what it synced.
+  const text = readFileSync(
+    new URL("../src/platform/account/store.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /ACCOUNT_DATABASE = "faden-account";/);
+  assert.match(text, /ACCOUNT_STORE = "kept";/);
+  assert.match(text, /ACCOUNT_KEY = "faden.account";/);
+  const set = "ab".repeat(16);
+  const names = K.recordsOf({
+    session: {},
+    keys: new Map([[set, {}]]),
+    asked: {},
+  });
+  assert.deepEqual([...names.keys()], ["session", `key.${set}`, "asked"]);
 });
 
 test("each file's view keeps its key on this device", () => {

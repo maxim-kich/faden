@@ -35,6 +35,9 @@ const defaults = {
    *  Settings → Dictation starts off (platform/dictationSwitch.ts). Also
    *  needs something to listen with (platform/voice.ts). */
   dictation: true,
+  /** Signing in to an account. Nothing asks for it yet: the parts it needs
+   *  come first (platform/account/). */
+  accounts: false,
 };
 
 export type Flag = keyof typeof defaults;

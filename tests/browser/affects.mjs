@@ -367,6 +367,12 @@ export default [
   [/^src\/store\//, ALL],
   // Sync's rules: nothing in the app uses them yet.
   [/^src\/sync\//, NONE],
+  // Nor what a device keeps of an account, but each browser has a database of
+  // its own.
+  [
+    /^src\/(core|platform)\/account\/|^tests\/account-kept\.test\.js$/,
+    ["account-store"],
+  ],
   // Nor the keys, but each browser has its own cryptography.
   [
     /^src\/keys\/|^tests\/keys-((pairing-)?cases\.js|examples\.(json|py))$/,

@@ -1,0 +1,253 @@
+// What a device keeps of an account, and what may change in it.
+// tests/browser/account-store.spec.ts has the database.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { loadTs } from "./load-ts.js";
+
+const K = await loadTs("core/account/kept.ts");
+
+const hex = (byte, bytes) => byte.repeat(bytes);
+const ACCOUNT = hex("a1", 16);
+const OTHER = hex("a2", 16);
+const SET = hex("51", 16);
+const SET_2 = hex("52", 16);
+const TOKEN = hex("71", 32);
+const TOKEN_2 = hex("72", 32);
+const KEY = new Uint8Array(32).fill(7);
+/** A locked account key with this number; `byte` stands for the rest. */
+const locked = (number, byte = 0) => {
+  const bytes = new Uint8Array(97).fill(byte);
+  bytes[0] = 1;
+  new DataView(bytes.buffer).setUint32(1, number);
+  return bytes;
+};
+const nothing = { session: null, keys: new Map(), asked: null };
+const device = (token = TOKEN, account = ACCOUNT) => ({
+  account,
+  device: hex("d1", 16),
+  token,
+  email: "writer@example.org",
+});
+const run = (kept, ...rules) =>
+  rules.reduce((now, rule) => {
+    const next = rule(now);
+    assert.equal(typeof next, "object", `refused: ${next}`);
+    return next;
+  }, kept);
+const signedIn = run(nothing, K.signedIn(null, device()));
+const ready = run(
+  signedIn,
+  K.firstKeys(TOKEN, SET, KEY, locked(1)),
+  K.serverNamed(TOKEN, SET),
+  K.serverHas(TOKEN, SET, locked(1)),
+);
+/** As it comes back from the database. */
+const again = (kept) =>
+  K.readKept(
+    new Map(
+      [...K.recordsOf(kept)].map(([name, r]) => [
+        name,
+        structuredClone(K.stored(r)),
+      ]),
+    ),
+  );
+
+test("what is kept comes back as it was", () => {
+  const asked = {
+    attempt: hex("e1", 32),
+    email: "writer@example.org",
+    invitation: null,
+    at: 5,
+  };
+  const all = run(ready, K.asking(asked), K.signedOut(TOKEN));
+  assert.deepEqual(again(all), all);
+  assert.deepEqual(again(nothing), nothing);
+});
+
+test("a newer Faden's records and damaged ones are told apart", () => {
+  const good = new Map(
+    [...K.recordsOf(ready)].map(([name, r]) => [name, K.stored(r)]),
+  );
+  const name = `key.${SET}`;
+  const damaged = {
+    "a short key": [name, { ...good.get(name), key: new Uint8Array(31) }],
+    "a key as text": [name, { ...good.get(name), key: "7".repeat(32) }],
+    "a set that isn't one": ["key.x", good.get(name)],
+    "no token": ["session", { ...good.get("session"), token: undefined }],
+    "no format": ["session", K.recordsOf(ready).get("session")],
+    nothing: ["session", null],
+    "an unknown name": ["other", { format: 1 }],
+  };
+  for (const [what, entry] of Object.entries(damaged))
+    assert.equal(K.readKept(new Map([...good, entry])), "damaged", what);
+  const newer = new Map([...good, ["other", { format: 2 }], ["session", null]]);
+  assert.equal(K.readKept(newer), "newer");
+});
+
+test("a code is awaited for ten minutes, whatever the clock does", () => {
+  const at = 1_000_000_000;
+  const kept = run(nothing, K.asking({ email: "w@example.org", at }));
+  assert.equal(K.awaited(kept, at), kept.asked);
+  assert.equal(K.awaited(kept, at + K.CODE_LASTS - 1), kept.asked);
+  assert.equal(K.awaited(kept, at + K.CODE_LASTS), null);
+  assert.equal(K.awaited(kept, at - 1), null, "the clock was set back");
+  assert.equal(K.awaited(nothing, at), null);
+  assert.equal(run(kept, K.signedIn(null, device())).asked, null);
+});
+
+test("of two tabs signing in, the second is refused", () => {
+  assert.equal(K.signedIn(null, device(TOKEN_2))(signedIn), "changed");
+});
+
+test("signed out by the server: only its own token goes, and no key", () => {
+  assert.equal(K.signedOut(TOKEN_2)(ready), ready, "a late answer");
+  const out = run(ready, K.signedOut(TOKEN));
+  assert.equal(out.session.token, null);
+  assert.equal(out.session.email, "writer@example.org");
+  assert.equal(out.keys, ready.keys);
+  const back = run(out, K.signedIn(null, device(TOKEN_2)));
+  assert.equal(back.session.set, null, "asked again");
+  assert.equal(back.keys, ready.keys);
+});
+
+test("another account leaves the keys of the first", () => {
+  const kept = run(
+    ready,
+    K.signedOut(TOKEN),
+    K.signedIn(null, device(TOKEN_2, OTHER)),
+    K.firstKeys(TOKEN_2, SET_2, KEY, locked(1)),
+  );
+  assert.deepEqual([...kept.keys.keys()], [SET, SET_2]);
+  assert.equal(kept.keys.get(SET), ready.keys.get(SET));
+  assert.equal(kept.keys.get(SET_2).account, OTHER);
+});
+
+test("first keys: only one, and never beside others", () => {
+  const first = run(signedIn, K.firstKeys(TOKEN, SET, KEY, locked(1)));
+  const { taken, recovery } = first.keys.get(SET);
+  assert.deepEqual([taken, recovery], [false, null]);
+  const second = K.firstKeys(TOKEN, SET_2, KEY, locked(1, 2));
+  assert.equal(second(first), "there", "another tab");
+  const named = run(signedIn, K.serverNamed(TOKEN, SET));
+  assert.equal(second(named), "there", "the server has some");
+  assert.equal(second(nothing), "changed");
+});
+
+test("keys the server never took go once it has others", () => {
+  const first = run(signedIn, K.firstKeys(TOKEN, SET, KEY, locked(1)));
+  assert.equal(run(first, K.serverNamed(TOKEN, SET_2)).keys.size, 0);
+  assert.equal(run(first, K.serverNamed(TOKEN, null)).keys.size, 1);
+  // Those it took stay, whatever it says now.
+  for (const set of [SET_2, null]) {
+    const kept = run(ready, K.serverNamed(TOKEN, set));
+    assert.equal(kept.session.set, set);
+    assert.deepEqual(kept.keys, ready.keys);
+  }
+  assert.equal(K.serverNamed(TOKEN_2, SET_2)(ready), "changed");
+});
+
+test("nothing that ends after a sign-out brings a key back", () => {
+  const late = [
+    K.keysCame(TOKEN, SET, KEY, locked(1)),
+    K.firstKeys(TOKEN, SET, KEY, locked(1)),
+    K.newRecovery(TOKEN, SET, locked(2)),
+    K.serverHas(TOKEN, SET, locked(1)),
+    K.serverNamed(TOKEN, SET),
+  ];
+  const other = run(nothing, K.signedIn(null, device(TOKEN_2, OTHER)));
+  for (const rule of late)
+    for (const kept of [nothing, other]) assert.equal(rule(kept), "changed");
+});
+
+test("a late word on a recovery key counts for nothing once signed out", () => {
+  const out = run(
+    signedIn,
+    K.firstKeys(TOKEN, SET, KEY, locked(1)),
+    K.signedOut(TOKEN),
+  );
+  assert.equal(K.serverHas(TOKEN, SET, locked(1))(out), "changed");
+  // It waits, and is sent again after the next sign-in.
+  const { taken, toSend } = out.keys.get(SET);
+  assert.deepEqual([taken, toSend], [false, locked(1)]);
+});
+
+test("one account's sign-in never changes another's keys", () => {
+  const other = run(
+    ready,
+    K.signedOut(TOKEN),
+    K.signedIn(null, device(TOKEN_2, OTHER)),
+  );
+  for (const rule of [K.newRecovery, K.serverHas])
+    assert.equal(rule(TOKEN_2, SET, locked(2))(other), "changed");
+});
+
+test("keys from another device", () => {
+  const kept = run(signedIn, K.keysCame(TOKEN, SET, KEY, locked(3)));
+  assert.equal(kept.session.set, SET);
+  assert.deepEqual(kept.keys.get(SET), {
+    account: ACCOUNT,
+    key: KEY,
+    recovery: locked(3),
+    toSend: null,
+    taken: true,
+  });
+  // Added once more: what waits to be sent stays.
+  const waiting = run(
+    kept,
+    K.newRecovery(TOKEN, SET, locked(4)),
+    K.keysCame(TOKEN, SET, KEY, locked(3)),
+  );
+  assert.deepEqual(waiting.keys.get(SET).toSend, locked(4));
+});
+
+test("a new recovery key: one at a time, until the server has it", () => {
+  const mine = locked(2, 1);
+  const waiting = run(ready, K.newRecovery(TOKEN, SET, mine));
+  const of = (kept) => kept.keys.get(SET);
+  assert.deepEqual(of(waiting).recovery, locked(1), "the old one counts");
+  assert.equal(K.toServer(of(waiting)), mine);
+  assert.equal(K.newRecovery(TOKEN, SET, locked(2, 9))(waiting), "waiting");
+  run(waiting, K.newRecovery(TOKEN, SET, locked(2, 1)));
+
+  const after = (number, byte) => {
+    const { recovery, toSend } = of(
+      run(waiting, K.serverHas(TOKEN, SET, locked(number, byte))),
+    );
+    return { recovery, toSend };
+  };
+  // Taken; another device's with the same number, or a higher one.
+  for (const [number, byte] of [
+    [2, 1],
+    [2, 9],
+    [3, 9],
+  ])
+    assert.deepEqual(after(number, byte), {
+      recovery: locked(number, byte),
+      toSend: null,
+    });
+  // Not there yet.
+  assert.deepEqual(after(1, 0), { recovery: locked(1), toSend: mine });
+});
+
+test("an older one on the server, as after a restore, replaces nothing", () => {
+  const kept = run(
+    ready,
+    K.serverHas(TOKEN, SET, locked(5)),
+    K.serverHas(TOKEN, SET, locked(4)),
+  );
+  assert.deepEqual(K.toServer(kept.keys.get(SET)), locked(5));
+});
+
+test("the writing and what is kept of an account don't know each other", () => {
+  const src = new URL("../src/", import.meta.url);
+  const allowed = ["idb-keyval", "../../core/account/kept"];
+  for (const file of readdirSync(src, { recursive: true })) {
+    if (!/\.tsx?$/.test(file)) continue;
+    const own = /^(core|platform)[/\\]account[/\\]/.test(file);
+    const code = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8");
+    for (const [, name] of code.matchAll(/(?:from|import\() ?"([^"]+)"/g))
+      if (own) assert.ok(allowed.includes(name), `${file} imports ${name}`);
+      else assert.doesNotMatch(name, /\/account\//, `${file} imports ${name}`);
+  }
+});

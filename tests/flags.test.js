@@ -4,7 +4,7 @@ import { loadTs } from "./load-ts.js";
 
 const { FLAGS_KEY, flagOn, resolveFlags } = await loadTs("flags.ts");
 /** What everyone gets. */
-const usual = { comments: false, dictation: true };
+const usual = { comments: false, dictation: true, accounts: false };
 
 test("comments are off unless a list turns them on", () => {
   assert.equal(flagOn("comments"), false);
