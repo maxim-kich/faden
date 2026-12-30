@@ -9,6 +9,12 @@ import { SITE } from "./account-site.js";
 
 /** What each device has stored, by the name of its database. */
 const databases = new Map();
+globalThis.IDBKeyRange = { bound: (from, to) => ({ from, to }) };
+/** The names in a range, without its end. */
+const namesIn = (map, range) =>
+  [...map.keys()]
+    .filter((n) => !range || (n >= range.from && n < range.to))
+    .sort();
 /** Enough of IndexedDB for one store: one transaction after the other, and
  *  what it changed counts only once it is complete. */
 globalThis.indexedDB = {
@@ -36,15 +42,24 @@ globalThis.indexedDB = {
           return r;
         };
         const store = {
-          getAllKeys: () => request(() => [...copy.keys()]),
-          getAll: () => request(() => structuredClone([...copy.values()])),
+          // In the order of the names, as a browser gives them.
+          getAllKeys: (range) => request(() => namesIn(copy, range)),
+          getAll: (range) =>
+            request(() =>
+              structuredClone(namesIn(copy, range).map((n) => copy.get(n))),
+            ),
+          get: (name) => request(() => structuredClone(copy.get(name))),
           put(value, name) {
             if (d.refused)
               throw new DOMException("Full.", "QuotaExceededError");
             const taken = structuredClone(value);
             return request(() => copy.set(name, taken));
           },
-          delete: (name) => request(() => copy.delete(name)),
+          delete: (which) =>
+            request(() => {
+              if (typeof which === "string") copy.delete(which);
+              else for (const n of namesIn(copy, which)) copy.delete(n);
+            }),
           clear: () => request(() => copy.clear()),
         };
         let aborted = false;
@@ -86,6 +101,11 @@ export async function device(w) {
       to: `"${name}"`,
     },
     {
+      path: "platform/sync/notes.ts",
+      from: '"faden-sync"',
+      to: `"${name}-sync"`,
+    },
+    {
       path: "platform/account/requests.ts",
       from: "await fetch(",
       to: `await globalThis.fetchOf["${name}"](`,
@@ -106,6 +126,7 @@ export async function device(w) {
     ...(await load("platform/account/adding.ts")),
     ...(await load("platform/account/connection.ts")),
     ...(await load("platform/sync/requests.ts")),
+    ...(await load("platform/sync/notes.ts")),
     ...(await load("core/sync/items.ts")),
     /** What locks the items, by itself. */
     locks: await load("keys/index.ts"),
@@ -114,6 +135,7 @@ export async function device(w) {
     asked: [],
     net: (_asked, send) => send(),
     db: () => databases.get(name),
+    syncDb: () => databases.get(`${name}-sync`),
   };
   globalThis.fetchOf[name] = async (path, { signal, ...init }) => {
     const isSync = isSyncPath(path);

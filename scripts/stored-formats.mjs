@@ -81,6 +81,9 @@ export const NOT_STORED = {
   // sends or keeps any of it has to move these two to FORMATS.
   "src/keys/inner/items.ts FORMAT": "locked items, not used yet",
   "src/sync/format.ts FORMAT": "what is in locked items, not used yet",
+  // What sync notes, in a database of its own. An older version leaves a later
+  // format alone, and no save of the writing depends on it.
+  "src/core/sync/notes.ts FORMAT": "sync's notes, not used yet",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT

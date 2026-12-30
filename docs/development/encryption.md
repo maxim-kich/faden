@@ -29,7 +29,8 @@ write their own.
   when it was saved, and which were deleted. From that it can guess when and
   how much somebody writes, and often which items are files and which are
   versions of them. It can also guess which one is the folder list, because
-  that changes so often.
+  that changes so often, and probably which are the settings and the words of
+  each device.
 - It is not told titles, texts, comments, names of versions, or what kind of
   thing an item is.
 
@@ -131,10 +132,12 @@ every device works out alike and that says nothing about it:
 | 4, settings | the word `settings`                  |
 | 5, words    | the device's random name             |
 
-The random name of a device is only for this. It isn't the name people see.
-
 A part is 1 to 1,000 bytes. As text, `id` and the key set are 32 characters,
 `0-9a-f`.
+
+The random name of a device is a random UUID, made for its words and used for
+nothing else. It isn't the name people see. Two devices with one name would
+share an item, and each would write over the other's words.
 
 **A locked item key** is 61 bytes: format (`u8`, 1), then a box with the item
 key, locked with the lock for item keys and bound to
@@ -168,6 +171,20 @@ the device knew of, each 1 to 64 characters `0-9A-Za-z-`), `at` (the time, as
 
 A kind of 6 or more, or 2 or more in the second place, comes from a newer
 Faden: the item is left as it is.
+
+**What a later Faden may change, and how an older one can tell:**
+
+- A new setting in `entries`, or a new field in a day of the words, needs no
+  new number. An app lets one through that it doesn't know.
+- Any other new field in the content, also one beside `entries` or `days`,
+  needs a new number as `format` in the content. An older app then says that
+  the item is from a newer one, and stops.
+- Leaving out or changing an id, `entries`, `days` or one of the list's arrays
+  needs a new kind, a new number in the second place, or a new format in the
+  first byte. An app checks these before it reads `format`, and would refuse
+  the item as damaged. The same goes for a second item of settings (a new
+  kind) and an item of words that can be deleted (a new number in the second
+  place).
 
 Browsers pack the same text into different bytes. So neither packed nor
 locked bytes say whether two contents are equal, and every valid packing is
@@ -361,7 +378,8 @@ Once somebody's writing is locked in a format, it has to open for good. So:
 - The first byte of everything locked is its format. A device that meets a
   higher number than it knows says so and never writes over it.
 - Anything an older Faden would misread or drop, a new field in the JSON
-  included, gets a new number.
+  included, gets a new number. Only a new setting and a new field in a day of
+  the words don't need one. [Items](#items) says which number it is.
 - The messages for adding a device live for ten minutes and are kept nowhere.
   They can change, but both devices then need a Faden that knows the change.
 - The labels of the key set, the id and the proof for the server stay the same

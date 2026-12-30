@@ -479,6 +479,12 @@
       "reason": "damaged",
       "id": "a0bbc85cbd25c296f2772e450295504c",
       "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd28f073fe2ebb8141d5e22c8ef8c51dbd82497a2c15be318daf1d6ffdbf3539b6ef64276a26740988d6b9b3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a5389236e29a12549ec71951513e8e6ed9ea"
+    },
+    {
+      "name": "another device's words in it",
+      "reason": "damaged",
+      "id": "a0bbc85cbd25c296f2772e450295504c",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd28f073fe2ebb8141d5e22c8ef8c51dbd82497a2c15be318daf1d6ffdbf3539b6ef64276a26740988d6b9b3508a66ee42900493359ab58dc115f54ad5c8c07c1cdd0163c48444b379b3a2e2ec008d9e04ee52e863ad0714cacd033"
     }
   ],
   "codes": [

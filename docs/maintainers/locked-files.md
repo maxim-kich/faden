@@ -71,6 +71,23 @@ and sends it on.** Otherwise an older app would take away what a newer one set
 on another device. So a value may get a new form, but an entry never a new
 meaning. What an older app mustn't even keep needs a higher `format`. Looks, dictation, and everything about AI stay on each device.
 
+## What a device notes
+
+What a device last had in common with the server, and what it sent without an
+answer so far (`src/sync/progress.ts`), is in a database of its own,
+`faden-sync` (`src/platform/sync/notes.ts`). Nothing in it is locked, like the
+writing on the device, and it is in no backup.
+
+- **The names of its records begin with the set of keys** they belong to. So
+  another account on this device, or new keys, get notes of their own.
+- **Each write looks first** whether anybody else wrote since, or switched
+  sending off. Then it stores nothing.
+- **All notes of an account go** when it is deleted on this device. Those of
+  earlier keys go once something was sent with the new ones, except where they
+  have words that the writing hasn't. Signing out leaves them.
+- **They share their room with the writing.** If saving the writing finds none,
+  the texts of what was sent without an answer go first.
+
 ## Numbers
 
 - **`version`** belongs to an item. The device chooses it: one more than the

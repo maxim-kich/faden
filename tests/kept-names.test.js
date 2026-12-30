@@ -29,6 +29,8 @@ const AO = await loadTs("platform/aiSwitch.ts");
 const DS = await loadTs("platform/dictationSettings.ts");
 const DO = await loadTs("platform/dictationSwitch.ts");
 const K = await loadTs("core/account/kept.ts");
+const N = await loadTs("core/sync/notes.ts");
+const P = await loadTs("sync/progress.ts");
 const SK = await loadTs("platform/speech/kept.ts");
 const { BUILT_IN_THEMES, DEFAULT_THEME_ID } = await loadTs("appearance.ts");
 
@@ -109,6 +111,45 @@ test("an account's sign-in and keys keep their names on this device", () => {
     asked: {},
   });
   assert.deepEqual([...names.keys()], ["session", `key.${set}`, "asked"]);
+});
+
+test("sync's notes keep their names on this device", () => {
+  // Under other names a device wouldn't know what it sent itself.
+  const text = readFileSync(
+    new URL("../src/platform/sync/notes.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(text, /SYNC_DATABASE = "faden-sync";/);
+  assert.match(text, /SYNC_STORE = "notes";/);
+  const set = "ab".repeat(16);
+  const one = new Map([["x", {}]]);
+  const progress = {
+    ...P.noProgress(),
+    files: one,
+    versions: one,
+    sentVersions: new Map([["x", []]]),
+    sent: new Map([["x", [{ print: "p", markdown: "" }]]]),
+  };
+  const names = N.changesOf(null, {
+    set,
+    progress,
+    keys: new Map([["x", "k"]]),
+  });
+  assert.equal(N.aboutName(set), `${set}.about`);
+  assert.deepEqual(
+    [...names.keys()],
+    [
+      "file.x",
+      "version.x",
+      "prints.x",
+      "sent.x",
+      "text.x",
+      "key.x",
+      "list",
+      "settings",
+      "rest",
+    ].map((name) => `${set}.${name}`),
+  );
 });
 
 test("each file's view keeps its key on this device", () => {

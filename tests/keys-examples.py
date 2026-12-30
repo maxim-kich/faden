@@ -244,6 +244,9 @@ PACKED = {
         "ab564a492dcb4c4e55b252b24c314c364b3348d435374e4ad5354933b5d0b5483532"
         "d44d364934304d324fb14c353456d2514a49ac2c56b28a8ead0500"
     ),
+    "another's words": (
+        "ab564a492dcb4c4e55b2524acccb2fc9482d52d2514a49ac2c56b2aaaead0500"
+    ),
 }
 
 
@@ -298,6 +301,7 @@ TEXTS = {
     '"2026-12-30":{"words":40}}}' % DEVICE,
     "no words": '{"device":"%s","days":{}}' % DEVICE,
     "words as a list": '{"device":"%s","days":[]}' % DEVICE,
+    "another's words": '{"device":"another","days":{}}',
 }
 
 
@@ -496,6 +500,10 @@ def examples():
             ),
             refused_words("settings as words", inside(5, 0, device, p["settings"])),
             refused_words("a file as words", inside(5, 0, device, good)),
+            refused_words(
+                "another device's words in it",
+                inside(5, 0, device, p["another's words"]),
+            ),
         ],
         "codes": [
             {"key": key, "code": code(key)}

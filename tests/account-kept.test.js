@@ -291,11 +291,11 @@ test("an older one on the server, as after a restore, replaces nothing", () => {
 test("the writing and what is kept of an account don't know each other", () => {
   const src = new URL("../src/", import.meta.url);
   const allowed =
-    /^(idb-keyval|\.\/\w+|\.\.\/waitlistForm|\.\.\/\.\.\/(core\/account\/\w+|keys\/index|flags|desktop))$/;
+    /^(\.\/\w+|\.\.\/(ownDatabase|waitlistForm)|\.\.\/\.\.\/(core\/account\/\w+|keys\/index|flags|desktop))$/;
   // Sync stands between the two: it uses the account, and nothing that keeps
   // the writing. Nothing else uses sync yet.
   const ofSync =
-    /^(\.\/\w+|\.\.\/account\/\w+|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+))$/;
+    /^(\.\/\w+|\.\.\/(account\/\w+|ownDatabase)|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+|types))$/;
   // The account's screens, and what the start loads of them.
   const ofScreens = /^(ui[/\\]account[/\\]\w+|flagged)\.tsx?$/;
   for (const file of readdirSync(src, { recursive: true })) {

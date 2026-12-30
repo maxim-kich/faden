@@ -369,12 +369,13 @@ export default [
   [/^src\/sync\//, NONE],
   // What a device keeps of an account: each browser has a database of its own.
   [
-    /^src\/(core|platform)\/(account|sync)\/|^tests\/(account-(app|(adding|keys|kept|requests)\.test)|sync-connection\.test)\.js$/,
+    /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|requests)\.test)|sync-(connection|notes)\.test)\.js$/,
     [
       "account-store",
       "account-requests",
       "account-sign-in",
       "account-recovery-key",
+      "sync-notes",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps

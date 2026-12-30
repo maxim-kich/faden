@@ -1,0 +1,437 @@
+// What sync notes on this device, as it is stored.
+// tests/browser/sync-notes.spec.ts has the browsers' own database.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { device } from "./account-app.js";
+import { loadTs } from "./load-ts.js";
+import { file, makeDevice, makeServer, named, plain } from "./sync-devices.js";
+
+const N = {
+  ...(await loadTs("core/sync/notes.ts")),
+  ...(await loadTs("sync/progress.ts")),
+  ...(await loadTs("sync/units.ts")),
+};
+
+const ACCOUNT = "a1".repeat(16);
+const SET = "51".repeat(16);
+const OTHER = "52".repeat(16);
+const ELSE = "a2".repeat(16);
+const TIME = "2027-01-04T10:00:00.000Z";
+
+const common = (rev, title, more = {}) => ({
+  rev,
+  title,
+  updated: TIME,
+  editedOn: "Mac, Safari",
+  comments: [{ id: "c", text: "p", resolved: false, replies: [] }],
+  sends: ["one"],
+  ...more,
+});
+const list = (send) => ({ folders: [], places: [["a", ""]], sends: [send] });
+const folders = { rev: 4, unit: list("one") };
+/** Notes with something in each part. */
+const full = () => ({
+  ...N.noProgress(),
+  cursor: 7,
+  restored: 1,
+  files: new Map([
+    ["a", common(3, "Chapter 1", { markdown: "It was night." })],
+    ["b", { rev: 2, deleted: true, sends: [], trashed: true }],
+  ]),
+  versions: new Map([
+    ['["a","v.1/x"]', { rev: 1, print: "p", named: true, untold: true }],
+  ]),
+  sent: new Map([
+    [
+      "a",
+      [
+        common(3, "Chapter 1", { print: "old" }),
+        common(3, "Chapter 1", { print: "new", markdown: "It was day." }),
+      ],
+    ],
+  ]),
+  sentVersions: new Map([['["a","w"]', ["p1", "p2"]]]),
+  deleting: new Map([["c", TIME]]),
+  clearing: new Map([['["a","u"]', TIME]]),
+  list: folders,
+  sentLists: [list("two")],
+  settings: { rev: 1, unit: { entries: { dailyGoal: 500, later: ["x"] } } },
+  sentSettings: [{ entries: {} }],
+  unplaced: new Set(["d"]),
+  namedHere: new Set(["a"]),
+  titles: [{ file: "a", gaveWay: "One", stands: "Two" }],
+  clashes: new Map([["a", [{ stands: {}, other: {}, choices: [] }]]]),
+  keptAt: new Map([["a", TIME]]),
+});
+const keys = new Map([["f1".repeat(16), "01ab"]]);
+
+/** A device that has switched sending on, and its notes. */
+async function start() {
+  const d = await device(null);
+  assert.equal((await d.switchSending(SET, ACCOUNT, true)).on, true);
+  return { d, notes: await d.openNotes(SET) };
+}
+/** With notes in each part. */
+async function sending() {
+  const { d, notes } = await start();
+  return { d, notes: await d.saveNotes(notes, { progress: full(), keys }) };
+}
+const stored = (d) => structuredClone(d.syncDb().stored);
+/** `file` was taken by the server, as the rules note it. */
+const taken = ({ progress: p }) => ({
+  ...p,
+  files: new Map(p.files).set(
+    "a",
+    common(4, "Chapter 1", { markdown: "It was day." }),
+  ),
+  sent: new Map(),
+  deleting: new Map(p.deleting),
+});
+
+test("all that is noted comes back as it was", async () => {
+  const { d, notes } = await sending();
+  assert.deepEqual(notes.about, {
+    account: ACCOUNT,
+    on: true,
+    started: true,
+    counter: 2,
+  });
+  assert.deepEqual(await d.openNotes(SET), notes);
+  assert.deepEqual(notes.progress, full());
+  assert.deepEqual(notes.keys, keys);
+  assert.deepEqual(await d.openAbout(SET), notes.about);
+});
+
+test("before anything was sent there are no notes, or empty ones", async () => {
+  const d = await device(null);
+  assert.equal(await d.openNotes(SET), "nothing");
+  assert.equal(await d.openAbout(SET), "nothing");
+  await d.switchSending(SET, ACCOUNT, true);
+  const { about, progress, keys } = await d.openNotes(SET);
+  assert.equal(about.started, false);
+  assert.deepEqual(progress, N.noProgress());
+  assert.equal(keys.size, 0);
+});
+
+test("only what changed is written", async () => {
+  const { notes } = await sending();
+  const to = { ...notes, progress: taken(notes) };
+  assert.deepEqual(
+    [...N.changesOf(notes, to)].map(([name, r]) => [name.slice(33), !!r]),
+    [
+      ["file.a", true],
+      ["sent.a", false],
+      ["text.a", false],
+    ],
+  );
+  assert.equal(N.changesOf(notes, notes).size, 0);
+});
+
+test("of two tabs that go on from the same notes, only the first stores", async () => {
+  const { d, notes } = await sending();
+  const next = await d.saveNotes(notes, { ...notes, progress: taken(notes) });
+  const before = stored(d);
+  assert.equal(await d.saveNotes(notes, notes), "changed");
+  assert.deepEqual(stored(d), before);
+  assert.deepEqual(await d.openNotes(SET), next);
+  assert.equal((await d.saveNotes(next, next)).about.counter, 4);
+});
+
+test("switched off in another tab: a late answer stores nothing", async () => {
+  const { d, notes } = await sending();
+  await d.switchSending(SET, ACCOUNT, false);
+  const before = stored(d);
+  const late = { ...notes, progress: taken(notes) };
+  assert.equal(await d.saveNotes(notes, late), "changed");
+  assert.deepEqual(stored(d), before);
+  const off = await d.openNotes(SET);
+  assert.equal(await d.saveNotes(off, off), "changed", "read while it is off");
+  // The notes are still there, and go on once it is switched on again.
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.equal(await d.saveNotes(notes, late), "changed", "off and on again");
+  const again = await d.openNotes(SET);
+  assert.deepEqual(again.progress, full());
+  assert.notEqual(await d.saveNotes(again, again), "changed");
+});
+
+test("switched on twice, what is under way goes on", async () => {
+  const { d, notes } = await sending();
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.notEqual(await d.saveNotes(notes, notes), "changed");
+});
+
+test("the account was deleted meanwhile: its notes don't come back", async () => {
+  const { d, notes } = await sending();
+  await d.forgetNotes(SET, ACCOUNT);
+  assert.equal(await d.saveNotes(notes, notes), "changed");
+  assert.equal(stored(d).size, 0);
+  // Nor beside those of a new start with the same keys.
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.equal(await d.saveNotes(notes, notes), "changed");
+});
+
+test("the notes of another account are left alone", async () => {
+  const { d, notes } = await sending();
+  await d.switchSending(OTHER, ELSE, true);
+  const other = await d.openNotes(OTHER);
+  assert.equal(other.about.started, false);
+  await d.saveNotes(other, { progress: N.noProgress(), keys: new Map() });
+  await d.forgetEarlier(OTHER, ELSE, []);
+  assert.deepEqual(await d.openNotes(SET), notes);
+  await d.forgetNotes(OTHER, ELSE);
+  assert.equal(await d.openNotes(OTHER), "nothing");
+  assert.deepEqual(await d.openNotes(SET), notes);
+});
+
+const sendOf = (markdown, id) =>
+  N.sentFile({ ...file("a", markdown), editedOn: "Mac", sends: [id] }, 0);
+/** Notes with one send that wasn't answered, and then those of new keys. */
+async function renewed(started = true) {
+  const { d, notes } = await start();
+  const last = sendOf("It was day.", "x");
+  const progress = { ...N.noProgress(), sent: new Map([["a", [last]]]) };
+  const old = await d.saveNotes(notes, { progress, keys });
+  await d.switchSending(OTHER, ACCOUNT, true);
+  if (started) {
+    const next = await d.openNotes(OTHER);
+    await d.saveNotes(next, { progress: N.noProgress(), keys: new Map() });
+  }
+  return { d, old };
+}
+test("new keys: the notes of the old ones go once the new ones are used", async () => {
+  const docs = [file("a", "It was day.")];
+  const { d, old } = await renewed(false);
+  await d.forgetEarlier(OTHER, ACCOUNT, docs);
+  assert.deepEqual(await d.openNotes(SET), old, "nothing was sent yet");
+  const next = await d.openNotes(OTHER);
+  const now = await d.saveNotes(next, { ...next, keys: new Map() });
+  await d.forgetEarlier(OTHER, ACCOUNT, docs);
+  assert.equal(await d.openNotes(SET), "nothing");
+  assert.deepEqual(await d.openNotes(OTHER), now);
+  assert.equal(await d.saveNotes(old, old), "changed", "a late answer");
+});
+
+test("new keys: old notes with words that the writing hasn't stay", async () => {
+  const { d, old } = await renewed();
+  for (const docs of [
+    [],
+    [file("a", "It was night.")],
+    [file("b", "It was day.")],
+  ]) {
+    await d.forgetEarlier(OTHER, ACCOUNT, docs);
+    assert.deepEqual(await d.openNotes(SET), old);
+  }
+  // What came in and isn't in the writing yet.
+  const expecting = { files: new Map() };
+  const progress = { ...N.noProgress(), expecting };
+  const waiting = await d.saveNotes(old, { ...old, progress });
+  await d.forgetEarlier(OTHER, ACCOUNT, [file("a", "It was day.")]);
+  assert.deepEqual(await d.openNotes(SET), waiting);
+  // Nor what this Faden can't read.
+  d.syncDb().stored.set(`${SET}.other`, { format: 2 });
+  await d.forgetEarlier(OTHER, ACCOUNT, []);
+  assert.equal(await d.openNotes(SET), "newer");
+  // With the account all go.
+  await d.forgetNotes(OTHER, ACCOUNT);
+  assert.equal(stored(d).size, 0);
+});
+
+test("new keys: a version of the file has the words, or their text went", async () => {
+  const { d } = await renewed();
+  const revisions = [named("v", "It was day.")];
+  await d.forgetEarlier(OTHER, ACCOUNT, [file("a", "New.", { revisions })]);
+  assert.equal(await d.openNotes(SET), "nothing");
+  const other = await renewed();
+  await other.d.freeTexts();
+  await other.d.forgetEarlier(OTHER, ACCOUNT, []);
+  assert.equal(await other.d.openNotes(SET), "nothing");
+});
+
+test("stopped at any moment, a send never has the text of another", async () => {
+  const withSends = (...sends) => ({
+    keys,
+    progress: { ...N.noProgress(), sent: new Map([["a", sends]]) },
+  });
+  const { markdown: _, ...first } = sendOf("One.", "1");
+  const last = new Set();
+  for (let moment = 0; moment < 4; moment++) {
+    const { d, notes } = await start();
+    const one = await d.saveNotes(notes, withSends(sendOf("One.", "1")));
+    let asked = 0;
+    d.syncDb().closed = () => asked++ === moment;
+    void d.saveNotes(one, withSends(first, sendOf("Two.", "2")));
+    await new Promise((done) => setTimeout(done, 5));
+    d.syncDb().closed = () => false;
+    const sent = (await d.openNotes(SET)).progress.sent.get("a");
+    assert.equal(N.fingerprint(sent.at(-1).markdown), sent.at(-1).print);
+    assert.ok(sent.slice(0, -1).every((s) => !("markdown" in s)));
+    last.add(sent.at(-1).markdown);
+  }
+  assert.deepEqual([...last].sort(), ["One.", "Two."]);
+  // One that got there some other way isn't believed.
+  const { d, notes } = await start();
+  await d.saveNotes(notes, withSends(first, sendOf("Two.", "2")));
+  const text = { format: 1, print: first.print, markdown: "One." };
+  d.syncDb().stored.set(`${SET}.text.a`, text);
+  const [, second] = (await d.openNotes(SET)).progress.sent.get("a");
+  assert.equal("markdown" in second, false);
+});
+
+/** A device whose notes are stored and read anew after each step. */
+function noting(name, server, docs) {
+  const d = makeDevice(name, server, docs);
+  const records = new Map();
+  let notes = {
+    set: SET,
+    about: { account: ACCOUNT, on: true, started: true, counter: 1 },
+    progress: N.noProgress(),
+    keys: new Map(),
+  };
+  const store = (from, progress) => {
+    const to = { ...notes, progress };
+    for (const [name, record] of N.changesOf(from, to))
+      if (record) records.set(name, structuredClone(record));
+      else records.delete(name);
+    records.set(N.aboutName(SET), N.stored(to.about));
+    notes = N.readNotes(SET, structuredClone(records));
+    assert.deepEqual(notes, to);
+  };
+  store(null, d.s);
+  Object.defineProperty(d, "s", {
+    get: () => notes.progress,
+    set: (progress) => store(notes, progress),
+  });
+  return d;
+}
+test("whole rounds of two devices go on from what is stored", () => {
+  const server = makeServer(plain);
+  const mac = noting("Mac", server, [
+    file("a", "One.\n\nTwo.", { revisions: [named("v", "One.")] }),
+    file("b", "It was night."),
+  ]);
+  const iPhone = noting("iPhone", server, []);
+  const round = () => [mac, iPhone, mac, iPhone].forEach((d) => d.sync());
+  round();
+  // Answers get lost, and the writer goes on.
+  mac.write("a", "One.\n\nTwo, new.", 2);
+  mac.sync("before the answers");
+  mac.write("a", "One.\n\nTwo, newer.", 3);
+  mac.sync("before the list");
+  // Both change the same words, and other things.
+  iPhone.write("a", "One.\n\nTwo, other.", 4);
+  iPhone.addFolder("Früh");
+  iPhone.rename("b", "Night", "Früh");
+  iPhone.w = { ...iPhone.w, goals: { daily: 500 } };
+  round();
+  assert.equal(iPhone.docs.a.markdown, mac.docs.a.markdown);
+  assert.equal(mac.docs.b.title, "Night");
+  assert.equal(mac.w.goals.daily, 500);
+  // Stopped with the writing half taken in; names cleared, files deleted.
+  mac.clearName("a", "v");
+  mac.delete("b");
+  mac.sync();
+  iPhone.sync("before the writing is saved");
+  iPhone.sync("after the writing is saved");
+  round();
+  assert.equal(iPhone.docs.b, undefined);
+  for (const d of [mac, iPhone]) {
+    assert.equal(d.s.sent.size + d.s.sentVersions.size, 0);
+    assert.deepEqual(d.s.sentLists, []);
+  }
+  assert.deepEqual(mac.tree(), iPhone.tree());
+});
+
+test("no room: nothing of it is stored, and the texts of sends can go", async () => {
+  const { d, notes } = await sending();
+  const before = stored(d);
+  const next = { ...notes, progress: taken(notes) };
+  d.syncDb().refused = true;
+  await assert.rejects(d.saveNotes(notes, next), /Full/);
+  assert.deepEqual(stored(d), before);
+  // Nothing can be written now, only deleted.
+  assert.equal(await d.freeTexts(), true);
+  assert.equal(await d.freeTexts(), false);
+  const { progress } = await d.openNotes(SET);
+  const [old, last] = progress.sent.get("a");
+  assert.deepEqual([old.print, last.print], ["old", "new"]);
+  assert.deepEqual(last.sends, ["one"]);
+  assert.equal("markdown" in last, false);
+  assert.equal(progress.files.get("a").markdown, "It was night.");
+  // Who had read them goes on.
+  d.syncDb().refused = false;
+  const after = await d.saveNotes(notes, next);
+  assert.deepEqual(await d.openNotes(SET), after);
+});
+
+test("stopped at any moment: all of a change is there, or nothing", async () => {
+  const counters = [];
+  // The database is opened in a transaction of its own.
+  for (let moment = 0; moment < 4; moment++) {
+    const { d, notes } = await sending();
+    const before = stored(d);
+    let asked = 0;
+    const db = d.syncDb();
+    db.closed = () => asked++ === moment;
+    void d.saveNotes(notes, { ...notes, progress: taken(notes) });
+    await new Promise((done) => setTimeout(done, 5));
+    db.closed = () => false;
+    const { about, progress } = await d.openNotes(SET);
+    counters.push(about.counter);
+    if (about.counter === 2) assert.deepEqual(stored(d), before);
+    else assert.deepEqual(progress, taken(notes));
+  }
+  assert.ok(counters.includes(2) && counters.includes(3));
+});
+
+test("a newer Faden's notes and damaged ones are told apart, and left alone", async () => {
+  const { d, notes } = await sending();
+  const good = stored(d);
+  const name = (rest) => `${SET}.${rest}`;
+  const less = (rest, field) => [
+    name(rest),
+    { ...good.get(name(rest)), [field]: undefined },
+  ];
+  const damaged = {
+    "no number of a file": less("file.a", "rev"),
+    "no text of a file": less("file.a", "markdown"),
+    "no fingerprint of a version": less('version.["a","v.1/x"]', "print"),
+    "no fingerprints": less('prints.["a","w"]', "prints"),
+    "nothing sent": less("sent.a", "sent"),
+    "a text of nothing": less("text.a", "print"),
+    "no key": less(`key.${"f1".repeat(16)}`, "key"),
+    "no lists": less("list", "sent"),
+    "no settings": less("settings", "sent"),
+    "a part of the rest": less("rest", "deleting"),
+    "no account": less("about", "account"),
+    "no format": less("rest", "format"),
+    "an unknown name": [name("other"), { format: 1 }],
+  };
+  for (const [what, [at, value]] of Object.entries(damaged)) {
+    d.syncDb().stored = new Map(good).set(at, value);
+    assert.equal(await d.openNotes(SET), "damaged", what);
+  }
+  for (const gone of ["rest", "about"]) {
+    d.syncDb().stored = new Map(good);
+    d.syncDb().stored.delete(name(gone));
+    assert.equal(await d.openNotes(SET), "damaged", `without ${gone}`);
+  }
+  d.syncDb().stored = new Map(good).set(name("other"), { format: 2 });
+  assert.equal(await d.openNotes(SET), "newer");
+  for (const [format, says] of [
+    [2, "newer"],
+    [undefined, "damaged"],
+  ]) {
+    d.syncDb().stored = new Map(good).set(name("about"), { format });
+    const before = stored(d);
+    assert.equal(await d.openAbout(SET), says);
+    assert.equal(await d.switchSending(SET, ACCOUNT, false), says);
+    assert.equal(await d.saveNotes(notes, notes), "changed");
+    assert.deepEqual(stored(d), before);
+  }
+});
+
+test("the notes leave the room that saving the writing may need", () => {
+  assert.equal(N.filesAtOnce({ quota: 100, usage: 60 }, 20), 20);
+  assert.equal(N.filesAtOnce({ quota: 100, usage: 61 }, 20), 0);
+  assert.equal(N.filesAtOnce({}, 20), 5, "the browser doesn't say");
+});
