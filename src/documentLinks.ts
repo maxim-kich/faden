@@ -263,6 +263,31 @@ export function rewriteDocumentLinks(
         };
   });
 }
+/** Where a link goes, after what stands before it: "](", "](<" or "[name]:" at
+ *  the start of a line. */
+const LINK_TARGET =
+  /(\]\(<)([^<>\n]+)|(\]\(|^[ \t>]*\[[^\]\n]+\]:[ \t]*)((?:[^\s()<>]+|\([^\s()<>]*\))+)/m;
+/** The path in a link that stays in the app, and what follows it. */
+const LINK_PATH = /^(?![a-z][a-z\d+.-]*:|\/\/)([^?#]+)(.*)$/i;
+/** Whether `after` is `before` with links that followed renamed or moved files,
+ *  and nothing else was changed. It only compares, as both may be long: a
+ *  link to a file that was changed by hand looks the same. */
+export function onlyLinksFollowed(before: string, after: string): boolean {
+  const [was, is] = [before, after].map((text) => text.split(LINK_TARGET));
+  const followed = (from: string | undefined, to: string | undefined) => {
+    const [a, b] = [from, to].map((x) => x?.match(LINK_PATH));
+    return !!a && !!b && /\.md$/i.test(b[1]) && a[2] === b[2];
+  };
+  return (
+    was.length === is.length &&
+    // Of each five, the third and the fifth are targets.
+    was.every(
+      (part, i) =>
+        part === is[i] ||
+        (i % 5 > 0 && (i % 5) % 2 === 0 && followed(part, is[i])),
+    )
+  );
+}
 export function linkAtPosition(text: string, pos: number): string | null {
   const pattern =
     /\[[^\]\n]*\]\(<?([^\s)>]+)>?(?:\s+["'][^\n]*?["'])?\)|\[\[([^\]\n]+)\]\]/g;

@@ -1,6 +1,7 @@
 // What sync carries between a writer's own devices, and what a device
 // remembers of it. Plain rules, not connected to anything yet: no network,
 // no storage, no clock; times and names are passed in.
+import { onlyLinksFollowed } from "../documentLinks";
 import { derivedId } from "../id";
 import type { Comment, Revision, WritingDoc } from "../types";
 
@@ -39,6 +40,8 @@ export type CommonFile = {
   title: string;
   /** The whole text, as merging needs it. */
   markdown: string;
+  /** When its words were written. */
+  updated: string;
   editedOn: string;
   /** A fingerprint of the original text. */
   original?: string;
@@ -118,6 +121,7 @@ export const commonFile = (file: FileUnit, rev: number): CommonFile => ({
   rev,
   title: file.title,
   markdown: file.markdown,
+  updated: file.updated,
   editedOn: file.editedOn,
   ...(file.originalMarkdown !== undefined
     ? { original: fingerprint(file.originalMarkdown) }
@@ -138,6 +142,40 @@ export const unchanged = (file: FileUnit, common: Known) => {
     ]);
   return said(commonFile(file, common.rev)) === said(common);
 };
+
+/** Whether only the links of a text followed a renamed file: nothing was
+ *  written. */
+export const onlyLinks = (before: string | undefined, after: string) =>
+  before !== undefined && onlyLinksFollowed(before, after);
+
+/** Whether nothing was written since: unchanged, but for links that followed a
+ *  renamed file. */
+export const unwritten = (file: FileUnit, common: Known) =>
+  unchanged(file, common) ||
+  (unchanged({ ...file, markdown: common.markdown ?? file.markdown }, common) &&
+    onlyLinks(common.markdown, file.markdown));
+
+/** When the words of a text were last written. Where the app lets links follow
+ *  a renamed file it dates the text anew. The one from before is in common, or
+ *  kept as a version. */
+export function writtenAt(
+  { markdown, updated, revisions = [] }: WritingDoc,
+  common: Known | null,
+) {
+  if (common && onlyLinks(common.markdown, markdown)) return common.updated;
+  const captured = (v: Revision) => Date.parse(v.captured ?? v.at);
+  const newestFirst = [...revisions].sort((a, b) => captured(b) - captured(a));
+  for (const v of newestFirst) {
+    // Written anew since, or restored: an older one with these words says
+    // nothing of when.
+    if (captured(v) < Date.parse(updated)) break;
+    // Named ones may come from another device, and lie between.
+    if (v.name) continue;
+    if (!onlyLinks(v.markdown, markdown)) break;
+    if (Date.parse(v.at) < Date.parse(updated)) updated = v.at;
+  }
+  return updated;
+}
 
 /** The file as this device would send it. */
 export const fileUnit = (

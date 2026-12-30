@@ -6,6 +6,7 @@ const {
   resolveDocumentLink,
   relativeDocumentLink,
   rewriteDocumentLinks,
+  onlyLinksFollowed,
   incomingLinks,
   isExternalLink,
   allowedLinkScheme,
@@ -183,4 +184,73 @@ test("a typed web address is known without its https://, and a file name isn't t
     ["", null],
   ])
     assert.equal(webAddress(typed), address, typed);
+});
+
+test("only links that followed a renamed file differ, and nothing else", () => {
+  for (const [before, after] of [
+    [
+      "See [it](Chapter.md#end).\n\n- A [list](Chapter)\n",
+      "See [it](../Part/Chapter%202.md#end).\n\n- A [list](New.md)\n",
+    ],
+    ["[it](Part%20(1).md 'Title')", "[it](Part%20(2).md 'Title')"],
+    ["[it](<My chapter.md>)", "[it](<My%20part.md>)"],
+    ["> [it][1]\r\n\r\n> [1]: A.md\r\n", "> [it][1]\r\n\r\n> [1]: B.md\r\n"],
+  ])
+    assert.ok(onlyLinksFollowed(before, after), after);
+  for (const [before, after] of [
+    ["See [it](Chapter.md).", "See [that](Chapter.md)."],
+    ["See [it](Chapter.md).", "See it."],
+    ["See [it](Chapter.md#a).", "See [it](Chapter.md#b)."],
+    ["[it](https://a.example/A.md)", "[it](https://b.example/A.md)"],
+    ["[Anna](sister)", "[Anna](cousin)"],
+    ["[n]: remember", "[n]: forget"],
+    ["words\r\nnext", "words\nnext"],
+  ])
+    assert.ok(!onlyLinksFollowed(before, after), after);
+});
+
+test("what the app writes when a file is renamed counts as links that followed", () => {
+  const pieces = [
+    "[it](Chapter.md)",
+    "[it](./Chapter.md#end 'T')",
+    "**[it](Chapter)**",
+    "[1]: Chapter.md\n",
+    "`[it](Chapter.md)`",
+    "![it](Chapter.md)",
+    "[web](https://a.example)",
+    "\n\n> - [it](/Chapter.md)\n",
+    "\r\n",
+    "word (or) <b>two</b> ",
+    "[x](Other.md)",
+  ];
+  const doc = (id, title, markdown) => ({ id, title, folder: "", markdown });
+  const before = doc("c", "Chapter", "");
+  let seed = 1;
+  const pick = () =>
+    pieces[(seed = (seed * 48271) % 2147483647) % pieces.length];
+  for (let i = 0; i < 300; i++) {
+    const markdown = Array.from({ length: 8 }, pick).join(" ");
+    const [, text] = rewriteDocumentLinks(
+      [before, doc("t", "Text", markdown)],
+      before,
+      { ...before, title: "Part (2)", folder: "New one" },
+    );
+    assert.ok(onlyLinksFollowed(markdown, text.markdown), text.markdown);
+  }
+});
+
+test("a text with a large picture in it is compared", () => {
+  const text = (name) =>
+    `![](data:image/png;base64,${"iVBORw0K".repeat(1_500_000)})\n\n[it](${name}.md)`;
+  assert.ok(onlyLinksFollowed(text("A"), text("B")));
+  assert.ok(!onlyLinksFollowed(text("A"), `${text("B")}.`));
+});
+
+test("a long text full of links is compared at once", () => {
+  const text = (name) => `> See [it](${name}.md) there.\n`.repeat(3000);
+  const start = performance.now();
+  assert.ok(onlyLinksFollowed(text("A"), text("B")));
+  assert.ok(!onlyLinksFollowed(text("A"), `${text("B")}.`));
+  assert.ok(!onlyLinksFollowed("](".repeat(50_000), "[(".repeat(50_000)));
+  assert.ok(performance.now() - start < 1000);
 });

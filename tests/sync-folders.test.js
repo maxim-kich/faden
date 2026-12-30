@@ -2,7 +2,9 @@
 // names.ts), as a writer meets them.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { at, both, file, makeDevice } from "./sync-devices.js";
+import { loadTs } from "./load-ts.js";
+import { at, both, file, makeDevice, named } from "./sync-devices.js";
+const { recordRevision, restoreVersion } = await loadTs("history.ts");
 
 const inFolder = (id, folder, extra) =>
   file(id, `Text of ${id}.`, { title: id, folder, ...extra });
@@ -239,6 +241,146 @@ test("two files of one name: one is renamed, and its links still mean it", () =>
     assert.equal(docs.b.title, "Chapter 2");
     assert.equal(docs["Mac plan"].markdown, "See [it](Chapter.md).");
     assert.match(docs["Phone plan"].markdown, /Chapter(%20| )2\.md/);
+  }
+});
+
+test("what was written stays on the page, though links in it followed a renamed file later", () => {
+  // The iPhone's Chapter is renamed: by the rules, as the Mac has one too, or
+  // by the writer.
+  for (const isByRules of [true, false]) {
+    const { mac, iPhone } = both([inFolder("Plan", "")]);
+    iPhone.make(file("b", "The iPhone's.", { title: "Chapter" }));
+    iPhone.write("Plan", "See [it](Chapter.md).", 2);
+    iPhone.sync();
+    if (isByRules) mac.make(file("a", "The Mac's.", { title: "Chapter" }));
+    mac.sync();
+    const { markdown } = mac.docs.Plan;
+    mac.write("Plan", `${markdown} An hour of writing.`, 60);
+    mac.sync();
+    if (!isByRules) iPhone.rename("b", "Second chapter");
+    iPhone.minute = 90;
+    all(iPhone, mac);
+    for (const { docs } of [mac, iPhone]) {
+      assert.match(docs.b.title, isByRules ? /^Chapter 2$/ : /^Second/);
+      assert.match(docs.Plan.markdown, /An hour of writing\.$/);
+    }
+  }
+});
+
+test("links that followed a renamed file give way, also long after that", () => {
+  const { mac, iPhone } = both([
+    file("Plan", "See [it](Chapter.md)."),
+    file("b", "Words.", { title: "Chapter" }),
+  ]);
+  mac.write("Plan", "An hour of writing.", 60);
+  iPhone.rename("b", "Second chapter");
+  // The version from before was thinned out.
+  iPhone.change("Plan", { revisions: [] });
+  all(mac, iPhone);
+  for (const { docs } of [mac, iPhone])
+    assert.equal(docs.Plan.markdown, "An hour of writing.");
+});
+
+test("a restored version is as new as its restoring, and so are words typed again", () => {
+  const GOOD = "Good words.";
+  const BAD = "Bad rewrite, see [it](Chapter.md).";
+  const time = (minute) => Date.parse(at(minute));
+  for (const isRestored of [true, false])
+    for (const what of ["renamed", "written", "never sent"]) {
+      const { mac, iPhone } = both([
+        file("Plan", what === "never sent" ? "A plan." : GOOD),
+        file("b", "Words.", { title: "Chapter" }),
+      ]);
+      const { Plan } = mac.docs;
+      if (what === "never sent") mac.write("Plan", GOOD, 10);
+      mac.change("Plan", {
+        markdown: BAD,
+        updated: at(30),
+        revisions: recordRevision(
+          Plan.revisions,
+          { markdown: GOOD, at: mac.docs.Plan.updated },
+          time(30),
+        ),
+      });
+      if (what !== "never sent") for (const d of [mac, iPhone]) d.sync();
+      if (what === "renamed") iPhone.rename("b", "Second chapter");
+      else iPhone.write("Plan", "Phone words.", 40);
+      if (isRestored)
+        mac.change("Plan", restoreVersion(mac.docs.Plan, GOOD, "it", time(60)));
+      else mac.write("Plan", GOOD, 60);
+      all(iPhone, mac);
+      for (const { docs } of [mac, iPhone])
+        assert.equal(docs.Plan.markdown, GOOD, `${what} ${isRestored}`);
+    }
+});
+
+test("a link changed by hand may give way like one that followed, and is kept", () => {
+  const start = () => {
+    const { mac, iPhone } = both([
+      file("Plan", "See [it](A.md)."),
+      file("b", "Other."),
+    ]);
+    iPhone.write("Plan", "See [it](B.md).", 3);
+    return { mac, iPhone };
+  };
+  for (const isFirst of [true, false]) {
+    const { mac, iPhone } = start();
+    mac.write("Plan", "See [it](A.md). Extra.", 2);
+    all(...(isFirst ? [mac, iPhone] : [iPhone, mac]));
+    for (const { docs } of [mac, iPhone]) {
+      assert.equal(docs.Plan.markdown, "See [it](A.md). Extra.");
+      const kept = docs.Plan.revisions.filter((v) => v.name || !isFirst);
+      assert.ok(kept.some((v) => v.markdown === "See [it](B.md)."));
+    }
+    // Deleted elsewhere, it is in Trash.
+    const gone = start();
+    gone.mac.delete("Plan");
+    all(...(isFirst ? [gone.mac, gone.iPhone] : [gone.iPhone, gone.mac]));
+    assert.equal(gone.iPhone.docs.Plan, undefined);
+    assert.equal(gone.iPhone.t.at(-1).doc.markdown, "See [it](B.md).");
+  }
+});
+
+test("a file with a new named version comes back, though only links changed in it", () => {
+  for (const page of [1, Infinity]) {
+    const { mac, iPhone } = both([
+      file("Plan", "See [it](Chapter.md)."),
+      file("b", "Words.", { title: "Chapter" }),
+    ]);
+    mac.page = page;
+    mac.delete("Plan");
+    iPhone.change("Plan", { revisions: [named("v1", "See it.")] });
+    iPhone.rename("b", "Second chapter");
+    all(iPhone, mac);
+    for (const d of [mac, iPhone]) assert.deepEqual(d.named("Plan"), ["Draft"]);
+  }
+});
+
+test("a deleted file stays deleted, though links in it followed a renamed file elsewhere", () => {
+  for (const isFirst of [true, false]) {
+    const { mac, iPhone } = both([
+      file("Plan", "See [it](Chapter.md)."),
+      file("b", "Words.", { title: "Chapter" }),
+    ]);
+    mac.delete("Plan");
+    iPhone.rename("b", "Second chapter");
+    assert.match(iPhone.docs.Plan.markdown, /Second/);
+    all(...(isFirst ? [mac, iPhone] : [iPhone, mac]));
+    for (const { docs, t } of [mac, iPhone]) {
+      assert.equal(docs.Plan, undefined);
+      assert.equal(t.at(-1)?.doc.id, "Plan");
+    }
+    // A word written there, and it comes back.
+    const again = both([
+      file("Plan", "See [it](Chapter.md)."),
+      file("b", "Words.", { title: "Chapter" }),
+    ]);
+    again.mac.delete("Plan");
+    again.iPhone.rename("b", "Second chapter");
+    const { markdown } = again.iPhone.docs.Plan;
+    again.iPhone.write("Plan", `${markdown} More.`, 3);
+    all(...(isFirst ? [again.mac, again.iPhone] : [again.iPhone, again.mac]));
+    assert.match(again.mac.docs.Plan.markdown, /More\.$/);
   }
 });
 

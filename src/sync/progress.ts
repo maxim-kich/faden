@@ -132,6 +132,11 @@ export function beforeDeletion(
   };
 }
 
+/** A deleted file that was brought back and deleted again before the server
+ *  knew: what is in Trash now needn't come from what was in common. */
+export const deletedAgain = ({ was: _, ...rest }: DeletedFile): DeletedFile =>
+  rest;
+
 /** The key of a file on the server. */
 export const fileKey = (file: string) => JSON.stringify([file]);
 /** A version's key: ids are only sure to differ within a file. */

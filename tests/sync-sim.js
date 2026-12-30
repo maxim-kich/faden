@@ -14,129 +14,150 @@ import { loadChanged } from "./load-ts.js";
  *  has to fail without any of them. `seenIn`: a run that does. */
 export const RULES = {
   "keeping the text that gives way": {
-    seenIn: 1,
+    seenIn: 2,
     path: "sync/files.ts",
     from: "if (markdown.trim() && !kept.some((v) => v.id === id))",
     to: "if (false)",
   },
   "keeping the earlier words of a comment": {
-    seenIn: 80,
+    seenIn: 58,
     path: "sync/comments.ts",
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
   "a changed file beats its deletion": {
-    seenIn: 10,
+    seenIn: 2,
     path: "sync/round.ts",
-    from: "!unchanged(fileUnit(doc, common, device), common) ||",
+    from: "!unwritten(fileUnit(doc, common, device), common) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
-    seenIn: 1,
+    seenIn: 82,
     path: "sync/round.ts",
     from: "v.name && !isSent(p, id, v) && !cameBefore(v)",
     to: "false",
   },
   "what was never sent isn't in common with a deleted file": {
-    seenIn: 14,
+    seenIn: 12,
     path: "sync/round.ts",
     from: "beforeDeletion(noted, [here, there].filter(isThere))",
     to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
   },
   "a text that never saw what was in common doesn't go on from it": {
-    seenIn: 15,
+    seenIn: 81,
     path: "sync/round.ts",
     from: "if (common.rev >= (there?.back ?? 0))",
     to: "return common;\n  if (false)",
   },
   "Trash before a file is taken away": {
-    seenIn: 0,
+    seenIn: 3,
     path: "sync/round.ts",
     from: "    trash.push({",
     to: "    [].push({",
   },
   "fetching what is missing": {
-    seenIn: 7,
+    seenIn: 0,
     path: "sync/round.ts",
     from: "  return [\n    ...[...p.files]",
     to: "  return [];\n  return [\n    ...[...p.files]",
   },
   "dropping a deletion that never happened": {
-    seenIn: 15,
+    seenIn: 598,
     path: "sync/progress.ts",
     from: "[...p.deleting].filter(([id]) => !here.has(id))",
     to: "p.deleting",
   },
   "a file that is there again counts as brought back": {
-    seenIn: 70,
+    seenIn: 80,
     path: "sync/progress.ts",
     from: "if (!deleting.has(id) && noted && !isDeleted(noted))",
     to: "if (false)",
   },
   "bringing back what was never sent": {
-    seenIn: 6,
+    seenIn: 2,
     path: "sync/round.ts",
     from: "const kept = trashed(id);",
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 39,
+    seenIn: 189,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 7,
+    seenIn: 30,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
   },
   "a renamed folder is known by what is in it": {
-    seenIn: 264,
+    seenIn: 1432,
     path: "sync/folders.ts",
     from: " || byContents());",
     to: ");",
   },
   "a folder with something in it stays": {
-    seenIn: 10,
+    seenIn: 9,
     path: "sync/folders.ts",
     from: "for (const id of places.values()) keep(id);",
     to: "",
   },
   "two folders of one name become one": {
-    seenIn: 131,
+    seenIn: 7539,
     path: "sync/folders.ts",
     from: "= joinNamesakes(folders, here, there);",
     to: "= new Map();",
   },
   "a file whose place isn't told says nothing of it": {
-    seenIn: 113,
+    seenIn: 872,
     path: "sync/round.ts",
     from: "!d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)",
     to: "false",
   },
   "one of two files of one name is renamed": {
-    seenIn: 31,
+    seenIn: 11,
     path: "sync/round.ts",
     from: "if (!twin) break;",
     to: "break;",
   },
   "a deletion says what its device had seen": {
-    seenIn: 246,
+    seenIn: 17,
     path: "sync/round.ts",
     from: "const arrived = arrivedIn(p, id, sends);",
     to: "const arrived = arrivedIn(p, id);",
   },
+  "links that followed a renamed file don't make a text newer": {
+    seenIn: 103,
+    path: "sync/units.ts",
+    from: "if (common && onlyLinks(common.markdown, markdown)) return common.updated;",
+    to: "",
+  },
+  "a text is as old as its words, not its links": {
+    seenIn: 247,
+    path: "sync/units.ts",
+    from: "if (v.name) continue;",
+    to: "break;",
+  },
+  "a restored text is as new as its restoring": {
+    seenIn: 1522,
+    path: "sync/units.ts",
+    from: "if (captured(v) < Date.parse(updated)) break;",
+    to: "",
+  },
   // These are for the server and the order of saving, not in src/.
-  "the server refuses what builds on an older version": { seenIn: 33 },
-  "the writing is saved before the notes say so": { seenIn: 10 },
-  "a deletion is noted before the file goes": { seenIn: 2 },
+  "the server refuses what builds on an older version": { seenIn: 2 },
+  "the writing is saved before the notes say so": { seenIn: 0 },
+  "a deletion is noted before the file goes": { seenIn: 12 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
 class Crash extends Error {}
 /** Whether the rules made a version: such an id is worked out (`derivedId`). */
 const isCopy = (version) => /^.{8}-.{4}-8/.test(version.id);
+/** The words of a text ("text 12"), without the link some have after them:
+ *  that one follows a renamed file. */
+const words = (markdown) => markdown.split(" [")[0];
 
 export async function simulation(off) {
   // workspace.ts reads the desktop bridge from `window` when it loads.
@@ -161,6 +182,7 @@ export async function simulation(off) {
     ...(await load("store/rules.ts")),
     ...(await load("core/bringBack.ts")),
     ...(await load("workspace.ts")),
+    ...(await load("documentLinks.ts")),
   };
   return (run) => simulate(rules, off, run);
 }
@@ -204,6 +226,16 @@ function simulate(rules, off, run) {
   const beside = new Map();
   /** Versions whose name the writer cleared on any device. */
   const cleared = new Set();
+  /** Texts that gave way to a restored one: only a version has them. */
+  const replaced = new Set();
+  /** What was written last in each file, and when by that device's clock. No
+   *  text if that isn't clear, until something is written later: clocks
+   *  differ, or a rename dated the text anew. */
+  const latest = new Map();
+  const unclear = (id, at) =>
+    latest.set(id, { at: Math.max(at, latest.get(id)?.at ?? at) });
+  const wrote = (id, text, at) =>
+    latest.get(id)?.at >= at ? unclear(id, at) : latest.set(id, { text, at });
   /** The name each was last given: under it, it may be there as a copy. */
   const names = new Map();
   const namedIn = (doc) =>
@@ -214,8 +246,10 @@ function simulate(rules, off, run) {
     doc.comments.flatMap((c) => [c.text, ...c.replies.map((r) => r.text)]);
   const partsOf = (x) => ({
     texts: [
-      x.markdown,
-      ...(x.revisions ?? []).filter((v) => v.name).map((v) => v.markdown),
+      words(x.markdown),
+      ...(x.revisions ?? [])
+        .filter((v) => v.name)
+        .map((v) => words(v.markdown)),
     ],
     named: namedIn(x),
     notes: notesIn(x),
@@ -240,6 +274,11 @@ function simulate(rules, off, run) {
           inTrash[kind].delete(x);
         if (!isBack || sentParts[kind]?.has(x)) need[kind].delete(x);
       }
+    // A version that is only there as a copy, under its name.
+    if (!isBack)
+      for (const { name } of doc.revisions ?? [])
+        for (const [key, title] of names)
+          if (name && title === name) need.named.delete(key);
   };
 
   // The server: one row for each unit, taken only if it builds on the last.
@@ -278,7 +317,7 @@ function simulate(rules, off, run) {
         at: clock,
       });
       if (unit.kind === "file") {
-        arrived.add(unit.file.markdown);
+        arrived.add(words(unit.file.markdown));
         for (const x of notesIn(unit.file)) sentParts.notes.add(x);
         sentParts.titles.add(unit.file.title);
       }
@@ -301,7 +340,7 @@ function simulate(rules, off, run) {
           // Gone by itself on a device that hadn't asked for it in all this
           // time: nobody may have it any more.
           if (devices.some((d) => d.lacks(key))) {
-            need.texts.delete(row.unit.revision.markdown);
+            need.texts.delete(words(row.unit.revision.markdown));
             need.named.delete(key);
           }
           rows.set(key, {
@@ -317,6 +356,8 @@ function simulate(rules, off, run) {
   /** Whether a file is there, for the server. */
   const isBack = (id) => rows.get(rules.fileKey(id))?.unit.kind === "file";
 
+  const hasFolder = (d, path) =>
+    rules.allFolders(d.w).some((x) => x.toLowerCase() === path.toLowerCase());
   const devices = ["Mac", "iPhone", "iPad"]
     .slice(0, 2 + (run % 2))
     .map((name) => device(name, (Math.floor(random() * 7) - 3) * 6e5));
@@ -336,6 +377,8 @@ function simulate(rules, off, run) {
       gone: new Set(),
       /** Files the writer brought back here, not on the server yet. */
       back: new Set(),
+      /** The words of files whose links followed a renamed file here. */
+      followed: new Map(),
     };
     const saved = { w: d.w, s: d.s, t: d.t };
     const stop = () => {
@@ -361,10 +404,10 @@ function simulate(rules, off, run) {
       setDocs(d.w.docs.map((x) => (x.id === id ? update(x) : x)));
     /** Whether a text is still the file's, here or on another device. */
     const current = (id, text) =>
-      rows.get(rules.fileKey(id))?.unit.file.markdown === text ||
+      words(rows.get(rules.fileKey(id))?.unit.file.markdown ?? "") === text ||
       devices.some((x) =>
         [...x.w.docs, ...[...x.t.values()].map((y) => y.doc)].some(
-          (y) => y.id === id && y.markdown === text,
+          (y) => y.id === id && words(y.markdown) === text,
         ),
       );
     /** The writer deletes a file while it, or a version of it, had gone by
@@ -372,7 +415,7 @@ function simulate(rules, off, run) {
     const deletedWithout = (file) => {
       for (const [key, { unit }] of rows)
         if (unit.kind === "version" && unit.file === file && d.lacks(key)) {
-          need.texts.delete(unit.revision.markdown);
+          need.texts.delete(words(unit.revision.markdown));
           need.named.delete(key);
         }
     };
@@ -385,15 +428,53 @@ function simulate(rules, off, run) {
         (missing.includes(key) || missing.includes(rules.fileKey(file)))
       );
     };
+    /** What the app does with links after a file was renamed or moved, by the
+     *  clock here, and with ids of its own. */
+    const follow = (next) => {
+      const old = new Map(d.w.docs.map((x) => [x.id, x]));
+      d.w = {
+        ...next,
+        docs: next.docs.map((x) => {
+          const was = old.get(x.id);
+          // A folder's files move one by one: a link may change and be as before.
+          if (was.markdown === x.markdown && was.updated === x.updated)
+            return x;
+          d.followed.set(x.id, words(x.markdown));
+          const had = new Set(was.revisions?.map((v) => v.id));
+          return {
+            ...x,
+            updated: now(),
+            revisions: x.revisions.map((v) =>
+              had.has(v.id)
+                ? v
+                : {
+                    ...v,
+                    id: fresh("v"),
+                    // One from in between has the real time.
+                    at: v.at === was.updated ? v.at : now(),
+                    captured: now(),
+                  },
+            ),
+          };
+        }),
+      };
+    };
+    /** Words nobody has yet, some with a link to a file. */
+    const newText = (from) => {
+      const text = fresh("text ");
+      const to = chance(0.4) && pick(d.w.docs);
+      if (!to) return text;
+      return `${text} [it](${rules.relativeDocumentLink(from, to)})`;
+    };
     const writer = {
       create() {
-        const markdown = fresh("text ");
         const folder = pick(["", ...rules.allFolders(d.w)]);
         // Some have a name that other devices use as well.
         const title = chance(0.4)
           ? rules.uniqueTitle(d.w.docs, "Chapter", folder, rules.makeDoc)
           : fresh("File ");
-        need.texts.add(markdown);
+        const markdown = newText({ folder });
+        need.texts.add(words(markdown));
         if (title.startsWith("File")) need.titles.add(title);
         const doc = blankDoc({ title, folder, markdown, updated: now() });
         const other = d.w.docs.find(
@@ -402,6 +483,7 @@ function simulate(rules, off, run) {
         if (folder)
           beside.set(doc.id, other ? beside.get(other.id) : fresh("place "));
         d.w = rules.addFile(d.w, doc, folder);
+        wrote(doc.id, words(markdown), clock + skew);
       },
       moveFile() {
         const doc = pick(d.w.docs);
@@ -411,7 +493,7 @@ function simulate(rules, off, run) {
         beside.delete(doc.id);
         // With all that another folder had, it may pass for that one, renamed.
         folders.delete(folder.split("/").at(-1));
-        d.w = plan.update(d.w);
+        follow(plan.update(d.w));
       },
       addFolder() {
         const name = chance(0.5)
@@ -440,7 +522,16 @@ function simulate(rules, off, run) {
         const plan = rules.planMoveFolder(d.w, path, to);
         if (!plan.ok || plan.unchanged) return;
         if (next !== name) folders.delete(name);
-        d.w = plan.workspace;
+        // Another device has a folder there already: they become one, and what
+        // a third puts into the old one stays in that.
+        if (devices.some((x) => x !== d && hasFolder(x, to))) {
+          const inside = (x) =>
+            x.folder === path || x.folder.startsWith(`${path}/`);
+          const groups = d.w.docs.filter(inside).map((x) => beside.get(x.id));
+          for (const [id, group] of [...beside])
+            if (groups.includes(group)) beside.delete(id);
+        }
+        follow(plan.workspace);
       },
       deleteFolder() {
         const path = pick(rules.allFolders(d.w));
@@ -466,9 +557,10 @@ function simulate(rules, off, run) {
       write() {
         const doc = pick(d.w.docs);
         if (doc.title === "Untitled") writer.rename(doc);
-        const markdown = fresh("text ");
-        need.texts.delete(doc.markdown);
-        need.texts.add(markdown);
+        const markdown = newText(doc);
+        need.texts.delete(words(doc.markdown));
+        need.texts.add(words(markdown));
+        wrote(doc.id, words(markdown), clock + skew);
         change(doc.id, (x) => ({
           ...x,
           markdown,
@@ -477,11 +569,63 @@ function simulate(rules, off, run) {
           revisions: rules.autosaveRevisions(x, markdown, clock + skew),
         }));
       },
+      /** A version is restored: its text is the file's again. */
+      restore() {
+        const doc = pick(d.w.docs);
+        const v = pick(doc.revisions?.filter((x) => x.markdown.trim()) ?? []);
+        if (!v || v.markdown === doc.markdown) return;
+        const at = clock + skew;
+        const { markdown, revisions } = rules.restoreVersion(
+          doc,
+          v.markdown,
+          "",
+          at,
+        );
+        const had = new Set(doc.revisions.map((x) => x.id));
+        change(doc.id, (x) => ({
+          ...x,
+          markdown,
+          updated: now(),
+          revisions: revisions.map((y) => {
+            if (had.has(y.id) && doc.revisions.includes(y)) return y;
+            // The text from before, under a name of its own.
+            const title = fresh("Version ");
+            const id = had.has(y.id) ? y.id : fresh("v");
+            need.named.add(rules.versionKey(doc.id, id));
+            names.set(rules.versionKey(doc.id, id), title);
+            return { ...y, id, name: title };
+          }),
+        }));
+        replaced.add(words(doc.markdown));
+        const holds = (y) => y.name && y.markdown === doc.markdown;
+        if (
+          d.w.docs
+            .find((x) => x.id === doc.id)
+            .revisions.filter(holds)
+            .every((y) => cleared.has(rules.versionKey(doc.id, y.id)))
+        )
+          need.texts.delete(words(doc.markdown));
+        // If it is what a device, also this one, last had in common, that one
+        // takes it for unchanged, and any other text stands.
+        const isOld = devices.some(({ s }) => {
+          const noted = s.files.get(doc.id);
+          const sent = s.sent.get(doc.id) ?? [];
+          return (
+            noted?.was?.markdown === rules.fingerprint(markdown) ||
+            [noted, ...sent.map((x) => x.common)].some(
+              (x) => words(x?.markdown ?? "") === words(markdown),
+            )
+          );
+        });
+        if (!isOld) need.texts.add(words(markdown));
+        wrote(doc.id, words(markdown), at);
+        if (isOld) unclear(doc.id, at);
+      },
       rename(doc = pick(d.w.docs)) {
         const title = fresh("File ");
         need.titles.delete(doc.title);
         need.titles.add(title);
-        change(doc.id, (x) => ({ ...x, title }));
+        follow(rules.planRename(d.w, doc.id, title).update(d.w));
       },
       comment() {
         const doc = pick(d.w.docs);
@@ -598,8 +742,9 @@ function simulate(rules, off, run) {
             ...x,
             revisions: x.revisions.filter((y) => y.id !== v.id),
           }));
-        if (isCopy(v) || !current(doc.id, v.markdown))
-          need.texts.delete(v.markdown);
+        const text = words(v.markdown);
+        if (isCopy(v) || replaced.has(text) || !current(doc.id, text))
+          need.texts.delete(text);
       },
       remove() {
         const doc = pick(d.w.docs);
@@ -635,8 +780,12 @@ function simulate(rules, off, run) {
         // only on other devices.
         const noted = d.s.files.get(entry.doc.id);
         const older = noted?.deleted && !noted.trashed;
+        // Nobody was told of the deletion yet: it is as if it never was, and
+        // what others changed meanwhile stands.
+        const never = d.s.deleting.has(entry.doc.id) && !noted?.deleted;
         for (const [kind, list] of Object.entries(partsOf(entry.doc)))
-          for (const x of list) if (inTrash[kind].delete(x)) need[kind].add(x);
+          for (const x of list)
+            if (inTrash[kind].delete(x) && !never) need[kind].add(x);
         for (const x of (older ? devices : [d]).flatMap((y) => [
           ...y.t.values(),
         ]))
@@ -735,9 +884,27 @@ function simulate(rules, off, run) {
         Object.fromEntries(Object.entries(x).map(([k, v]) => [k, new Set(v)]));
       const before = [copy(need), copy(inTrash)];
       const [oldFolders, oldBeside] = [[...folders], [...beside]];
+      const oldLatest = [...latest];
       try {
         writer[what]();
         if (/move|Folder|vanish/.test(what)) forgetUnclear();
+        // Without the version from before, thinned out or never made as one
+        // with a name had the text, nobody knows when that was written.
+        for (const { id, markdown, updated, revisions = [] } of d.w.docs) {
+          const text = words(markdown);
+          const isBefore = (v) =>
+            !v.name &&
+            words(v.markdown) === text &&
+            Date.parse(v.captured ?? v.at) >= Date.parse(updated);
+          // Unless it was in common.
+          const common = words(d.s.files.get(id)?.markdown ?? "");
+          if (
+            d.followed.get(id) === text &&
+            common !== text &&
+            !revisions.some(isBefore)
+          )
+            unclear(id, Date.parse(updated));
+        }
         save("w");
       } catch (e) {
         // It stopped before this was stored: it was never written.
@@ -748,6 +915,8 @@ function simulate(rules, off, run) {
           for (const x of oldFolders) folders.add(x);
           beside.clear();
           for (const [x, group] of oldBeside) beside.set(x, group);
+          latest.clear();
+          for (const [x, last] of oldLatest) latest.set(x, last);
         }
         throw e;
       }
@@ -772,7 +941,9 @@ function simulate(rules, off, run) {
         r < 0.09
           ? "create"
           : r < 0.29
-            ? "write"
+            ? r < 0.12
+              ? "restore"
+              : "write"
             : r < 0.38
               ? "rename"
               : r < 0.53
@@ -797,7 +968,7 @@ function simulate(rules, off, run) {
     const checkDeletions = (next, trash) => {
       const unseen = (doc) =>
         !!doc.markdown &&
-        (!arrived.has(doc.markdown) ||
+        (!arrived.has(words(doc.markdown)) ||
           !!doc.revisions?.some(
             (v) => v.name && !rows.has(rules.versionKey(doc.id, v.id)),
           ));
@@ -810,11 +981,14 @@ function simulate(rules, off, run) {
           d.back.delete(id);
         }
       // And whole: with every version, comment and the title.
+      const isSame = (x, y) =>
+        x.id === y.id &&
+        JSON.stringify(partsOf(x)) === JSON.stringify(partsOf(y));
       for (const doc of d.w.docs)
         if (
           !rules.isUntouched(doc) &&
           !next.some((x) => x.id === doc.id) &&
-          !trash.some((x) => x.doc === doc)
+          !trash.some((x) => isSame(x.doc, doc))
         )
           lost.push(`${doc.title} isn't in Trash as it was`);
       const missing = rules.missing(d.w.docs, d.s);
@@ -826,10 +1000,11 @@ function simulate(rules, off, run) {
         )
           continue;
         const kept = trashed(doc.id);
-        if (!kept || arrived.has(kept.markdown) || !kept.markdown) continue;
+        if (!kept || arrived.has(words(kept.markdown)) || !kept.markdown)
+          continue;
         if (
           ![doc, ...(doc.revisions ?? [])].some(
-            (x) => x.markdown === kept.markdown,
+            (x) => words(x.markdown) === words(kept.markdown),
           )
         )
           lost.push(`${kept.markdown} stayed in Trash, never sent`);
@@ -851,7 +1026,7 @@ function simulate(rules, off, run) {
           (x) => x?.comments && unit.deletion.sends.includes(x.sends.at(-1)),
         );
         const isKnown =
-          last && rules.unchanged(rules.fileUnit(doc, last, name), last);
+          last && rules.unwritten(rules.fileUnit(doc, last, name), last);
         const isNamed = (v) => {
           const row = rows.get(rules.versionKey(doc.id, v.id));
           return (
@@ -971,7 +1146,10 @@ function simulate(rules, off, run) {
           );
           if (!shown || chance(0.2)) continue;
           isTwisted = true;
-          if (shown.unit.kind === "file") arrived.add(shown.unit.file.markdown);
+          // So others know what was brought back there, and may delete it.
+          devices.find((x) => x.name === shown.by).back.delete(id);
+          if (shown.unit.kind === "file")
+            arrived.add(words(shown.unit.file.markdown));
           batch([shown]);
         }
         const size = 1 + Math.floor(random() * 5);
@@ -1039,6 +1217,7 @@ function simulate(rules, off, run) {
     const doc = blankDoc({ title: "Backup", markdown: "text 0" });
     for (const d of devices) d.restore([doc]);
     need.texts.add("text 0");
+    latest.set(doc.id, { text: "text 0", at: START });
   }
   // In some runs one device isn't opened for most of the time.
   const away = chance(0.3) ? pick(devices) : undefined;
@@ -1077,6 +1256,7 @@ function simulate(rules, off, run) {
             sends: __,
             back: ___,
             editedOn: ____,
+            updated: _____,
             ...file
           } = rules.commonFile(rules.fileUnit(doc, null, ""), 0);
           file.comments.sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -1128,6 +1308,12 @@ function simulate(rules, off, run) {
       lost.push(`${doc.id} was moved`);
     together.set(group, doc.folder);
   }
+  // What was written last is on the page, not only in a version.
+  for (const doc of isTwisted ? [] : w.docs) {
+    const last = latest.get(doc.id);
+    if (last?.text && !removed.has(doc.id) && last.text !== words(doc.markdown))
+      lost.push(`${last.text} isn't on the page of ${doc.id}`);
+  }
   // In Trash is enough only for what is still deleted, or for a device that was
   // told so by a dishonest server.
   const isGone = (d, id) =>
@@ -1138,8 +1324,10 @@ function simulate(rules, off, run) {
   ]);
   const has = {
     texts: docs.flatMap((doc) => [
-      doc.markdown,
-      ...(doc.revisions ?? []).filter((v) => v.name).map((v) => v.markdown),
+      words(doc.markdown),
+      ...(doc.revisions ?? [])
+        .filter((v) => v.name)
+        .map((v) => words(v.markdown)),
     ]),
     named: docs.flatMap(namedIn),
     notes: docs.flatMap(notesIn),

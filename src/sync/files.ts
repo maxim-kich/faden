@@ -10,6 +10,7 @@ import {
   changedOn,
   copyId,
   fileUnit,
+  writtenAt,
   type Known,
   type FileUnit,
   type VersionUnit,
@@ -62,7 +63,10 @@ export function meet({
   now,
   nameOf,
 }: Meeting): Met {
-  const here = fileUnit(doc, common, device);
+  const here = {
+    ...fileUnit(doc, common, device),
+    updated: writtenAt(doc, common),
+  };
   const versions = doc.revisions ?? [];
   const kept: Revision[] = [];
   /** Keeps `markdown` as a named version of its own, also if a named one has

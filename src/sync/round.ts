@@ -52,6 +52,7 @@ import {
 import { namesake, withTitle } from "./names";
 import {
   beforeDeletion,
+  deletedAgain,
   deletedFile,
   fileKey,
   isDeleted,
@@ -68,6 +69,8 @@ import {
   fingerprint,
   lacksLast,
   unchanged,
+  unwritten,
+  writtenAt,
   type CommonFile,
   type FileUnit,
   type Known,
@@ -254,6 +257,19 @@ export function planBatch(
     namedThere: new Set(),
   };
 
+  /** Whether a version of a file that was deleted here got a name on another
+   *  device, or a new one. */
+  const isNamedThere = (id: string) =>
+    [...p.versions].some(
+      ([key, v]) => v.named && !v.print && readVersionKey(key)[0] === id,
+    ) ||
+    incoming.some(
+      ({ unit }) =>
+        unit.kind === "version" &&
+        unit.file === id &&
+        !!unit.revision.name &&
+        !isSent(p, id, unit.revision),
+    );
   const takeFile = (there: FileUnit, rev: number) => {
     const { id } = there;
     const noted = p.files.get(id);
@@ -262,7 +278,7 @@ export function planBatch(
     if (noted && rev <= noted.rev && (doc || isDeleted(noted))) return;
     if (!doc && p.deleting.has(id) && !isDeleted(noted)) {
       const common = commonWith(p, id, there, undefined);
-      if (common && unchanged(there, common)) {
+      if (common && unwritten(there, common) && !isNamedThere(id)) {
         // Deleted here, and nothing new there: it stays deleted.
         e.files.set(id, commonFile(there, rev));
         return;
@@ -286,7 +302,9 @@ export function planBatch(
       e.added.set(id, there.markdown);
       return;
     }
-    const common = commonWith(p, id, there, doc, docs.has(id));
+    // Brought back here, and maybe deleted once more.
+    const isBack = docs.has(id) || p.deleting.has(id);
+    const common = commonWith(p, id, there, doc, isBack);
     const met = meet({ doc, common, there, rev, device, now, nameOf });
     if (renamed.get(id) === there.title) {
       // Also if nothing is in common: that name is no clash.
@@ -325,7 +343,12 @@ export function planBatch(
     e.files.set(
       id,
       !common && isDeleted(noted)
-        ? { ...noted, rev, sends, trashed: noted.trashed || trashed }
+        ? {
+            ...(p.deleting.has(id) ? deletedAgain(noted) : noted),
+            rev,
+            sends,
+            trashed: noted.trashed || trashed,
+          }
         : deletedFile(rev, common, trashed, sends),
     );
     /** A version whose answer got lost: the server had it by then. */
@@ -343,7 +366,7 @@ export function planBatch(
       !doc ||
       !common ||
       lacksLast(common, sends) ||
-      !unchanged(fileUnit(doc, common, device), common) ||
+      !unwritten(fileUnit(doc, common, device), common) ||
       doc.revisions?.some((v) => v.name && !isSent(p, id, v) && !cameBefore(v))
     )
       return;
@@ -594,13 +617,11 @@ export function planSends(
         });
     }
     const common = noted && !isDeleted(noted) ? noted : null;
-    const file = fileUnit(
-      doc,
-      isDeleted(noted) ? beforeDeletion(noted, [doc]) : common,
-      device,
-    );
+    const known = isDeleted(noted) ? beforeDeletion(noted, [doc]) : common;
+    const file = fileUnit(doc, known, device);
     if (common && unchanged(file, common)) continue;
     file.sends = [...file.sends, newId()].slice(-SENDS);
+    file.updated = writtenAt(doc, known);
     const base = noted?.rev ?? 0;
     if (noted && isDeleted(noted)) file.back = noted.rev;
     files.push({ unit: { kind: "file", file }, base });
@@ -690,7 +711,7 @@ export function accepted(p: Progress, { unit, base }: Outgoing): Progress {
     files.set(
       unit.file,
       isDeleted(was)
-        ? { ...was, rev, trashed: true }
+        ? { ...deletedAgain(was), rev, trashed: true }
         : deletedFile(rev, was, true),
     );
     deleting.delete(unit.file);

@@ -470,6 +470,27 @@ test("a file both devices bring back from Trash keeps what each brought", () => 
   }
 });
 
+test("an older entry brought back and deleted again doesn't replace what another device brings back", () => {
+  for (const isSent of [false, true]) {
+    const { mac, iPhone } = both([file("a", "One."), file("b", "Other.")]);
+    iPhone.write("a", "Two.", 2);
+    mac.delete("a");
+    for (const d of [mac, iPhone, mac]) d.sync();
+    assert.equal(mac.docs.a.markdown, "Two.");
+    mac.delete("a");
+    for (const d of [mac, iPhone]) d.sync();
+    mac.t.reverse(); // The writer picks the older one.
+    mac.bringBack("a");
+    assert.equal(mac.docs.a.markdown, "One.");
+    mac.delete("a");
+    if (isSent) mac.sync();
+    iPhone.bringBack("a");
+    for (const d of [iPhone, mac, iPhone, mac]) d.sync();
+    for (const { docs } of [mac, iPhone])
+      assert.equal(docs.a.markdown, "Two.", String(isSent));
+  }
+});
+
 test("a stop after a file went to Trash: it still comes back whole", () => {
   const { server, mac, iPhone } = both([
     file("a", "One.", { revisions: [named("v1", "Old.")] }),

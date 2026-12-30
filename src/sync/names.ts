@@ -94,7 +94,8 @@ export function withTitle(
     const had = old.revisions ?? [];
     return {
       ...d,
-      updated: now,
+      // Nothing was written: it isn't the later one of two.
+      updated: old.updated,
       revisions: had.some((v) => v.id === id)
         ? had
         : [
