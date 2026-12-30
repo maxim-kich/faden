@@ -40,6 +40,11 @@ const small = paragraph(
   "muted",
   `12px;font-family:${SANS};font-size:14px;line-height:22px;color:#5f5c55`,
 );
+/** One line that has to be seen. An address may be too long for it. */
+const strong = paragraph(
+  "lead",
+  `22px;font-family:${SANS};font-size:16px;line-height:25px;font-weight:600;overflow-wrap:anywhere;color:#292c28`,
+);
 /** A code, in a table because Outlook gives only cells a colour and room. */
 const code = (text, look = "background:#efece5;color:#292c28", kind = "") => [
   `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr><td class="code${kind}" align="center" style="padding:16px 20px;border-radius:8px;${look};font-family:${MONO};font-size:28px;line-height:36px;font-weight:600;letter-spacing:0.04em;white-space:nowrap">${escape(text)}</td></tr></table>`,
@@ -83,25 +88,27 @@ const dayAndMonth = (time) => {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
 };
 
-/** `until`: the last day on which it works all day. */
-export const invitationEmail = (invitation, site, until) =>
+/** `until`: the last day on which it works all day. These words aren't agreed
+ *  yet. */
+export const invitationEmail = (address, site, until) =>
   email(
     site,
-    `Your invitation: ${invitation}`,
+    "Your invitation to Faden",
     heading("Your invitation"),
-    code(invitation),
     lead(
-      "Open Faden where your writing is, choose Sign in, and type it there.",
+      "You can now have a Faden account. Sign in with the address this email came to:",
     ),
-    // After the "#", so the code is never sent to a server by opening it.
+    strong(address),
+    // After the "#", so that opening it sends the address to no server.
     opens(
-      `${site}/#invitation=${invitation}`,
-      "Open Faden in this browser",
-      250,
+      `${site}/#sign-in=${encodeURIComponent(address)}`,
+      "Sign in to Faden",
+      170,
     ),
     small(
-      `It works once, until ${dayAndMonth(until)}, with any email address.`,
+      "Is your writing in another browser, or in Faden on your Home Screen? Then open Faden there and choose Sign in.",
     ),
+    small(`The invitation works until ${dayAndMonth(until)}.`),
   );
 
 /** Easier to read and to type. */

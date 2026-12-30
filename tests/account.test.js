@@ -14,7 +14,6 @@ import { randomCode, sha256 } from "../cloudflare/account/hashes.js";
 import {
   addressOf,
   deviceNameOf,
-  invitationOf,
   networkOf,
 } from "../cloudflare/account/input.js";
 import worker from "../cloudflare/worker.js";
@@ -43,14 +42,10 @@ import {
 
 test("with an invitation a writer gets a code by email, an account and a signed-in device, and can sign out", async () => {
   const w = site();
-  const { id, code: invitation } = await w.invite();
+  const { id } = await w.invite("ADA@example.com");
   assert.match(id, /^[0-9a-f]{32}$/);
-  assert.match(invitation, /^[0-9A-Z]{4}-[0-9A-Z]{4}$/);
-  // Typed in small letters and with spaces.
-  const asked = await w.askCode(
-    "  Ada@Example.COM ",
-    invitation.toLowerCase().replace("-", " "),
-  );
+  w.mails.length = 0;
+  const asked = await w.askCode("  Ada@Example.COM ");
   assert.equal(asked.answer[0], 200);
   assert.deepEqual(Object.keys(asked.answer[1]), ["attempt"]);
   assert.equal(w.mails.length, 1);
@@ -99,14 +94,16 @@ test("a second device needs no invitation, joins the same account, and an email 
 test("an address with neither account nor invitation gets the same answer and no email, and no code is right", async () => {
   const w = site();
   await w.join(ADA);
+  await w.invite("grace@example.com");
+  const invited = await w.askCode("grace@example.com");
   const known = await w.askCode(ADA);
   const count = w.mails.length;
   const unknown = await w.askCode("eve@example.com");
-  assert.equal(unknown.answer[0], known.answer[0]);
-  assert.deepEqual(
-    Object.keys(unknown.answer[1]),
-    Object.keys(known.answer[1]),
-  );
+  for (const { answer } of [known, invited, unknown])
+    assert.deepEqual(
+      [answer[0], Object.keys(answer[1]), answer[1].attempt.length],
+      [200, ["attempt"], 64],
+    );
   assert.equal(w.mails.length, count);
   // Tries count down the same way.
   for (let left = 4; left >= 0; left--) {
@@ -129,21 +126,20 @@ test("an address with neither account nor invitation gets the same answer and no
 
 test("the answer doesn't wait for the email, and doesn't say if it couldn't be sent", async () => {
   let started = 0;
-  const w = site({
-    MAIL: () => {
-      started++;
-      return new Promise(() => {});
-    },
-  });
-  const { code } = await w.invite();
-  const known = await w.ask("POST", "/code", { email: ADA, invitation: code });
+  const w = site();
+  await w.join(ADA);
+  w.env.MAIL = () => {
+    started++;
+    return new Promise(() => {});
+  };
+  const known = await w.ask("POST", "/code", { email: ADA });
   assert.equal(known[0], 200);
   assert.equal(started, 1);
   w.env.MAIL = async () => {
     throw new Error("no credits");
   };
   w.jobs.length = 0;
-  const failed = await w.ask("POST", "/code", { email: ADA, invitation: code });
+  const failed = await w.ask("POST", "/code", { email: ADA });
   assert.equal(failed[0], 200);
   await Promise.all(w.jobs);
 });
@@ -191,8 +187,8 @@ test("tries at the same moment: one right code signs in once, and six wrong ones
 
 test("a wrong code changes nothing: no account, no device, and the invitation stays good", async () => {
   const w = site();
-  const { code: invitation } = await w.invite();
-  const asked = await w.askCode(ADA, invitation);
+  await w.invite(ADA);
+  const asked = await w.askCode(ADA);
   await w.enter({ ...asked, code: wrong(asked.code) }, ADA);
   assert.deepEqual(await w.rows("account"), []);
   assert.deepEqual(await w.rows("session"), []);
@@ -204,79 +200,80 @@ test("a wrong code changes nothing: no account, no device, and the invitation st
   assert.equal((await w.rows("session")).length, 1);
 });
 
-test("one invitation, one account: two addresses at once, and two devices of one address", async () => {
+test("an invitation makes one account, for its address alone, also with two devices at once", async () => {
   const w = site();
-  const { code: invitation } = await w.invite();
-  const ada = await w.askCode(ADA, invitation);
-  const eve = await w.askCode("eve@example.com", invitation);
-  const phone = await w.askCode(ADA, invitation);
-  const [a, e, p] = await Promise.all([
-    w.enter(ada, ADA),
-    w.enter(eve, "eve@example.com"),
+  await w.invite(ADA);
+  // Sent again: both are used up together.
+  await w.invite(ADA);
+  const mac = await w.askCode(ADA);
+  const phone = await w.askCode(ADA);
+  const [a, p] = await Promise.all([
+    w.enter(mac, ADA),
     w.enter(phone, ADA, "iPhone, Safari"),
   ]);
-  assert.equal(a[0], 201);
-  assert.deepEqual(e, [409, error("invitation")]);
-  assert.equal(p[0], 201);
+  assert.deepEqual([a[0], p[0]], [201, 201]);
   assert.equal(p[1].account, a[1].account);
   assert.equal((await w.rows("account")).length, 1);
-  // Used up: whatever the address is.
-  for (const email of [ADA, "eve@example.com"])
-    assert.deepEqual((await w.askCode(email, invitation)).answer, [
-      400,
-      error("invitation"),
-    ]);
+  assert.deepEqual(
+    (await w.rows("invite")).map((i) => i.used_by),
+    [a[1].account, a[1].account],
+  );
+  // With an attempt of its own, and Ada's right code.
+  const eve = await w.askCode("eve@example.com");
+  const ada = await w.askCode(ADA);
+  assert.equal(
+    (await w.enter({ ...eve, code: ada.code }, "eve@example.com"))[0],
+    401,
+  );
+  assert.equal((await w.enter(ada, "eve@example.com"))[0], 401);
+  assert.equal((await w.rows("account")).length, 1);
 });
 
-test("an invitation isn't used up by an address that has an account", async () => {
+test("a used invitation doesn't make a second account once the first is deleted", async () => {
   const w = site();
-  await w.join(ADA);
-  const { code: invitation } = await w.invite();
-  assert.equal((await w.enter(await w.askCode(ADA, invitation), ADA))[0], 201);
-  const eve = await w.askCode("eve@example.com", invitation);
-  assert.equal((await w.enter(eve, "eve@example.com"))[0], 201);
+  const { token } = await w.join(ADA);
+  const [, { attempt }] = await w.ask("POST", "/delete-code", {}, { token });
+  const code = codeIn(w.mails.at(-1).text);
+  await w.ask("POST", "/delete", { attempt, code }, { token });
+  await w.sent();
+  assert.deepEqual(await w.rows("account"), []);
+  w.mails.length = 0;
+  assert.equal((await w.askCode(ADA)).answer[0], 200);
+  assert.deepEqual(w.mails, []);
 });
 
-test("an invitation lasts 30 days, gives 10 codes in all, and can be withdrawn", async () => {
+test("an invitation lasts 30 days, and can be withdrawn", async () => {
   const w = site();
-  const old = await w.invite();
+  const mails = async () => {
+    w.mails.length = 0;
+    const asked = await w.askCode(ADA);
+    assert.equal(asked.answer[0], 200);
+    return [w.mails.length, asked];
+  };
+  await w.invite(ADA);
   w.now += 30 * DAY - 1;
-  assert.equal((await w.askCode(ADA, old.code)).answer[0], 200);
+  const [sent, late] = await mails();
+  assert.equal(sent, 1);
   w.now += 1;
-  assert.equal((await w.askCode(ADA, old.code)).answer[0], 400);
+  assert.equal((await mails())[0], 0);
+  // Ran out while its code was on its way.
+  assert.deepEqual(await w.enter(late, ADA), [410, error("code-over")]);
 
-  const { code } = await w.invite();
-  for (let i = 0; i < 10; i++) {
-    if (i === 5) {
-      // The count outlives the attempts, which are cleared after a day.
-      w.now += DAY;
-      await forgetOver(w.env, w.now);
-      assert.equal((await w.rows("attempt")).length, 0);
-    }
-    assert.equal((await w.askCode(`w${i}@example.com`, code)).answer[0], 200);
-  }
-  assert.equal((await w.askCode("w10@example.com", code)).answer[0], 400);
-
-  // Withdrawn while a code is on its way: that code makes no account.
-  const last = await w.invite();
-  const asked = await w.askCode(ADA, last.code);
+  // Withdrawn meanwhile, with the one sent before it.
+  await w.invite(ADA);
+  const { id } = await w.invite(ADA);
+  await w.invite("eve@example.com");
+  const [, asked] = await mails();
   const withdraw = (id) =>
     w.ask("DELETE", `/invitations/${id}`, null, { token: OPERATOR });
-  assert.equal((await withdraw(last.id))[0], 204);
-  assert.deepEqual(await w.enter(asked, ADA), [409, error("invitation")]);
+  assert.equal((await withdraw(id))[0], 204);
+  assert.deepEqual(await w.enter(asked, ADA), [410, error("code-over")]);
+  assert.deepEqual(await w.rows("account"), []);
+  assert.equal((await mails())[0], 0);
+  await w.askCode("eve@example.com");
+  assert.equal(w.mails.length, 1, "another address keeps its own");
   assert.equal((await withdraw("0".repeat(32)))[0], 404);
   assert.equal((await withdraw("x"))[0], 404);
-});
-
-test("an invitation's last code, asked for twice at once, is given once", async () => {
-  const w = site();
-  const { code } = await w.invite();
-  for (let i = 0; i < 9; i++) await w.askCode(`w${i}@example.com`, code);
-  const ask = (name) =>
-    w.ask("POST", "/code", { email: `${name}@example.com`, invitation: code });
-  const both = await Promise.all([ask("x"), ask("y")]);
-  assert.equal(both.filter(([status]) => status === 200).length, 1);
-  assert.equal((await w.rows("invite"))[0].codes, 10);
 });
 
 test("an address gets 5 codes in a day at once, then one every 90 minutes, known or not", async () => {
@@ -288,7 +285,7 @@ test("an address gets 5 codes in a day at once, then one every 90 minutes, known
     // From different networks: this is about the address.
     let n = 0;
     const ask = async () =>
-      (await w.askCode(email, undefined, `198.51.100.${n++}`)).answer[0];
+      (await w.askCode(email, `198.51.100.${n++}`)).answer[0];
     for (let i = 0; i < 4; i++) assert.equal(await ask(), 200);
     // The fifth, twice at the same moment.
     const both = await Promise.all([ask(), ask()]);
@@ -330,19 +327,6 @@ test("a network gets 20 codes an hour; an IPv6 one counts as a whole, and 60 for
   assert.equal((await ask(i++, "2001:db8:1:2:ffff::1"))[0], 429);
   assert.equal((await ask(i++, "2001:db8:1:3::1"))[0], 429);
   assert.equal((await ask(i++, "2001:db8:2:3::1"))[0], 200);
-});
-
-test("wrong invitations count for the network and not for the address", async () => {
-  const w = site();
-  await w.join(ADA);
-  w.now += DAY;
-  for (let i = 0; i < 20; i++)
-    assert.deepEqual((await w.askCode(ADA, "0000-0000")).answer, [
-      400,
-      error("invitation"),
-    ]);
-  assert.equal((await w.askCode(ADA, "0000-0000")).answer[0], 429);
-  assert.equal((await w.askCode(ADA, undefined, "192.0.2.99")).answer[0], 200);
 });
 
 test("networks: one spelling for each address, IPv4 whole, IPv6 by its first 64 and 48 bits", () => {
@@ -426,7 +410,12 @@ test("without its database, tables, secret or emails, or with another site's dat
   }
   const none = site({ OPERATOR_KEY: undefined });
   assert.deepEqual(
-    await none.ask("POST", "/invitations", {}, { token: "undefined" }),
+    await none.ask(
+      "POST",
+      "/invitations",
+      { email: ADA },
+      { token: "undefined" },
+    ),
     gone,
   );
 });
@@ -555,20 +544,7 @@ test("addresses: one form for each, and nothing that mail could read as another"
     assert.equal(addressOf(bad), null, String(bad));
 });
 
-test("invitations and names are read as people type them", () => {
-  assert.equal(invitationOf("k7qm-2f9x"), "K7QM2F9X");
-  assert.equal(invitationOf(" K7QM – 2F9X "), "K7QM2F9X");
-  assert.equal(invitationOf("OIL0-OIL0"), "01100110");
-  for (const bad of [
-    "",
-    "K7QM-2F9",
-    "K7QM-2F9XX",
-    "K7QM-2F9U",
-    "\u212a7QM-2F9X",
-    null,
-    1,
-  ])
-    assert.equal(invitationOf(bad), null, String(bad));
+test("names are read as people type them", () => {
   assert.equal(deviceNameOf("  iPhone, Safari "), "iPhone, Safari");
   assert.equal(deviceNameOf("é".repeat(100)), "é".repeat(100));
   assert.equal(deviceNameOf("👩‍💻"), "👩‍💻");
@@ -595,7 +571,8 @@ test("making invitations: only with the operator's key, never from a page, 10 a 
     await make({}, { token: OPERATOR, headers: { Origin: SITE } }),
     [403, error("wrong-site")],
   );
-  assert.equal((await make({ email: "x" }, { token: OPERATOR }))[0], 400);
+  for (const body of [{}, { email: "x" }])
+    assert.equal((await make(body, { token: OPERATOR }))[0], 400);
 
   const [status, sent] = await make(
     { email: "Eve@Example.com" },
@@ -605,32 +582,35 @@ test("making invitations: only with the operator's key, never from a page, 10 a 
   assert.deepEqual(Object.keys(sent), ["id"]);
   const mail = w.mails.at(-1);
   assert.equal(mail.to, "eve@example.com");
-  const code = mail.subject.match(/^Your invitation: (\S+)$/)[1];
-  assert.ok(mail.text.includes(`${SITE}/#invitation=${code}`));
+  assert.ok(mail.text.includes(`${SITE}/#sign-in=eve%40example.com\n`));
   // Made on 4 January at 10:00, for 30 days: the last whole one.
-  assert.match(mail.text, /until 2 February,/);
-  assert.equal((await w.askCode("other@example.com", code)).answer[0], 200);
+  assert.match(mail.text, /until 2 February\./);
 
   const works = w.env.MAIL;
   w.env.MAIL = async () => {
     throw new Error("x");
   };
-  assert.deepEqual(await make({ email: ADA }, { token: OPERATOR }), [
+  const again = { email: "eve@example.com" };
+  assert.deepEqual(await make(again, { token: OPERATOR }), [
     502,
     error("not-sent"),
   ]);
-  assert.equal((await w.rows("invite")).at(-1).withdrawn, 1);
+  // The one that did go out stays good.
+  assert.deepEqual(
+    (await w.rows("invite")).slice(-2).map((i) => i.withdrawn),
+    [0, 1],
+  );
   w.env.MAIL = works;
   // That was the third; the tenth goes to one of two at once.
   for (let i = 3; i < 9; i++)
-    assert.equal((await make({}, { token: OPERATOR }))[0], 201);
+    assert.equal((await make(again, { token: OPERATOR }))[0], 201);
   const both = await Promise.all([
-    make({}, { token: OPERATOR }),
-    make({}, { token: OPERATOR }),
+    make(again, { token: OPERATOR }),
+    make(again, { token: OPERATOR }),
   ]);
   assert.deepEqual(both.map(([s]) => s).sort(), [201, 429]);
   w.now += DAY;
-  assert.equal((await make({}, { token: OPERATOR }))[0], 201);
+  assert.equal((await make(again, { token: OPERATOR }))[0], 201);
 });
 
 test("Cloudflare's own counter comes before the database, by the shortened network", async () => {
@@ -658,8 +638,8 @@ test("the database, the answers and the errors hold no address, code, token or n
   for (const method of ["log", "error", "warn", "info", "debug"])
     t.mock.method(console, method, (...given) => logged.push(given));
   const w = site();
-  const { code: invitation } = await w.invite();
-  const asked = await w.askCode(ADA, invitation);
+  await w.invite(ADA);
+  const asked = await w.askCode(ADA);
   const unknown = await w.askCode("eve@example.com");
   const [, { token }] = await w.enter(asked, ADA);
   await w.enter({ ...unknown, code: "12345678" }, "eve@example.com");
@@ -676,8 +656,6 @@ test("the database, the answers and the errors hold no address, code, token or n
     asked.attempt,
     unknown.attempt,
     token,
-    invitation,
-    invitation.replace("-", ""),
     "192.0.2.1",
   ])
     assert.ok(!kept.includes(secret), secret);
@@ -767,8 +745,8 @@ test("the local server runs the same code: an invitation by the script, the code
     const base = `http://127.0.0.1:${server.address().port}`;
     const said = [];
     const say = (text) => said.push(text);
-    await invite([base], { say });
-    const invitation = said[0].match(/^Invitation: (\S+)$/)[1];
+    await invite([base, ADA], { say });
+    assert.equal(said[0], "Invitation sent.");
     const post = async (path, body) => {
       const response = await fetch(`${base}/api/account${path}`, {
         method: "POST",
@@ -777,7 +755,7 @@ test("the local server runs the same code: an invitation by the script, the code
       });
       return [response.status, await response.json()];
     };
-    const [, { attempt }] = await post("/code", { email: ADA, invitation });
+    const [, { attempt }] = await post("/code", { email: ADA });
     const code = codeIn(shown.join("\n"));
     const [status, { token }] = await post("/sign-in", {
       attempt,
@@ -796,9 +774,8 @@ test("the local server runs the same code: an invitation by the script, the code
     });
     assert.equal(other.status, 403);
 
-    // Sent instead, and withdrawn.
+    // And withdrawn.
     await invite([base, "eve@example.com"], { say });
-    assert.equal(said[2], "Invitation sent.");
     const id = said[3].match(/--withdraw (\S+)$/)[1];
     await invite([base, "--withdraw", id], { say });
     assert.equal(said.at(-1), "Withdrawn.");
@@ -812,14 +789,14 @@ test("the script takes the operator's key only from a prompt or a file, sends it
   const asked = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     asked.push([url, init.method, init.headers.Authorization, init.redirect]);
-    return Response.json({ id: "1", code: "K7QM-2F9X" }, { status: 201 });
+    return Response.json({ id: "1" }, { status: 201 });
   });
   const said = [];
   const options = {
     ask: async () => `${OPERATOR}\n`,
     say: (x) => said.push(x),
   };
-  await invite(["staging"], options);
+  await invite(["staging", ADA], options);
   assert.deepEqual(asked, [
     [
       "https://staging.writer.fdn.md/api/account/invitations",
@@ -831,6 +808,8 @@ test("the script takes the operator's key only from a prompt or a file, sends it
   assert.ok(!said.join().includes(OPERATOR));
   for (const args of [
     [],
+    ["staging"],
+    ["staging", ADA, "--withdraw", "1"],
     ["https://evil.example"],
     ["http://evil.example"],
     ["toString"],
@@ -842,7 +821,7 @@ test("the script takes the operator's key only from a prompt or a file, sends it
       (e) => /^Use: /.test(e.message) && !e.message.includes(OPERATOR),
     );
   await assert.rejects(
-    invite(["live"], { ...options, ask: async () => "secret-ish" }),
+    invite(["live", ADA], { ...options, ask: async () => "secret-ish" }),
     (e) => !e.message.includes("secret-ish"),
   );
   assert.equal(asked.length, 1);
@@ -851,12 +830,13 @@ test("the script takes the operator's key only from a prompt or a file, sends it
 test("the account's emails say what was agreed, as text and in Faden's look", () => {
   const until = Date.UTC(2027, 0, 29);
   const all = {
-    "Your invitation: K7QM-2F9X": [
-      invitationEmail("K7QM-2F9X", SITE, until),
+    "Your invitation to Faden": [
+      invitationEmail(ADA, SITE, until),
       "Your invitation",
-      "K7QM-2F9X",
-      "Open Faden where your writing is, choose Sign in, and type it there.",
-      "It works once, until 29 January, with any email address.",
+      ADA,
+      "You can now have a Faden account. Sign in with the address this email came to:",
+      "Is your writing in another browser, or in Faden on your Home Screen? Then open Faden there and choose Sign in.",
+      "The invitation works until 29 January.",
     ],
     "4821 7306 is your Faden code": [
       codeEmail("48217306", SITE),
@@ -895,6 +875,12 @@ test("the account's emails say what was agreed, as text and in Faden's look", ()
       [`${SITE}/email/fdn-icon-80.png`],
     );
   }
-  const [invitation] = all["Your invitation: K7QM-2F9X"];
-  assert.ok(invitation.html.includes(`href="${SITE}/#invitation=K7QM-2F9X"`));
+  const [invitation] = all["Your invitation to Faden"];
+  assert.ok(
+    invitation.html.includes(`href="${SITE}/#sign-in=ada%40example.com"`),
+  );
+  // Whatever an address may hold, it stays in its place.
+  const odd = invitationEmail("a'&#b@example.com", SITE, until);
+  assert.ok(odd.html.includes("a&#39;&amp;#b@example.com<"));
+  assert.ok(odd.html.includes("#sign-in=a&#39;%26%23b%40example.com"));
 });

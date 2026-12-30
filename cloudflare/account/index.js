@@ -4,8 +4,8 @@
 // A signed-in device has a random token and sends it in the Authorization
 // header. There is no cookie. The database has the address of each account,
 // its signed-in devices, its locked account key, the messages of a device
-// being added and, as hashes only, codes, invitations, tokens and network
-// addresses. Nothing about a request is logged.
+// being added and, as hashes only, codes, invited addresses, tokens and
+// network addresses. Nothing about a request is logged.
 //
 // docs/maintainers/accounts.md has every request, the limits and the set-up.
 //

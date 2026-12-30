@@ -65,11 +65,11 @@ export function site(more = {}) {
   };
   w.invite = async (email) =>
     (await w.ask("POST", "/invitations", { email }, { token: OPERATOR }))[1];
-  w.askCode = async (email, invitation, from) => {
+  w.askCode = async (email, from) => {
     const answer = await w.ask(
       "POST",
       "/code",
-      { email, invitation },
+      { email },
       { headers: from && { "CF-Connecting-IP": from } },
     );
     await w.sent();
@@ -80,8 +80,8 @@ export function site(more = {}) {
     w.ask("POST", "/sign-in", { attempt, email, code, name });
   /** Signs in with an address that has an account or not yet. */
   w.join = async (email) => {
-    const { code } = await w.invite();
-    const [status, body] = await w.enter(await w.askCode(email, code), email);
+    await w.invite(email);
+    const [status, body] = await w.enter(await w.askCode(email), email);
     assert.equal(status, 201);
     return body;
   };

@@ -1,7 +1,6 @@
 // Random values, and the hashes the database keeps instead of them.
 //
-// What is short or could be guessed (codes, invitations, addresses) is
-// hashed with the Worker's secret, so that the database alone doesn't give it
+// What is short or could be guessed (codes, addresses) is hashed with the Worker's secret, so that the database alone doesn't give it
 // away. A token is 32 random bytes, which nobody can guess: plain SHA-256 is
 // enough, and a new secret signs nobody out.
 
@@ -24,14 +23,6 @@ export function randomCode() {
     if (n < most) return String(n % 100_000_000).padStart(8, "0");
   }
 }
-
-const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/** An invitation: 8 characters, without I, L, O and U. */
-export const randomInvitation = () =>
-  Array.from(
-    crypto.getRandomValues(new Uint8Array(8)),
-    (b) => LETTERS[b % 32],
-  ).join("");
 
 export const sha256 = async (text) =>
   hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));

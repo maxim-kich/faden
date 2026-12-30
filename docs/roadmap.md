@@ -127,7 +127,7 @@ server that holds your text.
   passkeys, Apple, Facebook and X. Apple sign-in is required before any App Store
   build.
 - Sign-in only says who someone is. It never unlocks writing.
-- The waitlist is Faden's own: a table, invite codes, a check against
+- The waitlist is Faden's own: a table, a check against
   bots, and a confirmation email before any other email is sent
   (double opt-in).
 - The server runs on Cloudflare, where the web app already is. Keep

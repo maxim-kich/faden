@@ -40,14 +40,12 @@ CREATE INDEX IF NOT EXISTS session_seen_day ON session (seen_day);
 CREATE TABLE IF NOT EXISTS attempt (
   id_hash TEXT PRIMARY KEY NOT NULL,
   purpose TEXT NOT NULL CHECK (purpose IN ('sign-in', 'delete')),
-  -- NULL for an invitation that was refused: it counts for the network only.
-  address_hash TEXT,
+  address_hash TEXT NOT NULL,
   network_hash TEXT NOT NULL,
   -- The wider network around an IPv6 address; NULL for IPv4.
   wide_hash TEXT,
   -- NULL if no email goes out: then no code is right.
   code_hash TEXT,
-  invite_hash TEXT,
   made_at INTEGER NOT NULL,
   tries INTEGER NOT NULL DEFAULT 0,
   -- Set once, by the request that entered the right code: the hash of the
@@ -59,15 +57,16 @@ CREATE INDEX IF NOT EXISTS attempt_network ON attempt (network_hash, made_at);
 CREATE INDEX IF NOT EXISTS attempt_wide ON attempt (wide_hash, made_at);
 CREATE INDEX IF NOT EXISTS attempt_made_at ON attempt (made_at);
 
+-- An invitation is for an address: its first sign-in makes an account.
 CREATE TABLE IF NOT EXISTS invite (
-  code_hash TEXT PRIMARY KEY NOT NULL,
-  -- To withdraw it without knowing its code: 16 random bytes, in hex.
-  id TEXT NOT NULL UNIQUE,
+  -- To withdraw it: 16 random bytes, in hex.
+  id TEXT PRIMARY KEY NOT NULL,
+  -- The address may be in several, sent again for instance.
+  address_hash TEXT NOT NULL,
   made_at INTEGER NOT NULL,
-  -- How many sign-in codes were asked for with it.
-  codes INTEGER NOT NULL DEFAULT 0,
   withdrawn INTEGER NOT NULL DEFAULT 0,
   -- The account made with it.
   used_by TEXT
 );
+CREATE INDEX IF NOT EXISTS invite_address ON invite (address_hash);
 CREATE INDEX IF NOT EXISTS invite_made_at ON invite (made_at);

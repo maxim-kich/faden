@@ -1,8 +1,7 @@
 // Makes an invitation to a Faden account, or withdraws one. For whoever runs
 // the site; docs/maintainers/accounts.md says how to set it up.
 //
-//   node scripts/invite.mjs staging name@example.com   makes one and emails it
-//   node scripts/invite.mjs staging                    makes one and shows it
+//   node scripts/invite.mjs staging name@example.com
 //   node scripts/invite.mjs staging --withdraw <id>
 //
 // The site is staging, live, or a server on this computer, such as
@@ -18,7 +17,7 @@ import { LOCAL_OPERATOR_KEY } from "../server/account.js";
 import { TARGETS } from "./wrangler.mjs";
 
 const USAGE =
-  "Use: node scripts/invite.mjs <staging | live | http://localhost:port> [email] [--withdraw id] [--key-file file]";
+  "Use: node scripts/invite.mjs <staging | live | http://localhost:port> <email | --withdraw id> [--key-file file]";
 const WHY = {
   operator: "That isn't this site's operator key.",
   "too-many": "Too many for now. Try again later.",
@@ -77,7 +76,8 @@ export async function run(args, { ask = askForKey, say = console.log } = {}) {
   }
   const { withdraw, "key-file": file } = given.values;
   const [name, email, ...more] = given.positionals;
-  if (more.length || (withdraw !== undefined && email)) throw new Error(USAGE);
+  if (more.length || (withdraw === undefined) === !email)
+    throw new Error(USAGE);
   const site = siteOf(name);
   const key = file
     ? readFileSync(file, "utf8")
@@ -103,8 +103,7 @@ export async function run(args, { ask = askForKey, say = console.log } = {}) {
   if (!response.ok)
     throw new Error(WHY[body.error] ?? `It answered ${response.status}.`);
   if (withdraw !== undefined) return say("Withdrawn.");
-  if (body.code) say(`Invitation: ${body.code}`);
-  else say("Invitation sent.");
+  say("Invitation sent.");
   say(`To withdraw it: node scripts/invite.mjs ${name} --withdraw ${body.id}`);
 }
 

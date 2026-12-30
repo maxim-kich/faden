@@ -50,7 +50,7 @@ export async function askToDelete(context) {
   ]);
   const added = await db
     .prepare(CODES.ask)
-    .bind(...values, null, now, "delete")
+    .bind(...values, now, "delete")
     .run();
   if (!added.meta.changes) refuse(429, "too-many");
   try {

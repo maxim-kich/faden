@@ -1,19 +1,26 @@
 // Making and withdrawing invitations: for whoever runs Faden, with
 // scripts/invite.mjs and the secret OPERATOR_KEY. That key can do nothing
 // else.
+//
+// An invitation is for an address. The email about it holds no secret: only
+// who gets the address's emails can sign in with it.
 import { answer, refuse } from "./answers.js";
 import { invitationEmail, mail } from "./emails.js";
-import { keyedHash, randomHex, randomInvitation, sha256 } from "./hashes.js";
+import { randomHex, sha256 } from "./hashes.js";
 import { addressOf, hexOf } from "./input.js";
-import { DAY, INVITATION_LASTS } from "./sign-in.js";
+import { DAY, INVITATION_LASTS, invitedHash } from "./sign-in.js";
 
 export const INVITATIONS_PER_DAY = 10;
 
 export const SQL = {
   // Withdrawn ones count too.
-  invite: `INSERT INTO invite (code_hash, id, made_at) SELECT ?1, ?2, ?3
+  invite: `INSERT INTO invite (id, address_hash, made_at) SELECT ?1, ?2, ?3
     WHERE (SELECT COUNT(*) FROM invite WHERE made_at > ?3 - ${DAY}) < ${INVITATIONS_PER_DAY}`,
-  withdraw: "UPDATE invite SET withdrawn = 1 WHERE id = ?1 AND used_by IS NULL",
+  // With every other one the address has: it isn't invited any more.
+  withdraw: `UPDATE invite SET withdrawn = 1 WHERE used_by IS NULL
+    AND address_hash = (SELECT address_hash FROM invite WHERE id = ?1)`,
+  // One sent before stays good.
+  withdrawOne: "UPDATE invite SET withdrawn = 1 WHERE id = ?1",
 };
 
 async function operatorOnly({ env, request }) {
@@ -29,31 +36,25 @@ async function operatorOnly({ env, request }) {
     refuse(401, "operator");
 }
 
-/** POST /api/account/invitations: { email } sends it there and gives { id };
- *  without an email it gives { id, code }, to pass on by hand. */
+/** POST /api/account/invitations: { email } gives { id }. */
 export async function invite(context) {
   await operatorOnly(context);
   const { env, request, body, now } = context;
-  const byEmail = body.email !== undefined;
-  const email = addressOf(body.email);
-  if (byEmail && !email) refuse(400, "bad-request");
-  const code = randomInvitation();
+  const email = addressOf(body.email) ?? refuse(400, "bad-request");
   const id = randomHex(16);
   const db = env.ACCOUNTS;
   const added = await db
     .prepare(SQL.invite)
-    .bind(await keyedHash(env, "invitation", code), id, now)
+    .bind(id, await invitedHash(env, email), now)
     .run();
   if (!added.meta.changes) refuse(429, "too-many");
-  const shown = `${code.slice(0, 4)}-${code.slice(4)}`;
-  if (!byEmail) return answer({ id, code: shown }, 201);
   try {
     const site = new URL(request.url).origin;
     // It ends in the middle of a day, so the day before is the one to name.
     const until = now + INVITATION_LASTS - DAY;
-    await mail(env, email, invitationEmail(shown, site, until));
+    await mail(env, email, invitationEmail(email, site, until));
   } catch {
-    await db.prepare(SQL.withdraw).bind(id).run();
+    await db.prepare(SQL.withdrawOne).bind(id).run();
     refuse(502, "not-sent");
   }
   return answer({ id }, 201);

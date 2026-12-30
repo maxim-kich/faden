@@ -72,7 +72,7 @@ test("a site put back to yesterday: deleted accounts stay deleted, and devices g
   const eve = await w.start(EVE);
   await mac.save(FILE, 0, some(2000));
   await eve.save(FILE, 0);
-  await w.invite();
+  await w.invite("grace@example.com");
   await w.sql(
     `INSERT INTO pairing (account_id, id, new_device, made_at, message_1)
       VALUES (?1, 'p', 'd', ?2, 'm')`,

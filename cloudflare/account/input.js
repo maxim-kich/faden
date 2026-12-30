@@ -35,18 +35,6 @@ export function addressOf(value) {
     : null;
 }
 
-/** An invitation as it was typed: small letters, spaces and hyphens are
- *  fine, O is 0, I and L are 1. */
-export function invitationOf(value) {
-  if (typeof value !== "string" || value.length > 40) return null;
-  const code = value
-    .replace(/[\s\u00ad\u2010-\u2015\u2212-]/g, "")
-    .replace(/[a-z]/g, (letter) => letter.toUpperCase())
-    .replace(/O/g, "0")
-    .replace(/[IL]/g, "1");
-  return /^[0-9A-HJKMNP-TV-Z]{8}$/.test(code) ? code : null;
-}
-
 /** A sign-in code as it was typed. */
 export function codeOf(value) {
   if (typeof value !== "string" || value.length > 40) return null;
