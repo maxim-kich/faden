@@ -17,7 +17,16 @@ const LONGEST = 20_000;
 export async function ask(
   method: string,
   path: string,
-  { body, token }: { body?: object; token?: string } = {},
+  {
+    body,
+    token,
+    keepalive,
+  }: {
+    body?: object;
+    token?: string;
+    /** It arrives although the page is being left. */
+    keepalive?: boolean;
+  } = {},
 ): Promise<Answer> {
   const over = new AbortController();
   const timer = setTimeout(() => over.abort(), LONGEST);
@@ -32,6 +41,7 @@ export async function ask(
       credentials: "omit",
       cache: "no-store",
       redirect: "error",
+      ...(keepalive && { keepalive }),
       signal: over.signal,
     });
     const text = await response.text();

@@ -96,6 +96,7 @@ export async function device(w) {
     ...(await load("platform/account/store.ts")),
     ...(await load("platform/account/account.ts")),
     ...(await load("platform/account/keys.ts")),
+    ...(await load("platform/account/adding.ts")),
     /** The site it asks. */
     w,
     asked: [],
@@ -119,7 +120,7 @@ export async function device(w) {
       signal.addEventListener("abort", () => reject(signal.reason)),
     );
     stopped.catch(() => {});
-    const answer = await Promise.race([d.net(asked, send), stopped]);
+    const answer = await Promise.race([d.net(asked, send, init), stopped]);
     const text = () => Promise.race([answer.text(), stopped]);
     return { status: answer.status, text };
   };

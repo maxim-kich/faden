@@ -5,9 +5,9 @@ it between a writer's own devices without being able to read it.
 
 **Nothing in Faden uses this yet.** There are no accounts and no sync; the
 code in `src/keys/`, and what keeps and sends an account's keys
-(`src/platform/account/keys.ts`), is tested and not called by the app. This
-page says exactly what it does, so that anybody can check it, or write their
-own.
+(`src/platform/account/keys.ts` and `adding.ts`), is tested and not called by
+the app. This page says exactly what it does, so that anybody can check it, or
+write their own.
 
 ## What it does, and what it doesn't
 
@@ -318,7 +318,9 @@ arrived. Digits typed after that are compared with nothing and answered with
 and somebody who reads "added" would say yes there, although the server may
 have played the old device to it.
 
-**What the screens around it have to do.** The code can't see to these itself:
+**What the code around it has to do.** The two sides can't see to these
+themselves. `adding.ts` sees to those about the server, the time and the
+account; a press, a look and the words are the screens':
 
 - Pass on the yes only when the writer presses Yes, after seeing "Added" on the
   old device. Never do it by itself because the handover has arrived: without
