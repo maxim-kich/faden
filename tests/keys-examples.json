@@ -26,7 +26,8 @@
     "set": "a422cdcb86ce973e6893166fac32531a",
     "itemKeys": "62e794aad030fdc414f83deacbd3dfac981de408feb6c349c32bbc7e6ed849e7",
     "proofs": "6036c28bf32a9b8c5ff62b9cf0f26cad1486b78f0fc7f31b8cadf2bf635e76d5",
-    "ids": "14268fe0c2ae7c6d03bdd86502c1f40cfc0bd1702de7259df96ca1b0fc0e8e1b"
+    "ids": "14268fe0c2ae7c6d03bdd86502c1f40cfc0bd1702de7259df96ca1b0fc0e8e1b",
+    "serverProof": "0a677c028ffae11a56138e4938853e86ded9de1ac9c3908ce4e2a60682fc0654"
   },
   "otherAccount": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
   "itemKey": {

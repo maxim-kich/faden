@@ -81,14 +81,29 @@ Lengths are exact: missing or extra bytes are refused.
 | Key set, the account key's id | HKDF(account key, `faden/key-set/1`)        | 16 bytes |
 | Id key                        | HKDF(account key, `faden/item-id/1`)        | 32 bytes |
 | Lock for item keys            | HKDF(account key, `faden/item-key/1`)       | 32 bytes |
+| Proof for the server          | HKDF(account key, `faden/server-proof/1`)   | 32 bytes |
 | Proof key                     | HKDF(account key, `faden/recovery-proof/1`) | 32 bytes |
 | Item key, one for each item   | random                                      | 32 bytes |
 | Recovery key                  | random                                      | 16 bytes |
 | Lock for the account key      | HKDF(recovery key, `faden/recovery/1`)      | 32 bytes |
 
-The server knows the key set, and nothing else in this table. Recovery keys
-and account keys are random and not chosen by a person, so no slow password
-function is needed.
+The server knows the key set, is shown the proof for the server, and gets
+nothing else in this table. Recovery keys and account keys are random and not
+chosen by a person, so no slow password function is needed.
+
+**The proof for the server** shows it that a device has the account key. A
+device that is signed in but doesn't have the key can't make it, so it can't
+write to the account. The server keeps only its SHA-256, which can't be used
+in its place. None of the other keys can be worked out from the proof.
+
+- A device works it out when it is needed. It never keeps it, and sends it only
+  to Faden's own server, over HTTPS and in the body of a request, never in an
+  address.
+- The proof isn't new for each request. Who has seen it can use it again, but
+  needs a signed-in device for that as well.
+- It changes only with the account key.
+- It proves nothing to the writer's devices. They trust only what opens with
+  their own keys.
 
 ## Items
 

@@ -52,6 +52,7 @@ class Account:
     def __init__(self, key):
         self.key = key
         self.set = hkdf(key, "faden/key-set/1", 16)
+        self.server_proof = hkdf(key, "faden/server-proof/1")
         self.ids = hkdf(key, "faden/item-id/1")
         self.item_keys = hkdf(key, "faden/item-key/1")
         self.proofs = hkdf(key, "faden/recovery-proof/1")
@@ -278,6 +279,7 @@ def examples():
             "itemKeys": a.item_keys,
             "proofs": a.proofs,
             "ids": a.ids,
+            "serverProof": a.server_proof,
         },
         "otherAccount": other.key,
         "itemKey": {

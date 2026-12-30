@@ -16,9 +16,11 @@ import {
 export class AccountKey {
   #bytes: Bytes;
   #set: Bytes;
+  #serverProof: Bytes;
   private constructor(
     bytes: Bytes,
     set: Bytes,
+    serverProof: Bytes,
     /** For the ids the server sees. */
     readonly ids: CryptoKey,
     /** Locks the key of each item. */
@@ -28,6 +30,7 @@ export class AccountKey {
   ) {
     this.#bytes = bytes;
     this.#set = set;
+    this.#serverProof = serverProof;
   }
 
   static async make(random: Random) {
@@ -37,11 +40,13 @@ export class AccountKey {
     const bytes = exactly(given, 32);
     const part = (label: string, length = 32) =>
       hkdf(bytes, utf8(label), length);
-    // The first two labels stay the same for good, whatever format items
-    // have: with other ids, every file would be there twice.
+    // The first three labels stay the same for good, whatever format items
+    // have: with another proof the server would take nothing more, and with
+    // other ids every file would be there twice.
     return new AccountKey(
       bytes,
       await part("faden/key-set/1", 16),
+      await part("faden/server-proof/1"),
       await hmacKey(await part("faden/item-id/1")),
       await aesKey(await part("faden/item-key/1")),
       await hmacKey(await part("faden/recovery-proof/1")),
@@ -52,6 +57,13 @@ export class AccountKey {
    *  knows it, and everything locked is bound to it. */
   get set(): Bytes {
     return this.#set.slice();
+  }
+
+  /** Shows the server that this device has the account key: 32 bytes that say
+   *  nothing about the key. For the server alone, and never kept or logged:
+   *  who knows them and is signed in may write to the account. */
+  proofForServer(): Bytes {
+    return this.#serverProof.slice();
   }
 
   /** The key itself: to keep it on this device, to lock it with a recovery

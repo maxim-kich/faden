@@ -140,6 +140,8 @@ export const cases = [
       const account = await k.accountKeyFrom(bytes(a.key));
       equal(account.bytesToKeep(), bytes(a.key));
       equal(account.set, bytes(a.set), "key set");
+      // If this one changes, the server takes nothing more for the account.
+      equal(account.proofForServer(), bytes(a.serverProof), "server proof");
       const sign = (key) => crypto.subtle.sign("HMAC", key, count(3));
       for (const name of ["ids", "proofs"])
         equal(
@@ -184,6 +186,9 @@ export const cases = [
       account.set.fill(0);
       equal(account.set, set);
       equal(account.bytesToKeep(), count(32, 65));
+      const proof = account.proofForServer();
+      account.proofForServer().fill(0);
+      equal(account.proofForServer(), proof);
       for (const part of [account.ids, account.itemKeys, account.proofs])
         equal(part.extractable, false);
       await refused("bad-input", () => k.accountKeyFrom(count(31)));
