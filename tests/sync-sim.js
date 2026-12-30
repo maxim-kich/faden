@@ -14,183 +14,207 @@ import { loadChanged } from "./load-ts.js";
  *  has to fail without any of them. `seenIn`: a run that does. */
 export const RULES = {
   "keeping the text that gives way": {
-    seenIn: 17,
+    seenIn: 3,
     path: "sync/files.ts",
     from: "if (markdown.trim() && !kept.some((v) => v.id === id))",
     to: "if (false)",
   },
   "keeping the earlier words of a comment": {
-    seenIn: 59,
+    seenIn: 51,
     path: "sync/comments.ts",
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
   "a changed file beats its deletion": {
-    seenIn: 23,
+    seenIn: 8,
     path: "sync/round.ts",
     from: "!unwritten(fileUnit(doc, common, device), common) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
-    seenIn: 38,
+    seenIn: 4,
     path: "sync/round.ts",
     from: "v.name && !cameBefore(v)",
     to: "false",
   },
   "what was never sent isn't in common with a deleted file": {
-    seenIn: 23,
+    seenIn: 3,
     path: "sync/round.ts",
     from: "beforeDeletion(noted, [here, there].filter(isThere))",
     to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
   },
   "a text that never saw what was in common doesn't go on from it": {
-    seenIn: 23,
+    seenIn: 33,
     path: "sync/round.ts",
     from: "if (common.rev >= (there?.back ?? 0))",
     to: "return common;\n  if (false)",
   },
   "Trash before a file is taken away": {
-    seenIn: 1,
+    seenIn: 2,
     path: "sync/round.ts",
     from: "    trash.push({",
     to: "    [].push({",
   },
   "fetching what is missing": {
-    seenIn: 1,
+    seenIn: 3,
     path: "sync/round.ts",
     from: "  const keys = [\n    ...[...p.files]",
     to: "  return [];\n  const keys = [\n    ...[...p.files]",
   },
   "dropping a deletion that never happened": {
-    seenIn: 34,
+    seenIn: 41,
     path: "sync/progress.ts",
     from: "[...p.deleting].filter(([id]) => !here.has(id))",
     to: "p.deleting",
   },
   "a file that is there again counts as brought back": {
-    seenIn: 34,
+    seenIn: 102,
     path: "sync/progress.ts",
     from: "if (!deleting.has(id) && noted && !isDeleted(noted))",
     to: "if (false)",
   },
   "bringing back what was never sent": {
-    seenIn: 2,
+    seenIn: 1,
     path: "sync/round.ts",
     from: "const kept = trashed(id);",
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 30,
+    seenIn: 280,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 23,
+    seenIn: 6,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
   },
   "a renamed folder is known by what is in it": {
-    seenIn: 12536,
+    seenIn: 66348,
     path: "sync/folders.ts",
     from: " || byContents());",
     to: ");",
   },
   "a folder with something in it stays": {
-    seenIn: 2,
+    seenIn: 11,
     path: "sync/folders.ts",
     from: "for (const id of places.values()) keep(id);",
     to: "",
   },
   "two folders of one name become one": {
-    seenIn: 217,
+    seenIn: 1242,
     path: "sync/folders.ts",
     from: "= joinNamesakes(folders, here, there);",
     to: "= new Map();",
   },
   "a version that reached the server after the deletion keeps its file": {
-    seenIn: 93,
+    seenIn: 532,
     path: "sync/round.ts",
     from: "if (taken && !taken.untold) return true;",
     to: "if (taken) return true;",
   },
   "a file whose place isn't told says nothing of it": {
-    seenIn: 16008,
+    seenIn: 129494,
     path: "sync/round.ts",
     from: "!d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)",
     to: "false",
   },
   "one of two files of one name is renamed": {
-    seenIn: 78,
+    seenIn: 17,
     path: "sync/round.ts",
     from: "if (!twin) break;",
     to: "break;",
   },
   "a deletion says what its device had seen": {
-    seenIn: 28,
+    seenIn: 51,
     path: "sync/round.ts",
     from: "const arrived = arrivedIn(p, id, sends);",
     to: "const arrived = arrivedIn(p, id);",
   },
   "links that followed a renamed file don't make a text newer": {
-    seenIn: 942,
+    seenIn: 522,
     path: "sync/units.ts",
     from: "if (common && onlyLinks(common.markdown, markdown)) return common.updated;",
     to: "",
   },
   "a text is as old as its words, not its links": {
-    seenIn: 455,
+    seenIn: 6488,
     path: "sync/units.ts",
     from: "if (v.name) continue;",
     to: "break;",
   },
   "a restored text is as new as its restoring": {
-    seenIn: 2521,
+    seenIn: 2159,
     path: "sync/units.ts",
     from: "if (captured(v) < Date.parse(updated)) break;",
     to: "",
   },
   "after a restore, version numbers aren't trusted": {
-    seenIn: 12,
+    seenIn: 41,
     path: "sync/progress.ts",
     from: "    ...noProgress(),\n    restored,",
     to: "    ...p,\n    cursor: 0,\n    restored,",
   },
   "after a restore, a file comes back with what Trash has": {
-    seenIn: 284,
+    seenIn: 164,
     path: "sync/progress.ts",
     from: "if (isDeleted(file) && file.trashed) deleting.set(id, now);",
     to: ";",
   },
   "different paragraphs are put together": {
-    seenIn: 741,
+    seenIn: 36,
     path: "sync/files.ts",
     from: 'text === "both" && common?.markdown !== undefined',
     to: "false",
   },
   "both texts are kept, unless all of them is on the page": {
-    seenIn: 5805,
+    seenIn: 9255,
     path: "sync/files.ts",
     from: "merged?.hasAll",
     to: "merged",
   },
   "a paragraph changed here and deleted there stays": {
-    seenIn: 618,
+    seenIn: 35,
     path: "sync/merge.ts",
     from: "result.push(left);",
     to: "",
   },
   "a moved paragraph takes along what was changed in it": {
-    seenIn: 1617,
+    seenIn: 1166,
     path: "sync/merge.ts",
     from: "[across.now[n] ?? piece]",
     to: "[piece]",
   },
+  "a setting this app doesn't know is kept and sent on": {
+    seenIn: 1,
+    path: "sync/settings.ts",
+    from: "if (same(here.get(name), shown.get(name))) entries.set(name, value);",
+    to: ";",
+  },
+  "a setting changed on one device only is taken": {
+    seenIn: 5,
+    path: "sync/settings.ts",
+    from: "isKnown(other) ? mine : other;",
+    to: "other ?? mine;",
+  },
+  "a setting that was sent isn't another device's change": {
+    seenIn: 5130,
+    path: "sync/round.ts",
+    from: "sent: p.sentSettings.map(readSettings),",
+    to: "sent: [],",
+  },
+  "a device that joins keeps its versions for as long as before": {
+    seenIn: 145,
+    path: "sync/settings.ts",
+    from: "Math.max(mine, other)",
+    to: "other",
+  },
   // These are for the server and the order of saving, not in src/.
-  "the server refuses what builds on an older version": { seenIn: 12 },
-  "the writing is saved before the notes say so": { seenIn: 10 },
-  "a deletion is noted before the file goes": { seenIn: 34 },
+  "the server refuses what builds on an older version": { seenIn: 42 },
+  "the writing is saved before the notes say so": { seenIn: 2 },
+  "a deletion is noted before the file goes": { seenIn: 3 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -218,6 +242,7 @@ export async function simulation(off) {
   const rules = {
     ...(await load("sync/round.ts")),
     ...(await load("sync/progress.ts")),
+    ...(await load("sync/settings.ts")),
     ...(await load("sync/units.ts")),
     ...(await load("sync/files.ts")),
     ...(await load("sync/folders.ts")),
@@ -234,6 +259,8 @@ export async function simulation(off) {
     ...(await load("workspace.ts")),
     ...(await load("documentLinks.ts")),
     ...(await load("sync/merge.ts")),
+    ...(await load("goals.ts")),
+    ...(await load("keybindings.ts")),
   };
   return (run) => simulate(rules, off, run);
 }
@@ -492,6 +519,21 @@ function simulate(rules, off, run) {
     }
   };
 
+  /** What a newer app on another device set last. This one doesn't know it. */
+  let unknown;
+  const settingsKey = rules.unitKey({ kind: "settings" });
+  const setUnknown = () => {
+    const { unit, rev } = rowOf(settingsKey) ?? {};
+    if (!unit) return;
+    unknown = fresh("setting ");
+    const entries = { ...unit.entries, unknown };
+    server.put({ unit: { ...unit, entries }, base: rev });
+  };
+  /** A device stopped while it took settings in: it may take one of them for
+   *  the writer's own change, and one that was changed back meanwhile returns. */
+  let isHalfTaken = false;
+  const keepDays = (w) => w.settings.keepVersionsDays ?? 30;
+
   /** Whether a file is there, for the server. */
   const isBack = (id) => rowOf(rules.fileKey(id))?.unit.kind === "file";
 
@@ -511,6 +553,8 @@ function simulate(rules, off, run) {
     const d = {
       name,
       crashing: false,
+      /** The target that only this device sets, as it was saved. */
+      own: undefined,
       w,
       s: rules.noProgress(),
       t: new Map(),
@@ -558,7 +602,10 @@ function simulate(rules, off, run) {
       const missing = rules.missing(d.w.docs, d.s);
       return (
         d.gone.has(key) &&
-        (missing.includes(key) || missing.includes(rules.fileKey(file)))
+        (missing.includes(key) ||
+          missing.includes(rules.fileKey(file)) ||
+          // After a restore of the server the notes don't know of it.
+          (restored > 0 && !d.s.files.has(file)))
       );
     };
     /** What the app does with links after a file was renamed or moved, by the
@@ -703,6 +750,37 @@ function simulate(rules, off, run) {
         const path = pick(rules.allFolders(d.w));
         const on = !d.w.scrollFolders?.includes(path);
         if (path) d.w = rules.setScrollFolder(d.w, path, on);
+      },
+      setting() {
+        const { settings, goals = {} } = d.w;
+        const number = ++n;
+        const target = (id) =>
+          chance(0.2)
+            ? rules.removeTarget(goals, { scope: "doc", id })
+            : rules.setTarget(goals, { scope: "doc", id, words: number });
+        const change = pick([
+          () => ({ goals: rules.setDailyGoal(goals, number, new Date(clock)) }),
+          () => ({ goals: target(pick(d.w.docs).id) }),
+          () => ({ goals: target(`of ${name}`) }),
+          () => ({
+            settings: {
+              ...settings,
+              keepVersionsDays: pick([7, 30, 90, 365, undefined]),
+            },
+          }),
+          () => ({
+            settings: {
+              ...settings,
+              keybindings: rules.assignBinding(
+                settings.keybindings,
+                pick(["history", "find"]),
+                pick([null, "mod+shift+y", "mod+shift+u"]),
+                true,
+              ),
+            },
+          }),
+        ]);
+        d.w = { ...d.w, ...change() };
       },
       reorder() {
         const parent = pick(["", ...rules.allFolders(d.w)]);
@@ -1085,12 +1163,21 @@ function simulate(rules, off, run) {
       if (!d.s.list?.unit.places.some(([file]) => file === doc.id))
         beside.delete(doc.id);
     };
+    const ownTarget = (w) =>
+      w.goals?.targets?.find((t) => t.id === `of ${name}`)?.words;
+    d.checkOwn = () => {
+      const is = ownTarget(d.w);
+      // A restored server's settings stand.
+      if (is !== d.own && !restored && !isHalfTaken)
+        lost.push(`the target of ${name} is ${is}, not ${d.own}`);
+    };
     const act = (what) => {
       const copy = (x) =>
         Object.fromEntries(Object.entries(x).map(([k, v]) => [k, new Set(v)]));
       const before = [copy(need), copy(inTrash)];
       const [oldFolders, oldBeside] = [[...folders], [...beside]];
       const [oldLatest, oldReplaced] = [[...latest], [...replaced]];
+      const oldNames = [...names];
       try {
         writer[what]();
         if (/move|Folder|vanish/.test(what)) forgetUnclear();
@@ -1112,7 +1199,9 @@ function simulate(rules, off, run) {
             unclear(id, Date.parse(updated));
         }
         save("w");
+        if (what === "setting") d.own = ownTarget(saved.w);
       } catch (e) {
+        if (what === "setting") d.own = ownTarget(saved.w);
         // It stopped before this was stored: it was never written.
         if (saved.w !== d.w) {
           Object.assign(need, before[0]);
@@ -1121,6 +1210,8 @@ function simulate(rules, off, run) {
           for (const x of oldFolders) folders.add(x);
           beside.clear();
           for (const [x, group] of oldBeside) beside.set(x, group);
+          names.clear();
+          for (const [key, title] of oldNames) names.set(key, title);
           replaced.clear();
           for (const x of oldReplaced) replaced.add(x);
           latest.clear();
@@ -1142,6 +1233,8 @@ function simulate(rules, off, run) {
             "deleteFolder",
             "markScroll",
             "reorder",
+            "setting",
+            "setting",
           ]),
         );
       const r = random();
@@ -1328,6 +1421,12 @@ function simulate(rules, off, run) {
         blank: () => blankDoc({}),
       });
       checkMerges(incoming, plan.workspace.docs);
+      if (
+        !d.s.settings &&
+        d.w.docs.some((x) => x.revisions?.some((v) => !v.name)) &&
+        keepDays(plan.workspace) < keepDays(d.w)
+      )
+        lost.push(`versions on ${name} would go earlier`);
       for (const list of plan.progress.expecting?.clashes.values() ?? [])
         for (const { other, choices } of list)
           for (const doc of plan.workspace.docs)
@@ -1385,6 +1484,7 @@ function simulate(rules, off, run) {
             "remove",
             "moveFile",
             "moveFolder",
+            "setting",
           ]),
         );
       if (off !== "the writing is saved before the notes say so") finish();
@@ -1517,6 +1617,7 @@ function simulate(rules, off, run) {
       } catch (e) {
         if (!(e instanceof Crash)) throw e;
         Object.assign(d, saved);
+        if (d.s.expecting?.settings) isHalfTaken = true;
         // The list may be in the writing, or on the server, but not in the
         // notes. A folder renamed elsewhere by the time it is taken in again
         // can't be told from a new one: then there are two.
@@ -1546,6 +1647,7 @@ function simulate(rules, off, run) {
     if (chance(0.05)) clock += 31 * DAY;
     server.clean();
     if (chance(0.02)) range++;
+    if (chance(0.02)) setUnknown();
     if (chance(0.01)) server.restore();
     while (late.length && chance(0.3)) deliver(late.shift());
     for (const d of devices) d.expire();
@@ -1569,6 +1671,7 @@ function simulate(rules, off, run) {
     key.startsWith("/") || (placed.has(key) && (!restored || ordered.has(key)));
   const said = (d) =>
     JSON.stringify([
+      rules.settingsUnit(rules.settingsHere(d.w, new Map())),
       [...rules.allFolders(d.w), ""].sort().map((path) => [
         path,
         !!d.w.scrollFolders?.includes(path),
@@ -1603,6 +1706,10 @@ function simulate(rules, off, run) {
     ]);
   for (const d of isTwisted ? [] : devices)
     if (said(d) !== said(devices[0])) lost.push(`${d.name} isn't the same`);
+
+  for (const d of devices) d.checkOwn();
+  if (rowOf(settingsKey).unit.entries.unknown !== unknown)
+    lost.push(`${unknown} is gone`);
 
   // Folders: sound, none missing, no two files of a name, and what the writer
   // left together is still together.

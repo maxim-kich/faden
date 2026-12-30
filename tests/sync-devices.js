@@ -83,7 +83,7 @@ export function makeServer(rules) {
  *  after it doesn't happen. */
 export function makeDevice(name, server, docs, rules = plain) {
   let sends = 0;
-  const w = { docs, folders: [], activeId: docs[0]?.id };
+  const w = { docs, folders: [], settings: {}, activeId: docs[0]?.id };
   const d = {
     name,
     rules,

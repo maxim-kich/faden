@@ -36,7 +36,12 @@ test("a named version is on the server before the file that replaces its text", 
   const { server } = both([
     file("a", "New.", { revisions: [named("v1", "Old.")] }),
   ]);
-  assert.deepEqual(server.took, ["version", "file Title of a", "list"]);
+  assert.deepEqual(server.took, [
+    "version",
+    "file Title of a",
+    "list",
+    "settings",
+  ]);
 });
 
 test("the file written last is sent first, each right after its named versions", () => {
@@ -50,6 +55,7 @@ test("the file written last is sent first, each right after its named versions",
     "version",
     "file Title of a",
     "list",
+    "settings",
   ]);
 });
 
@@ -247,11 +253,11 @@ test("the Welcome and an empty Untitled stay on their device until something is 
     untitled,
     file("e", "", { title: "Ideas" }),
   ]);
-  assert.deepEqual(server.took, ["file Ideas", "list"]);
+  assert.deepEqual(server.took, ["file Ideas", "list", "settings"]);
   mac.write("w", `${welcome.markdown}\nMine.`);
   mac.write("u", "Mine too.");
   mac.sync();
-  assert.deepEqual(server.took.slice(2).sort(), [
+  assert.deepEqual(server.took.slice(3).sort(), [
     "file Untitled 2",
     `file ${plain.WELCOME_TITLE}`,
     "list",

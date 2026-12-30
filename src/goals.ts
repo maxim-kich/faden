@@ -48,6 +48,9 @@ export const BULK_LIMIT = 50;
 export const KEEP_DAYS = 400;
 export const READING_WPM = 230;
 const MAX_WORDS = 100_000_000;
+/** Only against damaged data. More than a writer has: what is over it is lost,
+ *  and an account has the targets of all devices. */
+const MAX_TARGETS = 10_000;
 
 /** One per app launch: a saved session from an earlier launch reads as 0. */
 export const SESSION_ID = Math.random().toString(36).slice(2, 10);
@@ -117,7 +120,7 @@ export function sanitizeGoals(value: unknown): WritingGoals | undefined {
           (t.deadline === undefined ||
             (typeof t.deadline === "string" && DATE.test(t.deadline))),
       )
-      .slice(0, 100)
+      .slice(0, MAX_TARGETS)
       .map(({ scope, id, words, deadline }) => ({
         scope,
         id,

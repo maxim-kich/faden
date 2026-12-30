@@ -67,6 +67,16 @@ import {
   type Progress,
 } from "./progress";
 import {
+  joinSettings,
+  readSettings,
+  sameSettings,
+  settingsHere,
+  settingsUnit,
+  withSettings,
+  type SettingsUnit,
+  type Settled,
+} from "./settings";
+import {
   SENDS,
   commonFile,
   fileUnit,
@@ -90,16 +100,20 @@ type Sent =
   /** The name of a version was cleared; its text may be gone by now. */
   | { kind: "cleared"; file: string; version: string; deletion: Deletion }
   /** The one folder list. */
-  | ({ kind: "list" } & ListUnit);
+  | ({ kind: "list" } & ListUnit)
+  /** The settings of the account. */
+  | ({ kind: "settings" } & SettingsUnit);
 /** The server threw away the text of a version, long after its file was
  *  deleted. It keeps the version's number and says so like any change: who
  *  still has the version, as the file came back, sends it again. The server
  *  knows only its own id of it (`BatchInput.keyOf`). */
 type Emptied = { kind: "emptied"; id: string };
 const LIST_KEY = "[]";
+const SETTINGS_KEY = "{}";
 /** What the unit's id on the server is made of. */
 export function unitKey(unit: Sent): string {
   if (unit.kind === "list") return LIST_KEY;
+  if (unit.kind === "settings") return SETTINGS_KEY;
   if (unit.kind === "file") return fileKey(unit.file.id);
   if (unit.kind === "deleted") return fileKey(unit.file);
   return versionKey(
@@ -153,6 +167,7 @@ export function missing(
   const versions = versionKeys(docs);
   const revOf = (key: string) => {
     if (key === LIST_KEY) return p.list?.rev;
+    if (key === SETTINGS_KEY) return p.settings?.rev;
     const [file, version] = readVersionKey(key);
     return (version ? p.versions.get(key) : p.files.get(file))?.rev;
   };
@@ -537,7 +552,8 @@ export function planBatch(
     else if (unit.kind === "list" && rev > (p.list?.rev ?? 0)) {
       list = unit;
       e.list = { rev, unit };
-    }
+    } else if (unit.kind === "settings" && rev > (p.settings?.rev ?? 0))
+      e.settings = { rev, unit };
   for (const { unit, rev, listed } of incoming)
     if (
       unit.kind === "version" ||
@@ -624,6 +640,17 @@ export function planBatch(
     };
   }
 
+  if (e.settings) {
+    const common = p.settings && readSettings(p.settings.unit);
+    const settings = joinSettings({
+      common,
+      sent: p.sentSettings.map(readSettings),
+      here: settingsHere(workspace, common ?? new Map()),
+      there: readSettings(e.settings.unit),
+      isKeeping: workspace.docs.some((d) => d.revisions?.some((v) => !v.name)),
+    });
+    next = withSettings(next, settings);
+  }
   return { trash, progress: { ...p, expecting: e }, workspace: next };
 }
 
@@ -675,12 +702,14 @@ export const isUntouched = (doc: WritingDoc) =>
  * What the server lacks, in the order it is to be sent: the newest file first,
  * as another device may be waiting for it. Its named versions go before it, so
  * that a text is safe there before the file that replaces it. The folder list
- * is last: a folder whose files were deleted goes only once they have.
+ * comes after them: a folder whose files were deleted goes only once they have.
+ * Settings are sent also if there are none, so that a device that joins later
+ * can tell.
  * `newId` gives each send and each new folder an id. `progress` is stored
  * before anything is sent.
  */
 export function planSends(
-  writing: Writing,
+  writing: Writing & Settled,
   p: Progress,
   device: string,
   newId: () => string,
@@ -769,9 +798,21 @@ export function planSends(
     sends.push({ unit: { kind: "list", ...unit }, base: p.list?.rev ?? 0 });
     sentLists.push(unit);
   }
+  const known = readSettings(p.settings?.unit);
+  const settings = settingsHere(writing, known);
+  const sentSettings = [...p.sentSettings];
+  if (!p.settings || !sameSettings(settings, known)) {
+    const unit = settingsUnit(settings);
+    sends.push({
+      unit: { kind: "settings", ...unit },
+      base: p.settings?.rev ?? 0,
+    });
+    sentSettings.push(unit);
+  }
   if (
     !sends.some(({ unit }) => unit.kind === "file") &&
-    sentLists.length === p.sentLists.length
+    sentLists.length === p.sentLists.length &&
+    sentSettings.length === p.sentSettings.length
   )
     return { sends, progress: p };
   const namedHere = new Set(p.namedHere);
@@ -781,7 +822,10 @@ export function planSends(
       isRenamed(doc, p.files.get(doc.id), common, list)
     )
       namedHere.add(doc.id);
-  return { sends, progress: { ...p, sent, sentLists, namedHere } };
+  return {
+    sends,
+    progress: { ...p, sent, sentLists, sentSettings, namedHere },
+  };
 }
 
 /** The notes once the server took a send, as version `rev`. */
@@ -792,6 +836,8 @@ export function accepted(
 ): Progress {
   p = filed(p, told);
   if (unit.kind === "list") return { ...p, list: { rev, unit }, sentLists: [] };
+  if (unit.kind === "settings")
+    return { ...p, settings: { rev, unit }, sentSettings: [] };
   const files = new Map(p.files);
   const versions = new Map(p.versions);
   const sent = new Map(p.sent);

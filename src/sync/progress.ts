@@ -6,6 +6,7 @@ import type { WritingDoc } from "../types";
 import type { ListUnit } from "./folders";
 import type { Clash } from "./files";
 import { openChoices, type Choice } from "./merge";
+import type { SettingsUnit } from "./settings";
 import { fingerprint, type CommonFile, type Known } from "./units";
 
 /** A deleted file, and what was in common of it before: each part, as any of
@@ -53,6 +54,7 @@ export type Expecting = {
   clashes: Map<string, Clash[]>;
   keptAt: Map<string, string>;
   list?: ListProgress;
+  settings?: SettingsProgress;
   /** `Progress.unplaced` from then on. */
   unplaced: Set<string>;
   /** Files that got their name or place from another device. */
@@ -63,6 +65,8 @@ export type TitleGaveWay = { file: string; gaveWay: string; stands: string };
 
 /** The folder list, and its version number on the server. */
 export type ListProgress = { rev: number; unit: ListUnit };
+/** The settings, likewise. */
+export type SettingsProgress = { rev: number; unit: SettingsUnit };
 export type Progress = {
   /** The server's number of the last change read. */
   cursor: number;
@@ -81,6 +85,8 @@ export type Progress = {
   list?: ListProgress;
   /** The list as sent, until its fate is known. */
   sentLists: ListUnit[];
+  settings?: SettingsProgress;
+  sentSettings: SettingsUnit[];
   /** Files from another device whose place no list has told yet. */
   unplaced: Set<string>;
   /** Files that have their name and place from this device. */
@@ -103,6 +109,7 @@ export const noProgress = (): Progress => ({
   deleting: new Map(),
   clearing: new Map(),
   sentLists: [],
+  sentSettings: [],
   unplaced: new Set(),
   namedHere: new Set(),
   titles: [],
@@ -274,6 +281,7 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     clashes: new Map([...p.clashes, ...e.clashes]),
     keptAt: new Map([...p.keptAt, ...e.keptAt]),
     ...(e.list && { list: e.list, sentLists: [] }),
+    ...(e.settings && { settings: e.settings, sentSettings: [] }),
     unplaced: e.unplaced,
     namedHere: new Set([...p.namedHere].filter((id) => !e.namedThere.has(id))),
   };
@@ -335,6 +343,9 @@ export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
     clashes: new Map(),
     keptAt: new Map(),
     list: undefined,
+    // They are joined once more. One that was changed back meanwhile on another
+    // device may return: a nuisance, but no writing.
+    settings: undefined,
     unplaced: new Set([
       ...p.unplaced,
       ...added.map(([id]) => id).filter((id) => e.unplaced.has(id)),

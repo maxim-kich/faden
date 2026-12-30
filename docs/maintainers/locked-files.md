@@ -27,6 +27,23 @@ In the bucket:
 Each locked file also carries its version, its locked key and `restored`, so that the
 rows can be [made anew](#after-a-restore) from the bucket.
 
+## The settings
+
+An account's settings will be one more kind of item, with one entry for each
+setting: `{ "entries": { "dailyGoal": 500, … } }` (`src/sync/settings.ts`).
+
+| Entry                | Value                                                        |
+| -------------------- | ------------------------------------------------------------ |
+| `dailyGoal`          | words                                                        |
+| `target file {id}`   | `{ "words", "deadline"? }`, the word target of a file        |
+| `keepVersionsDays`   | how long automatic versions are kept                         |
+| `shortcut {command}` | the keys of a changed shortcut, or `null` if it was given up |
+
+**An app keeps an entry it doesn't know, or a value it can't use, as it came,
+and sends it on.** Otherwise an older app would take away what a newer one set
+on another device. So a value may get a new form, but an entry never a new
+meaning. Looks, dictation, and everything about AI stay on each device.
+
 ## Numbers
 
 - **`version`** belongs to an item. The device chooses it: one more than the
