@@ -154,24 +154,23 @@ export async function change<No extends string>(
   return result;
 }
 
-/** Whether this browser keeps anything here at all: tried before a code is
- *  asked for. */
-export const canKeep = () =>
-  transaction("readwrite", (_, s) => {
-    s.put(true, "probe");
-    s.delete("probe");
-    return true;
-  }).catch(() => false);
-
 /** For signing out, deleting the account and Forget on this device, and only
  *  for the writer's press: everything goes, also the keys of an account that
  *  was signed in before, and what this Faden can't read. Gives what was there,
- *  so that the server can be told which sign-in is over. */
-export async function forgetAll(): Promise<Kept | "newer" | "damaged"> {
+ *  so that the server can be told which sign-in is over. With `only`, nothing
+ *  goes unless that account is the one signed in, or signed out by the server. */
+export async function forgetAll(
+  only?: string,
+): Promise<Kept | "newer" | "damaged"> {
+  let kept = false;
   const before = await transaction("readwrite", (all, s) => {
-    s.clear();
-    return readKept(all);
+    const there = readKept(all);
+    kept =
+      !!only && !(typeof there === "object" && there.session?.account === only);
+    if (!kept) s.clear();
+    return there;
   });
+  if (kept) return before;
   mark(false);
   changed();
   return before;

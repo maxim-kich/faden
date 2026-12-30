@@ -1,0 +1,138 @@
+// What the tests of the app's part of accounts share: devices that run the
+// app's own code (src/platform/account/), each on a small stand-in for the
+// browser's database, and ask the server's own code (tests/account-site.js).
+// tests/browser/account-store.spec.ts has the real databases.
+import { account as handle } from "../cloudflare/account/index.js";
+import { loadChanged } from "./load-ts.js";
+import { SITE } from "./account-site.js";
+
+/** What each device has stored, by the name of its database. */
+const databases = new Map();
+/** Enough of IndexedDB for one store: one transaction after the other, and
+ *  what it changed counts only once it is complete. */
+globalThis.indexedDB = {
+  open(name) {
+    const d = {
+      stored: new Map(),
+      refused: false,
+      turn: Promise.resolve(),
+      /** What another tab does before each of the next transactions. */
+      before: [],
+    };
+    databases.set(name, d);
+    const db = {
+      transaction() {
+        const requests = [];
+        let copy;
+        const request = (run) => {
+          const r = {};
+          requests.push(() => {
+            r.result = run();
+            r.onsuccess?.();
+          });
+          return r;
+        };
+        const store = {
+          getAllKeys: () => request(() => [...copy.keys()]),
+          getAll: () => request(() => structuredClone([...copy.values()])),
+          put(value, name) {
+            if (d.refused)
+              throw new DOMException("Full.", "QuotaExceededError");
+            const taken = structuredClone(value);
+            return request(() => copy.set(name, taken));
+          },
+          delete: (name) => request(() => copy.delete(name)),
+          clear: () => request(() => copy.clear()),
+        };
+        let aborted = false;
+        const tx = { db, objectStore: () => store };
+        tx.abort = () => (aborted = true);
+        store.transaction = tx;
+        d.turn = d.turn.then(() => {
+          d.before.shift()?.();
+          copy = new Map(d.stored);
+          while (requests.length && !aborted) requests.shift()();
+          if (aborted) return tx.onabort?.();
+          d.stored = copy;
+          tx.oncomplete?.();
+        });
+        return tx;
+      },
+    };
+    const opened = { result: db };
+    queueMicrotask(() => opened.onsuccess?.());
+    return opened;
+  },
+};
+globalThis.BroadcastChannel = class {
+  postMessage() {}
+};
+/** How each device reaches the server. */
+globalThis.fetchOf = {};
+
+let count = 0;
+/** A device with an app of its own. `net` may stand between it and the site
+ *  `w`: it gets what is asked and `send`, which reaches the server. */
+export async function device(w) {
+  const name = `device-${++count}`;
+  const changes = [
+    {
+      path: "platform/account/store.ts",
+      from: '"faden-account"',
+      to: `"${name}"`,
+    },
+    {
+      path: "platform/account/requests.ts",
+      from: "await fetch(",
+      to: `await globalThis.fetchOf["${name}"](`,
+    },
+  ];
+  const cache = new Map();
+  const load = (path) => loadChanged(path, changes, cache);
+  const d = {
+    ...(await load("platform/account/store.ts")),
+    ...(await load("platform/account/account.ts")),
+    asked: [],
+    net: (_asked, send) => send(),
+    db: () => databases.get(name),
+  };
+  globalThis.fetchOf[name] = async (path, { signal, ...init }) => {
+    const asked = `${init.method} ${path.slice("/api/account".length)}`;
+    d.asked.push(asked);
+    const send = () =>
+      handle(
+        new Request(SITE + path, {
+          ...init,
+          headers: { ...init.headers, "CF-Connecting-IP": "192.0.2.1" },
+        }),
+        w.env,
+        { waitUntil: (job) => w.jobs.push(job) },
+        w.now,
+      );
+    const stopped = new Promise((_, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+    stopped.catch(() => {});
+    const answer = await Promise.race([d.net(asked, send), stopped]);
+    const text = () => Promise.race([answer.text(), stopped]);
+    return { status: answer.status, text };
+  };
+  return d;
+}
+
+/** The request never arrives. */
+export const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+/** It does, and the answer is lost. */
+export const unanswered = async (_asked, send) => {
+  await send();
+  return lost();
+};
+/** `net` for the first request like `what`; the others go through. */
+export const once = (what, net) => {
+  let done = false;
+  return (asked, send) => {
+    if (done || !asked.startsWith(what)) return send();
+    done = true;
+    return net(asked, send);
+  };
+};

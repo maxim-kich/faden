@@ -57,7 +57,6 @@ test("what is kept comes back as it was", () => {
   const asked = {
     attempt: hex("e1", 32),
     email: "writer@example.org",
-    invitation: null,
     at: 5,
   };
   const all = run(ready, K.asking(asked), K.signedOut(TOKEN));
@@ -93,7 +92,16 @@ test("a code is awaited for ten minutes, whatever the clock does", () => {
   assert.equal(K.awaited(kept, at + K.CODE_LASTS), null);
   assert.equal(K.awaited(kept, at - 1), null, "the clock was set back");
   assert.equal(K.awaited(nothing, at), null);
-  assert.equal(run(kept, K.signedIn(null, device())).asked, null);
+});
+
+test("only the code that is still awaited signs in", () => {
+  const asked = { attempt: hex("e1", 32), email: "w@example.org", at: 5 };
+  const kept = run(nothing, K.asking(asked));
+  const enter = K.signedIn(asked.attempt, device());
+  assert.equal(run(kept, enter).asked, null);
+  assert.equal(enter(nothing), "changed", "gone back, or signed out");
+  const next = K.asking({ ...asked, attempt: hex("e2", 32) });
+  assert.equal(enter(run(kept, next)), "changed", "asked again");
 });
 
 test("of two tabs signing in, the second is refused", () => {
@@ -241,13 +249,14 @@ test("an older one on the server, as after a restore, replaces nothing", () => {
 
 test("the writing and what is kept of an account don't know each other", () => {
   const src = new URL("../src/", import.meta.url);
-  const allowed = ["idb-keyval", "../../core/account/kept"];
+  const allowed =
+    /^(idb-keyval|\.\/\w+|\.\.\/\.\.\/(core\/account\/\w+|keys\/index))$/;
   for (const file of readdirSync(src, { recursive: true })) {
     if (!/\.tsx?$/.test(file)) continue;
     const own = /^(core|platform)[/\\]account[/\\]/.test(file);
     const code = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8");
     for (const [, name] of code.matchAll(/(?:from|import\() ?"([^"]+)"/g))
-      if (own) assert.ok(allowed.includes(name), `${file} imports ${name}`);
+      if (own) assert.match(name, allowed, `${file} imports ${name}`);
       else assert.doesNotMatch(name, /\/account\//, `${file} imports ${name}`);
   }
 });

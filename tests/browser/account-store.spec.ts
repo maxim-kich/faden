@@ -19,17 +19,14 @@ const load = (page: Page) =>
       ...(await part("/src/platform/account/store.ts")),
     };
   });
-/** Signs in with `token`, if there was `before`: what is kept then, or why not. */
-const signIn = (page: Page, token = TOKEN, before: string | null = null) =>
-  page.evaluate(
-    ([token, before]) => {
-      const { change, signedIn } = (window as any).account;
-      const [account, device] = ["a1".repeat(16), "d1".repeat(16)];
-      const email = "writer@example.org";
-      return change(signedIn(before, { account, device, token, email }));
-    },
-    [token, before] as const,
-  );
+/** Signs in with `token`: what is kept then, or why not. */
+const signIn = (page: Page, token = TOKEN) =>
+  page.evaluate((token) => {
+    const { change, signedIn } = (window as any).account;
+    const [account, device] = ["a1".repeat(16), "d1".repeat(16)];
+    const email = "writer@example.org";
+    return change(signedIn(null, { account, device, token, email }));
+  }, token);
 const addKeys = (page: Page) =>
   page.evaluate(
     ([token, set]) => {
@@ -72,9 +69,6 @@ test("the writing stays byte for byte the same, and nothing is made before", asy
   const others = (await databases(page)).sort();
 
   await load(page);
-  expect(await page.evaluate(() => (window as any).account.canKeep())).toBe(
-    true,
-  );
   await signIn(page);
   expect(await addKeys(page)).toBe("object");
   expect(await writing(page)).toBe(before);
@@ -202,9 +196,6 @@ test("a browser that refuses to store it says so, and keeps what there was", asy
   });
   const failed = await addKeys(page).catch((error) => String(error));
   expect(failed).toContain("Full.");
-  expect(await page.evaluate(() => (window as any).account.canKeep())).toBe(
-    false,
-  );
   expect(await kept(page)).toEqual([TOKEN, []]);
 });
 
@@ -245,8 +236,5 @@ test("without its database nobody is signed in, and the app opens", async ({
   await page.reload();
   await expect(page.locator(".ProseMirror")).toBeVisible();
   await load(page);
-  expect(await page.evaluate(() => (window as any).account.canKeep())).toBe(
-    false,
-  );
   expect(await signIn(page).catch((error) => String(error))).toContain("No.");
 });

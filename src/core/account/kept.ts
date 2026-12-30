@@ -36,7 +36,6 @@ export type Keys = {
 export type Asked = {
   attempt: string;
   email: string;
-  invitation: string | null;
   at: number;
 };
 export type Kept = {
@@ -52,7 +51,7 @@ const SESSION = "session";
 const ASKED = "asked";
 const KEYS = "key.";
 
-const isHex = (value: unknown, bytes: number): value is string =>
+export const isHex = (value: unknown, bytes: number): value is string =>
   typeof value === "string" &&
   value.length === bytes * 2 &&
   /^[0-9a-f]*$/.test(value);
@@ -75,7 +74,6 @@ const isKeys = (v: Record<string, unknown>) =>
 const isAsked = (v: Record<string, unknown>) =>
   isHex(v.attempt, 32) &&
   typeof v.email === "string" &&
-  orNull(v.invitation, typeof v.invitation === "string") &&
   typeof v.at === "number";
 
 /** Reads all that is stored. `newer`: a newer Faden wrote some of it.
@@ -142,19 +140,29 @@ export const asking =
   (asked: Asked | null): Rule =>
   (kept) => ({ ...kept, asked });
 
+/** The request that began with `asking` a record named `mine` is over: `asked`
+ *  is awaited from now on. Not if the writer went back, signed out or asked
+ *  again meanwhile, in whichever tab. */
+export const answered =
+  (mine: string, asked: Asked | null): Rule<Changed> =>
+  (kept) =>
+    kept.asked?.attempt === mine ? { ...kept, asked } : "changed";
+
 /** The code that is awaited, unless it is over by now. */
 export const awaited = ({ asked }: Kept, now: number) =>
   asked && now >= asked.at && now < asked.at + CODE_LASTS ? asked : null;
 
-/** Signed in. `before` is the token there was as this began. If another tab
- *  was first this is refused, and the new token has to be given back. */
+/** Signed in with the code of `attempt`. Refused if that isn't awaited any more,
+ *  because the writer signed out or asked for another, or if another tab was
+ *  first. The new token then has to be given back. */
 export const signedIn =
   (
-    before: string | null,
+    attempt: string | null,
     { account, device, token, email }: Omit<Session, "set"> & { token: string },
   ): Rule<Changed> =>
   (kept) => {
-    if ((kept.session?.token ?? null) !== before) return "changed";
+    if (kept.session?.token || (kept.asked?.attempt ?? null) !== attempt)
+      return "changed";
     return {
       ...kept,
       asked: null,

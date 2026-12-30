@@ -370,8 +370,8 @@ export default [
   // Nor what a device keeps of an account, but each browser has a database of
   // its own.
   [
-    /^src\/(core|platform)\/account\/|^tests\/account-kept\.test\.js$/,
-    ["account-store"],
+    /^src\/(core|platform)\/account\/|^tests\/account-(app|(kept|requests)\.test)\.js$/,
+    ["account-store", "account-requests"],
   ],
   // Nor the keys, but each browser has its own cryptography.
   [
