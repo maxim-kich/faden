@@ -314,7 +314,7 @@ test("a restored version is as new as its restoring, and so are words typed agai
     }
 });
 
-test("a link changed by hand may give way like one that followed, and is kept", () => {
+test("a link changed by hand on one device and words on the other are both there", () => {
   const start = () => {
     const { mac, iPhone } = both([
       file("Plan", "See [it](A.md)."),
@@ -328,9 +328,7 @@ test("a link changed by hand may give way like one that followed, and is kept", 
     mac.write("Plan", "See [it](A.md). Extra.", 2);
     all(...(isFirst ? [mac, iPhone] : [iPhone, mac]));
     for (const { docs } of [mac, iPhone]) {
-      assert.equal(docs.Plan.markdown, "See [it](A.md). Extra.");
-      const kept = docs.Plan.revisions.filter((v) => v.name || !isFirst);
-      assert.ok(kept.some((v) => v.markdown === "See [it](B.md)."));
+      assert.equal(docs.Plan.markdown, "See [it](B.md). Extra.");
     }
     // Deleted elsewhere, it is in Trash.
     const gone = start();

@@ -284,10 +284,10 @@ test("a stop before the writing is saved: the same is done again", () => {
   assert.equal(mac.docs.a.markdown, "Mine.");
   mac.sync();
   assert.equal(mac.docs.a.markdown, "Two.");
-  assert.deepEqual(mac.named("a"), ["From Mac"]);
+  assert.deepEqual(mac.named("a"), ["From Mac", "From iPhone"]);
 });
 
-test("a clash saved just before a stop makes one copy, also if one of two names was cleared since", () => {
+test("a clash saved just before a stop makes one pair of copies, also if one of two names was cleared since", () => {
   const { mac, iPhone } = both([file("a", "One."), file("b", "Uno.")]);
   for (const [d, minute] of [
     [mac, 1],
@@ -298,16 +298,215 @@ test("a clash saved just before a stop makes one copy, also if one of two names 
   }
   iPhone.sync();
   mac.sync("after the writing is saved");
-  assert.deepEqual(mac.named("a"), ["From Mac"]);
-  // Cleared, and thinned out: the copy in the other file still proves it.
-  mac.clearName("a", mac.docs.a.revisions.find((v) => v.name).id);
+  assert.deepEqual(mac.named("a"), ["From Mac", "From iPhone"]);
+  // Cleared, and thinned out: the copies in the other file still prove it.
+  for (const { id } of mac.docs.a.revisions) mac.clearName("a", id);
   mac.change("a", { revisions: [] });
   mac.sync();
   assert.deepEqual(mac.named("a"), []);
-  assert.deepEqual(mac.named("b"), ["From Mac"]);
+  assert.deepEqual(mac.named("b"), ["From Mac", "From iPhone"]);
   iPhone.sync();
   assert.equal(iPhone.docs.a.markdown, "One, 2.");
-  assert.deepEqual(iPhone.named("b"), ["From Mac"]);
+  assert.deepEqual(iPhone.named("b"), ["From Mac", "From iPhone"]);
+});
+
+const text = (...paragraphs) => paragraphs.join("\n\n");
+const [ONE, TWO, THREE] = [
+  "Anna opened the old door.",
+  "It rained for three days.",
+  "Nobody knew the way home.",
+];
+
+test("different paragraphs changed on two devices are put together on both, and both texts are kept", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.write("a", text("Anna shut the old door.", TWO, THREE), 1);
+  iPhone.write("a", text(ONE, TWO, "Everybody knew the way home."), 2);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    assert.equal(
+      d.docs.a.markdown,
+      text("Anna shut the old door.", TWO, "Everybody knew the way home."),
+    );
+    assert.equal(d.docs.a.updated, at(2));
+    assert.deepEqual(d.named("a"), ["From Mac", "From iPhone"]);
+    assert.deepEqual(plain.openClashes(d.s, d.docs.a), []);
+  }
+});
+
+test("a stop right after two texts were put together doesn't do it twice", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.write("a", text(ONE, "It rained for four days.", THREE), 1);
+  iPhone.write("a", text(ONE, "It rained for five days.", THREE, "New."), 2);
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  const { markdown, revisions } = mac.docs.a;
+  assert.equal(markdown, text(ONE, "It rained for five days.", THREE, "New."));
+  // The writer goes on before the next round.
+  mac.s = plain.settle(mac.s, mac.w.docs);
+  const more = markdown.replace("five", "six");
+  mac.write("a", more, 3);
+  for (const d of [mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    assert.equal(d.docs.a.markdown, more);
+    assert.equal(d.named("a").length, revisions.filter((v) => v.name).length);
+  }
+  assert.deepEqual(plain.openClashes(mac.s, mac.docs.a), []);
+});
+
+test("the same paragraph changed on both is to choose on the device where they met, until it is answered", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.write("a", text(ONE, "It rained for four days.", THREE), 1);
+  iPhone.write("a", text(ONE, "It rained for five days.", THREE), 2);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  assert.deepEqual(plain.openClashes(iPhone.s, iPhone.docs.a), []);
+  assert.deepEqual(iPhone.named("a"), ["From Mac", "From iPhone"]);
+  const [clash] = plain.openClashes(mac.s, mac.docs.a);
+  assert.equal(clash.stands.editedOn, "iPhone");
+  assert.equal(clash.other.editedOn, "Mac");
+  const versionOf = ({ version }) =>
+    mac.docs.a.revisions.find((v) => v.id === version).markdown;
+  assert.equal(versionOf(clash.stands), mac.docs.a.markdown);
+  assert.equal(
+    versionOf(clash.other),
+    text(ONE, "It rained for four days.", THREE),
+  );
+  // Something else comes in: it is still open.
+  iPhone.write("a", iPhone.docs.a.markdown.replace("Anna", "Eva"), 3);
+  iPhone.sync();
+  mac.sync();
+  assert.equal(plain.openClashes(mac.s, mac.docs.a).length, 1);
+  const { markdown, choices } = plain.choose(
+    mac.docs.a.markdown,
+    clash.choices,
+    clash.choices[0],
+    "both",
+  );
+  mac.write("a", markdown, 4);
+  mac.s = plain.noteChoice(mac.s, mac.docs.a, clash, choices);
+  mac.sync();
+  iPhone.sync();
+  assert.equal(
+    iPhone.docs.a.markdown,
+    text(
+      ONE.replace("Anna", "Eva"),
+      "It rained for five days.",
+      "It rained for four days.",
+      THREE,
+    ),
+  );
+  assert.deepEqual(plain.openClashes(mac.s, mac.docs.a), []);
+});
+
+test("with nothing in common the later text stands whole, and the choice is between the two", () => {
+  const server = makeServer(plain);
+  const mac = makeDevice("Mac", server, [file("a", text(ONE, TWO, THREE))]);
+  const other = text(ONE, "It rained for four days.", THREE);
+  const iPhone = makeDevice("iPhone", server, [
+    file("a", other, { updated: at(1) }),
+  ]);
+  mac.sync();
+  iPhone.sync();
+  assert.equal(iPhone.docs.a.markdown, other);
+  const [clash] = plain.openClashes(iPhone.s, iPhone.docs.a);
+  assert.equal(clash.choices, undefined);
+  // It stays open while the writer goes on, until it is answered.
+  iPhone.write("a", `${other} More.`, 2);
+  assert.equal(plain.openClashes(iPhone.s, iPhone.docs.a).length, 1);
+  iPhone.s = plain.noteChoice(iPhone.s, iPhone.docs.a, clash);
+  assert.deepEqual(plain.openClashes(iPhone.s, iPhone.docs.a), []);
+  // Of a deleted file nothing is left in the notes.
+  iPhone.s.clashes.set("a", [clash]);
+  iPhone.make(file("b", "Other."));
+  iPhone.sync();
+  mac.sync();
+  mac.s.clashes.set("a", [clash]);
+  mac.delete("a");
+  mac.sync();
+  iPhone.sync();
+  assert.equal(iPhone.docs.a, undefined);
+  for (const { s } of [mac, iPhone])
+    assert.equal(s.clashes.size + s.keptAt.size, 0);
+});
+
+test("two devices writing in one file at once don't make two versions a minute", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  const pairs = () => mac.named("a").length / 2;
+  let [here, there] = [ONE, THREE];
+  const round = (minute) => {
+    here += ` Mac ${minute}.`;
+    there += ` iPhone ${minute}.`;
+    const [, middle] = mac.docs.a.markdown.split("\n\n");
+    mac.write(
+      "a",
+      text(here, middle, mac.docs.a.markdown.split("\n\n")[2]),
+      minute,
+    );
+    iPhone.write(
+      "a",
+      text(iPhone.docs.a.markdown.split("\n\n")[0], middle, there),
+      minute,
+    );
+    for (const d of [iPhone, mac, iPhone]) d.sync();
+    assert.equal(iPhone.docs.a.markdown, text(here, middle, there));
+    assert.equal(mac.docs.a.markdown, iPhone.docs.a.markdown);
+  };
+  for (let minute = 1; minute < 30; minute++) round(minute);
+  assert.equal(pairs(), 1);
+  round(31);
+  assert.equal(pairs(), 2);
+  // A stop doesn't put them together twice then either.
+  mac.write("a", `${mac.docs.a.markdown} End.`, 32);
+  iPhone.write("a", `Start.\n\n${iPhone.docs.a.markdown}`, 32);
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  assert.equal(pairs(), 2);
+  const { markdown } = mac.docs.a;
+  mac.s = plain.settle(mac.s, mac.w.docs);
+  assert.equal(mac.s.files.get("a").markdown, iPhone.docs.a.markdown);
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, markdown);
+});
+
+test("while two devices write at once, what goes from the page is still in a version", () => {
+  const late = "This one came a little later on.";
+  const add = (words) => (markdown) => `${markdown} ${words}`;
+  const put = (now) => (markdown) => markdown.replace(`${late}\n\n`, now);
+  for (const [here, there] of [
+    [put(""), add("No.")],
+    [put("This one came much later on.\n\n"), add("No.")],
+    // Moved here, and something else in its place there.
+    [(x) => `${put("")(x)}\n\n${late}`, put("Snow.\n\n")],
+  ]) {
+    const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+    const meetAt = (minute, here, there) => {
+      mac.write("a", here(mac.docs.a.markdown), minute);
+      iPhone.write("a", there(iPhone.docs.a.markdown), minute);
+      for (const d of [iPhone, mac, iPhone]) d.sync();
+    };
+    meetAt(1, (x) => x.replace("Anna", "Eva"), add("Yes."));
+    iPhone.write("a", text(late, iPhone.docs.a.markdown), 2);
+    iPhone.sync();
+    mac.sync();
+    const before = mac.named("a").length;
+    meetAt(3, here, there);
+    assert.ok(!mac.docs.a.markdown.includes(late));
+    assert.equal(mac.named("a").length, before + 2);
+    assert.ok(iPhone.docs.a.revisions.some((v) => v.markdown.includes(late)));
+  }
+});
+
+test("a text the visual editor would write in another way isn't put together", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.isKept = () => false;
+  mac.write("a", text("Anna shut the old door.", TWO, THREE), 1);
+  iPhone.write("a", text(ONE, TWO, "Everybody knew the way home."), 2);
+  iPhone.sync();
+  mac.sync();
+  assert.equal(
+    mac.docs.a.markdown,
+    text(ONE, TWO, "Everybody knew the way home."),
+  );
+  assert.equal(plain.openClashes(mac.s, mac.docs.a).length, 1);
 });
 
 test("the notice that a title gave way outlives a stop, and is there once", () => {
@@ -417,7 +616,7 @@ test("a file that comes back brings what was written in it here and never sent",
   iPhone.sync();
   mac.sync();
   assert.equal(mac.docs.a.markdown, "Theirs.");
-  assert.deepEqual(mac.named("a"), ["From Mac"]);
+  assert.deepEqual(mac.named("a"), ["From Mac", "From iPhone"]);
 });
 
 test("a comment and a title never sent come back with the file, each by itself", () => {
@@ -739,7 +938,7 @@ test("a file both devices bring back from Trash keeps what each brought", () => 
     const kept = docs.a.revisions.filter((v) => v.name);
     assert.deepEqual(
       [docs.a.markdown, ...kept.map((v) => v.markdown)],
-      ["Two.", "One."],
+      ["Two.", "One.", "Two."],
     );
   }
 });
@@ -953,7 +1152,7 @@ test("a text from before a deletion isn't replaced without a trace by one that n
   iPad.sync();
   mac.sync();
   assert.equal(mac.docs.a.markdown, "One and a half.");
-  assert.deepEqual(mac.named("a"), ["From Mac"]);
+  assert.deepEqual(mac.named("a"), ["From Mac", "From iPad"]);
   assert.equal(mac.docs.a.revisions.find((v) => v.name).markdown, "Two.");
 });
 

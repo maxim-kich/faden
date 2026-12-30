@@ -6,6 +6,7 @@ export const plain = {
   ...(await loadTs("sync/round.ts")),
   ...(await loadTs("sync/progress.ts")),
   ...(await loadTs("sync/files.ts")),
+  ...(await loadTs("sync/merge.ts")),
   ...(await loadTs("welcome.ts")),
   ...(await loadTs("core/files.ts")),
   ...(await loadTs("core/scrollMarks.ts")),
@@ -90,6 +91,7 @@ export function makeDevice(name, server, docs, rules = plain) {
     s: rules.noProgress(),
     t: [],
     minute: 1,
+    isKept: () => true,
     /** How many changes it reads at once. */
     page: Infinity,
     get docs() {
@@ -182,6 +184,7 @@ export function makeDevice(name, server, docs, rules = plain) {
           now: at(d.minute),
           nameOf: (kept) =>
             kept.why === "original text" ? "Original" : `From ${kept.device}`,
+          isKept: d.isKept,
           blank: () => file("blank", "", { title: "Untitled" }),
         });
         for (const entry of plan.trash)

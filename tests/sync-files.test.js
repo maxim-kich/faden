@@ -54,6 +54,7 @@ function meetOnMac(before, mac, iPhone, extra = {}) {
     device: "Mac",
     now: at(60),
     nameOf,
+    isKept: () => true,
     ...extra,
   };
   const met = meet({ ...input, doc: mac });
@@ -110,7 +111,7 @@ for (const [who, minute] of [
   ["Mac", 9],
   ["iPhone", 1],
 ])
-  test(`both changed the text: the later one, from the ${who}, stands and the other is a named version`, () => {
+  test(`both changed the text: the later one, from the ${who}, stands and both are named versions`, () => {
     const met = meetOnMac(
       file(),
       file({ markdown: "Mac text", updated: at(minute) }),
@@ -118,8 +119,10 @@ for (const [who, minute] of [
     );
     const other = who === "Mac" ? "iPhone" : "Mac";
     assert.equal(met.doc.markdown, `${who} text`);
-    assert.deepEqual(texts(met.doc), [`${other} text`]);
-    assert.match(names(met.doc)[0], new RegExp(`^From ${other}, `));
+    const both = [`${other} text`, `${who} text`];
+    assert.deepEqual(texts(met.doc).sort(), both.toSorted());
+    for (const { name, markdown } of met.doc.revisions)
+      assert.ok(name.startsWith(`From ${markdown.split(" ")[0]}, `));
     assert.equal(met.textChangedOnBoth, who === "Mac" ? "here" : "there");
     assert.equal(met.send, who === "Mac");
     assert.equal(met.unit.editedOn, who);
@@ -132,7 +135,11 @@ test("a text that gives way is kept even if a named version has it: that name ma
     file({ markdown: "Mac text", updated: at(1), revisions: [named] }),
     file({ markdown: "iPhone text", updated: at(5) }),
   );
-  assert.deepEqual(names(doc), ["Storm", `From Mac, ${at(1)}`]);
+  assert.deepEqual(names(doc), [
+    "Storm",
+    `From Mac, ${at(1)}`,
+    `From iPhone, ${at(5)}`,
+  ]);
 });
 
 test("an automatic version with that text isn't enough: it may be thinned", () => {
@@ -142,7 +149,7 @@ test("an automatic version with that text isn't enough: it may be thinned", () =
     file({ markdown: "Mac text", updated: at(1), revisions: [auto] }),
     file({ markdown: "iPhone text", updated: at(5) }),
   );
-  assert.equal(names(doc).filter(Boolean).length, 1);
+  assert.equal(names(doc).filter(Boolean).length, 2);
 });
 
 test("the same file on both with nothing in common follows the rule for both changed", () => {
@@ -152,7 +159,7 @@ test("the same file on both with nothing in common follows the rule for both cha
     file({ markdown: "iPhone text", updated: at(5) }),
   );
   assert.equal(doc.markdown, "iPhone text");
-  assert.deepEqual(texts(doc), ["Mac text"]);
+  assert.deepEqual(texts(doc), ["Mac text", "iPhone text"]);
 });
 
 test("a new title here and new text there is no conflict", () => {

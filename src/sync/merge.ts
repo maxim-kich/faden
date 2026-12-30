@@ -30,10 +30,10 @@ export type Texts = {
 export type Merged = {
   markdown: string;
   choices: Choice[];
-  /** What one of the two still had as it was and is nowhere on the page: the
-   *  other one deleted it, or wrote something else in its place. A paragraph
-   *  that was there twice and is there once isn't gone. */
-  gone: string[];
+  /** Whether all of both is on the page, also if one of them wrote on in a
+   *  paragraph, and nothing is to choose. If not, some words are only in what
+   *  is kept of the two. */
+  hasAll: boolean;
 };
 
 /** The smallest part that is put together as a whole. */
@@ -67,9 +67,15 @@ const MOST_CHANGES = 1000;
  *  on the other. */
 const MOST_COMPARED = 2_000_000;
 
-/** The number of an item changes with every item before it. */
-const keyOf = (text: string, item: Piece["item"]) =>
-  item ? `item ${text.replace(/^\s*\d+/, "#")}` : text;
+/** The number of an item changes with every item before it, and what is nested
+ *  in it stands further in below a wider one. */
+function keyOf(text: string, item: Piece["item"]): string {
+  if (!item) return text;
+  const digits = /^\s*(\d+)/.exec(text)?.[1].length;
+  if (!digits) return `item ${text}`;
+  const inner = text.replace(new RegExp(`\\n {${digits}}`, "g"), "\n");
+  return `item ${inner.replace(/^\s*\d+/, "#")}`;
+}
 const numberOf = (text: string) => Number(/\d+/.exec(text)![0]);
 /** The dot or bracket after it: another one is another list. */
 const signOf = (text: string) => /\d+(.)/.exec(text)![1];
@@ -229,11 +235,23 @@ function reworded(gone: Piece[], came: Piece[]): [number, number][] {
   return isClear ? pairs : [];
 }
 
-/** Whether two could have written the same by chance: "No." */
+/** Whether two could have written the same by chance: "No." Chinese and
+ *  Japanese have no spaces between words. */
 const isShort = ({ text }: Piece) =>
-  (text.match(/[\p{L}\p{N}]+/gu)?.length ?? 0) < 6;
+  (text.match(/[\p{sc=Han}\p{sc=Hira}\p{sc=Kana}]|[\p{L}\p{N}]+/gu)?.length ??
+    0) < 6;
 /** Whether a piece is more than a scene break. */
 const hasWords = (key: string) => !/^[-*_\s]+$/.test(key);
+
+/** Whether something was only put into a piece, at one place. */
+function isIn(piece: Piece, { key: now }: Piece): boolean {
+  const { key } = piece;
+  let from = 0;
+  while (from < key.length && key[from] === now[from]) from++;
+  return (
+    now.length > key.length && now.endsWith(key.slice(from)) && !isShort(piece)
+  );
+}
 
 /** The keys that are there more than once. */
 function repeated(pieces: Piece[]): Set<string> {
@@ -341,18 +359,17 @@ function changesOf(
 /** New pieces of both at one place. What is in both is there once if it can't be
  *  chance: twice is easier to see than missing. */
 function bothAdded(first: Piece[], second: Piece[]): Piece[] {
-  if (
-    first.length === second.length &&
-    first.every(({ key }, i) => key === second[i].key)
-  )
-    return second;
-  const long = (pieces: Piece[]) =>
-    new Set(pieces.filter((x) => !isShort(x)).map((x) => x.key));
-  // The order of the one that has all of the other.
-  const [a, b] = [long(first), long(second)];
-  return first.every(({ key }) => b.has(key))
-    ? second
-    : [...first, ...second.filter(({ key }) => !a.has(key))];
+  // Both have the same passage, and one may have written on in it.
+  const isAllIn = (few: Piece[], many: Piece[]) => {
+    let n = 0;
+    for (const { key } of many) if (key === few[n]?.key) n++;
+    const isLong = few.length === many.length || !few.every(isShort);
+    return n === few.length && isLong;
+  };
+  if (isAllIn(first, second)) return second;
+  if (isAllIn(second, first)) return first;
+  const long = new Set(first.filter((x) => !isShort(x)).map((x) => x.key));
+  return [...first, ...second.filter(({ key }) => !long.has(key))];
 }
 
 /** Also if it can't be told. */
@@ -415,10 +432,6 @@ export function mergeTexts(texts: Texts): Merged | undefined {
 
   const result: Piece[] = [];
   const choices: Choice[] = [];
-  const gone: Piece[] = [];
-  const leaveOut = (i: number) => {
-    if (hasWords(common[i].key)) gone.push(common[i]);
-  };
   let unclear = 0;
   const leave = (from: number, to: number, stands: Piece[], other: Piece[]) => {
     unclear += to - from;
@@ -469,12 +482,6 @@ export function mergeTexts(texts: Texts): Merged | undefined {
       if (a.isTouched && b.isTouched && textOf(a.pieces) !== textOf(b.pieces))
         leave(from, to, a.pieces, b.pieces);
       else result.push(...(a.isTouched ? a : b).pieces);
-      for (let n = from; n < to; n++)
-        if (
-          (!a.isTouched && isSame(last.now[n], n)) ||
-          (!b.isTouched && isSame(first.now[n], n))
-        )
-          leaveOut(n);
       i = to - 1;
       continue;
     }
@@ -484,26 +491,22 @@ export function mergeTexts(texts: Texts): Merged | undefined {
       const left = a ?? b;
       if (!left) continue;
       // Deleted on one device, and changed on the other: it stays.
-      if (onlyLinksFollowed(common[i].text, left.text)) leaveOut(i);
-      else result.push(left);
+      if (!onlyLinksFollowed(common[i].key, left.key)) result.push(left);
     } else if (a.key === b.key)
       // The one with other empty lines after it than before.
       result.push(a.gap === common[i].gap ? b : a);
-    else if (isSame(a, i) || isSame(b, i)) {
-      const now = isSame(a, i) ? b : a;
-      result.push(now);
-      if (!isReworded(common[i], now)) leaveOut(i);
-    } else {
-      const was = common[i].text;
+    else if (isSame(a, i) || isSame(b, i)) result.push(isSame(a, i) ? b : a);
+    else {
+      const { key: was, text } = common[i];
       // On one of them only links followed a renamed file.
-      const [words, links] = onlyLinksFollowed(was, b.text)
+      const [words, links] = onlyLinksFollowed(was, b.key)
         ? [a, b]
-        : onlyLinksFollowed(was, a.text)
+        : onlyLinksFollowed(was, a.key)
           ? [b, a]
           : [];
       if (words && links) {
-        const text = followToo(was, links.text, words.text);
-        result.push({ ...words, text, key: keyOf(text, words.item) });
+        const now = followToo(text, links.text, words.text);
+        result.push({ ...words, text: now, key: keyOf(now, words.item) });
       } else leave(i, i + 1, [a], [b]);
     }
   }
@@ -541,7 +544,14 @@ export function mergeTexts(texts: Texts): Merged | undefined {
   return {
     markdown,
     choices,
-    gone: gone.filter(({ key }) => !onPage.has(key)).map((x) => x.text),
+    hasAll:
+      !choices.length &&
+      both.every((side, i) => {
+        const fresh = pieces.filter((x) => !theirs[i].has(x.key));
+        return side!.every(
+          (x) => onPage.has(x.key) || fresh.some((y) => isIn(x, y)),
+        );
+      }),
   };
 }
 

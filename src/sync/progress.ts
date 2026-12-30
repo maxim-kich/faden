@@ -4,6 +4,8 @@
 // here says when its result has to be stored.
 import type { WritingDoc } from "../types";
 import type { ListUnit } from "./folders";
+import type { Clash } from "./files";
+import { openChoices, type Choice } from "./merge";
 import { fingerprint, type CommonFile, type Known } from "./units";
 
 /** A deleted file, and what was in common of it before: each part, as any of
@@ -48,6 +50,8 @@ export type Expecting = {
   /** Files it adds, with their text. */
   added: Map<string, string>;
   titles: TitleGaveWay[];
+  clashes: Map<string, Clash[]>;
+  keptAt: Map<string, string>;
   list?: ListProgress;
   /** `Progress.unplaced` from then on. */
   unplaced: Set<string>;
@@ -84,6 +88,11 @@ export type Progress = {
   expecting?: Expecting;
   /** To be told to the writer. */
   titles: TitleGaveWay[];
+  /** What the writer has to choose in a file, the oldest first. Only on the
+   *  device where the two texts met: others have the versions. */
+  clashes: Map<string, Clash[]>;
+  /** When both texts of a file were kept last (`Met.keptAt`). */
+  keptAt: Map<string, string>;
 };
 export const noProgress = (): Progress => ({
   cursor: 0,
@@ -97,6 +106,8 @@ export const noProgress = (): Progress => ({
   unplaced: new Set(),
   namedHere: new Set(),
   titles: [],
+  clashes: new Map(),
+  keptAt: new Map(),
 });
 
 /** The notes to go on with once the server says that it was restored from a
@@ -113,8 +124,16 @@ export function afterRestore(
   const deleting = new Map(p.deleting);
   for (const [id, file] of p.files)
     if (isDeleted(file) && file.trashed) deleting.set(id, now);
-  const { titles, namedHere } = p;
-  return { ...noProgress(), restored, deleting, namedHere, titles };
+  const { titles, namedHere, clashes, keptAt } = p;
+  return {
+    ...noProgress(),
+    restored,
+    deleting,
+    namedHere,
+    titles,
+    clashes,
+    keptAt,
+  };
 }
 
 export const isDeleted = (
@@ -252,6 +271,8 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     deleting: new Map(p.deleting),
     clearing: new Map(p.clearing),
     titles: [...p.titles, ...e.titles],
+    clashes: new Map([...p.clashes, ...e.clashes]),
+    keptAt: new Map([...p.keptAt, ...e.keptAt]),
     ...(e.list && { list: e.list, sentLists: [] }),
     unplaced: e.unplaced,
     namedHere: new Set([...p.namedHere].filter((id) => !e.namedThere.has(id))),
@@ -260,6 +281,11 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
   const here = new Set(docs.map((d) => d.id));
   for (const [id, file] of e.files) {
     next.sent.delete(id);
+    // The words in the notes go with it.
+    if (isDeleted(file) && !here.has(id)) {
+      next.clashes.delete(id);
+      next.keptAt.delete(id);
+    }
     // Told the server, or it came back.
     if (isDeleted(file) || here.has(id)) next.deleting.delete(id);
   }
@@ -306,6 +332,8 @@ export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
     anew: new Set(),
     // Where the old title still is, doing it again finds the clash again.
     titles: e.titles.filter((t) => byId.get(t.file)?.title !== t.gaveWay),
+    clashes: new Map(),
+    keptAt: new Map(),
     list: undefined,
     unplaced: new Set([
       ...p.unplaced,
@@ -314,4 +342,28 @@ export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
     namedThere: new Set(),
   };
   return finish({ ...settled, expecting }, docs);
+}
+
+/** What the writer can still choose in a file. */
+export const openClashes = (p: Progress, doc: WritingDoc): Clash[] =>
+  (p.clashes.get(doc.id) ?? []).flatMap((clash) => {
+    if (!clash.choices) return [clash];
+    const choices = openChoices(doc.markdown, clash.choices);
+    return choices.length ? [{ ...clash, choices }] : [];
+  });
+/** The writer chose: `left` are the choices left of `clash` (`choose`), none if
+ *  it was between the whole texts. Stored after the text. */
+export function noteChoice(
+  p: Progress,
+  doc: WritingDoc,
+  clash: Clash,
+  left: Choice[] = [],
+): Progress {
+  const isIt = (x: Clash) =>
+    x.stands.version === clash.stands.version &&
+    x.other.version === clash.other.version;
+  const clashes = openClashes(p, doc).flatMap((x) =>
+    !isIt(x) ? [x] : left.length ? [{ ...x, choices: left }] : [],
+  );
+  return { ...p, clashes: new Map(p.clashes).set(doc.id, clashes) };
 }

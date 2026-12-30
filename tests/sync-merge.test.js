@@ -116,23 +116,56 @@ test("a short answer written on both devices is there twice, unless all is the s
   );
   const same = BASE + "\n" + text(...stay);
   assert.equal(clean(BASE, same, same), same);
+  // The same passage pasted on both, and one wrote on in it.
+  for (const long of [
+    "He asked her once more that evening.",
+    "他那天晚上又问了她一次。",
+  ]) {
+    const pasted = same + "\n" + text(long, "No.");
+    const more = pasted.replace("She left.", "She left.\n\nNo.") + "\nYes.\n";
+    assert.equal(clean(BASE, pasted, more), more);
+    assert.equal(clean(BASE, more, pasted), more);
+  }
 });
 
 test("a paragraph deleted on one device goes, unless the other one changed it", () => {
   const here = text(ONE, THREE, FOUR);
-  const { markdown, gone } = merge(BASE, here, text(ONE, TWO, THREE, "Lost."));
-  assert.equal(markdown, text(ONE, THREE, "Lost."));
-  // "Lost." was written in place of the last one.
-  assert.deepEqual(gone, [TWO, FOUR]);
-  // What has no letters is listed as well, a scene break isn't.
-  const wave = text(ONE, "🌊", "***", TWO, THREE);
-  assert.deepEqual(merge(wave, text(ONE, TWO, THREE), wave).gone, ["🌊"]);
-  // Nor is what is still there once.
-  const twice = text(ONE, TWO, THREE, TWO, FOUR);
-  assert.deepEqual(merge(twice, BASE, twice).gone, []);
+  const there = text(ONE, TWO, THREE, "Lost.");
+  assert.equal(clean(BASE, here, there), text(ONE, THREE, "Lost."));
   assert.equal(
     clean(BASE, here, text(ONE, "It snowed.", THREE, FOUR)),
     text(ONE, "It snowed.", THREE, FOUR),
+  );
+});
+
+test("it is told whether all of both is still on the page", () => {
+  const hasAll = (here, there, common = BASE) =>
+    merge(common, here, there).hasAll;
+  const more = BASE + "\nMore.\n";
+  assert.ok(hasAll(text("New.", ONE, TWO, THREE, FOUR), more));
+  // Writing on in a paragraph takes nothing away, other words do.
+  const [LONG, REST] = ["The rain had not stopped for days", text(TWO, FOUR)];
+  const long = (words) => `${words}\n\n${REST}`;
+  const [base, there] = [long(LONG), long(LONG) + "\nMore.\n"];
+  assert.ok(hasAll(long(`${LONG}, and Anna waited.`), there, base));
+  assert.ok(hasAll(long(LONG.replace("had", "still had")), there, base));
+  assert.ok(!hasAll(long(LONG.replace("days", "weeks")), there, base));
+  assert.ok(!hasAll(text(ONE, THREE, FOUR), more));
+  // Moved here, and something else in its place there.
+  const moved = merge(
+    BASE,
+    text(TWO, THREE, FOUR, ONE),
+    text("Snow.", TWO, THREE, FOUR),
+  );
+  assert.ok(!moved.hasAll && !moved.markdown.includes(ONE));
+  // A scene break counts as well, and so does what is to be chosen.
+  const wave = text(ONE, "🌊", "***", TWO, THREE);
+  assert.ok(!hasAll(text(ONE, "🌊", TWO, THREE), wave + "\nMore.\n", wave));
+  assert.ok(
+    !hasAll(
+      text(ONE, "It snowed.", THREE, FOUR),
+      text(ONE, "Sun.", THREE, FOUR),
+    ),
   );
 });
 
@@ -243,6 +276,41 @@ test("a list whose items have paragraphs between them goes on counting", () => {
       ),
     );
   }
+});
+
+test("an item with something nested in it is the same one with a wider number", () => {
+  const list = (names, first = 1) =>
+    names
+      .map((x, i) => {
+        const mark = `${i + first}. `;
+        return `${mark}${x}\n${" ".repeat(mark.length)}- More on ${x}\n`;
+      })
+      .join("");
+  const names = Array.from({ length: 9 }, (_, i) => `Item ${i}`);
+  const base = list(names);
+  const here = list(["New", ...names.with(8, "Item 8 from here")]);
+  const there = list(names.with(8, "Item 8 from there"));
+  for (const later of ["here", "there"]) {
+    const { markdown, choices } = merge(base, here, there, { later });
+    assert.equal(choices.length, 1);
+    assert.deepEqual(openChoices(markdown, choices), choices);
+    const other = choose(markdown, choices, choices[0], "other").markdown;
+    const wanted = later === "here" ? "there" : "here";
+    assert.equal(
+      other,
+      list(["New", ...names.with(8, `Item 8 from ${wanted}`)]),
+    );
+  }
+  // A link in it followed a renamed file.
+  const link = (to) => base.replace("Item 8", `[Item 8](${to})`);
+  assert.equal(
+    clean(
+      link("A.md"),
+      "1. New\n" + link("A.md").replace("[Item", "The [Item"),
+      link("B.md"),
+    ).match(/The .*/)[0],
+    "The [Item 8](B.md)",
+  );
 });
 
 test("a list counts as the device says that changed it", () => {

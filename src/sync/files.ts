@@ -6,6 +6,7 @@ import { derivedId } from "../id";
 import { sourceOnlyReason } from "../markdownPolicy";
 import type { Revision, WritingDoc } from "../types";
 import { joinComments, sameComments } from "./comments";
+import { mergeTexts, type Choice } from "./merge";
 import {
   changedOn,
   copyId,
@@ -21,6 +22,20 @@ export type KeptText =
   | { why: "changed on both"; device: string; at: string }
   | { why: "original text" };
 
+/** One of two texts that met: the version that keeps it. */
+type Side = { version: string; editedOn: string; updated: string };
+/** Both changed the text, and it isn't clear what the writer wants. */
+export type Clash = {
+  /** The one on the page, all of it or its passages. */
+  stands: Side;
+  other: Side;
+  /** The passages to choose. None if it is between the whole texts. */
+  choices?: Choice[];
+};
+/** Two devices that write in one file at once meet every minute. For so long
+ *  after two texts were kept, they aren't kept again if all is on the page. */
+const STRETCH = 30 * 60_000;
+
 export type Meeting = {
   /** The file on this device. */
   doc: WritingDoc;
@@ -35,6 +50,10 @@ export type Meeting = {
   now: string;
   /** The name of a version that keeps a text. */
   nameOf: (kept: KeptText) => string;
+  /** Whether the app reads a text and writes it again as it is. */
+  isKept: (markdown: string) => boolean;
+  /** When two texts of this file were kept last (`Met.keptAt`). */
+  keptAt?: string;
 };
 export type Met = {
   /** The file as this device keeps it; the same object if nothing changes. */
@@ -43,16 +62,21 @@ export type Met = {
   unit: FileUnit;
   /** It isn't what the server has, and is to be sent. */
   send: boolean;
-  /** Both changed the text: whose stands. */
+  /** Both changed the text: whose was edited last. */
   textChangedOnBoth?: "here" | "there";
+  /** What the writer has to choose. */
+  clash?: Clash;
+  /** Both texts were kept as versions: when they were edited last. */
+  keptAt?: string;
   /** Both changed the title: the one from here that gave way. */
   titleGaveWay?: string;
 };
 
 /**
- * What a file becomes when a changed one comes in. Doing it again with the
- * result and the same `common` and `there` changes nothing, so a device that
- * stopped before it noted how far it was can start over.
+ * What a file becomes when a changed one comes in. Texts both changed are put
+ * together (merge.ts). That mustn't be done twice, so there is always a new
+ * version then: if it is there after a stop, the result was stored
+ * (`Expecting.proof`). Anything else may be done again and changes nothing.
  */
 export function meet({
   doc,
@@ -62,6 +86,8 @@ export function meet({
   device,
   now,
   nameOf,
+  isKept,
+  keptAt,
 }: Meeting): Met {
   const here = {
     ...fileUnit(doc, common, device),
@@ -82,17 +108,36 @@ export function meet({
   const textFrom =
     text === "here" || (text === "both" && hereIsLater) ? "here" : "there";
   const stands = textFrom === "here" ? here : there;
-  if (text === "both") {
-    const other = textFrom === "here" ? there : here;
-    keepNamed(other.markdown, other.updated, {
-      why: "changed on both",
-      device: other.editedOn,
-      at: other.updated,
-    });
-  }
-  // Nothing was written here since: the text from before is an automatic
-  // version, as when it is changed on this device.
-  if (text === "there" && here.markdown.trim())
+  const other = textFrom === "here" ? there : here;
+  const merged =
+    text === "both" && common?.markdown !== undefined
+      ? mergeTexts({
+          common: common.markdown,
+          here: here.markdown,
+          there: there.markdown,
+          later: textFrom,
+          isKept,
+        })
+      : undefined;
+  const isStretch =
+    !!keptAt &&
+    Math.abs(Date.parse(stands.updated) - Date.parse(keptAt)) < STRETCH;
+  const keepsBoth = text === "both" && !(isStretch && merged?.hasAll);
+  if (keepsBoth)
+    for (const { markdown, updated, editedOn } of [other, stands])
+      keepNamed(markdown, updated, {
+        why: "changed on both",
+        device: editedOn,
+        at: updated,
+      });
+  // The text from before is an automatic version, as when it is changed on this
+  // device: if nothing was written here since, or if two texts were put together
+  // and nothing else says so.
+  const had = new Set(versions.map((v) => v.id));
+  if (
+    here.markdown.trim() &&
+    (text === "there" || (merged && kept.every((v) => had.has(v.id))))
+  )
     kept.push({
       id: derivedId("before", doc.id, String(rev), here.markdown),
       markdown: here.markdown,
@@ -118,8 +163,8 @@ export function meet({
   const unit: FileUnit = {
     id: doc.id,
     title: title === "here" ? here.title : there.title,
-    markdown: stands.markdown,
-    ...(stands.content ? { content: stands.content } : {}),
+    markdown: merged?.markdown ?? stands.markdown,
+    ...(stands.content && !merged ? { content: stands.content } : {}),
     ...(originalMarkdown !== undefined ? { originalMarkdown } : {}),
     comments: joinComments(
       common?.comments,
@@ -133,7 +178,11 @@ export function meet({
     sends: there.sends,
     ...(there.back ? { back: there.back } : {}),
   };
-  const had = new Set(versions.map((v) => v.id));
+  const sideOf = ({ markdown, editedOn, updated }: FileUnit): Side => ({
+    version: copyId([doc.id], markdown, rev),
+    editedOn,
+    updated,
+  });
   return {
     doc: withUnit(
       doc,
@@ -143,6 +192,16 @@ export function meet({
     unit,
     send: !sameFile(unit, there),
     ...(text === "both" ? { textChangedOnBoth: textFrom } : {}),
+    ...(keepsBoth ? { keptAt: stands.updated } : {}),
+    ...(text === "both" && (!merged || merged.choices.length)
+      ? {
+          clash: {
+            stands: sideOf(stands),
+            other: sideOf(other),
+            ...(merged && { choices: merged.choices }),
+          },
+        }
+      : {}),
     ...(title === "both" ? { titleGaveWay: here.title } : {}),
   };
 }

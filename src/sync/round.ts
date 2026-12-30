@@ -59,6 +59,7 @@ import {
   fileKey,
   filed,
   isDeleted,
+  openClashes,
   readVersionKey,
   versionKey,
   type DeletedFile,
@@ -258,6 +259,8 @@ export type BatchInput = {
   device: string;
   now: string;
   nameOf: (kept: KeptText) => string;
+  /** Whether the app reads a text and writes it again as it is. */
+  isKept: (markdown: string) => boolean;
   /** An empty file, for when the last one goes. */
   blank: () => WritingDoc;
 };
@@ -277,7 +280,7 @@ export function planBatch(
   renamed: ReadonlyMap<string, string> = new Map(),
 ): Batch {
   const { workspace, progress: p, incoming, trashed } = input;
-  const { device, now, nameOf, blank } = input;
+  const { device, now, nameOf, isKept, blank } = input;
   const docs = new Map(workspace.docs.map((d) => [d.id, d]));
   const trash: TrashEntry[] = [];
   const e: Expecting = {
@@ -292,6 +295,8 @@ export function planBatch(
     anew: new Set(),
     added: new Map(),
     titles: [],
+    clashes: new Map(),
+    keptAt: new Map(),
     unplaced: new Set(),
     namedThere: new Set(),
   };
@@ -344,13 +349,30 @@ export function planBatch(
     // Brought back here, and maybe deleted once more.
     const isBack = docs.has(id) || p.deleting.has(id);
     const common = commonWith(p, id, there, doc, isBack);
-    const met = meet({ doc, common, there, rev, device, now, nameOf });
+    const met = meet({
+      doc,
+      common,
+      there,
+      rev,
+      device,
+      now,
+      nameOf,
+      isKept,
+      keptAt: p.keptAt.get(id),
+    });
     if (renamed.get(id) === there.title) {
       // Also if nothing is in common: that name is no clash.
       met.doc = { ...met.doc, title: doc.title };
       met.titleGaveWay = undefined;
     }
     docs.set(id, met.doc);
+    if (met.keptAt) e.keptAt.set(id, met.keptAt);
+    if (met.clash)
+      // Between the whole texts: what was open in the one before is no more.
+      e.clashes.set(id, [
+        ...(met.clash.choices ? openClashes(p, met.doc) : []),
+        met.clash,
+      ]);
     const had = new Set(doc.revisions?.map((v) => v.id));
     for (const v of met.doc.revisions ?? [])
       if (!had.has(v.id)) e.proof.push({ file: id, version: v.id });
@@ -775,6 +797,8 @@ export function accepted(
   const sent = new Map(p.sent);
   const deleting = new Map(p.deleting);
   const clearing = new Map(p.clearing);
+  const clashes = new Map(p.clashes);
+  const keptAt = new Map(p.keptAt);
   const key = unitKey(unit);
   if (unit.kind === "file") {
     files.set(unit.file.id, commonFile(unit.file, rev));
@@ -788,6 +812,8 @@ export function accepted(
         : deletedFile(rev, was, true),
     );
     deleting.delete(unit.file);
+    clashes.delete(unit.file);
+    keptAt.delete(unit.file);
   } else {
     versions.set(key, {
       rev,
@@ -797,5 +823,14 @@ export function accepted(
     });
     if (unit.kind === "cleared" || !unit.revision.name) clearing.delete(key);
   }
-  return { ...p, files, versions, sent, deleting, clearing };
+  return {
+    ...p,
+    files,
+    versions,
+    sent,
+    deleting,
+    clearing,
+    clashes,
+    keptAt,
+  };
 }
