@@ -14,141 +14,159 @@ import { loadChanged } from "./load-ts.js";
  *  has to fail without any of them. `seenIn`: a run that does. */
 export const RULES = {
   "keeping the text that gives way": {
-    seenIn: 2,
+    seenIn: 1,
     path: "sync/files.ts",
     from: "if (markdown.trim() && !kept.some((v) => v.id === id))",
     to: "if (false)",
   },
   "keeping the earlier words of a comment": {
-    seenIn: 58,
+    seenIn: 207,
     path: "sync/comments.ts",
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
   "a changed file beats its deletion": {
-    seenIn: 2,
+    seenIn: 9,
     path: "sync/round.ts",
     from: "!unwritten(fileUnit(doc, common, device), common) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
-    seenIn: 82,
+    seenIn: 39,
     path: "sync/round.ts",
-    from: "v.name && !isSent(p, id, v) && !cameBefore(v)",
+    from: "v.name && !cameBefore(v)",
     to: "false",
   },
   "what was never sent isn't in common with a deleted file": {
-    seenIn: 12,
+    seenIn: 6,
     path: "sync/round.ts",
     from: "beforeDeletion(noted, [here, there].filter(isThere))",
     to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
   },
   "a text that never saw what was in common doesn't go on from it": {
-    seenIn: 81,
+    seenIn: 35,
     path: "sync/round.ts",
     from: "if (common.rev >= (there?.back ?? 0))",
     to: "return common;\n  if (false)",
   },
   "Trash before a file is taken away": {
-    seenIn: 3,
+    seenIn: 1,
     path: "sync/round.ts",
     from: "    trash.push({",
     to: "    [].push({",
   },
   "fetching what is missing": {
-    seenIn: 0,
+    seenIn: 9,
     path: "sync/round.ts",
-    from: "  return [\n    ...[...p.files]",
-    to: "  return [];\n  return [\n    ...[...p.files]",
+    from: "  const keys = [\n    ...[...p.files]",
+    to: "  return [];\n  const keys = [\n    ...[...p.files]",
   },
   "dropping a deletion that never happened": {
-    seenIn: 598,
+    seenIn: 55,
     path: "sync/progress.ts",
     from: "[...p.deleting].filter(([id]) => !here.has(id))",
     to: "p.deleting",
   },
   "a file that is there again counts as brought back": {
-    seenIn: 80,
+    seenIn: 55,
     path: "sync/progress.ts",
     from: "if (!deleting.has(id) && noted && !isDeleted(noted))",
     to: "if (false)",
   },
   "bringing back what was never sent": {
-    seenIn: 2,
+    seenIn: 1,
     path: "sync/round.ts",
     from: "const kept = trashed(id);",
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 189,
+    seenIn: 59,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 30,
+    seenIn: 3,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
   },
   "a renamed folder is known by what is in it": {
-    seenIn: 1432,
+    seenIn: 677,
     path: "sync/folders.ts",
     from: " || byContents());",
     to: ");",
   },
   "a folder with something in it stays": {
-    seenIn: 9,
+    seenIn: 4,
     path: "sync/folders.ts",
     from: "for (const id of places.values()) keep(id);",
     to: "",
   },
   "two folders of one name become one": {
-    seenIn: 7539,
+    seenIn: 124,
     path: "sync/folders.ts",
     from: "= joinNamesakes(folders, here, there);",
     to: "= new Map();",
   },
+  "a version that reached the server after the deletion keeps its file": {
+    seenIn: 265,
+    path: "sync/round.ts",
+    from: "if (taken && !taken.untold) return true;",
+    to: "if (taken) return true;",
+  },
   "a file whose place isn't told says nothing of it": {
-    seenIn: 872,
+    seenIn: 7783,
     path: "sync/round.ts",
     from: "!d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)",
     to: "false",
   },
   "one of two files of one name is renamed": {
-    seenIn: 11,
+    seenIn: 34,
     path: "sync/round.ts",
     from: "if (!twin) break;",
     to: "break;",
   },
   "a deletion says what its device had seen": {
-    seenIn: 17,
+    seenIn: 58,
     path: "sync/round.ts",
     from: "const arrived = arrivedIn(p, id, sends);",
     to: "const arrived = arrivedIn(p, id);",
   },
   "links that followed a renamed file don't make a text newer": {
-    seenIn: 103,
+    seenIn: 4,
     path: "sync/units.ts",
     from: "if (common && onlyLinks(common.markdown, markdown)) return common.updated;",
     to: "",
   },
   "a text is as old as its words, not its links": {
-    seenIn: 247,
+    seenIn: 248,
     path: "sync/units.ts",
     from: "if (v.name) continue;",
     to: "break;",
   },
   "a restored text is as new as its restoring": {
-    seenIn: 1522,
+    seenIn: 1241,
     path: "sync/units.ts",
     from: "if (captured(v) < Date.parse(updated)) break;",
     to: "",
   },
+  "after a restore, version numbers aren't trusted": {
+    seenIn: 22,
+    path: "sync/progress.ts",
+    from: "  return { ...noProgress(), restored, deleting, namedHere, titles };",
+    to: "  return { ...p, cursor: 0, restored };",
+  },
+  "after a restore, a file comes back with what Trash has": {
+    seenIn: 24,
+    path: "sync/progress.ts",
+    from: "if (isDeleted(file) && file.trashed) deleting.set(id, now);",
+    to: ";",
+  },
   // These are for the server and the order of saving, not in src/.
-  "the server refuses what builds on an older version": { seenIn: 2 },
-  "the writing is saved before the notes say so": { seenIn: 0 },
-  "a deletion is noted before the file goes": { seenIn: 12 },
+  "the server refuses what builds on an older version": { seenIn: 14 },
+  "the writing is saved before the notes say so": { seenIn: 19 },
+  "a deletion is noted before the file goes": { seenIn: 6 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -281,8 +299,22 @@ function simulate(rules, off, run) {
           if (name && title === name) need.named.delete(key);
   };
 
-  // The server: one row for each unit, taken only if it builds on the last.
+  // The server: one row for each item, taken only if it builds on the last. It
+  // knows an item by an id that says nothing.
   const rows = new Map();
+  const idOf = (key) => rules.fingerprint(`item ${key}`);
+  const rowOf = (key) => rows.get(idOf(key));
+  /** When it took what under which number: `${key} ${a version's print}`. */
+  const tookAt = new Map();
+  /** Version numbers jump to another range now and then. */
+  let range = 0;
+  /** How often the server went back to a backup. */
+  let restored = 0;
+  /** Names that two files had when it did, here or there, or that a file had
+   *  only on some devices: it may get that one back. */
+  const clashing = new Set();
+  /** Sends that reach the server only later. */
+  const late = [];
   /** Every text a file had on it. */
   const arrived = new Set();
   /** In some runs the server is dishonest: it shows what it refused to others,
@@ -297,41 +329,85 @@ function simulate(rules, off, run) {
   const sentParts = { notes: new Set(), titles: new Set() };
   let seq = 0;
   const server = {
-    put({ unit, base }, by) {
+    /** The version it took it as, or the `newer` one it has. */
+    put({ unit, base, versions = [] }, by) {
       const key = rules.unitKey(unit);
-      const row = rows.get(key);
+      const row = rowOf(key);
+      const rev = Math.max(base + 1, range * 2 ** 32);
       if (
         row &&
         row.rev !== base &&
         off !== "the server refuses what builds on an older version"
       ) {
         if (/^(file|deleted)$/.test(unit.kind))
-          refused.push({ key, unit, rev: base + 1, by });
-        return false;
+          refused.push({ key, unit, rev, by });
+        return { newer: row.rev };
       }
-      rows.set(key, {
-        key,
-        unit,
-        rev: base + 1,
-        seq: ++seq,
-        at: clock,
-      });
+      const was = /^(deleted|cleared)$/.test(unit.kind) ? row : undefined;
+      rows.set(idOf(key), { key, unit, rev, seq: ++seq, at: clock, was });
+      server.name(key, versions.map(idOf));
+      if (unit.kind === "version") {
+        const took = `${key} ${rules.versionFingerprint(unit.revision)}`;
+        if (!tookAt.has(took)) tookAt.set(took, seq);
+      }
       if (unit.kind === "file") {
+        devices.find((d) => d.name === by).back.delete(unit.file.id);
         arrived.add(words(unit.file.markdown));
         for (const x of notesIn(unit.file)) sentParts.notes.add(x);
         sentParts.titles.add(unit.file.title);
       }
-      return true;
+      return { rev };
     },
-    after: (from) =>
-      [...rows.values()]
-        .filter((r) => r.seq > from)
-        .sort((a, b) => a.seq - b.seq),
-    /** The texts of versions go, long after their file was deleted. */
+    /** The versions `ids` belong to a file. One saved again has to be named
+     *  again. */
+    name(file, ids) {
+      for (const id of ids) {
+        const row = rows.get(id);
+        if (row?.unit.kind === "version") rows.set(id, { ...row, file });
+      }
+    },
+    /** A page of the list of changes. Only a deletion is in it whole. */
+    list: (from, size = Infinity) =>
+      [...rows]
+        .filter(([, r]) => r.seq > from)
+        .sort(([, a], [, b]) => a.seq - b.seq)
+        .slice(0, size)
+        .map(([id, { unit, rev, seq }]) => ({
+          id,
+          rev,
+          seq,
+          ...(unit.kind === "deleted" && { unit }),
+        })),
+    /** It goes back some days. What was saved since is still in its bucket,
+     *  but not that something was deleted, or its name cleared. */
+    restore() {
+      const since = clock - Math.floor(random() * 7) * DAY;
+      for (const [id, { at, was }] of rows)
+        if (was && at > since) rows.set(id, { ...was, seq: ++seq });
+      range++;
+      restored++;
+      const all = [
+        ...devices.flatMap((d) => d.w.docs),
+        ...[...rows.values()].flatMap(({ unit }) =>
+          unit.file?.id ? [unit.file] : [],
+        ),
+      ];
+      for (const x of all) {
+        const name = x.title.toLowerCase();
+        if (
+          all.some((y) => (x.id === y.id) !== (y.title.toLowerCase() === name))
+        )
+          clashing.add(name);
+      }
+    },
+    /** The newest version of an item, without its place in the list. */
+    get: (id) => ({ unit: rows.get(id).unit, rev: rows.get(id).rev }),
+    /** The texts of versions go, long after their file was deleted, if who
+     *  deleted it named them. */
     clean() {
-      for (const [key, row] of rows) {
-        const { file } = row.unit;
-        const deleted = rows.get(rules.fileKey(file));
+      for (const [id, row] of rows) {
+        const { key } = row;
+        const deleted = row.file && rowOf(row.file);
         if (
           row.unit.kind === "version" &&
           deleted?.unit.kind === "deleted" &&
@@ -343,10 +419,13 @@ function simulate(rules, off, run) {
             need.texts.delete(words(row.unit.revision.markdown));
             need.named.delete(key);
           }
-          rows.set(key, {
-            ...row,
-            unit: { kind: "emptied", file, version: row.unit.revision.id },
+          rows.set(id, {
+            key,
+            unit: { kind: "emptied", id },
+            rev: row.rev,
             seq: ++seq,
+            at: clock,
+            was: row,
           });
         }
       }
@@ -354,7 +433,7 @@ function simulate(rules, off, run) {
   };
 
   /** Whether a file is there, for the server. */
-  const isBack = (id) => rows.get(rules.fileKey(id))?.unit.kind === "file";
+  const isBack = (id) => rowOf(rules.fileKey(id))?.unit.kind === "file";
 
   const hasFolder = (d, path) =>
     rules.allFolders(d.w).some((x) => x.toLowerCase() === path.toLowerCase());
@@ -362,6 +441,8 @@ function simulate(rules, off, run) {
     .slice(0, 2 + (run % 2))
     .map((name) => device(name, (Math.floor(random() * 7) - 3) * 6e5));
   let nested = false;
+  /** Not if the server was restored since. */
+  const deliver = ([out, by, then]) => then === restored && server.put(out, by);
 
   function device(name, skew) {
     const w = { ...rules.initialWorkspace(false), docs: [], folders: [] };
@@ -373,7 +454,7 @@ function simulate(rules, off, run) {
       w,
       s: rules.noProgress(),
       t: new Map(),
-      /** Versions that went by themselves here. */
+      /** Versions and files that went by themselves here. */
       gone: new Set(),
       /** Files the writer brought back here, not on the server yet. */
       back: new Set(),
@@ -404,7 +485,7 @@ function simulate(rules, off, run) {
       setDocs(d.w.docs.map((x) => (x.id === id ? update(x) : x)));
     /** Whether a text is still the file's, here or on another device. */
     const current = (id, text) =>
-      words(rows.get(rules.fileKey(id))?.unit.file.markdown ?? "") === text ||
+      words(rowOf(rules.fileKey(id))?.unit.file.markdown ?? "") === text ||
       devices.some((x) =>
         [...x.w.docs, ...[...x.t.values()].map((y) => y.doc)].some(
           (y) => y.id === id && words(y.markdown) === text,
@@ -413,7 +494,7 @@ function simulate(rules, off, run) {
     /** The writer deletes a file while it, or a version of it, had gone by
      *  itself here: that isn't in Trash then, and it is their doing. */
     const deletedWithout = (file) => {
-      for (const [key, { unit }] of rows)
+      for (const { key, unit } of rows.values())
         if (unit.kind === "version" && unit.file === file && d.lacks(key)) {
           need.texts.delete(words(unit.revision.markdown));
           need.named.delete(key);
@@ -612,7 +693,7 @@ function simulate(rules, off, run) {
           const sent = s.sent.get(doc.id) ?? [];
           return (
             noted?.was?.markdown === rules.fingerprint(markdown) ||
-            [noted, ...sent.map((x) => x.common)].some(
+            [noted, ...sent].some(
               (x) => words(x?.markdown ?? "") === words(markdown),
             )
           );
@@ -817,9 +898,8 @@ function simulate(rules, off, run) {
         };
         const known = (x, v) => {
           const key = rules.versionKey(x.id, v.id);
-          const row = rows.get(key);
           return (
-            row?.unit.revision?.name &&
+            rowOf(key)?.unit.revision?.name &&
             d.s.versions.get(key)?.print === rules.versionFingerprint(v)
           );
         };
@@ -835,6 +915,7 @@ function simulate(rules, off, run) {
           }));
         } else if (settled(doc)) {
           for (const key of namedIn(doc)) d.gone.add(key);
+          d.gone.add(rules.fileKey(doc.id));
           forgetUnsent(doc);
           setDocs(d.w.docs.filter((x) => x !== doc));
         }
@@ -970,7 +1051,7 @@ function simulate(rules, off, run) {
         !!doc.markdown &&
         (!arrived.has(words(doc.markdown)) ||
           !!doc.revisions?.some(
-            (v) => v.name && !rows.has(rules.versionKey(doc.id, v.id)),
+            (v) => v.name && !rowOf(rules.versionKey(doc.id, v.id)),
           ));
       for (const doc of d.w.docs)
         if (!next.some((x) => x.id === doc.id) && unseen(doc))
@@ -991,18 +1072,26 @@ function simulate(rules, off, run) {
           !trash.some((x) => isSame(x.doc, doc))
         )
           lost.push(`${doc.title} isn't in Trash as it was`);
-      const missing = rules.missing(d.w.docs, d.s);
+      for (const { id } of d.w.docs) d.gone.delete(rules.fileKey(id));
       for (const doc of next) {
         // Only one that was deleted comes back with what Trash has.
         if (
           d.w.docs.some((x) => x.id === doc.id) ||
-          missing.includes(rules.fileKey(doc.id))
+          d.gone.has(rules.fileKey(doc.id))
         )
           continue;
         const kept = trashed(doc.id);
         if (!kept || arrived.has(words(kept.markdown)) || !kept.markdown)
           continue;
+        // A version of the file may bring it, a page later.
+        const comes = [...rows.values()].some(
+          ({ unit }) =>
+            unit.kind === "version" &&
+            unit.file === doc.id &&
+            words(unit.revision.markdown) === words(kept.markdown),
+        );
         if (
+          !comes &&
           ![doc, ...(doc.revisions ?? [])].some(
             (x) => words(x.markdown) === words(kept.markdown),
           )
@@ -1010,34 +1099,49 @@ function simulate(rules, off, run) {
           lost.push(`${kept.markdown} stayed in Trash, never sent`);
       }
     };
-    /** A file goes if whoever deleted it knew all that was sent from here. */
+    /** A file goes if whoever deleted it knew all that was sent from here, and
+     *  not with a named version that came to the server only after that. */
     const checkKnown = (incoming, next) => {
-      for (const { unit } of incoming) {
+      for (const { unit, rev, listed } of incoming) {
         if (unit.kind !== "deleted" || d.back.has(unit.file) || isTwisted)
           continue;
+        // What came before it is known only from the list.
+        if (listed?.rev !== rev) continue;
         const doc = d.w.docs.find((x) => x.id === unit.file);
-        if (!doc || !next.some((x) => x.id === doc.id)) continue;
+        if (!doc) continue;
+        const printOf = (v) =>
+          `${rules.versionKey(doc.id, v.id)} ${rules.versionFingerprint(v)}`;
+        const wasNamed = (doc.revisions ?? []).filter((v) => v.name);
+        if (!next.some((x) => x.id === doc.id)) {
+          for (const v of wasNamed)
+            if (tookAt.get(printOf(v)) > listed.seq)
+              lost.push(`${v.name} went to Trash, sent after the deletion`);
+          continue;
+        }
         const noted = d.s.files.get(doc.id);
         // Once it was brought back, only what was sent since counts.
-        const sent = (d.s.sent.get(doc.id) ?? [])
-          .map((x) => x.common)
-          .filter((x) => !noted?.deleted || x.back === noted.rev);
+        const sent = (d.s.sent.get(doc.id) ?? []).filter(
+          (x) => !noted?.deleted || x.back === noted.rev,
+        );
         const last = [noted, ...sent].findLast(
           (x) => x?.comments && unit.deletion.sends.includes(x.sends.at(-1)),
         );
         const isKnown =
           last && rules.unwritten(rules.fileUnit(doc, last, name), last);
+        // One that was changed or thrown away since, or that this device only
+        // knows to be there, may keep the file.
         const isNamed = (v) => {
-          const row = rows.get(rules.versionKey(doc.id, v.id));
+          const key = rules.versionKey(doc.id, v.id);
+          const row = rowOf(key);
           return (
-            row?.unit.revision?.name === v.name &&
-            row.seq < rows.get(rules.unitKey(unit)).seq
+            !!row?.unit.revision &&
+            row.seq < listed.seq &&
+            printOf(v) ===
+              `${key} ${rules.versionFingerprint(row.unit.revision)}` &&
+            d.s.versions.get(key)?.print !== ""
           );
         };
-        if (
-          isKnown &&
-          (doc.revisions ?? []).every((v) => !v.name || isNamed(v))
-        )
+        if (isKnown && wasNamed.every(isNamed))
           lost.push(`${doc.id} came back, though all of it was known`);
       }
     };
@@ -1046,10 +1150,14 @@ function simulate(rules, off, run) {
     const batch = (incoming) => {
       for (const { unit } of incoming)
         if (unit.kind === "deleted") deletedWithout(unit.file);
+      const keys = new Map(
+        rules.versionsKnown(d.w.docs, d.s).map((key) => [idOf(key), key]),
+      );
       const plan = rules.planBatch({
         workspace: d.w,
         progress: d.s,
         incoming,
+        keyOf: (id) => keys.get(id),
         trashed,
         device: name,
         now: now(),
@@ -1108,32 +1216,64 @@ function simulate(rules, off, run) {
         );
       if (off !== "the writing is saved before the notes say so") finish();
     };
+    /** What the server refused to replace; null if nothing was to be sent. */
     const send = () => {
       const plan = rules.planSends(d.w, d.s, name, () => fresh("s"));
       if (plan.progress !== d.s) {
         d.s = plan.progress;
         save("s");
       }
-      let refused = false;
+      const refused = new Map();
       for (const out of plan.sends) {
-        if (d.crashing && chance(0.1)) return false;
-        const took = server.put(out, name);
-        if (took && out.unit.kind === "file") d.back.delete(out.unit.file.id);
+        if (d.crashing && chance(0.1)) return null;
+        if (d.crashing && chance(0.03)) {
+          late.push([out, name, restored]);
+          throw new Crash();
+        }
+        // More versions than one request can name: some before.
+        const key = rules.unitKey(out.unit);
+        const named = out.versions?.splice(2) ?? [];
+        if (named.length) {
+          server.name(key, named.map(idOf));
+          stop();
+          d.s = rules.filed(d.s, named);
+        }
+        const { rev, newer } = server.put(out, name);
         stop(); // The answer gets lost.
-        if (took) d.s = rules.accepted(d.s, out);
-        else refused = true;
+        if (rev) d.s = rules.accepted(d.s, out, rev);
+        else refused.set(key, newer);
         if (chance(0.3)) save("s");
       }
       save("s");
-      return refused || plan.sends.length > 0;
+      return plan.sends.length ? refused : null;
     };
     d.sync = () => {
+      let newer = new Map();
+      const fetchMissing = () => {
+        const asked = rules.missing(d.w.docs, d.s, newer);
+        if (asked.length) batch(asked.map((key) => server.get(idOf(key))));
+      };
+      /** Another device syncs in between. */
+      const letOther = (p) => {
+        if (!d.crashing || nested || !chance(p)) return;
+        nested = true;
+        const other = pick(devices.filter((x) => x !== d));
+        other.attempt(other.sync);
+        nested = false;
+      };
       for (let i = 0; i < 40; i++) {
         settle();
-        const asked = rules.missing(d.w.docs, d.s);
-        if (asked.length)
-          batch(asked.map((key) => ({ ...rows.get(key), seq: undefined })));
-        const list = server.after(d.s.cursor);
+        if (d.s.restored !== restored) {
+          d.s = rules.afterRestore(d.s, restored, now());
+          save("s");
+          // With nothing in common, folders are the same only by their names,
+          // and which text is the later one is told by its date alone: the
+          // clocks are up to half an hour off.
+          beside.clear();
+          for (const id of latest.keys()) unclear(id, clock + 31 * 60_000);
+        }
+        if (!newer.size && chance(0.5)) fetchMissing();
+        const list = [...rows.values()].filter((r) => r.seq > d.s.cursor);
         for (const row of isDishonest ? list : []) {
           const id = row.unit.file?.id ?? row.unit.file;
           const known = d.s.files.get(id)?.rev ?? 0;
@@ -1153,22 +1293,28 @@ function simulate(rules, off, run) {
           batch([shown]);
         }
         const size = 1 + Math.floor(random() * 5);
-        for (let at = 0; at < list.length; at += size)
-          batch(list.slice(at, at + size));
-        if (d.crashing && !nested && chance(0.4)) {
-          // Another device syncs between this one's fetch and its send.
-          nested = true;
-          const other = pick(devices.filter((x) => x !== d));
-          other.attempt(other.sync);
-          nested = false;
+        for (;;) {
+          const page = server.list(d.s.cursor, size);
+          if (!page.length) break;
+          letOther(0.1);
+          batch(
+            page.map(({ id, rev, seq, unit }) => ({
+              ...(unit ? { unit, rev } : server.get(id)),
+              listed: { rev, seq },
+            })),
+          );
         }
+        fetchMissing();
+        letOther(0.4);
         if (d.crashing && chance(0.2)) return;
+        const answers = send();
         if (
-          !send() &&
-          !server.after(d.s.cursor).length &&
+          !answers &&
+          !server.list(d.s.cursor).length &&
           !rules.missing(d.w.docs, d.s).length
         )
           return;
+        newer = answers ?? new Map();
       }
       throw Error("a round without an end");
     };
@@ -1198,10 +1344,10 @@ function simulate(rules, off, run) {
       } catch (e) {
         if (!(e instanceof Crash)) throw e;
         Object.assign(d, saved);
-        // The list may be in the writing, but not in the notes. A folder renamed
-        // elsewhere by the time it is taken in again can't be told from a new
-        // one: then there are two.
-        if (d.s.expecting?.list)
+        // The list may be in the writing, or on the server, but not in the
+        // notes. A folder renamed elsewhere by the time it is taken in again
+        // can't be told from a new one: then there are two.
+        if (d.s.expecting?.list || d.s.sentLists.length)
           for (const doc of d.w.docs) beside.delete(doc.id);
         d.crashing = false;
         settle();
@@ -1225,19 +1371,28 @@ function simulate(rules, off, run) {
     clock += Math.floor(random() * 80) * 60_000;
     if (chance(0.05)) clock += 31 * DAY;
     server.clean();
+    if (chance(0.02)) range++;
+    if (chance(0.01)) server.restore();
+    while (late.length && chance(0.3)) deliver(late.shift());
     for (const d of devices) d.expire();
     const d = pick(
       step > 10 && step < 42 ? devices.filter((x) => x !== away) : devices,
     );
     d.attempt(chance(0.6) ? d.write : d.sync);
   }
+  for (const x of late) deliver(x);
   for (let i = 0; i < 6; i++) for (const d of devices) d.sync();
 
   /** Files whose place no list tells: the one device that knew it deleted them
    *  before it could. All show them at the top level, in an order of their
    *  own. */
   const placed = new Map(devices[0].s.list?.unit.places);
-  const listed = (key) => key.startsWith("/") || placed.has(key);
+  // Nor does a restored server know an order that wasn't chosen by hand.
+  const ordered = new Set(
+    devices[0].s.list?.unit.folders.flatMap((x) => x.order),
+  );
+  const listed = (key) =>
+    key.startsWith("/") || (placed.has(key) && (!restored || ordered.has(key)));
   const said = (d) =>
     JSON.stringify([
       [...rules.allFolders(d.w), ""].sort().map((path) => [
@@ -1285,12 +1440,13 @@ function simulate(rules, off, run) {
     scope,
   );
   // Two of a name are left if one was deleted by the device that was to rename
-  // it, and another one kept it: there, links may mean either.
+  // it, and another one kept it, or if the server was restored before all
+  // had the new name: there, links may mean either.
   const wasDeleted = written.filter(({ id }) => removed.has(id));
   const mayStay = (text) =>
     isTwisted ||
-    wasDeleted.some(({ title }) =>
-      text.startsWith(`same file ${title.toLowerCase()}.md: `),
+    [...clashing, ...wasDeleted.map((x) => x.title.toLowerCase())].some(
+      (title) => `/${text.slice(10).split(": ")[0]}`.endsWith(`/${title}.md`),
     );
   for (const { text } of rules.problems(rules.readMap(records)))
     if (!/^same (exactly|in|folder) |no files$/.test(text) && !mayStay(text))

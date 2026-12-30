@@ -37,31 +37,43 @@ export const named = (id, markdown, name = "Draft", minute = 0) => ({
 export function makeServer(rules) {
   const rows = new Map();
   let seq = 0;
-  const put = (key, unit, rev) => rows.set(key, { unit, rev, seq: ++seq });
+  const put = (key, unit, rev) =>
+    rows.set(key, { id: `id of ${key}`, unit, rev, seq: ++seq });
   return {
     rows,
     took: [],
-    read: (keys) => keys.map((key) => ({ ...rows.get(key), seq: undefined })),
+    /** Version numbers start here, after it was restored. */
+    from: 1,
+    /** What it says of an item asked for: the newest version. */
+    read(key) {
+      const { unit, rev } = rows.get(key);
+      return { unit, rev };
+    },
+    /** The list of changes. What is in them is fetched for each. */
     after: (from) =>
-      [...rows.values()]
-        .filter((r) => r.seq > from)
-        .sort((a, b) => a.seq - b.seq),
-    take({ unit, base }) {
+      [...rows]
+        .filter(([, r]) => r.seq > from)
+        .sort(([, a], [, b]) => a.seq - b.seq)
+        .map(([key, { rev, seq }]) => ({ key, listed: { rev, seq } })),
+    /** The number it took a send as, or what it has. */
+    take({ unit, base, versions = [] }) {
       const key = rules.unitKey(unit);
-      if (rows.has(key) && rows.get(key).rev !== base) return false;
-      put(key, unit, base + 1);
+      const had = rows.get(key)?.rev;
+      if (had && had !== base) return { newer: had };
+      const rev = Math.max(base + 1, this.from);
+      put(key, unit, rev);
+      for (const x of versions) rows.get(x).file = key;
       this.took.push(
         unit.kind === "file" ? `file ${unit.file.title}` : unit.kind,
       );
-      return true;
+      return { rev };
     },
-    /** The texts of a deleted file's versions go after 30 days. */
+    /** The texts of a deleted file's versions go after 30 days, if whoever
+     *  deleted it named them. */
     clean(id) {
-      for (const [key, { unit, rev }] of [...rows])
-        if (unit.kind === "version" && unit.file === id) {
-          const version = unit.revision.id;
-          put(key, { kind: "emptied", file: id, version }, rev);
-        }
+      for (const [key, { unit, rev, file, id: ofRow }] of [...rows])
+        if (unit.kind === "version" && file === rules.fileKey(id))
+          put(key, { kind: "emptied", id: ofRow }, rev);
     },
   };
 }
@@ -161,6 +173,10 @@ export function makeDevice(name, server, docs, rules = plain) {
           workspace: d.w,
           progress: d.s,
           incoming,
+          keyOf: (id) =>
+            rules
+              .versionsKnown(d.w.docs, d.s)
+              .find((key) => id === `id of ${key}`),
           trashed: (id) => d.t.findLast((x) => x.doc.id === id)?.doc,
           device: name,
           now: at(d.minute),
@@ -179,11 +195,20 @@ export function makeDevice(name, server, docs, rules = plain) {
         d.onSaved = undefined;
         d.s = rules.finish(d.s, d.w.docs);
       };
+      let refused = new Map();
       for (let i = 0; i < 9; i++) {
-        const asked = rules.missing(d.w.docs, d.s);
-        if (asked.length && batch(server.read(asked))) return "stopped";
         const news = server.after(d.s.cursor).slice(0, d.page);
-        if (news.length && batch(news)) return "stopped";
+        // Another device goes on before what is in them was fetched.
+        if (news.length) d.onListed?.();
+        if (news.length) d.onListed = undefined;
+        const fetched = news.map(({ key, listed }) => ({
+          ...server.read(key),
+          listed,
+        }));
+        if (news.length && batch(fetched)) return "stopped";
+        const asked = rules.missing(d.w.docs, d.s, refused);
+        if (asked.length && batch(asked.map(server.read))) return "stopped";
+        refused = new Map();
         const plan = rules.planSends(
           d.w,
           d.s,
@@ -194,8 +219,10 @@ export function makeDevice(name, server, docs, rules = plain) {
         for (const out of plan.sends) {
           if (stop === "before the list" && out.unit.kind === "list")
             return "stopped";
-          if (server.take(out) && stop !== "before the answers")
-            d.s = rules.accepted(d.s, out);
+          const { rev, newer } = server.take(out);
+          if (newer) refused.set(rules.unitKey(out.unit), newer);
+          else if (stop !== "before the answers")
+            d.s = rules.accepted(d.s, out, rev);
         }
         if (stop === "before the answers") return "stopped";
         if (

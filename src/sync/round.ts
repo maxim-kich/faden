@@ -12,8 +12,10 @@
 //      If the save in c is refused, another window was faster: drop the
 //      expectation, take over what is stored and work it out again.
 //   3. `planSends`: its notes, then the sends in their order; `accepted` for
-//      each the server took. It refuses one that builds on an older version
-//      than it has.
+//      each the server took, with the version number it has there. It refuses
+//      one that builds on an older version than it has. That one comes in with
+//      the changes, or else `missing` asks for it: they may have told of it
+//      long ago, when this device had no use for it.
 //   Again from 2, until nothing came in, is missing or was sent.
 // Stopping between any two steps is harmless: the same is done again.
 //
@@ -55,6 +57,7 @@ import {
   deletedAgain,
   deletedFile,
   fileKey,
+  filed,
   isDeleted,
   readVersionKey,
   versionKey,
@@ -89,11 +92,12 @@ type Sent =
   | ({ kind: "list" } & ListUnit);
 /** The server threw away the text of a version, long after its file was
  *  deleted. It keeps the version's number and says so like any change: who
- *  still has the version, as the file came back, sends it again. */
-type Emptied = { kind: "emptied"; file: string; version: string };
+ *  still has the version, as the file came back, sends it again. The server
+ *  knows only its own id of it (`BatchInput.keyOf`). */
+type Emptied = { kind: "emptied"; id: string };
 const LIST_KEY = "[]";
-/** The unit's id on the server. */
-export function unitKey(unit: Unit): string {
+/** What the unit's id on the server is made of. */
+export function unitKey(unit: Sent): string {
   if (unit.kind === "list") return LIST_KEY;
   if (unit.kind === "file") return fileKey(unit.file.id);
   if (unit.kind === "deleted") return fileKey(unit.file);
@@ -106,14 +110,23 @@ export type Incoming = {
   unit: Unit;
   /** Its version number. */
   rev: number;
-  /** The server's number of the change; none for one asked for by its id. */
-  seq?: number;
+  /** The entry in the list of changes that told of it; none if it was asked
+   *  for by its key. What is fetched for an entry may be newer than that. Only
+   *  the entry says how far this device has read: with a later number, the
+   *  changes in between would never be. */
+  listed?: { seq: number; rev: number };
 };
 export type Outgoing = {
   unit: Sent;
-  /** The version it builds on; 0 for none. The server takes it as the next one
-   *  if it has that version, or nothing under this id. */
+  /** The version it builds on; 0 for none. The server takes it if it has that
+   *  version, or nothing under this id. It gets a higher number, not always
+   *  the next one. */
   base: number;
+  /** With the deletion of a file: the keys of its versions there, as far as
+   *  this device knows and the server wasn't told. It throws away only the
+   *  texts of those it was told of. If they are too many for one request, some
+   *  go before the deletion (`filed`). */
+  versions?: string[];
 };
 
 const versionKeys = (docs: readonly WritingDoc[]) =>
@@ -121,13 +134,28 @@ const versionKeys = (docs: readonly WritingDoc[]) =>
     docs.flatMap((d) => (d.revisions ?? []).map((v) => versionKey(d.id, v.id))),
   );
 
-/** Files and named versions that sync knows and that are gone without the
- *  writer having deleted them, or that came while their file wasn't here: to
- *  be asked for by their keys. */
-export function missing(docs: readonly WritingDoc[], p: Progress): string[] {
+/** The keys of all versions this device has or has notes of. */
+export const versionsKnown = (docs: readonly WritingDoc[], p: Progress) => [
+  ...new Set([...versionKeys(docs), ...p.versions.keys()]),
+];
+
+/** What is to be asked for by its key: files and named versions that sync
+ *  knows and that are gone without the writer having deleted them, or that
+ *  came while their file wasn't here. And what the server `refused` to replace,
+ *  by the version number it has, unless that one came in since. */
+export function missing(
+  docs: readonly WritingDoc[],
+  p: Progress,
+  refused: ReadonlyMap<string, number> = new Map(),
+): string[] {
   const here = new Set(docs.map((d) => d.id));
   const versions = versionKeys(docs);
-  return [
+  const revOf = (key: string) => {
+    if (key === LIST_KEY) return p.list?.rev;
+    const [file, version] = readVersionKey(key);
+    return (version ? p.versions.get(key) : p.files.get(file))?.rev;
+  };
+  const keys = [
     ...[...p.files]
       .filter(
         ([id, f]) => !isDeleted(f) && !here.has(id) && !p.deleting.has(id),
@@ -142,7 +170,11 @@ export function missing(docs: readonly WritingDoc[], p: Progress): string[] {
           !p.clearing.has(key),
       )
       .map(([key]) => key),
+    ...[...refused]
+      .filter(([key, rev]) => rev > (revOf(key) ?? 0))
+      .map(([key]) => key),
   ];
+  return [...new Set(keys)];
 }
 
 /** What this device and the server last had in common of a file that came in
@@ -178,8 +210,8 @@ function commonWith(
 const arrivedIn = (p: Progress, id: string, sends: string[] = []) =>
   p.sent
     .get(id)
-    ?.filter((s) => sends.includes(s.common.sends.at(-1)!))
-    .at(-1)?.common;
+    ?.filter((s) => sends.includes(s.sends.at(-1)!))
+    .at(-1);
 
 const isThere = <T>(x: T | null | undefined): x is T => !!x;
 
@@ -215,8 +247,12 @@ function unlisted(
 export type BatchInput = {
   workspace: Workspace;
   progress: Progress;
-  /** None of them twice. */
+  /** None of them twice. All from one page of the list of changes, or all
+   *  asked for by their keys. */
   incoming: readonly Incoming[];
+  /** The key of a version by the server's id, if it is one of
+   *  `versionsKnown`. This device has nothing to lose of any other. */
+  keyOf: (id: string) => string | undefined;
   /** The newest entry of a file in Trash. */
   trashed: (file: string) => WritingDoc | undefined;
   device: string;
@@ -246,7 +282,10 @@ export function planBatch(
   const trash: TrashEntry[] = [];
   const e: Expecting = {
     at: now,
-    cursor: incoming.reduce((n, i) => Math.max(n, i.seq ?? 0), p.cursor),
+    cursor: incoming.reduce(
+      (n, i) => Math.max(n, i.listed?.seq ?? 0),
+      p.cursor,
+    ),
     files: new Map(),
     versions: new Map(),
     proof: [],
@@ -327,7 +366,7 @@ export function planBatch(
     id: string,
     { sends }: Deletion,
     rev: number,
-    seq = 0,
+    listed: Incoming["listed"],
   ) => {
     const noted = p.files.get(id);
     if (noted && rev <= noted.rev && (docs.has(id) || isDeleted(noted))) return;
@@ -351,15 +390,24 @@ export function planBatch(
           }
         : deletedFile(rev, common, trashed, sends),
     );
-    /** A version whose answer got lost: the server had it by then. */
-    const cameBefore = (v: Revision) =>
-      incoming.some(
+    // One newer than its entry came after all that was listed with it.
+    const seq = !listed ? 0 : listed.rev < rev ? Infinity : listed.seq;
+    /** Whether the server had a version by then, also if the answer got lost. */
+    const cameBefore = (v: Revision) => {
+      const key = versionKey(id, v.id);
+      const taken = isSent(p, id, v) ? p.versions.get(key)! : undefined;
+      if (taken && !taken.untold) return true;
+      return incoming.some(
         (i) =>
-          i.unit.kind === "version" &&
-          (i.seq ?? seq) < seq &&
-          unitKey(i.unit) === versionKey(id, v.id) &&
-          versionFingerprint(i.unit.revision) === versionFingerprint(v),
+          !!i.listed &&
+          i.listed.seq < seq &&
+          keyIn(i.unit) === key &&
+          (i.listed.rev >= (taken?.rev ?? Infinity) ||
+            (i.listed.rev === i.rev &&
+              i.unit.kind === "version" &&
+              versionFingerprint(i.unit.revision) === versionFingerprint(v))),
       );
+    };
     // Changed or brought back here since, never in common, or deleted by who
     // didn't know what is: it stays, and is sent again.
     if (
@@ -367,7 +415,7 @@ export function planBatch(
       !common ||
       lacksLast(common, sends) ||
       !unwritten(fileUnit(doc, common, device), common) ||
-      doc.revisions?.some((v) => v.name && !isSent(p, id, v) && !cameBefore(v))
+      doc.revisions?.some((v) => v.name && !cameBefore(v))
     )
       return;
     trash.push({
@@ -380,11 +428,19 @@ export function planBatch(
   };
 
   const takeVersion = (
-    unit: Extract<Unit, { version: string } | { kind: "version" }>,
+    unit: Extract<Unit, { kind: "version" | "cleared" | "emptied" }>,
     rev: number,
+    listed: Incoming["listed"],
   ) => {
-    const key = unitKey(unit);
+    const key = keyIn(unit);
+    if (key === undefined) return;
     const noted = p.versions.get(key);
+    // The list tells of a version only with an entry of its own number: one that
+    // was fetched for an older entry may have come after a deletion since.
+    if (noted?.untold && listed && listed.rev >= noted.rev) {
+      const { untold: _, ...told } = noted;
+      e.versions.set(key, told);
+    }
     if (unit.kind === "emptied") {
       if (!noted || rev >= noted.rev)
         e.versions.set(key, { rev, print: "", named: false });
@@ -417,7 +473,13 @@ export function planBatch(
     // One whose file isn't here is only noted. Once the file is, maybe with an
     // earlier state of the version from Trash, it is asked for.
     const print = doc ? versionFingerprint(unit.revision) : "";
-    e.versions.set(key, { rev, print, named: !!unit.revision.name });
+    e.versions.set(key, {
+      rev,
+      print,
+      named: !!unit.revision.name,
+      ...(listed?.rev !== rev &&
+        (!noted || noted.untold || rev > noted.rev) && { untold: true }),
+    });
     if (
       unit.revision.name &&
       p.clearing.has(key) &&
@@ -441,24 +503,26 @@ export function planBatch(
       put([unit.revision]);
   };
 
+  const keyIn = (unit: Unit) =>
+    unit.kind === "emptied" ? input.keyOf(unit.id) : unitKey(unit);
   // Files first, so that a version finds the file it came with. The list last:
   // what is deleted by then has no place any more.
   let list: ListUnit | undefined;
-  for (const { unit, rev, seq } of incoming)
+  for (const { unit, rev, listed } of incoming)
     if (unit.kind === "file") takeFile(unit.file, rev);
     else if (unit.kind === "deleted")
-      takeDeletion(unit.file, unit.deletion, rev, seq);
+      takeDeletion(unit.file, unit.deletion, rev, listed);
     else if (unit.kind === "list" && rev > (p.list?.rev ?? 0)) {
       list = unit;
       e.list = { rev, unit };
     }
-  for (const { unit, rev } of incoming)
+  for (const { unit, rev, listed } of incoming)
     if (
       unit.kind === "version" ||
       unit.kind === "cleared" ||
       unit.kind === "emptied"
     )
-      takeVersion(unit, rev);
+      takeVersion(unit, rev, listed);
 
   const { common, there } = listsOf(p, list);
   const isGone = (id: string) =>
@@ -586,9 +650,10 @@ export const isUntouched = (doc: WritingDoc) =>
     : /^Untitled( \d+)?$/.test(doc.title));
 
 /**
- * What the server lacks, in the order it is to be sent: named versions first,
- * so that a text is safe there before the file that replaces it. The folder
- * list is last: a folder whose files were deleted goes only once they have.
+ * What the server lacks, in the order it is to be sent: the newest file first,
+ * as another device may be waiting for it. Its named versions go before it, so
+ * that a text is safe there before the file that replaces it. The folder list
+ * is last: a folder whose files were deleted goes only once they have.
  * `newId` gives each send and each new folder an id. `progress` is stored
  * before anything is sent.
  */
@@ -599,10 +664,12 @@ export function planSends(
   newId: () => string,
 ): { sends: Outgoing[]; progress: Progress } {
   const { docs } = writing;
-  const versions: Outgoing[] = [];
-  const files: Outgoing[] = [];
+  const sends: Outgoing[] = [];
   const sent = new Map(p.sent);
-  for (const doc of docs) {
+  const newestFirst = [...docs].sort(
+    (a, b) => Date.parse(b.updated) - Date.parse(a.updated),
+  );
+  for (const doc of newestFirst) {
     const noted = p.files.get(doc.id);
     if (!noted && isUntouched(doc)) continue;
     for (const revision of doc.revisions ?? []) {
@@ -611,7 +678,7 @@ export function planSends(
       // To be asked for first (`missing`).
       if (known?.named && !known.print && !p.clearing.has(key)) continue;
       if (revision.name ? !isSent(p, doc.id, revision) : known?.named)
-        versions.push({
+        sends.push({
           unit: { kind: "version", file: doc.id, revision },
           base: known?.rev ?? 0,
         });
@@ -624,11 +691,9 @@ export function planSends(
     file.updated = writtenAt(doc, known);
     const base = noted?.rev ?? 0;
     if (noted && isDeleted(noted)) file.back = noted.rev;
-    files.push({ unit: { kind: "file", file }, base });
-    sent.set(doc.id, [
-      ...(sent.get(doc.id) ?? []),
-      { base, common: commonFile(file, base + 1) },
-    ]);
+    sends.push({ unit: { kind: "file", file }, base });
+    // Its number isn't known before the answer, but that it builds on this one.
+    sent.set(doc.id, [...(sent.get(doc.id) ?? []), commonFile(file, base)]);
   }
   const here = new Set(docs.map((d) => d.id));
   const versionsHere = versionKeys(docs);
@@ -636,7 +701,7 @@ export function planSends(
     const [file, version] = readVersionKey(key);
     const known = p.versions.get(key);
     if (known?.named && here.has(file) && !versionsHere.has(key))
-      versions.push({
+      sends.push({
         unit: {
           kind: "cleared",
           file,
@@ -647,21 +712,23 @@ export function planSends(
         base: known.rev,
       });
   }
-  const deletions = [...p.deleting].flatMap(([file, at]): Outgoing[] => {
+  for (const [file, at] of p.deleting) {
     const noted = p.files.get(file);
-    return noted && !here.has(file)
-      ? [
-          {
-            unit: {
-              kind: "deleted",
-              file,
-              deletion: { sends: noted.sends, at, device },
-            },
-            base: noted.rev,
-          },
-        ]
-      : [];
-  });
+    if (!noted || here.has(file)) continue;
+    const deletion = { sends: noted.sends, at, device };
+    sends.push({
+      unit: { kind: "deleted", file, deletion },
+      base: noted.rev,
+      versions: [...p.versions]
+        .filter(
+          ([key, v]) =>
+            !v.filed &&
+            readVersionKey(key)[0] === file &&
+            (v.named || !!v.print),
+        )
+        .map(([key]) => key),
+    });
+  }
 
   const { common } = listsOf(p);
   const isGone = (id: string) =>
@@ -673,7 +740,6 @@ export function planSends(
   }).list;
   // With itself: a folder that is gone stays if something missing is in it.
   const { list } = joinLists(common, said, common, isGone);
-  const sends: Outgoing[] = [...versions, ...files, ...deletions];
   const sentLists = [...p.sentLists];
   if (!sameList(list, common)) {
     const ids = [...(p.list?.unit.sends ?? []), newId()].slice(-SENDS);
@@ -681,7 +747,10 @@ export function planSends(
     sends.push({ unit: { kind: "list", ...unit }, base: p.list?.rev ?? 0 });
     sentLists.push(unit);
   }
-  if (!files.length && sentLists.length === p.sentLists.length)
+  if (
+    !sends.some(({ unit }) => unit.kind === "file") &&
+    sentLists.length === p.sentLists.length
+  )
     return { sends, progress: p };
   const namedHere = new Set(p.namedHere);
   for (const doc of docs)
@@ -693,9 +762,13 @@ export function planSends(
   return { sends, progress: { ...p, sent, sentLists, namedHere } };
 }
 
-/** The notes once the server took `send`. */
-export function accepted(p: Progress, { unit, base }: Outgoing): Progress {
-  const rev = base + 1;
+/** The notes once the server took a send, as version `rev`. */
+export function accepted(
+  p: Progress,
+  { unit, versions: told = [] }: Outgoing,
+  rev: number,
+): Progress {
+  p = filed(p, told);
   if (unit.kind === "list") return { ...p, list: { rev, unit }, sentLists: [] };
   const files = new Map(p.files);
   const versions = new Map(p.versions);
@@ -720,6 +793,7 @@ export function accepted(p: Progress, { unit, base }: Outgoing): Progress {
       rev,
       print: unit.kind === "version" ? versionFingerprint(unit.revision) : "",
       named: unit.kind === "version" && !!unit.revision.name,
+      untold: true,
     });
     if (unit.kind === "cleared" || !unit.revision.name) clearing.delete(key);
   }

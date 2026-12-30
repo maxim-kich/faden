@@ -26,6 +26,12 @@ export type VersionProgress = {
   print: string;
   /** Named on the server. Only a named one is fetched again if it is missing. */
   named: boolean;
+  /** The server has it, and the list of changes hasn't told of it yet: it may
+   *  have come after a deletion of its file. */
+  untold?: true;
+  /** The server knows by now which file it belongs to. Naming it again would
+   *  count towards what the account may do. */
+  filed?: true;
 };
 /** Changes to `Progress` once the writing they belong to is stored. */
 export type Expecting = {
@@ -56,10 +62,14 @@ export type ListProgress = { rev: number; unit: ListUnit };
 export type Progress = {
   /** The server's number of the last change read. */
   cursor: number;
+  /** The server's own number of the backup it was last restored from, as far
+   *  as this device knows (`afterRestore`). */
+  restored: number;
   files: Map<string, CommonFile | DeletedFile>;
   versions: Map<string, VersionProgress>;
-  /** Each file as sent, until its fate is known: the answer may get lost. */
-  sent: Map<string, { base: number; common: CommonFile }[]>;
+  /** Each file as sent, until its fate is known: the answer may get lost. The
+   *  number is that of the version it builds on. */
+  sent: Map<string, CommonFile[]>;
   /** Files the writer deleted, not told the server yet, and when. */
   deleting: Map<string, string>;
   /** Versions whose name the writer cleared, likewise. */
@@ -77,6 +87,7 @@ export type Progress = {
 };
 export const noProgress = (): Progress => ({
   cursor: 0,
+  restored: 0,
   files: new Map(),
   versions: new Map(),
   sent: new Map(),
@@ -87,6 +98,24 @@ export const noProgress = (): Progress => ({
   namedHere: new Set(),
   titles: [],
 });
+
+/** The notes to go on with once the server says that it was restored from a
+ *  backup. Its version numbers may stand for something else than before, so
+ *  nothing is in common: what is here and what is there are compared by what
+ *  they say and joined, as on a device that is new to the account. Nothing is
+ *  deleted by it, and what was deleted since the backup comes back, with what
+ *  Trash has here. */
+export function afterRestore(
+  p: Progress,
+  restored: number,
+  now: string,
+): Progress {
+  const deleting = new Map(p.deleting);
+  for (const [id, file] of p.files)
+    if (isDeleted(file) && file.trashed) deleting.set(id, now);
+  const { titles, namedHere } = p;
+  return { ...noProgress(), restored, deleting, namedHere, titles };
+}
 
 export const isDeleted = (
   file: CommonFile | DeletedFile | undefined,
@@ -175,6 +204,16 @@ export const noteCleared = (
   const anew = new Set([...e.anew].filter((x) => x !== key));
   return { ...p, clearing, expecting: { ...e, anew } };
 };
+
+/** The server was told that these versions belong to their file. */
+export function filed(p: Progress, keys: readonly string[]): Progress {
+  const versions = new Map(p.versions);
+  for (const key of keys) {
+    const noted = versions.get(key);
+    if (noted) versions.set(key, { ...noted, filed: true });
+  }
+  return { ...p, versions };
+}
 
 /** `p` without the deletion of a file that is there (again), and the clearing
  *  of a name that is. Left over, they would count later. The deletion may have
