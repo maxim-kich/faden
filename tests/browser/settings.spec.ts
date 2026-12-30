@@ -1587,45 +1587,67 @@ test("a second startup load reads nothing again and changes nothing on screen", 
   await expect(page.locator(".tiptap")).toHaveText("A draft in progress.");
 });
 
-test("a download from the recovery screen never lets the writing opened after it save over newer writing", async ({
-  page,
-  context,
-}) => {
-  await keepSavesQuiet(context);
-  await start(page);
-  await page.locator(".tiptap").fill("Older.");
-  await waitForSave(page);
-  await holdWorkspaceReads(page);
-  await page.reload();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__holds?.length))
-    .toBe(1);
-  // The first startup read fails; the second reads "Older." and waits.
-  await page.evaluate(() => (window as any).__releaseAt(0, true));
-  await expect(page.locator("main.recovery")).toBeVisible();
-  await expect
-    .poll(() => page.evaluate(() => (window as any).__holds?.length))
-    .toBe(2);
-  // Another tab saves newer writing meanwhile.
-  const other = await context.newPage();
-  await start(other);
-  await other.locator(".tiptap").fill("Newer.");
-  await waitForSave(other);
-  await other.close();
-  // The download reads what is saved now, after the held read opens.
-  const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Download saved workspace" }).click();
-  await page.evaluate(() => (window as any).__releaseAt(1));
-  await download;
-  await expect(page.locator(".tiptap")).toHaveText("Older.");
-  await page.locator(".tiptap").fill("Older, edited.");
-  await expect(page.locator(".save-indicator")).toHaveText("Not saved");
-  await expect(page.getByRole("alert")).toContainText(
-    "newer writing was saved in another tab or window",
-  );
-  const stored = (await savedWorkspace(page)).docs[0].markdown;
-  expect(stored).toBe("Newer.");
-});
+// The writing opened after it is older than what is stored. The tab takes
+// the newer over by itself: an edit made before that is refused, and one made
+// after it changes the newer writing, which the page then shows.
+for (const taken of [false, true])
+  test(`a download from the recovery screen never lets the writing opened after it save over newer writing${taken ? ", which this tab then takes over" : ""}`, async ({
+    page,
+    context,
+  }) => {
+    await keepSavesQuiet(context);
+    await start(page);
+    await page.locator(".tiptap").fill("Older.");
+    await waitForSave(page);
+    await holdWorkspaceReads(page);
+    // Kept from taking it over, so that the edit comes first.
+    if (!taken) await page.route(/\/otherTabs\b/, (route) => route.abort());
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__holds?.length))
+      .toBe(1);
+    // The first startup read fails; the second reads "Older." and waits.
+    await page.evaluate(() => (window as any).__releaseAt(0, true));
+    await expect(page.locator("main.recovery")).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (window as any).__holds?.length))
+      .toBe(2);
+    // Another tab saves newer writing meanwhile.
+    const other = await context.newPage();
+    await start(other);
+    await other.locator(".tiptap").fill("Newer.");
+    await waitForSave(other);
+    await other.close();
+    // The download reads what is saved now, after the held read opens.
+    const download = page.waitForEvent("download");
+    await page
+      .getByRole("button", { name: "Download saved workspace" })
+      .click();
+    await page.evaluate(() => (window as any).__releaseAt(1));
+    await download;
+    if (taken) {
+      const writing = page.locator(".tiptap");
+      await expect(writing).toHaveText("Newer.");
+      await writing.fill("Newer, edited.");
+      await waitForSave(page);
+      const text = async () => (await savedWorkspace(page)).docs[0].markdown;
+      expect(await text()).toBe("Newer, edited.");
+      // Undo brings back what the other tab wrote.
+      await page.keyboard.press("ControlOrMeta+z");
+      await expect(writing).toHaveText("Newer.");
+      await waitForSave(page);
+      expect(await text()).toBe("Newer.");
+      return;
+    }
+    await expect(page.locator(".tiptap")).toHaveText("Older.");
+    await page.locator(".tiptap").fill("Older, edited.");
+    await expect(page.locator(".save-indicator")).toHaveText("Not saved");
+    await expect(page.getByRole("alert")).toContainText(
+      "newer writing was saved in another tab or window",
+    );
+    const stored = (await savedWorkspace(page)).docs[0].markdown;
+    expect(stored).toBe("Newer.");
+  });
 
 test("a failed first startup read followed by a good one opens the writing", async ({
   page,
