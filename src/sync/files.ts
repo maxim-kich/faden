@@ -22,8 +22,9 @@ export type KeptText =
   | { why: "changed on both"; device: string; at: string }
   | { why: "original text" };
 
-/** One of two texts that met: the version that keeps it. */
-type Side = { version: string; editedOn: string; updated: string };
+/** One of two texts that met: the version that keeps it. None if the text is
+ *  empty, as when one device cleared the page: a screen has to say so. */
+type Side = { version?: string; editedOn: string; updated: string };
 /** Both changed the text, and it isn't clear what the writer wants. */
 export type Clash = {
   /** The one on the page, all of it or its passages. */
@@ -179,7 +180,7 @@ export function meet({
     ...(there.back ? { back: there.back } : {}),
   };
   const sideOf = ({ markdown, editedOn, updated }: FileUnit): Side => ({
-    version: copyId([doc.id], markdown, rev),
+    ...(markdown.trim() && { version: copyId([doc.id], markdown, rev) }),
     editedOn,
     updated,
   });

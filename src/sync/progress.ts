@@ -373,8 +373,15 @@ export function noteChoice(
   const isIt = (x: Clash) =>
     x.stands.version === clash.stands.version &&
     x.other.version === clash.other.version;
-  const clashes = openClashes(p, doc).flatMap((x) =>
-    !isIt(x) ? [x] : left.length ? [{ ...x, choices: left }] : [],
-  );
-  return { ...p, clashes: new Map(p.clashes).set(doc.id, clashes) };
+  const answered = (clashes: Clash[]) =>
+    clashes.flatMap((x) =>
+      !isIt(x) ? [x] : left.length ? [{ ...x, choices: left }] : [],
+    );
+  const clashes = new Map(p.clashes).set(doc.id, answered(openClashes(p, doc)));
+  // A batch saved just now has the choices from before as well.
+  const { expecting: e } = p;
+  const next = e?.clashes.get(doc.id);
+  if (!e || !next) return { ...p, clashes };
+  const expected = new Map(e.clashes).set(doc.id, answered(next));
+  return { ...p, clashes, expecting: { ...e, clashes: expected } };
 }

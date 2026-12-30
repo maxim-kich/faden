@@ -403,6 +403,39 @@ test("the same paragraph changed on both is to choose on the device where they m
   assert.deepEqual(plain.openClashes(mac.s, mac.docs.a), []);
 });
 
+test("a choice answered while another text is being saved stays answered", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.write("a", text(ONE, "It rained for four days.", THREE), 1);
+  iPhone.write("a", text(ONE, "It rained for five days.", THREE), 2);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  const [clash] = plain.openClashes(mac.s, mac.docs.a);
+  const change = (d, words, minute) =>
+    d.write("a", d.docs.a.markdown.replace(THREE, words), minute);
+  change(mac, "The boat was red.", 3);
+  change(iPhone, "The boat was green.", 4);
+  iPhone.sync();
+  mac.onSaved = () => {
+    mac.s = plain.noteChoice(mac.s, mac.docs.a, clash);
+  };
+  mac.sync();
+  const [open, ...others] = plain.openClashes(mac.s, mac.docs.a);
+  assert.deepEqual(others, []);
+  assert.notEqual(open.stands.version, clash.stands.version);
+});
+
+test("a page cleared on one device and changed on the other: the empty side of the choice has no version", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.write("a", "", 1);
+  iPhone.write("a", text(ONE, "It rained for five days.", THREE), 2);
+  iPhone.sync();
+  mac.sync();
+  const [{ stands, other }] = plain.openClashes(mac.s, mac.docs.a);
+  const versions = mac.docs.a.revisions.map((v) => v.id);
+  for (const { version, editedOn } of [stands, other])
+    assert.equal(versions.includes(version), editedOn === "iPhone");
+  assert.equal([stands, other].filter((x) => x.version).length, 1);
+});
+
 test("with nothing in common the later text stands whole, and the choice is between the two", () => {
   const server = makeServer(plain);
   const mac = makeDevice("Mac", server, [file("a", text(ONE, TWO, THREE))]);

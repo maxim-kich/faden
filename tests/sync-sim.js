@@ -886,25 +886,23 @@ function simulate(rules, off, run) {
           replaced.add(x);
           if (!inNamed.includes(x)) need.texts.delete(x);
         }
-        // If it is what a device, also this one, last had in common, that one
-        // takes it for unchanged, and any other text stands.
-        const added = without(is, was);
-        const isOld = devices.some(({ s }) => {
-          const noted = s.files.get(doc.id);
-          const sent = s.sent.get(doc.id) ?? [];
-          return (
-            noted?.was ||
-            [noted, ...sent].some((x) =>
-              paragraphs(x?.markdown).some((y) => added.includes(y)),
-            )
-          );
-        });
-        if (!isOld)
-          for (const x of added) {
-            need.texts.add(x);
-            replaced.delete(x);
-          }
-        if (added.length && !isOld) wrote(doc.id, added[0], at);
+        // What a device, also this one, last had in common, that one takes for
+        // unchanged, and any other text stands.
+        const isOld = (x) =>
+          devices.some(({ s }) => {
+            const noted = s.files.get(doc.id);
+            const sent = s.sent.get(doc.id) ?? [];
+            return (
+              noted?.was?.markdown === rules.fingerprint(markdown) ||
+              [noted, ...sent].some((y) => paragraphs(y?.markdown).includes(x))
+            );
+          });
+        const added = without(is, was).filter((x) => !isOld(x));
+        for (const x of added) {
+          need.texts.add(x);
+          replaced.delete(x);
+        }
+        if (added.length) wrote(doc.id, added[0], at);
         else unclear(doc.id, at);
       },
       rename(doc = pick(d.w.docs)) {
