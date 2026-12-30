@@ -3,6 +3,7 @@
 // of. The writing and these notes can't be saved in one go, so each function
 // here says when its result has to be stored.
 import type { WritingDoc } from "../types";
+import type { ListUnit } from "./folders";
 import { fingerprint, type CommonFile, type Known } from "./units";
 
 /** A deleted file, and what was in common of it before: each part, as any of
@@ -39,10 +40,17 @@ export type Expecting = {
   /** Files it adds, with their text. */
   added: Map<string, string>;
   titles: TitleGaveWay[];
+  list?: ListProgress;
+  /** `Progress.unplaced` from then on. */
+  unplaced: Set<string>;
+  /** Files that got their name or place from another device. */
+  namedThere: Set<string>;
 };
 /** A title from this device that gave way to one from another. */
 export type TitleGaveWay = { file: string; gaveWay: string; stands: string };
 
+/** The folder list, and its version number on the server. */
+export type ListProgress = { rev: number; unit: ListUnit };
 export type Progress = {
   /** The server's number of the last change read. */
   cursor: number;
@@ -54,6 +62,13 @@ export type Progress = {
   deleting: Set<string>;
   /** Versions whose name the writer cleared, likewise. */
   clearing: Set<string>;
+  list?: ListProgress;
+  /** The list as sent, until its fate is known. */
+  sentLists: ListUnit[];
+  /** Files from another device whose place no list has told yet. */
+  unplaced: Set<string>;
+  /** Files that have their name and place from this device. */
+  namedHere: Set<string>;
   expecting?: Expecting;
   /** To be told to the writer. */
   titles: TitleGaveWay[];
@@ -65,6 +80,9 @@ export const noProgress = (): Progress => ({
   sent: new Map(),
   deleting: new Set(),
   clearing: new Set(),
+  sentLists: [],
+  unplaced: new Set(),
+  namedHere: new Set(),
   titles: [],
 });
 
@@ -178,6 +196,9 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     deleting: new Set(p.deleting),
     clearing: new Set(p.clearing),
     titles: [...p.titles, ...e.titles],
+    ...(e.list && { list: e.list, sentLists: [] }),
+    unplaced: e.unplaced,
+    namedHere: new Set([...p.namedHere].filter((id) => !e.namedThere.has(id))),
   };
   for (const key of e.anew) next.clearing.delete(key);
   const here = new Set(docs.map((d) => d.id));
@@ -229,6 +250,12 @@ export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
     anew: new Set(),
     // Where the old title still is, doing it again finds the clash again.
     titles: e.titles.filter((t) => byId.get(t.file)?.title !== t.gaveWay),
+    list: undefined,
+    unplaced: new Set([
+      ...p.unplaced,
+      ...added.map(([id]) => id).filter((id) => e.unplaced.has(id)),
+    ]),
+    namedThere: new Set(),
   };
   return finish({ ...settled, expecting }, docs);
 }

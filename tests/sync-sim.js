@@ -20,25 +20,25 @@ export const RULES = {
     to: "if (false)",
   },
   "keeping the earlier words of a comment": {
-    seenIn: 17,
+    seenIn: 80,
     path: "sync/comments.ts",
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
   "a changed file beats its deletion": {
-    seenIn: 0,
+    seenIn: 10,
     path: "sync/round.ts",
     from: "!unchanged(fileUnit(doc, noted, device), noted) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
-    seenIn: 53,
+    seenIn: 1,
     path: "sync/round.ts",
     from: "doc.revisions?.some((v) => v.name && !isSent(p, id, v))",
     to: "false",
   },
   "what was never sent isn't in common with a deleted file": {
-    seenIn: 1,
+    seenIn: 14,
     path: "sync/round.ts",
     from: "beforeDeletion(noted, [here, there].filter(isThere))",
     to: "here ? commonFile(fileUnit(here, null, ''), Infinity) : null",
@@ -46,8 +46,8 @@ export const RULES = {
   "a text sent over a deletion doesn't go on from the deleted one": {
     seenIn: 15,
     path: "sync/round.ts",
-    from: "common.rev >= (there?.back ?? 0) ||",
-    to: "true ||",
+    from: "if (common.rev >= (there?.back ?? 0)) return common;",
+    to: "return common;",
   },
   "Trash before a file is taken away": {
     seenIn: 0,
@@ -56,45 +56,75 @@ export const RULES = {
     to: "    [].push({",
   },
   "fetching what is missing": {
-    seenIn: 2,
+    seenIn: 7,
     path: "sync/round.ts",
     from: "  return [\n    ...[...p.files]",
     to: "  return [];\n  return [\n    ...[...p.files]",
   },
   "dropping a deletion that never happened": {
-    seenIn: 30,
+    seenIn: 100,
     path: "sync/progress.ts",
     from: "[...p.deleting].filter((id) => !here.has(id))",
     to: "p.deleting",
   },
   "a file that is there again counts as brought back": {
-    seenIn: 93,
+    seenIn: 70,
     path: "sync/progress.ts",
     from: "if (!deleting.has(id) && noted && !isDeleted(noted))",
     to: "if (false)",
   },
   "bringing back what was never sent": {
-    seenIn: 3,
+    seenIn: 6,
     path: "sync/round.ts",
     from: "const kept = trashed(id);",
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 44,
+    seenIn: 15,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 33,
+    seenIn: 9,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
   },
+  "a renamed folder is known by what is in it": {
+    seenIn: 264,
+    path: "sync/folders.ts",
+    from: " || byContents());",
+    to: ");",
+  },
+  "a folder with something in it stays": {
+    seenIn: 10,
+    path: "sync/folders.ts",
+    from: "for (const id of places.values()) keep(id);",
+    to: "",
+  },
+  "two folders of one name become one": {
+    seenIn: 131,
+    path: "sync/folders.ts",
+    from: "= joinNamesakes(folders, here, there);",
+    to: "= new Map();",
+  },
+  "a file whose place isn't told says nothing of it": {
+    seenIn: 113,
+    path: "sync/round.ts",
+    from: "!d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)",
+    to: "false",
+  },
+  "one of two files of one name is renamed": {
+    seenIn: 15,
+    path: "sync/round.ts",
+    from: "if (!twin) break;",
+    to: "break;",
+  },
   // These are for the server and the order of saving, not in src/.
-  "the server refuses what builds on an older version": { seenIn: 3 },
+  "the server refuses what builds on an older version": { seenIn: 0 },
   "the writing is saved before the notes say so": { seenIn: 10 },
-  "a deletion is noted before the file goes": { seenIn: 75 },
+  "a deletion is noted before the file goes": { seenIn: 2 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -113,7 +143,16 @@ export async function simulation(off) {
     ...(await load("sync/progress.ts")),
     ...(await load("sync/units.ts")),
     ...(await load("sync/files.ts")),
+    ...(await load("sync/folders.ts")),
     ...(await load("history.ts")),
+    ...(await load("core/files.ts")),
+    ...(await load("core/scrollMarks.ts")),
+    ...(await load("treeOrder.ts")),
+    ...(await load("core/names.ts")),
+    ...(await load("core/trash.ts")),
+    ...(await load("store/convert.ts")),
+    ...(await load("store/records.ts")),
+    ...(await load("store/rules.ts")),
     ...(await load("core/bringBack.ts")),
     ...(await load("workspace.ts")),
   };
@@ -145,6 +184,18 @@ function simulate(rules, off, run) {
     notes: new Set(),
     titles: new Set(),
   };
+  /** What the writer deleted, while its file is there again with other words:
+   *  still in Trash, for as long as the entry is kept. */
+  const inTrash = {
+    texts: new Set(),
+    named: new Set(),
+    notes: new Set(),
+    titles: new Set(),
+  };
+  /** Folders with a name of their own that the writer left alone. */
+  const folders = new Set();
+  /** Files the writer never moved, by the one they were made beside. */
+  const beside = new Map();
   /** Versions whose name the writer cleared on any device. */
   const cleared = new Set();
   /** The name each was last given: under it, it may be there as a copy. */
@@ -155,31 +206,41 @@ function simulate(rules, off, run) {
       .map((v) => rules.versionKey(doc.id, v.id));
   const notesIn = (doc) =>
     doc.comments.flatMap((c) => [c.text, ...c.replies.map((r) => r.text)]);
-  /** The writer gave up all that is in `doc`, but for what `kept` has. */
-  const giveUp = (doc, kept) => {
-    const parts = (x) =>
-      !x
-        ? { texts: [], named: [], notes: [], titles: [] }
-        : {
-            texts: [
-              x.markdown,
-              ...(x.revisions ?? [])
-                .filter((v) => v.name)
-                .map((v) => v.markdown),
-            ],
-            named: namedIn(x),
-            notes: notesIn(x),
-            titles: [x.title],
-          };
-    const stays = parts(kept);
-    for (const [kind, list] of Object.entries(parts(doc)))
-      for (const x of list) if (!stays[kind].includes(x)) need[kind].delete(x);
+  const partsOf = (x) => ({
+    texts: [
+      x.markdown,
+      ...(x.revisions ?? []).filter((v) => v.name).map((v) => v.markdown),
+    ],
+    named: namedIn(x),
+    notes: notesIn(x),
+    titles: [x.title],
+  });
+  const entries = () => devices.flatMap((d) => [...d.t.values()]);
+  /** All that is in `doc` is only in Trash from now on, but for what `kept`
+   *  has. */
+  const leaveInTrash = (doc, kept) => {
+    const stays = partsOf(kept);
+    for (const [kind, list] of Object.entries(partsOf(doc)))
+      for (const x of list)
+        if (!stays[kind].includes(x) && need[kind].delete(x))
+          inTrash[kind].add(x);
+  };
+  /** Its Trash ran out. If the file is there again (`isBack`), it has what
+   *  was never sent. The rest may have been deleted on another device too. */
+  const giveUp = (doc, isBack) => {
+    for (const [kind, list] of Object.entries(partsOf(doc)))
+      for (const x of list) {
+        if (!entries().some((y) => partsOf(y.doc)[kind].includes(x)))
+          inTrash[kind].delete(x);
+        if (!isBack || sentParts[kind]?.has(x)) need[kind].delete(x);
+      }
   };
 
   // The server: one row for each unit, taken only if it builds on the last.
   const rows = new Map();
   /** Every text a file had on it. */
   const arrived = new Set();
+  const sentParts = { notes: new Set(), titles: new Set() };
   let seq = 0;
   const server = {
     put({ unit, base }) {
@@ -192,7 +253,11 @@ function simulate(rules, off, run) {
       )
         return false;
       rows.set(key, { key, unit, rev: base + 1, seq: ++seq, at: clock });
-      if (unit.kind === "file") arrived.add(unit.file.markdown);
+      if (unit.kind === "file") {
+        arrived.add(unit.file.markdown);
+        for (const x of notesIn(unit.file)) sentParts.notes.add(x);
+        sentParts.titles.add(unit.file.title);
+      }
       return true;
     },
     after: (from) =>
@@ -299,10 +364,80 @@ function simulate(rules, off, run) {
     const writer = {
       create() {
         const markdown = fresh("text ");
-        const title = fresh("File ");
+        const folder = pick(["", ...rules.allFolders(d.w)]);
+        // Some have a name that other devices use as well.
+        const title = chance(0.4)
+          ? rules.uniqueTitle(d.w.docs, "Chapter", folder, rules.makeDoc)
+          : fresh("File ");
         need.texts.add(markdown);
-        need.titles.add(title);
-        setDocs([...d.w.docs, blankDoc({ title, markdown, updated: now() })]);
+        if (title.startsWith("File")) need.titles.add(title);
+        const doc = blankDoc({ title, folder, markdown, updated: now() });
+        const other = d.w.docs.find(
+          (x) => x.folder === folder && beside.has(x.id),
+        );
+        if (folder)
+          beside.set(doc.id, other ? beside.get(other.id) : fresh("place "));
+        d.w = rules.addFile(d.w, doc, folder);
+      },
+      moveFile() {
+        const doc = pick(d.w.docs);
+        const folder = pick(["", ...rules.allFolders(d.w)]);
+        const plan = rules.planRename(d.w, doc.id, doc.title, folder);
+        if (!plan.ok || plan.unchanged) return;
+        beside.delete(doc.id);
+        // With all that another folder had, it may pass for that one, renamed.
+        folders.delete(folder.split("/").at(-1));
+        d.w = plan.update(d.w);
+      },
+      addFolder() {
+        const name = chance(0.5)
+          ? pick(["Notes", "notes", "Draft"])
+          : fresh("Folder ");
+        const parent = pick(["", "", ...rules.allFolders(d.w)]);
+        const made = rules.addFolder(d.w, parent, name);
+        if (!made.ok) return;
+        if (name.startsWith("Folder")) folders.add(name);
+        d.w = made.workspace;
+      },
+      moveFolder() {
+        const all = rules.allFolders(d.w);
+        const path = pick(all);
+        if (!path) return;
+        const name = path.split("/").at(-1);
+        const [parent, next] = chance(0.5)
+          ? [pick(["", ...all]), name]
+          : [
+              rules.parentOf(path),
+              chance(0.6)
+                ? pick(["Notes", "notes", "Draft"])
+                : fresh("Folder "),
+            ];
+        const to = rules.inFolder(parent, next);
+        const plan = rules.planMoveFolder(d.w, path, to);
+        if (!plan.ok || plan.unchanged) return;
+        if (next !== name) folders.delete(name);
+        d.w = plan.workspace;
+      },
+      deleteFolder() {
+        const path = pick(rules.allFolders(d.w));
+        const gone = path && rules.deleteFolder(d.w, path);
+        if (!gone?.ok) return;
+        for (const x of rules.allFolders(d.w))
+          if (x === path || x.startsWith(`${path}/`))
+            folders.delete(x.split("/").at(-1));
+        d.w = gone.workspace;
+      },
+      markScroll() {
+        const path = pick(rules.allFolders(d.w));
+        const on = !d.w.scrollFolders?.includes(path);
+        if (path) d.w = rules.setScrollFolder(d.w, path, on);
+      },
+      reorder() {
+        const parent = pick(["", ...rules.allFolders(d.w)]);
+        const { key } = pick(rules.treeChildren(d.w, parent)) ?? {};
+        if (!key) return;
+        const at = Math.floor(random() * 5);
+        d.w = { ...d.w, order: rules.placeInOrder(d.w, parent, key, at) };
       },
       write() {
         const doc = pick(d.w.docs);
@@ -454,6 +589,7 @@ function simulate(rules, off, run) {
           save("s");
         };
         if (off !== "a deletion is noted before the file goes") note();
+        forgetUnsent(doc);
         setDocs(d.w.docs.filter((x) => x !== doc));
         save("w");
         if (off === "a deletion is noted before the file goes") note();
@@ -469,19 +605,22 @@ function simulate(rules, off, run) {
           ),
         );
         if (!entry) return;
-        // Brought back as it was then, whatever other entries have. Had the file
-        // gone by itself here before it was deleted, the newer ones are only
-        // in the Trash of other devices.
+        // Brought back as it was then. What was deleted later is still in
+        // Trash, here or, if the file had gone by itself here before that,
+        // only on other devices.
         const noted = d.s.files.get(entry.doc.id);
         const older = noted?.deleted && !noted.trashed;
+        for (const [kind, list] of Object.entries(partsOf(entry.doc)))
+          for (const x of list) if (inTrash[kind].delete(x)) need[kind].add(x);
         for (const x of (older ? devices : [d]).flatMap((y) => [
           ...y.t.values(),
         ]))
           if (x !== entry && x.doc.id === entry.doc.id)
-            giveUp(x.doc, entry.doc);
+            leaveInTrash(x.doc, entry.doc);
         for (const key of namedIn(entry.doc))
           if (cleared.has(key)) need.named.delete(key);
         d.w = rules.withFileBack(d.w, entry.doc, rules.makeDoc).workspace;
+        beside.delete(entry.doc.id);
         save("w");
         d.back.add(entry.doc.id);
         d.t = new Map(d.t);
@@ -520,22 +659,79 @@ function simulate(rules, off, run) {
           }));
         } else if (settled(doc)) {
           for (const key of namedIn(doc)) d.gone.add(key);
+          forgetUnsent(doc);
           setDocs(d.w.docs.filter((x) => x !== doc));
         }
       },
     };
+    /** Where it isn't clear which folder is which, one made elsewhere in it
+     *  may end up without the others: its files went to several places or were
+     *  deleted, or it has the old name of another one, or another one has its. */
+    const forgetUnclear = () => {
+      if (!d.s.list) return;
+      const { unit } = d.s.list;
+      const known = rules.pathsIn(rules.readList(unit));
+      const names = new Set([...known.values()].map((x) => x.toLowerCase()));
+      const all = rules.allFolders(d.w);
+      for (const [id, path] of known) {
+        const files = unit.places.filter((x) => x[1] === id).map(([x]) => x);
+        const now = new Set(
+          d.w.docs.filter((x) => files.includes(x.id)).map((x) => x.folder),
+        );
+        if (now.has(path)) continue;
+        const [first] = now;
+        if (
+          now.size === 1 &&
+          !names.has(first.toLowerCase()) &&
+          !all.includes(path)
+        )
+          continue;
+        for (const x of files) beside.delete(x);
+        for (const x of d.w.docs) if (now.has(x.folder)) beside.delete(x.id);
+      }
+    };
+    /** Nobody knows the place of a file that goes before the list was sent. */
+    const forgetUnsent = (doc) => {
+      if (!d.s.list?.unit.places.some(([file]) => file === doc.id))
+        beside.delete(doc.id);
+    };
     const act = (what) => {
-      const before = Object.entries(need).map(([k, v]) => [k, new Set(v)]);
+      const copy = (x) =>
+        Object.fromEntries(Object.entries(x).map(([k, v]) => [k, new Set(v)]));
+      const before = [copy(need), copy(inTrash)];
+      const [oldFolders, oldBeside] = [[...folders], [...beside]];
       try {
         writer[what]();
+        if (/move|Folder|vanish/.test(what)) forgetUnclear();
         save("w");
       } catch (e) {
         // It stopped before this was stored: it was never written.
-        if (saved.w !== d.w) Object.assign(need, Object.fromEntries(before));
+        if (saved.w !== d.w) {
+          Object.assign(need, before[0]);
+          Object.assign(inTrash, before[1]);
+          folders.clear();
+          for (const x of oldFolders) folders.add(x);
+          beside.clear();
+          for (const [x, group] of oldBeside) beside.set(x, group);
+        }
         throw e;
       }
     };
     d.write = () => {
+      if (chance(0.3))
+        return act(
+          pick([
+            "moveFile",
+            "moveFile",
+            "addFolder",
+            "addFolder",
+            "moveFolder",
+            "moveFolder",
+            "deleteFolder",
+            "markScroll",
+            "reorder",
+          ]),
+        );
       const r = random();
       act(
         r < 0.09
@@ -664,12 +860,14 @@ function simulate(rules, off, run) {
             "nameVersion",
             "clearVersion",
             "remove",
+            "moveFile",
+            "moveFolder",
           ]),
         );
       if (off !== "the writing is saved before the notes say so") finish();
     };
     const send = () => {
-      const plan = rules.planSends(d.w.docs, d.s, name, () => fresh("s"));
+      const plan = rules.planSends(d.w, d.s, name, () => fresh("s"));
       if (plan.progress !== d.s) {
         d.s = plan.progress;
         save("s");
@@ -722,7 +920,10 @@ function simulate(rules, off, run) {
         d.t = new Map(d.t);
         d.t.delete(entry.id);
         const { id } = entry.doc;
-        if (!d.w.docs.some((x) => x.id === id)) giveUp(entry.doc);
+        giveUp(
+          entry.doc,
+          d.w.docs.some((x) => x.id === id),
+        );
       }
       saved.t = d.t;
     };
@@ -737,6 +938,11 @@ function simulate(rules, off, run) {
       } catch (e) {
         if (!(e instanceof Crash)) throw e;
         Object.assign(d, saved);
+        // The list may be in the writing, but not in the notes. A folder renamed
+        // elsewhere by the time it is taken in again can't be told from a new
+        // one: then there are two.
+        if (d.s.expecting?.list)
+          for (const doc of d.w.docs) beside.delete(doc.id);
         d.crashing = false;
         settle();
       } finally {
@@ -766,8 +972,21 @@ function simulate(rules, off, run) {
   }
   for (let i = 0; i < 6; i++) for (const d of devices) d.sync();
 
+  /** Files whose place no list tells: the one device that knew it deleted them
+   *  before it could. All show them at the top level, in an order of their
+   *  own. */
+  const placed = new Map(devices[0].s.list?.unit.places);
+  const listed = (key) => key.startsWith("/") || placed.has(key);
   const said = (d) =>
-    JSON.stringify(
+    JSON.stringify([
+      [...rules.allFolders(d.w), ""].sort().map((path) => [
+        path,
+        !!d.w.scrollFolders?.includes(path),
+        rules
+          .treeChildren(d.w, path)
+          .map((x) => x.key)
+          .filter(listed),
+      ]),
       d.w.docs
         .filter((doc) => !rules.isUntouched(doc))
         .map((doc) => {
@@ -781,6 +1000,7 @@ function simulate(rules, off, run) {
           file.comments.sort((a, b) => (a.id < b.id ? -1 : 1));
           return [
             doc.id,
+            doc.folder,
             file,
             (doc.revisions ?? [])
               .filter((v) => v.name)
@@ -789,9 +1009,44 @@ function simulate(rules, off, run) {
           ];
         })
         .sort(([a], [b]) => (a < b ? -1 : 1)),
-    );
+    ]);
   for (const d of devices)
     if (said(d) !== said(devices[0])) lost.push(`${d.name} isn't the same`);
+
+  // Folders: sound, none missing, no two files of a name, and what the writer
+  // left together is still together.
+  const [{ w }] = devices;
+  const scope = { workspace: "w", person: "p", device: "d" };
+  const written = w.docs.filter((doc) => placed.has(doc.id));
+  const { records } = rules.fromV1(
+    { ...w, id: "w", sources: [], docs: written },
+    scope,
+  );
+  // Two of a name are left if one was deleted by the device that was to rename
+  // it, and another one kept it: there, links may mean either.
+  const wasDeleted = written.filter(
+    ({ id }) => rows.get(rules.fileKey(id))?.unit.file?.back,
+  );
+  const mayStay = (text) =>
+    wasDeleted.some(({ title }) =>
+      text.startsWith(`same file ${title.toLowerCase()}.md: `),
+    );
+  for (const { text } of rules.problems(rules.readMap(records)))
+    if (!/^same (exactly|in|folder) |no files$/.test(text) && !mayStay(text))
+      lost.push(text);
+  const folderNames = new Set(
+    rules.allFolders(w).map((path) => path.split("/").at(-1)),
+  );
+  for (const name of folders)
+    if (!folderNames.has(name)) lost.push(`${name} is gone`);
+  const together = new Map();
+  for (const doc of w.docs) {
+    const group = beside.get(doc.id);
+    if (!group) continue;
+    if ((together.get(group) ?? doc.folder) !== doc.folder)
+      lost.push(`${doc.id} was moved`);
+    together.set(group, doc.folder);
+  }
   // In Trash is enough only for what is still deleted.
   const docs = devices.flatMap((d) => [
     ...d.w.docs,
@@ -813,9 +1068,19 @@ function simulate(rules, off, run) {
     docs.flatMap((doc) => (doc.revisions ?? []).map((v) => v.name)),
   );
   for (const [key, title] of names) if (given.has(title)) has.named.push(key);
-  for (const [kind, list] of Object.entries(has))
+  for (const [kind, list] of Object.entries(has)) {
     for (const x of need[kind])
       if (!list.includes(x)) lost.push(kind === "named" ? `named ${x}` : x);
+    // As the writer finds it: listed in Trash.
+    const shown = devices.flatMap((d) =>
+      [...d.t.values()]
+        .filter((entry) => !rules.inWriting(d.w.docs, entry))
+        .flatMap(({ doc }) => partsOf(doc)[kind]),
+    );
+    for (const x of inTrash[kind])
+      if (!list.includes(x) && !shown.includes(x))
+        lost.push(`${x} isn't in Trash any more`);
+  }
   return lost;
 }
 

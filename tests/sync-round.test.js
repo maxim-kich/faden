@@ -2,181 +2,10 @@
 // what goes where, what comes back, and what a stop in the middle leaves.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadChanged, loadTs } from "./load-ts.js";
+import { loadChanged } from "./load-ts.js";
+import { plain, at, file, named, makeDevice, both } from "./sync-devices.js";
 import { RULES, simulation } from "./sync-sim.js";
-globalThis.window ??= {};
-const plain = {
-  ...(await loadTs("sync/round.ts")),
-  ...(await loadTs("sync/progress.ts")),
-  ...(await loadTs("sync/files.ts")),
-  ...(await loadTs("welcome.ts")),
-};
-
 const DAY = 24 * 60;
-const at = (minute) =>
-  new Date(Date.parse("2026-12-28T14:00:00Z") + minute * 60_000).toISOString();
-const file = (id, markdown, extra = {}) => ({
-  id,
-  title: `Title of ${id}`,
-  folder: "",
-  markdown,
-  updated: at(0),
-  comments: [],
-  proposals: [],
-  translations: {},
-  chat: [],
-  ...extra,
-});
-const named = (id, markdown, name = "Draft", minute = 0) => ({
-  id,
-  markdown,
-  at: at(minute),
-  captured: at(minute),
-  name,
-});
-
-function makeServer(rules) {
-  const rows = new Map();
-  let seq = 0;
-  const put = (key, unit, rev) => rows.set(key, { unit, rev, seq: ++seq });
-  return {
-    rows,
-    took: [],
-    read: (keys) => keys.map((key) => ({ ...rows.get(key), seq: undefined })),
-    after: (from) =>
-      [...rows.values()]
-        .filter((r) => r.seq > from)
-        .sort((a, b) => a.seq - b.seq),
-    take({ unit, base }) {
-      const key = rules.unitKey(unit);
-      if (rows.has(key) && rows.get(key).rev !== base) return false;
-      put(key, unit, base + 1);
-      this.took.push(
-        unit.kind === "file" ? `file ${unit.file.title}` : unit.kind,
-      );
-      return true;
-    },
-    /** The texts of a deleted file's versions go after 30 days. */
-    clean(id) {
-      for (const [key, { unit, rev }] of [...rows])
-        if (unit.kind === "version" && unit.file === id) {
-          const version = unit.revision.id;
-          put(key, { kind: "emptied", file: id, version }, rev);
-        }
-    },
-  };
-}
-
-/** A device with its three stores. `stop` names a step to stop at: what comes
- *  after it doesn't happen. */
-function makeDevice(name, server, docs, rules = plain) {
-  let sends = 0;
-  const w = { docs, folders: [], activeId: docs[0]?.id };
-  const d = {
-    w,
-    s: rules.noProgress(),
-    t: [],
-    minute: 1,
-    /** How many changes it reads at once. */
-    page: Infinity,
-    get docs() {
-      return Object.fromEntries(d.w.docs.map((x) => [x.id, x]));
-    },
-    named: (id) =>
-      (d.docs[id].revisions ?? []).filter((v) => v.name).map((v) => v.name),
-    change(id, extra) {
-      const docs = d.w.docs.map((x) => (x.id === id ? { ...x, ...extra } : x));
-      d.w = { ...d.w, docs };
-    },
-    write: (id, markdown, minute = 1) =>
-      d.change(id, { markdown, updated: at(minute) }),
-    clearName(id, version) {
-      d.s = rules.noteCleared(d.s, id, version);
-      const revisions = d.docs[id].revisions.map((v) =>
-        v.id === version ? { ...v, name: undefined } : v,
-      );
-      d.change(id, { revisions });
-    },
-    delete(id) {
-      d.t.push({ id: `trash ${d.t.length}`, deletedAt: 0, doc: d.docs[id] });
-      d.s = rules.noteDeletion(d.s, id);
-      d.lose(id);
-    },
-    /** Without the writer having done anything. */
-    lose(id) {
-      d.w = { ...d.w, docs: d.w.docs.filter((x) => x.id !== id) };
-    },
-    bringBack(id) {
-      const entry = d.t.findLast((x) => x.doc.id === id);
-      d.w = { ...d.w, docs: [...d.w.docs, entry.doc] };
-      d.t = d.t.filter((x) => x !== entry);
-    },
-    sync(stop) {
-      if (d.round(stop) === "stopped") return;
-      assert.deepEqual(d.s.expecting, undefined);
-    },
-    round(stop) {
-      d.s = rules.settle(d.s, d.w.docs);
-      const batch = (incoming) => {
-        const plan = rules.planBatch({
-          workspace: d.w,
-          progress: d.s,
-          incoming,
-          trashed: (id) => d.t.findLast((x) => x.doc.id === id)?.doc,
-          device: name,
-          now: at(d.minute),
-          nameOf: (kept) =>
-            kept.why === "original text" ? "Original" : `From ${kept.device}`,
-          blank: () => file("blank", "", { title: "Untitled" }),
-        });
-        for (const entry of plan.trash)
-          if (!d.t.some((x) => x.id === entry.id)) d.t.push(entry);
-        d.s = plan.progress;
-        if (stop === "before the writing is saved") return "stopped";
-        d.w = plan.workspace;
-        if (stop === "after the writing is saved") return "stopped";
-        // The writer does something right then.
-        d.onSaved?.();
-        d.onSaved = undefined;
-        d.s = rules.finish(d.s, d.w.docs);
-      };
-      for (let i = 0; i < 9; i++) {
-        const asked = rules.missing(d.w.docs, d.s);
-        if (asked.length && batch(server.read(asked))) return "stopped";
-        const news = server.after(d.s.cursor).slice(0, d.page);
-        if (news.length && batch(news)) return "stopped";
-        const plan = rules.planSends(
-          d.w.docs,
-          d.s,
-          name,
-          () => `${name} ${++sends}`,
-        );
-        d.s = plan.progress;
-        for (const out of plan.sends)
-          if (server.take(out) && stop !== "before the answers")
-            d.s = rules.accepted(d.s, out);
-        if (stop === "before the answers") return "stopped";
-        if (
-          !plan.sends.length &&
-          !server.after(d.s.cursor).length &&
-          !rules.missing(d.w.docs, d.s).length
-        )
-          return;
-      }
-      assert.fail("a round without an end");
-    },
-  };
-  return d;
-}
-/** A Mac and an iPhone that both have `docs`, and the server. */
-function both(docs, rules = plain) {
-  const server = makeServer(rules);
-  const mac = makeDevice("Mac", server, docs, rules);
-  const iPhone = makeDevice("iPhone", server, [], rules);
-  mac.sync();
-  iPhone.sync();
-  return { server, mac, iPhone };
-}
 
 test("what is written on one device is on the other after a round", () => {
   const { mac, iPhone, server } = both([
@@ -199,7 +28,7 @@ test("a named version is on the server before the file that replaces its text", 
   const { server } = both([
     file("a", "New.", { revisions: [named("v1", "Old.")] }),
   ]);
-  assert.deepEqual(server.took, ["version", "file Title of a"]);
+  assert.deepEqual(server.took, ["version", "file Title of a", "list"]);
 });
 
 test("the Welcome and an empty Untitled stay on their device until something is written", () => {
@@ -212,13 +41,14 @@ test("the Welcome and an empty Untitled stay on their device until something is 
     untitled,
     file("e", "", { title: "Ideas" }),
   ]);
-  assert.deepEqual(server.took, ["file Ideas"]);
+  assert.deepEqual(server.took, ["file Ideas", "list"]);
   mac.write("w", `${welcome.markdown}\nMine.`);
   mac.write("u", "Mine too.");
   mac.sync();
-  assert.deepEqual(server.took.slice(1).sort(), [
+  assert.deepEqual(server.took.slice(2).sort(), [
     "file Untitled 2",
     `file ${plain.WELCOME_TITLE}`,
+    "list",
   ]);
 });
 
@@ -447,6 +277,53 @@ test("an older entry in Trash isn't taken for what was deleted last", () => {
   mac.sync();
   assert.equal(mac.docs.a.markdown, "Two.");
   assert.deepEqual(mac.named("a"), []);
+});
+
+test("an older entry brought back over newer words: those are a version, and in Trash", () => {
+  const { mac, iPhone } = both([file("a", "One."), file("b", "Other.")]);
+  mac.delete("a");
+  iPhone.write("a", "Two.", 2);
+  iPhone.sync();
+  mac.sync(); // It comes back here, and "One." is still in Trash.
+  mac.lose("a");
+  iPhone.delete("a");
+  iPhone.sync();
+  mac.sync();
+  mac.bringBack("a");
+  mac.sync();
+  iPhone.sync();
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, "One.");
+  assert.equal(iPhone.docs.a.markdown, "One.");
+  // The writer deleted "Two." and chose "One.", so it takes no name.
+  assert.deepEqual(iPhone.named("a"), []);
+  assert.deepEqual(
+    iPhone.docs.a.revisions?.map((v) => v.markdown),
+    ["Two."],
+  );
+  assert.equal(iPhone.t.at(-1).doc.markdown, "Two.");
+});
+
+test("a file both devices bring back from Trash keeps what each brought", () => {
+  const { mac, iPhone } = both([file("a", "One."), file("b", "Other.")]);
+  mac.delete("a");
+  iPhone.write("a", "Two.", 2);
+  iPhone.sync();
+  mac.sync();
+  iPhone.delete("a");
+  iPhone.sync();
+  mac.lose("a"); // So that "One." is the newest here.
+  mac.sync();
+  mac.bringBack("a");
+  iPhone.bringBack("a");
+  for (const d of [mac, iPhone, mac]) d.sync();
+  for (const { docs } of [mac, iPhone]) {
+    const kept = docs.a.revisions.filter((v) => v.name);
+    assert.deepEqual(
+      [docs.a.markdown, ...kept.map((v) => v.markdown)],
+      ["Two.", "One."],
+    );
+  }
 });
 
 test("a stop after a file went to Trash: it still comes back whole", () => {

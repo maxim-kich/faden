@@ -16,6 +16,11 @@
 //      than it has.
 //   Again from 2, until nothing came in, is missing or was sent.
 // Stopping between any two steps is harmless: the same is done again.
+//
+// Files travel without their place: that is in the one folder list
+// (folders.ts), which may come later than a new file. Until then the file is
+// at the top level, and this device doesn't say that this is its place
+// (`unplaced`). Of two files of one name one is renamed (names.ts).
 import { derivedId } from "../id";
 import type { TrashEntry } from "../core/trash";
 import { allFolders } from "../treeOrder";
@@ -29,12 +34,26 @@ import {
   type KeptText,
 } from "./files";
 import {
+  NO_LIST,
+  joinLists,
+  listHere,
+  listUnit,
+  readList,
+  sameList,
+  withList,
+  type FolderList,
+  type ListUnit,
+  type Writing,
+} from "./folders";
+import { namesake, withTitle } from "./names";
+import {
   beforeDeletion,
   deletedFile,
   fileKey,
   isDeleted,
   readVersionKey,
   versionKey,
+  type DeletedFile,
   type Expecting,
   type Progress,
 } from "./progress";
@@ -42,6 +61,7 @@ import {
   SENDS,
   commonFile,
   fileUnit,
+  fingerprint,
   unchanged,
   type CommonFile,
   type FileUnit,
@@ -56,13 +76,17 @@ type Sent =
   | { kind: "deleted"; file: string }
   | ({ kind: "version" } & VersionUnit)
   /** The name of a version was cleared; its text may be gone by now. */
-  | { kind: "cleared"; file: string; version: string };
+  | { kind: "cleared"; file: string; version: string }
+  /** The one folder list. */
+  | ({ kind: "list" } & ListUnit);
 /** The server threw away the text of a version, long after its file was
  *  deleted. It keeps the version's number and says so like any change: who
  *  still has the version, as the file came back, sends it again. */
 type Emptied = { kind: "emptied"; file: string; version: string };
+const LIST_KEY = "[]";
 /** The unit's id on the server. */
 export function unitKey(unit: Unit): string {
+  if (unit.kind === "list") return LIST_KEY;
   if (unit.kind === "file") return fileKey(unit.file.id);
   if (unit.kind === "deleted") return fileKey(unit.file);
   return versionKey(
@@ -116,12 +140,15 @@ export function missing(docs: readonly WritingDoc[], p: Progress): string[] {
 /** What this device and the server last had in common of a file that came in
  *  as `there` (null: its deletion): the last one this device sent that `there`
  *  goes on from, or what is noted, also from before a deletion. Nothing, if
- *  `there` was sent over a deletion by a device that never had that. */
+ *  `there` was sent over a deletion by a device that never had that. If the
+ *  writer brought it back here too (`isBack`), nothing is either: neither
+ *  side changed what was deleted, each chose an entry in Trash. */
 function commonWith(
   p: Progress,
   id: string,
   there: FileUnit | null,
   here: WritingDoc | undefined,
+  isBack = false,
 ): Known | null {
   const arrived = p.sent
     .get(id)
@@ -134,13 +161,41 @@ function commonWith(
       ? beforeDeletion(noted, [here, there].filter(isThere))
       : noted);
   if (!common) return null;
-  return common.rev >= (there?.back ?? 0) ||
-    there!.sends.includes(common.sends.at(-1)!)
-    ? common
-    : null;
+  if (common.rev >= (there?.back ?? 0)) return common;
+  if (isBack && !arrived && isDeleted(noted)) return null;
+  return there!.sends.includes(common.sends.at(-1)!) ? common : null;
 }
 
 const isThere = <T>(x: T | null | undefined): x is T => !!x;
+
+/** The folder list last in common, and the one that came in as `unit`. */
+function listsOf(p: Progress, unit?: ListUnit) {
+  const noted = p.list ? readList(p.list.unit) : NO_LIST;
+  const arrived = p.sentLists
+    .filter((s) => unit?.sends.includes(s.sends.at(-1)!))
+    .at(-1);
+  return {
+    common: arrived ? readList(arrived) : noted,
+    there: unit ? readList(unit) : noted,
+  };
+}
+/** Files that aren't in this device's list: nobody has written in them, or
+ *  they lie at the top level only until their place is told. */
+function unlisted(
+  docs: readonly WritingDoc[],
+  p: Progress,
+  common: FolderList,
+) {
+  const ids = docs
+    .filter((d) =>
+      p.files.has(d.id)
+        ? !d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)
+        : isUntouched(d),
+    )
+    .map((d) => d.id);
+  const found = new Set(ids);
+  return (id: string) => found.has(id);
+}
 
 export type BatchInput = {
   workspace: Workspace;
@@ -163,17 +218,14 @@ export type Batch = {
   workspace: Workspace;
 };
 
-/** Works out a batch. The same input gives the same again. */
-export function planBatch({
-  workspace,
-  progress: p,
-  incoming,
-  trashed,
-  device,
-  now,
-  nameOf,
-  blank,
-}: BatchInput): Batch {
+/** Works out a batch. The same input gives the same again. `renamed`: files
+ *  this made give way to a namesake, with the title they had. */
+export function planBatch(
+  input: BatchInput,
+  renamed: ReadonlyMap<string, string> = new Map(),
+): Batch {
+  const { workspace, progress: p, incoming, trashed } = input;
+  const { device, now, nameOf, blank } = input;
   const docs = new Map(workspace.docs.map((d) => [d.id, d]));
   const trash: TrashEntry[] = [];
   const e: Expecting = {
@@ -185,6 +237,8 @@ export function planBatch({
     anew: new Set(),
     added: new Map(),
     titles: [],
+    unplaced: new Set(),
+    namedThere: new Set(),
   };
 
   const takeFile = (there: FileUnit, rev: number) => {
@@ -219,8 +273,13 @@ export function planBatch({
       e.added.set(id, there.markdown);
       return;
     }
-    const common = commonWith(p, id, there, doc);
+    const common = commonWith(p, id, there, doc, docs.has(id));
     const met = meet({ doc, common, there, rev, device, now, nameOf });
+    if (renamed.get(id) === there.title) {
+      // Also if nothing is in common: that name is no clash.
+      met.doc = { ...met.doc, title: doc.title };
+      met.titleGaveWay = undefined;
+    }
     docs.set(id, met.doc);
     const had = new Set(doc.revisions?.map((v) => v.id));
     for (const v of met.doc.revisions ?? [])
@@ -264,7 +323,7 @@ export function planBatch({
   };
 
   const takeVersion = (
-    unit: Extract<Unit, { kind: "version" | "cleared" | "emptied" }>,
+    unit: Extract<Unit, { version: string } | { kind: "version" }>,
     rev: number,
   ) => {
     const key = unitKey(unit);
@@ -325,18 +384,120 @@ export function planBatch({
       put([unit.revision]);
   };
 
-  // Files first, so that a version finds the file it came with.
+  // Files first, so that a version finds the file it came with. The list last:
+  // what is deleted by then has no place any more.
+  let list: ListUnit | undefined;
   for (const { unit, rev } of incoming)
     if (unit.kind === "file") takeFile(unit.file, rev);
     else if (unit.kind === "deleted") takeDeletion(unit.file, rev);
+    else if (unit.kind === "list" && rev > (p.list?.rev ?? 0)) {
+      list = unit;
+      e.list = { rev, unit };
+    }
   for (const { unit, rev } of incoming)
-    if (unit.kind !== "file" && unit.kind !== "deleted") takeVersion(unit, rev);
+    if (
+      unit.kind === "version" ||
+      unit.kind === "cleared" ||
+      unit.kind === "emptied"
+    )
+      takeVersion(unit, rev);
 
-  return {
-    trash,
-    progress: { ...p, expecting: e },
-    workspace: withDocs(workspace, [...docs.values()], blank),
+  const { common, there } = listsOf(p, list);
+  const isGone = (id: string) =>
+    !docs.has(id) &&
+    (p.deleting.has(id) || isDeleted(e.files.get(id) ?? p.files.get(id)));
+  const here = listHere(workspace, common, {
+    isGone,
+    unlisted: unlisted(workspace.docs, p, common),
+    newId: (path) => `new ${path}`,
+  });
+  const met = joinLists(common, here.list, there, isGone);
+  const before = new Map(workspace.docs.map((d) => [d.id, d]));
+  let next = withList(withDocs(workspace, [...docs.values()], blank), {
+    ...met,
+    ids: here.ids,
+    here: here.list,
+    had: before,
+  });
+
+  /** Whether a file has the name and the place it had here, also if it was
+   *  gone for a while. */
+  const stayed = ({ id, title }: WritingDoc) => {
+    const noted = p.files.get(id);
+    const place = here.list.places.get(id);
+    const was = before.get(id);
+    const isSame = was
+      ? was.title === title
+      : isDeleted(noted)
+        ? noted.was?.title === fingerprint(title)
+        : noted?.title === title;
+    return (
+      isSame &&
+      (place === undefined ||
+        (met.joined.get(place) ?? place) === met.list.places.get(id))
+    );
   };
+  e.unplaced = new Set([...p.unplaced].filter((id) => !docs.has(id)));
+  for (const d of next.docs) {
+    const { id } = d;
+    if (!stayed(d)) e.namedThere.add(id);
+    // One that comes back from Trash is where it was, if that was known.
+    const unknown = e.added.has(id) || p.unplaced.has(id);
+    if (unknown && !d.folder && !met.list.places.has(id)) e.unplaced.add(id);
+  }
+  for (;;) {
+    const twin = namesake({
+      before: workspace.docs,
+      after: next.docs.filter((d) => !e.unplaced.has(d.id)),
+      isUntouched,
+      wasPlaced: (id) => here.list.places.has(id) && !p.unplaced.has(id),
+      isOurs: (id) => {
+        const doc = next.docs.find((d) => d.id === id)!;
+        const noted = e.files.get(id) ?? p.files.get(id);
+        return (
+          (p.namedHere.has(id) && !(before.has(id) && e.namedThere.has(id))) ||
+          isRenamed(doc, noted, there, met.list)
+        );
+      },
+    });
+    if (!twin) break;
+    const { file, title } = twin;
+    const was = before.get(file)?.title;
+    if (
+      was !== undefined &&
+      was === next.docs.find((d) => d.id === file)!.title
+    ) {
+      const docs = withTitle(workspace.docs, file, title, now);
+      return planBatch(
+        { ...input, workspace: { ...workspace, docs } },
+        new Map([[file, was], ...renamed]),
+      );
+    }
+    // It has that name only now: no link here means it.
+    next = {
+      ...next,
+      docs: next.docs.map((d) => (d.id === file ? { ...d, title } : d)),
+    };
+  }
+
+  return { trash, progress: { ...p, expecting: e }, workspace: next };
+}
+
+/** Whether a file has a name or a place that the server doesn't know, as it was
+ *  `noted` and in the list `common`. */
+function isRenamed(
+  doc: WritingDoc,
+  noted: CommonFile | DeletedFile | undefined,
+  common: FolderList,
+  here: FolderList,
+) {
+  const place = here.places.get(doc.id);
+  return (
+    !noted ||
+    isDeleted(noted) ||
+    noted.title !== doc.title ||
+    (place !== undefined && place !== common.places.get(doc.id))
+  );
 }
 
 function withDocs(
@@ -368,16 +529,18 @@ export const isUntouched = (doc: WritingDoc) =>
 
 /**
  * What the server lacks, in the order it is to be sent: named versions first,
- * so that a text is safe there before the file that replaces it. `sendId` gives
- * each file that is sent an id of its own. `progress` is stored before anything
- * is sent.
+ * so that a text is safe there before the file that replaces it. The folder
+ * list is last: a folder whose files were deleted goes only once they have.
+ * `newId` gives each send and each new folder an id. `progress` is stored
+ * before anything is sent.
  */
 export function planSends(
-  docs: readonly WritingDoc[],
+  writing: Writing,
   p: Progress,
   device: string,
-  sendId: () => string,
+  newId: () => string,
 ): { sends: Outgoing[]; progress: Progress } {
+  const { docs } = writing;
   const versions: Outgoing[] = [];
   const files: Outgoing[] = [];
   const sent = new Map(p.sent);
@@ -402,7 +565,7 @@ export function planSends(
       device,
     );
     if (common && unchanged(file, common)) continue;
-    file.sends = [...file.sends, sendId()].slice(-SENDS);
+    file.sends = [...file.sends, newId()].slice(-SENDS);
     const base = noted?.rev ?? 0;
     if (noted && isDeleted(noted)) file.back = noted.rev;
     files.push({ unit: { kind: "file", file }, base });
@@ -428,15 +591,41 @@ export function planSends(
       ? [{ unit: { kind: "deleted", file }, base: noted.rev }]
       : [];
   });
-  return {
-    sends: [...versions, ...files, ...deletions],
-    progress: files.length ? { ...p, sent } : p,
-  };
+
+  const { common } = listsOf(p);
+  const isGone = (id: string) =>
+    !here.has(id) && (p.deleting.has(id) || isDeleted(p.files.get(id)));
+  const said = listHere(writing, common, {
+    isGone,
+    unlisted: unlisted(docs, p, common),
+    newId,
+  }).list;
+  // With itself: a folder that is gone stays if something missing is in it.
+  const { list } = joinLists(common, said, common, isGone);
+  const sends: Outgoing[] = [...versions, ...files, ...deletions];
+  const sentLists = [...p.sentLists];
+  if (!sameList(list, common)) {
+    const ids = [...(p.list?.unit.sends ?? []), newId()].slice(-SENDS);
+    const unit = listUnit(list, ids);
+    sends.push({ unit: { kind: "list", ...unit }, base: p.list?.rev ?? 0 });
+    sentLists.push(unit);
+  }
+  if (!files.length && sentLists.length === p.sentLists.length)
+    return { sends, progress: p };
+  const namedHere = new Set(p.namedHere);
+  for (const doc of docs)
+    if (
+      list.places.has(doc.id) &&
+      isRenamed(doc, p.files.get(doc.id), common, list)
+    )
+      namedHere.add(doc.id);
+  return { sends, progress: { ...p, sent, sentLists, namedHere } };
 }
 
 /** The notes once the server took `send`. */
 export function accepted(p: Progress, { unit, base }: Outgoing): Progress {
   const rev = base + 1;
+  if (unit.kind === "list") return { ...p, list: { rev, unit }, sentLists: [] };
   const files = new Map(p.files);
   const versions = new Map(p.versions);
   const sent = new Map(p.sent);
