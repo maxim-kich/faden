@@ -18,13 +18,14 @@
 // - AHASEND_ACCOUNT_ID, AHASEND_API_KEY: for the emails (cloudflare/email.js).
 // - SITE: "live" or "staging". The database has to name the same.
 // - ACCOUNT_LIMIT: Cloudflare's rate limiter, before anything else.
+// - ACCOUNTS_CLOSED, a Worker secret: while it is set to anything, everything
+//   answers 503 and the hourly run does nothing here.
 // Without the database, the secret or a way to send emails, everything
 // answers 503. That is never to be taken for being signed out.
 import { bodyOf } from "../waitlist.js";
 import { askToDelete, deleteWithCode } from "./delete.js";
 import { listDevices, renameDevice, signOutDevice } from "./devices.js";
 import { answer, done, Refused, refuse } from "./answers.js";
-import { canMail } from "./emails.js";
 import { networkOf } from "./input.js";
 import { invite, withdraw } from "./invitations.js";
 import { readAccount, writeKeys } from "./keys.js";
@@ -37,6 +38,7 @@ import {
   stopPairing,
   waitingPairing,
 } from "./pairing.js";
+import { isClosed, isOwnSite, refuseClosed, refuseOthers } from "./site.js";
 import {
   askForCode,
   DAY,
@@ -69,30 +71,13 @@ const ROUTES = {
   "/invitations/:id": { DELETE: withdraw },
 };
 
-const enough = (secret) =>
-  typeof secret === "string" && new TextEncoder().encode(secret).length >= 32;
-
 async function ownDatabase(env) {
   const { results } = await env.ACCOUNTS.prepare("SELECT name FROM site").all();
-  return Boolean(
-    env.SITE && results.length === 1 && results[0].name === env.SITE,
-  );
-}
-
-/** Only pages of this very site. A browser sends no Origin when a page reads
- *  from its own site, but says so in Sec-Fetch-Site. There are no CORS
- *  headers, so another page can't send the token or JSON at all. */
-function fromElsewhere(request) {
-  const origin = request.headers.get("Origin");
-  const site = request.headers.get("Sec-Fetch-Site");
-  return (
-    (origin !== null && origin !== new URL(request.url).origin) ||
-    (site !== null && site !== "same-origin")
-  );
+  return isOwnSite(env, results);
 }
 
 async function route(request, env, context, now) {
-  if (fromElsewhere(request)) refuse(403, "wrong-site");
+  refuseOthers(request);
   const path = new URL(request.url).pathname.slice(ROOT.length);
   const [, folder, id, message] =
     /^((?:\/[a-z-]+)?)(?:\/([^/:]+)(?:\/([^/:]+))?)?$/.exec(path) ?? [];
@@ -101,8 +86,7 @@ async function route(request, env, context, now) {
     ? ROUTES[name]
     : refuse(404, "not-found");
   if (!Object.hasOwn(methods, request.method)) refuse(405, "wrong-method");
-  if (!env.ACCOUNTS || !enough(env.ACCOUNT_SECRET) || !canMail(env))
-    refuse(503, "not-available");
+  refuseClosed(env);
   if (env.ACCOUNT_LIMIT) {
     const { success } = await env.ACCOUNT_LIMIT.limit({
       key: networkOf(request).near,
@@ -144,7 +128,7 @@ export async function account(request, env, context, now = Date.now()) {
 /** In every scheduled run: deletes what is over. Each stopped counting on
  *  time; only its row stays until here. */
 export async function forgetOver(env, now = Date.now()) {
-  if (!env.ACCOUNTS || !(await ownDatabase(env))) return;
+  if (isClosed(env) || !env.ACCOUNTS || !(await ownDatabase(env))) return;
   const db = env.ACCOUNTS;
   await db.batch([
     db.prepare(SQL.forgetAttempts).bind(now - DAY),

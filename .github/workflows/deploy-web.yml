@@ -77,6 +77,8 @@ jobs:
           ACCOUNTS_DATABASE_ID: ${{ vars.ACCOUNTS_DATABASE_ID }}
           # The bucket with dictation's files; unset, /speech/* answers 503.
           SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
+          # The bucket with locked files; unset, /api/sync answers 503.
+          SYNC_BUCKET: ${{ vars.SYNC_BUCKET }}
           GITHUB_TOKEN: ${{ github.token }}
       # The build staging serves, for the Live job to publish as it is. Its
       # name is this run's and attempt's; the Live job takes it by its id.
@@ -147,6 +149,8 @@ jobs:
           ACCOUNTS_DATABASE_ID: ${{ vars.ACCOUNTS_DATABASE_ID }}
           # The bucket with dictation's files; unset, /speech/* answers 503.
           SPEECH_BUCKET: ${{ vars.SPEECH_BUCKET }}
+          # The bucket with locked files; unset, /api/sync answers 503.
+          SYNC_BUCKET: ${{ vars.SYNC_BUCKET }}
 
   outcome:
     name: Outcome

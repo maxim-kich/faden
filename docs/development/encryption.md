@@ -24,7 +24,8 @@ exactly what it does, so that anybody can check it, or write their own.
 - How many items there are, how big each is once locked, its version number,
   when it was saved, and which were deleted. From that it can guess when and
   how much somebody writes, and often which items are files and which are
-  versions of them.
+  versions of them. It can also guess which one is the folder list, because
+  that changes so often.
 - It is not told titles, texts, comments, names of versions, or what kind of
   thing an item is.
 
@@ -100,8 +101,8 @@ of the proof (of its 64 characters, `0-9a-f`), which can't be used in its
 place. None of the other keys can be worked out from the proof.
 
 - A device works it out when it is needed. It never stores it, and sends it
-  only to Faden's own server, over HTTPS and in the body of a request, never in an
-  address.
+  only to Faden's own server, over HTTPS and in the body or a header of a
+  request, never in an address.
 - The proof isn't new for each request. Somebody who has seen it and is signed
   in as well can overwrite what the server holds. They can't read it, or make
   anything the writer's devices accept.

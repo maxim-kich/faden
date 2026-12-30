@@ -6,8 +6,9 @@
 //   (cloudflare/waitlist.js).
 // - /api/account/* is accounts (cloudflare/account/). Nothing uses it yet, and
 //   without its database it says that it isn't available.
-// - The rest of /api/* is kept for the sync API to come. Until then it says
-//   that nothing is available here, never with the app.
+// - /api/sync/* keeps the locked files of accounts (cloudflare/sync/). Nothing
+//   uses it yet either, and without its bucket it says the same.
+// - The rest of /api/* says that nothing is available here, never with the app.
 // - /speech/* is dictation's engine and languages (cloudflare/speech.js).
 // - "/" is the app. With html_handling "none" it has no file of its own, so
 //   the page at /index.html is served there.
@@ -30,6 +31,7 @@ import {
   waitlist,
 } from "./waitlist.js";
 import { speech } from "./speech.js";
+import { isSyncPath, sync } from "./sync/index.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
 const plain = {
@@ -43,6 +45,7 @@ export default {
     if (url.pathname === "/api/waitlist/confirm") return confirm(request, env);
     if (url.pathname === "/api/waitlist/status") return status(request, env);
     if (isAccountPath(url.pathname)) return account(request, env, context);
+    if (isSyncPath(url.pathname)) return sync(request, env, context);
     if (url.pathname === "/api" || url.pathname.startsWith("/api/"))
       return Response.json(
         { error: "Not available: this version has no accounts or sync." },

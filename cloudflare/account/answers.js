@@ -1,7 +1,7 @@
 // What the account server answers: JSON, never kept anywhere on the way. An
 // error is one word; the sentences for it are the app's.
 
-const HEADERS = {
+export const HEADERS = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
 };

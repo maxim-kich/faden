@@ -169,8 +169,10 @@ export async function createApp({
   // Loaded with the first request: only then is Node's SQLite needed.
   let accounts;
   app.use(
-    "/api/account",
-    express.raw({ type: () => true, limit: "1mb" }),
+    ["/api/account", "/api/sync"],
+    // A little more than the largest locked file: the code itself says what
+    // is too large.
+    express.raw({ type: () => true, limit: "11mb" }),
     async (req, res) => {
       accounts ??= import("./account.js").then((m) => m.localAccounts());
       return (await accounts)(req, res);

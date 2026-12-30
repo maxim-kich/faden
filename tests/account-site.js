@@ -21,7 +21,10 @@ export const codeIn = (text) =>
 
 /** A site with accounts, its clock (`now`) and the emails it sent. */
 export function site(more = {}) {
-  const db = openD1([...accountTables(), "INSERT INTO site VALUES ('live')"]);
+  const db = openD1([
+    ...accountTables(),
+    "INSERT INTO site (name) VALUES ('live')",
+  ]);
   const w = { db, now: START, mails: [], jobs: [], answers: [] };
   w.env = {
     ACCOUNTS: db,

@@ -6,8 +6,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "writer",
   "compatibility_date": "2026-11-01",
-  // Runs only for /api/* (the waitlist and accounts; the rest kept for a future sync API,
-  // "not available" today) and for addresses with no file. Every file from dist/ is served without
+  // Runs only for /api/* (the waitlist, accounts and sync) and for addresses with no file. Every file from dist/ is served without
   // starting it.
   "main": "cloudflare/worker.js",
   "assets": {
@@ -37,6 +36,9 @@
   // ACCOUNT_LIMIT is the same for /api/account: 120 a minute. Its database
   // (binding ACCOUNTS) comes from ACCOUNTS_DATABASE_ID in the same way
   // (accountsBinding), and without it /api/account answers 503.
+  // SYNC_NETWORK and SYNC_LIMIT are for /api/sync: 1,200 a minute from one
+  // network, and 600 for one account. Its bucket (binding FILES) comes from
+  // SYNC_BUCKET (syncBinding), and without it /api/sync answers 503.
   // Which site this is: the waitlist writes only to a database that names
   // the same site (cloudflare/waitlist.js).
   "vars": { "SITE": "live" },
@@ -50,6 +52,16 @@
       "name": "ACCOUNT_LIMIT",
       "namespace_id": "1003",
       "simple": { "limit": 120, "period": 60 },
+    },
+    {
+      "name": "SYNC_NETWORK",
+      "namespace_id": "1005",
+      "simple": { "limit": 1200, "period": 60 },
+    },
+    {
+      "name": "SYNC_LIMIT",
+      "namespace_id": "1006",
+      "simple": { "limit": 600, "period": 60 },
     },
   ],
   // Every hour the Worker deletes the waitlist's entries left unconfirmed for
@@ -86,6 +98,16 @@
           "name": "ACCOUNT_LIMIT",
           "namespace_id": "1004",
           "simple": { "limit": 120, "period": 60 },
+        },
+        {
+          "name": "SYNC_NETWORK",
+          "namespace_id": "1007",
+          "simple": { "limit": 1200, "period": 60 },
+        },
+        {
+          "name": "SYNC_LIMIT",
+          "namespace_id": "1008",
+          "simple": { "limit": 600, "period": 60 },
         },
       ],
       "triggers": { "crons": ["0 * * * *"] },

@@ -683,6 +683,8 @@ test("the database, the answers and the errors hold no address, code, token or n
     assert.ok(!kept.includes(secret), secret);
   const accounts = await w.rows("account");
   assert.deepEqual(Object.keys(accounts[0]).sort(), [
+    "act",
+    "bytes_until",
     "email",
     "id",
     "key_set",
@@ -690,6 +692,9 @@ test("the database, the answers and the errors hold no address, code, token or n
     "proof_hash",
     "recovery",
     "recovery_number",
+    "rows_until",
+    "seq",
+    "used",
   ]);
   assert.equal(accounts.length, 1);
   const answers = w.answers.join("\n");
@@ -751,7 +756,7 @@ test("the deploy binds the accounts' database beside the waitlist's, only when A
     );
   const limits = (c) => c.ratelimits.map((r) => r.namespace_id);
   const all = [...limits(config), ...limits(config.env.staging)];
-  assert.equal(new Set(all).size, 4);
+  assert.equal(new Set(all).size, 8);
 });
 
 test("the local server runs the same code: an invitation by the script, the code on the terminal, signed in", async (t) => {

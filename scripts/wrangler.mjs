@@ -312,7 +312,38 @@ export function speechBinding(config, site, env = process.env) {
   if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(bucket))
     throw new Error("SPEECH_BUCKET isn't a bucket's name. Not deployed.");
   const settings = site === "live" ? config : config.env[site];
-  settings.r2_buckets = [{ binding: "SPEECH", bucket_name: bucket }];
+  settings.r2_buckets = [
+    ...(settings.r2_buckets ?? []),
+    { binding: "SPEECH", bucket_name: bucket },
+  ];
+  return true;
+}
+
+/** The bucket with the locked files of each site (cloudflare/sync/). */
+export const SYNC_BUCKETS = Object.freeze({
+  live: "faden-sync",
+  staging: "faden-sync-staging",
+});
+
+/**
+ * Binds the bucket with the locked files to `site` in a read `config`, when
+ * SYNC_BUCKET names it. Without it /api/sync answers 503. The name has to be
+ * this site's own: the variable only says that the bucket is there. It is in
+ * the EU's jurisdiction, and Cloudflare finds it only if the binding says so.
+ * Returns whether it bound one.
+ */
+export function syncBinding(config, site, env = process.env) {
+  const bucket = env.SYNC_BUCKET;
+  if (!bucket) return false;
+  if (bucket !== SYNC_BUCKETS[site])
+    throw new Error(
+      `SYNC_BUCKET has to be "${SYNC_BUCKETS[site]}" for this site. Not deployed.`,
+    );
+  const settings = site === "live" ? config : config.env[site];
+  settings.r2_buckets = [
+    ...(settings.r2_buckets ?? []),
+    { binding: "FILES", bucket_name: bucket, jurisdiction: "eu" },
+  ];
   return true;
 }
 

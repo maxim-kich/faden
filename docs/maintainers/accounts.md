@@ -133,6 +133,9 @@ logged in (`npx wrangler login`). For the live site, use `faden-accounts`,
 5. Deploy as usual. The log says "The accounts' database is bound". Then
    invite an address of your own and sign in.
 
+To close them for a while, for instance while the database is put back to an
+older state, there is [a secret](locked-files.md#closing-it).
+
 To turn accounts off again, remove the variable and deploy. The database stays
 as it is.
 

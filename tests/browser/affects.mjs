@@ -120,8 +120,8 @@ export default [
   [/^cloudflare\/speech\.js$/, ["cloudflare"]],
   // Applied by hand to the databases; no page reads them.
   [/^cloudflare\/migrations(-accounts)?\/.+\.sql$/, NONE],
-  // Accounts: no page uses them yet. The local server has them too.
-  [/^cloudflare\/account\/.+\.js$/, ["cloudflare"]],
+  // Accounts and sync: no page uses them yet. The local server has them too.
+  [/^cloudflare\/(account|sync)\/.+\.js$/, ["cloudflare"]],
   [/^server\/account\.js$|^scripts\/invite\.mjs$/, NONE],
   [/^desktop\//, NONE, desktop],
   [
@@ -174,8 +174,9 @@ export default [
   [/^scripts\/old-names\.mjs$/, ALL],
 
   [/^server\/index\.js$/, ["offline", "welcome"]],
-  // The local server's accounts, and tests of the Worker's code.
-  [/^server\/d1\.js$/, NONE],
+  // The local server's database and bucket for them, and tests of the Worker's
+  // code.
+  [/^server\/(d1|r2)\.js$/, NONE],
   [/^server\/storage\.js$/, ["offline", "welcome"], desktop],
 
   [/^src\/App\.tsx$/, ALL],

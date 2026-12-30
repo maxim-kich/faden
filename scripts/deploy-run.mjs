@@ -72,6 +72,7 @@ import {
   refuseOverrides,
   runWrangler,
   speechBinding,
+  syncBinding,
   waitlistBinding,
   writeConfig,
 } from "./wrangler.mjs";
@@ -294,6 +295,11 @@ export async function deploy(
       speechBinding(config, site, env)
         ? "The bucket with dictation's files is bound (SPEECH_BUCKET)."
         : "SPEECH_BUCKET isn't set: dictation's files aren't served, and /speech/* will answer 503.",
+    );
+    say(
+      syncBinding(config, site, env)
+        ? "The bucket with the locked files is bound (SYNC_BUCKET)."
+        : "SYNC_BUCKET isn't set: no bucket for locked files is bound, and /api/sync will answer 503.",
     );
     written = writeConfig(config);
     // The file Wrangler will read must give every site the Worker, address

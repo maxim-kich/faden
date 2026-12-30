@@ -97,7 +97,8 @@ export async function deleteWithCode(context) {
  * 2. The account, all at once.
  * 3. Its files.
  *
- * There are no files yet, so 1 and 3 have only their places here.
+ * Nobody has files yet (cloudflare/sync/), so 1 and 3 have only their places
+ * here. They have to be filled in before a site gets a bucket.
  */
 async function deleteAccount(env, device, attemptHash, won) {
   // 1. The mark goes here.

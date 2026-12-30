@@ -253,7 +253,7 @@ export const cases = [
       );
       const content = { file: "one", revision: { id: "two", name: "Früh 😀" } };
       const list = await k.makeItemKey(account, await k.itemId(account, LIST));
-      // A later Faden may put more into the list.
+      // Fields beside the three are for sync to judge, not checked here.
       const folders = { folders: [], places: [], sends: ["a"], more: 1 };
       for (const [item, key, state] of [
         [FILE, fileKey, text("one", "x\ud83d\ufeff\u0000")],

@@ -16,8 +16,9 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
   (`cloudflare/waitlist.js`) and sends the email that asks them to confirm,
   whose link opens `/api/waitlist/confirm`; `/api/account/*` is for
   [accounts](accounts.md), and answers `503` until a site has a database for
-  them; the rest of `/api` and `/api/*`
-  answers `404` (reserved for a future API); `/speech/*` answers with
+  them; `/api/sync/*` keeps [locked files](locked-files.md), and answers `503`
+  until a site has a bucket for them; the rest of `/api` and `/api/*`
+  answers `404`; `/speech/*` answers with
   [dictation's files](#dictations-files) (`cloudflare/speech.js`); anything else answers a plain
   `404`. Every hour it deletes the waitlist's entries left unconfirmed for
   more than 7 days, and sends the waitlist's emails that had to wait.
@@ -36,6 +37,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
 | `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
 | `ratelimits`: `ACCOUNT_LIMIT`               | The same for `/api/account`: 120 a minute from one network.                                                          |
+| `ratelimits`: `SYNC_NETWORK`, `SYNC_LIMIT`  | The same for `/api/sync`: 1,200 a minute from one network, and 600 for one account.                                  |
 | `triggers.crons`: `0 * * * *`               | Every hour the Worker deletes waitlist entries left unconfirmed for more than 7 days, and sends emails that waited.  |
 
 **The address never changes.** Browser storage belongs to an address, so
@@ -223,8 +225,9 @@ secrets, `CLOUDFLARE_API_TOKEN` (the deploy token) and
 [Setting up GitHub](#setting-up-github)). Workflows for pull requests never
 see them. Each also holds the variable `WAITLIST_DATABASE_ID`, its site's
 waitlist database (see [The waitlist](#the-waitlist)), `ACCOUNTS_DATABASE_ID`,
-its database for [accounts](accounts.md), once there is one, and `SPEECH_BUCKET`,
-the bucket with [dictation's files](#dictations-files).
+its database for [accounts](accounts.md), and `SYNC_BUCKET`, its bucket for
+[locked files](locked-files.md), once there is one, and `SPEECH_BUCKET`, the
+bucket with [dictation's files](#dictations-files).
 
 **The live site is published only by the workflow.** From a checkout,
 `npm run deploy` refuses, except for the [first deploy](#setting-up-an-account)
