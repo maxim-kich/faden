@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""A second implementation of what docs/development/encryption.md describes,
+to make the examples src/keys/ is tested with (tests/keys-examples.json). Not
+part of the app.
+
+    pip install cryptography
+    python3 tests/keys-examples.py           # do the kept examples still hold?
+    python3 tests/keys-examples.py --write   # writes them, after adding some
+
+An example that is kept may never change: somebody's files are locked that
+way. A new format gets examples of its own beside them.
+
+All keys and nonces here are made up and in the open.
+"""
+
+import hashlib
+import hmac
+import json
+import pathlib
+import struct
+import sys
+import zlib
+
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.hashes import SHA256
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+FILE = pathlib.Path(__file__).with_name("keys-examples.json")
+CHARACTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+
+
+def fields(*parts):
+    parts = [p.encode() if isinstance(p, str) else p for p in parts]
+    return b"".join(struct.pack(">I", len(p)) + p for p in parts)
+
+
+def hkdf(secret, label, length=32, salt=bytes(32)):
+    return HKDF(SHA256(), length, salt, label.encode()).derive(secret)
+
+
+def mac(key, data):
+    return hmac.new(key, data, hashlib.sha256).digest()
+
+
+def box(key, nonce, bound, inside):
+    return nonce + AESGCM(key).encrypt(nonce, inside, bound)
+
+
+class Account:
+    def __init__(self, key):
+        self.key = key
+        self.set = hkdf(key, "faden/key-set/1", 16)
+        self.ids = hkdf(key, "faden/item-id/1")
+        self.item_keys = hkdf(key, "faden/item-key/1")
+        self.proofs = hkdf(key, "faden/recovery-proof/1")
+
+    def id(self, kind, *parts):
+        return mac(self.ids, fields(bytes([kind]), *parts))[:16]
+
+    def item_key(self, id, key, nonce):
+        bound = fields("faden/item-key/1", self.set, id)
+        return b"\x01" + box(self.item_keys, nonce, bound, key)
+
+    def item(self, id, version, key, nonce, inside):
+        bound = fields("faden/item/1", self.set, id, struct.pack(">Q", version))
+        return b"\x01" + box(key, nonce, bound, inside)
+
+    def recovery(self, recovery_key, number, nonce):
+        n = struct.pack(">I", number)
+        lock = hkdf(recovery_key, "faden/recovery/1")
+        start = b"\x01" + n + box(
+            lock, nonce, fields("faden/recovery/1", self.set, n), self.key
+        )
+        return start + mac(
+            self.proofs, fields("faden/recovery-proof/1", self.set, start)
+        )
+
+
+def code(recovery_key):
+    check = hashlib.sha256(fields("faden/recovery-check/1", recovery_key)).digest()
+    bits = "".join(f"{b:08b}" for b in recovery_key + check)[:140]
+    text = "".join(CHARACTERS[int(bits[i : i + 5], 2)] for i in range(0, 140, 5))
+    return "-".join(text[i : i + 4] for i in range(0, 28, 4))
+
+
+def inside(kind, state, parts, packed, count=None):
+    head = bytes([kind, state, len(parts) if count is None else count])
+    return head + fields(*parts) + packed
+
+
+# The packed texts as they were first made: another zlib may pack them into
+# other bytes, and the locked ones would change with them.
+PACKED = {
+    "file": (
+        "ab56ca4c51b252324e334ab248364cd5354d3131d73549b434d0b54c364ed5354f32"
+        "4c3348344b314a353555d2512ac92cc949052af74e2cc82c49cd51305478d43059c1"
+        "ade8f09e0ca06c6e6251764a7e791e50816789427962b1425162665e665eba9e522d"
+        "00"
+    ),
+    "empty": (
+        "ab56ca4c51b252324e334ab248364cd5354d3131d73549b434d0b54c364ed5354f32"
+        "4c3348344b314a353555d2512ac92cc949052a8f294db1304e010ae4261665a7e497"
+        "e701c5946a01"
+    ),
+    "version": (
+        "0dcb510e83200c00d0ab2cfd5e975241d11b788c424b42b669c296f961bcfb78ffef"
+        "84525f060b0c8553ccce30a89fd0cb4c38e7c1704aae908cca1602dca1d9af7eeabe"
+        "c17242d5fe7274ea8d0d532e8cded988512821b167c98e8988fb7b4b7bea7ef407eb"
+        "f7d6a46ea60fb8ae3f"
+    ),
+    "deletion": (
+        "ab562a4ecd4b2956b28a564a34d4753252d2514a36568ad5514a2c51b25232323032"
+        "d33534d235b2083134b13232b03230d03330308802aa4a492dcb4c4e05aac90cc8c8"
+        "cf4bd551084e4c4b2cca54aa0500"
+    ),
+    "talking deletion": (
+        "15cbc10a40401080e157d9e6bc342649fb066e8a13394c0ce6b2ca6e2879779cffef"
+        "bf21889f02b87eb0c0111c105291649450d966b92374882922766061924347f98cd6"
+        "ebe6c59a8667def52b51aeffada23939989dd5ab5f52785e"
+    ),
+    "other id": (
+        "ab56ca4c51b2524acccb2fc9482d52d251ca4d2cca4ec92fcf030a2ad50200"
+    ),
+    "list": (
+        "8b368c0500"
+    ),
+    "no JSON": (
+        "ab56ca4c51b20200"
+    ),
+    "mark": (
+        "7bbf7b7fb552668a929592719a519245b261aaae698a89b9ae49a2a581ae65b271aa"
+        "ae7992619a41a2598a51aaa9a9522d00"
+    ),
+}
+
+
+def packed(name, text):
+    data = bytes.fromhex(PACKED[name])
+    assert zlib.decompress(data, -15).decode() == text, name
+    return data
+
+
+def ordered(start, length):
+    return bytes((start + i) % 256 for i in range(length))
+
+
+ACCOUNT_KEY = ordered(0, 32)
+ITEM_KEY = ordered(64, 32)
+KEY_NONCE = ordered(128, 12)
+NONCE = ordered(160, 12)
+FILE_ID = "3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"
+VERSION_ID = "c81d4e2e-bcf2-41e6-8a0b-0242ac120002"
+
+TEXTS = {
+    "file": '{"id":"%s","title":"Kapitel 1 – Früh","markdown":"It was raining."}'
+    % FILE_ID,
+    # Half a surrogate pair in the text travels as JSON writes it.
+    "empty": '{"id":"%s","title":"\\ud83d","markdown":""}' % FILE_ID,
+    "version": '{"file":"%s","revision":{"id":"%s","markdown":"It rained."}}'
+    % (FILE_ID, VERSION_ID),
+    "deletion": '{"sends":["a1-B2","c3"],"at":"2026-12-28T14:20:00.000Z",'
+    '"device":"iPhone, Safari"}',
+    "talking deletion": '{"sends":[],"at":"2026-12-28T14:20:00.000Z",'
+    '"device":"iPhone, Safari","text":"It was raining."}',
+    "other id": '{"id":"another","markdown":""}',
+    "list": "[1]",
+    "no JSON": '{"id":',
+    "mark": '\ufeff{"id":"%s"}' % FILE_ID,
+}
+
+
+def examples():
+    a = Account(ACCOUNT_KEY)
+    other = Account(ordered(1, 32))
+    p = {name: packed(name, text) for name, text in TEXTS.items()}
+    file_id = a.id(1, FILE_ID)
+    version_id = a.id(2, FILE_ID, VERSION_ID)
+
+    def item(kind, deleted, name, version, id=file_id, parts=(FILE_ID,)):
+        content = inside(kind, int(deleted), parts, p[name])
+        return {
+            "parts": list(parts),
+            "id": id,
+            "deleted": deleted,
+            "version": version,
+            "packed": p[name],
+            "json": TEXTS[name],
+            "locked": a.item(id, version, ITEM_KEY, NONCE, content),
+        }
+
+    def refused(name, reason, content, where=None):
+        locked = a.item(file_id, 7, ITEM_KEY, NONCE, content)
+        example = {"name": name, "reason": reason, "locked": locked}
+        return {**example, "where": where} if where else example
+
+    good = p["file"]
+    mine = [FILE_ID]
+    recovery_key = ordered(200, 16)
+    zeros = bytes(3) + ordered(9, 13)
+    return {
+        "fields": [
+            {"of": parts, "bytes": fields(*parts)}
+            for parts in ([], [""], ["ab", "c"], ["a", "bc"], ["Früh 😀"])
+        ],
+        "account": {
+            "key": a.key,
+            "set": a.set,
+            "itemKeys": a.item_keys,
+            "proofs": a.proofs,
+            "ids": a.ids,
+        },
+        "otherAccount": other.key,
+        "itemKey": {
+            "id": file_id,
+            "key": ITEM_KEY,
+            "nonce": KEY_NONCE,
+            "locked": a.item_key(file_id, ITEM_KEY, KEY_NONCE),
+        },
+        "nonce": NONCE,
+        "items": {
+            "file": item(1, False, "file", 7),
+            "first": item(1, False, "empty", 1),
+            "last": item(1, False, "file", 2**53 - 1),
+            "version": item(
+                2, False, "version", 1, version_id, (FILE_ID, VERSION_ID)
+            ),
+            "deleted file": item(1, True, "deletion", 8),
+            "deleted version": item(
+                2, True, "deletion", 2, version_id, (FILE_ID, VERSION_ID)
+            ),
+        },
+        "refusedId": file_id,
+        "refusedVersion": 7,
+        "refused": [
+            refused("nothing in it", "damaged", b""),
+            refused("a later kind and no more", "newer-format", b"\x03"),
+            refused("a later state and no more", "newer-format", b"\x01\x02"),
+            refused("a kind and no more", "damaged", b"\x01"),
+            refused("no count of parts", "damaged", b"\x01\x00"),
+            refused("half a length", "damaged", b"\x01\x00\x01\x00\x00"),
+            refused("no kind", "damaged", inside(0, 0, [], good)),
+            refused("a later kind", "newer-format", inside(3, 0, [], good)),
+            refused("a later state", "newer-format", inside(1, 2, mine, good)),
+            refused("too many parts", "damaged", inside(1, 0, mine * 2, good)),
+            refused("parts missing", "damaged", inside(1, 0, [], b"", 1)),
+            refused(
+                "a part longer than the rest",
+                "damaged",
+                b"\x01\x00\x01" + struct.pack(">I", 99) + b"abc",
+            ),
+            refused("an empty part", "damaged", inside(1, 0, [""], good)),
+            refused("too long a part", "damaged", inside(1, 0, ["a" * 1001], good)),
+            refused("a part that isn't text", "damaged", inside(1, 0, [b"\xff"], good)),
+            refused("another file's", "damaged", inside(1, 0, ["another"], good)),
+            refused("another id in it", "damaged", inside(1, 0, mine, p["other id"])),
+            refused(
+                "a deletion without the mark",
+                "damaged",
+                inside(1, 0, mine, p["deletion"]),
+            ),
+            refused("a file with the mark", "damaged", inside(1, 1, mine, good)),
+            refused(
+                "text in a deletion",
+                "damaged",
+                inside(1, 1, mine, p["talking deletion"]),
+            ),
+            refused("a list", "damaged", inside(1, 0, mine, p["list"])),
+            refused("no JSON", "damaged", inside(1, 0, mine, p["no JSON"])),
+            refused("a byte order mark", "damaged", inside(1, 0, mine, p["mark"])),
+            refused("no content", "damaged", inside(1, 0, mine, b"")),
+            refused("half a content", "damaged", inside(1, 0, mine, good[:-9])),
+            refused("not packed", "damaged", inside(1, 0, mine, b"\xff" * 9)),
+            refused(
+                "more after the content",
+                "damaged",
+                inside(1, 0, mine, good + good),
+                "browsers",
+            ),
+        ],
+        "codes": [
+            {"key": key, "code": code(key)}
+            for key in (recovery_key, zeros, bytes(16), b"\xff" * 16)
+        ],
+        "recovery": {
+            "key": recovery_key,
+            "nonce": NONCE,
+            "code": code(recovery_key),
+            "first": a.recovery(recovery_key, 1, NONCE),
+            "last": a.recovery(recovery_key, 2**32 - 1, NONCE),
+            "otherAccount": other.recovery(recovery_key, 2, NONCE),
+        },
+    }
+
+
+def main():
+    text = (
+        json.dumps(
+            examples(),
+            default=lambda value: value.hex(),
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n"
+    )
+    if "--write" in sys.argv:
+        FILE.write_text(text)
+    elif json.loads(FILE.read_text()) != json.loads(text):
+        sys.exit("The kept examples differ from what this script makes.")
+    else:
+        print("The kept examples hold.")
+
+
+if __name__ == "__main__":
+    main()

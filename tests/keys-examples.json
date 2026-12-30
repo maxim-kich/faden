@@ -1,0 +1,267 @@
+{
+  "fields": [
+    {
+      "of": [],
+      "bytes": ""
+    },
+    {
+      "of": [""],
+      "bytes": "00000000"
+    },
+    {
+      "of": ["ab", "c"],
+      "bytes": "0000000261620000000163"
+    },
+    {
+      "of": ["a", "bc"],
+      "bytes": "0000000161000000026263"
+    },
+    {
+      "of": ["Früh 😀"],
+      "bytes": "0000000a4672c3bc6820f09f9880"
+    }
+  ],
+  "account": {
+    "key": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+    "set": "a422cdcb86ce973e6893166fac32531a",
+    "itemKeys": "62e794aad030fdc414f83deacbd3dfac981de408feb6c349c32bbc7e6ed849e7",
+    "proofs": "6036c28bf32a9b8c5ff62b9cf0f26cad1486b78f0fc7f31b8cadf2bf635e76d5",
+    "ids": "14268fe0c2ae7c6d03bdd86502c1f40cfc0bd1702de7259df96ca1b0fc0e8e1b"
+  },
+  "otherAccount": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "itemKey": {
+    "id": "935ed40c943d0c5e799d3bf55fded9ea",
+    "key": "404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f",
+    "nonce": "808182838485868788898a8b",
+    "locked": "01808182838485868788898a8b723a07b68eea0e9c5ac3f01bdba170dbd2da524b2eb4e8e39e0c00d2f2b59ea77ad13be55a450e1911e740c62b58143d"
+  },
+  "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "items": {
+    "file": {
+      "parts": ["3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"],
+      "id": "935ed40c943d0c5e799d3bf55fded9ea",
+      "deleted": false,
+      "version": 7,
+      "packed": "ab56ca4c51b252324e334ab248364cd5354d3131d73549b434d0b54c364ed5354f324c3348344b314a353555d2512ac92cc949052af74e2cc82c49cd51305478d43059c1ade8f09e0ca06c6e6251764a7e791e50816789427962b1425162665e665eba9e522d00",
+      "json": "{\"id\":\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\",\"title\":\"Kapitel 1 – Früh\",\"markdown\":\"It was raining.\"}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a5380493abca172dd15dfc18c0eff9cf4e8f"
+    },
+    "first": {
+      "parts": ["3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"],
+      "id": "935ed40c943d0c5e799d3bf55fded9ea",
+      "deleted": false,
+      "version": 1,
+      "packed": "ab56ca4c51b252324e334ab248364cd5354d3131d73549b434d0b54c364ed5354f324c3348344b314a353555d2512ac92cc949052a8f294db1304e010ae4261665a7e497e701c5946a01",
+      "json": "{\"id\":\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\",\"title\":\"\\ud83d\",\"markdown\":\"\"}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab779d0e7f4219c9a1200504016bbac1a958b75ef72e784ce92d0481d949bf5b6cf1bffc5733"
+    },
+    "last": {
+      "parts": ["3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"],
+      "id": "935ed40c943d0c5e799d3bf55fded9ea",
+      "deleted": false,
+      "version": 9007199254740991,
+      "packed": "ab56ca4c51b252324e334ab248364cd5354d3131d73549b434d0b54c364ed5354f324c3348344b314a353555d2512ac92cc949052af74e2cc82c49cd51305478d43059c1ade8f09e0ca06c6e6251764a7e791e50816789427962b1425162665e665eba9e522d00",
+      "json": "{\"id\":\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\",\"title\":\"Kapitel 1 – Früh\",\"markdown\":\"It was raining.\"}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a5389af931848d3962b3a5aac54d60530c64"
+    },
+    "version": {
+      "parts": [
+        "3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55",
+        "c81d4e2e-bcf2-41e6-8a0b-0242ac120002"
+      ],
+      "id": "3c5c74ec8fa284e37382f4f93a7aabee",
+      "deleted": false,
+      "version": 1,
+      "packed": "0dcb510e83200c00d0ab2cfd5e975241d11b788c424b42b669c296f961bcfb78ffef84525f060b0c8553ccce30a89fd0cb4c38e7c1704aae908cca1602dca1d9af7eeabec17242d5fe7274ea8d0d532e8cded988512821b167c98e8988fb7b4b7bea7ef407ebf7d6a46ea60fb8ae3f",
+      "json": "{\"file\":\"3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55\",\"revision\":{\"id\":\"c81d4e2e-bcf2-41e6-8a0b-0242ac120002\",\"markdown\":\"It rained.\"}}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd58f043fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d9e5eec03aada7d63528ecb773db813fbd75ceae4f5b1b482712e94cca9040b1c0fd42e65db912a8b49c10c4cb8d0f28181c1b519df6fe6021f692f44e98f61a40d0ec8af2fe589b262c02dc111c0a06884cd8015b34a4308a72c022d2ee880c8d1583b23b454999bc2d4bf47ff87e0b0a648b79928a47ff762d2919af531c4fe04aef0fc0574c95af6e2260d82a77a2ad12176a9e063a779f5a1c12d7b1f6e0cba3c234068686c"
+    },
+    "deleted file": {
+      "parts": ["3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"],
+      "id": "935ed40c943d0c5e799d3bf55fded9ea",
+      "deleted": true,
+      "version": 8,
+      "packed": "ab562a4ecd4b2956b28a564a34d4753252d2514a36568ad5514a2c51b25232323032d33534d235b2083134b13232b03230d03330308802aa4a492dcb4c4e05aac90cc8c8cf4bd551084e4c4b2cca54aa0500",
+      "json": "{\"sends\":[\"a1-B2\",\"c3\"],\"at\":\"2026-12-28T14:20:00.000Z\",\"device\":\"iPhone, Safari\"}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68e073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508c66904a96551d461af58240e05afb7a38f9fa6d1136f4154dab02b640d1c5e85cc62df732f0b4c3b69f309c24eb361baaad4b170b6e9843b7a03e78a26b8adc0969e8112a79b9561e5d8620cffce049eb39aa755b8262a5b0659831c700e926b"
+    },
+    "deleted version": {
+      "parts": [
+        "3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55",
+        "c81d4e2e-bcf2-41e6-8a0b-0242ac120002"
+      ],
+      "id": "3c5c74ec8fa284e37382f4f93a7aabee",
+      "deleted": true,
+      "version": 2,
+      "packed": "ab562a4ecd4b2956b28a564a34d4753252d2514a36568ad5514a2c51b25232323032d33534d235b2083134b13232b03230d03330308802aa4a492dcb4c4e05aac90cc8c8cf4bd551084e4c4b2cca54aa0500",
+      "json": "{\"sends\":[\"a1-B2\",\"c3\"],\"at\":\"2026-12-28T14:20:00.000Z\",\"device\":\"iPhone, Safari\"}",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd58e043fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d9e5eec03aada7d63528ecb773db813fbd75ceae4f5b1b482712e94cca9040b1c0fd42e65db912a8bef5c770cf6bbd7d7e3e0cfaeb52cc1719ca006829d92a9c735867207fc0b40f8ad1d7aa67a149ed609af786ab1d06cea5cb009fadf10c8cc0b9ddcfefac63de8a4a69d31f1be773450748f3889637873eb0c51c2c7966f9c2d4ea6ba6748a938ab30"
+    }
+  },
+  "refusedId": "935ed40c943d0c5e799d3bf55fded9ea",
+  "refusedVersion": 7,
+  "refused": [
+    {
+      "name": "nothing in it",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaab3e5abf7a7c6fa4749f440d21721387ae"
+    },
+    {
+      "name": "a later kind and no more",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd4cd23f818c6905f4db7166321a2ae001d"
+    },
+    {
+      "name": "a later state and no more",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68d8b50a1fef7ccb0839f2a0ac400a5375f"
+    },
+    {
+      "name": "a kind and no more",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd64593c62ff69fff5ef0597eb81d3fbf99"
+    },
+    {
+      "name": "no count of parts",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f6dd011c0c0fcbf238c6d45d9991aa6e0"
+    },
+    {
+      "name": "half a length",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe286bde629f24436f92d58570c7452acfe"
+    },
+    {
+      "name": "no kind",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd78f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e923c24b67b5f00a4d2b8b2c89bee8478bb0"
+    },
+    {
+      "name": "a later kind",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd48f0694b421d07ccb3d73b0baf682bed95b20f2a15eb4fad7955aae397732ce1442470cf21c17e9dc1199d46bd9721bb366ce4a22b0173a2d3eb12d5d9718c1b7cdc2c42eaf2034decfb06217733989f06cf33a734312ba9777c3280828a6d09ad21da82ced56f9e9239f07ba8b3a75e904e65c97bafed97298"
+    },
+    {
+      "name": "a later state",
+      "reason": "newer-format",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68d073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a53826e4dab47c76814efce13d10550882e1"
+    },
+    {
+      "name": "too many parts",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f043fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d9e5eec03fa847e655e88c8773def14a9d25ceab4a9b7b483732d93ccae540e485ed62933d9c42f8cef5c970e6a42acb31f59d356c9cef896fb3f66f97cf16aa6501ceb1a7817a7ffd21de5a006f2e0554bab798e51b3f61140a973cfc56f844a89f8b8f8e7b86c3ab99a0c38931d52fb549aaf1dc7f85a9390755642257e6c0d1a05cf37dcedd44feb56e267d7618d72a57a7f7730c71a348883d5761f0317"
+    },
+    {
+      "name": "parts missing",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f07e1b1a00a4199f78c0821421868637fb2"
+    },
+    {
+      "name": "a part longer than the rest",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebff4c1b0ca862840b7127c4496576bc9bd10b1f1b"
+    },
+    {
+      "name": "an empty part",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2eb9c862fa50daf3bee02b8dc5d478fda235018afeddf4ddc8bcacc8a223e758e8511eeda169bd66aa71683d77952b4bad3db3c133998cf8690f958abd077412ea2994d0666efc35fefc9e70176d7265b2b084589e0d1d00d10a6f89a05019f103196cd9a998c36e15ed486651bb28c9b4653e9a971e4ab104d"
+    },
+    {
+      "name": "too long a part",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2e8754c180e209fe8dd51978e7694a68d0ee44c83bd8ffb88a31f993bf61322a13145c0893bc9ff3f8d46a8832d66078a987371bb11fc8410bfb4f1e6f8db717f9780f8575e4f0fd67e368ac07bd8256b3c235a919fe0300bf885e099d522af1336a9caa5427305ad3f372f3813abfc4ec8f22fa7ca0560ff2dbae283bdb90d015bab8ef9ab0720b59054d7e959230ccb34985f94c304395ba212c4c84db88f6d2973c578842e02061f14eceed370ec693998e42dec9d142eb1c739acf95b73328436658f59b77e0b936133b5ea9ff0355535ae7a6190d0bacc9bd8520739ef54a88652882976311c1fc791ba4542dc039c78cdcc1143fe4c92444b96ec4fb6be5c1f8e3b0d9e9fc610a19d0cfb307ca9320695e1eacbe5de7cb569b2cab9ba9f450aef432d620c059d631d99d707d87416fa201cc949123acc01771d6f240af4f6a00e239bf44c6c3d65a66e6abec11a2b24ac5b9c881b24df544bf413d930a30af7a58ed7e5f91cdf8ddb1c1d0dd3239219ed8f564c02e4817eece1a72055e1d36d904bcfbb5bcbd9b9124ee7ecdd0e560a2900c22d47a345ec32e5a6d4b394c6f5691c48fa8b20a72b735c1eeedbd8e39f4d9c3dc9057a4c72e9cdc9c717e7be4220914e72e537a77a887d4989843d2ef1275221a0e8bbba78dba295421a69e3fa4e25cd43e1324b5e2948a92ac28a0dac77787c3dd1aac525397049b5edc11f0a23eb864b5d9d0cbd393212499795748943e06a936eaa8a1cda03f46e0b56aa534117dbe0b447e3b4be8cc1227375a1d7c053d84dfba37c55830e4e74dd42e02e4b695de5d09f6359d4c974ce427ea63bcd4725fbac89198de9612fc629ae3d34e16eacd66bef5b3231670e79d44103543323d325368226393e0187d84985e42c8bd24c6e9e75c417fde5cdf601477378c29d1d7f2171bac322326721b983119c174e36ecd389f122aa651d1a1723b1a085f8da7b6722421fd79db7a4915e32e6ec7c2121bf5b567d189ddfed10b39150c82026a931d7f93b169636ac2fda7471b44a341b60b9b4cd363c567d6978bc5b862466252406fdd7f2e8918cc4966066c141b5627077eb5f3460c409b633a9b2870f93261db994bc0c6f2c8cd381aab6c25c34dfc93fc291818c16a715b0027dfe0742161f902fbbaefc5d666f01b67f99f8733048785ba03475b880c4e5b36a32502a6879473c391fc629bf09ba8be2ddcafdb9e7f48948c7d2884e9850fa8510d97cb4d36d52b84fcdae55ee41d7fc0f0e7442ba503c96eaefb63c767d17c13ec755837b3cb6385d7b663e1a29d8e350547ceb1cb99145e12420a9407f59b1b4909e40894512e83afcbb1ab6b8fcfb6361d374a699c85c8f6f6538a2bf507fed5c81598ee12f5bff28ca57aeeaadc0f37d02181116b977abbd49bdcdedf2f126b8c861420ea7686557766f0c16477ace89b68466ade0a4fca7f92fc5c1ac6b2130b5267483720295d4a7fb162ceec809f893a90ca9d56fbdc31e89b2b613905d6becc7bfedc924a062ccc4f059469ceaa33246052d4eab9bcb1e02518e738b0163c6c9355a3eac35b1187af558d5e6"
+    },
+    {
+      "name": "a part that isn't text",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2eb9dd2d2398bb2d80e62c4a124bf75a459c9f8d791dfab3ef7374c6e47c70ff61ef194a768e4ad16d86cf8a879323339a838d9f6b9d4e05b299bbc4fb5f3dd4fc6b5e1e20f77af1af7a775adbad52a680c34718e879f01ebfe6dc381d6f28c2335aef5a27da8fa9e7356ed3d4e134cd43b11230384827a2357b0"
+    },
+    {
+      "name": "another file's",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2eb9b4c17003596ecce9ba0255ba475be5dcb1ea86ea6aca5174bb56ba6a57689e410715d169ed08bd968fbae7f4f52a0c85825ef254fb45b17f959ce9c90e750da29b57ff27f5ee36783dbf8db14acfac34e9b9c90e3001cd39af8e6e4c2a9fb15b1c975614306aa003010e3ec98b02f6c257eda42ae14082fcea9ec869dc45d"
+    },
+    {
+      "name": "another id in it",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e4daa20d6db58f7224fb4bb93f95ac95095df1dfccb4c343f3084039cb6227786d6edaeaa5890dbd0"
+    },
+    {
+      "name": "a deletion without the mark",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508c66904a96551d461af58240e05afb7a38f9fa6d1136f4154dab02b640d1c5e85cc62df732f0b4c3b69f309c24eb361baaad4b170b6e9843b7a03e78a26b8adc0969e8112a79b9561e5d8620cffce049e420377f60d8128c50cec4535c0fe3eec"
+    },
+    {
+      "name": "a file with the mark",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68e073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a53815a81375228079547c643e102faca8b8"
+    },
+    {
+      "name": "text in a deletion",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68e073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d8b952d2d89a25c8787bc20f4acee56d41e77b05f83bed5b6f6ac3c8fb14f48b29158a076633e18013aba9d5327e0ac1035fec93de7419737465b75becba5b1512335d280a5bfb7501b4877666597059bac3c75e21b7f097333324294908da8fd6441cae918adf3933e6a07e9"
+    },
+    {
+      "name": "a list",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d15686022c9da1d1ff736dcd2b7a81775989384398b"
+    },
+    {
+      "name": "no JSON",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98504e079c97ac672dc74d0f3476062c37e44b55"
+    },
+    {
+      "name": "a byte order mark",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9de5e197587cb02a8df47e6b638a8be2d85710747bf90d1003be57544418985a9c1f1db12e79c080f8e653d713915957d37c6ac649f1b70435373d148cd82619e85a4d"
+    },
+    {
+      "name": "no content",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d1152f4d5b6f39dc1eb9532c359b580e7"
+    },
+    {
+      "name": "half a content",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befa9edf4a7750a4fcdf729ae38531aee2dc"
+    },
+    {
+      "name": "not packed",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d61a113d8361db3f8993a0115ed635f4108d1b554426cff73e7"
+    },
+    {
+      "name": "more after the content",
+      "reason": "damaged",
+      "locked": "01a0a1a2a3a4a5a6a7a8a9aaabd68f073fe2ebb81e1f5d23c6ea8d55dbda73c1f0c15be414d2f1d7f9daa753cf38a61473a16640938d6f9d3508266b98501e3528d8b3a058ec3c48d03cefe447b2d00e24ce43adaf78ea1b21855364a39551880e3f6817e9a1d4487da3d0e1ab0ffa6f065e1e05faf4776ab0fc0797e3b18254918fc5fd2c97dd2e7fe7528b0285559a15028b88befaac38278a4babe4a538e93b6019a88ca7902b6b70713b93e5f9eca33d79c59150517bb3d23243c35a875ebf446bb1b107bcb6407a857409e75116db1ae07df3a0141e33233f516280f32aa10df5f927eb9efd11b7c398e8452c26f72b996654600a6e32cc3cf792bd7a45e3d8634b81ada12f825af5182e00046a80733efe0c68",
+      "where": "browsers"
+    }
+  ],
+  "codes": [
+    {
+      "key": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7",
+      "code": "S34W-NJYC-SQ7C-ZM6H-TB9X-9NEP-TX1X"
+    },
+    {
+      "key": "000000090a0b0c0d0e0f101112131415",
+      "code": "0000-028A-1C60-T3GF-208H-44RM-2P61"
+    },
+    {
+      "key": "00000000000000000000000000000000",
+      "code": "0000-0000-0000-0000-0000-0000-015S"
+    },
+    {
+      "key": "ffffffffffffffffffffffffffffffff",
+      "code": "ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZM6"
+    }
+  ],
+  "recovery": {
+    "key": "c8c9cacbcccdcecfd0d1d2d3d4d5d6d7",
+    "nonce": "a0a1a2a3a4a5a6a7a8a9aaab",
+    "code": "S34W-NJYC-SQ7C-ZM6H-TB9X-9NEP-TX1X",
+    "first": "0100000001a0a1a2a3a4a5a6a7a8a9aaab88f78ed287dcfde4904a90bf1fd210d31a9e317ab0d990649ec26374e974595b5700a43b05f183041b8a9a3b621be7f922bb47249924609d83106b7fb58dfd8fec6efa50bce6b08739c09c5444586f05",
+    "last": "01ffffffffa0a1a2a3a4a5a6a7a8a9aaab88f78ed287dcfde4904a90bf1fd210d31a9e317ab0d990649ec26374e974595bf4ecb0928706c0a29809d5152a4619cbeefc3f7f39b66e49ba852e3660144163ad01a8888d6b1d17ea7e052f3fb33840",
+    "otherAccount": "0100000002a0a1a2a3a4a5a6a7a8a9aaab89f48fd586dffceb914991b81ed111cc1b9d307db1da916b9fc16273e8775864c70d2235a9e20904347d69e652a6d67cf80607c982830b0a5430df5f65f4873be820f244ab536f6763491572b61a1b4f"
+  }
+}
