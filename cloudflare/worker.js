@@ -21,7 +21,8 @@
 // (Web Analytics) to it.
 // Once an hour (triggers in wrangler.jsonc) it deletes the waitlist's entries
 // left unconfirmed for more than 7 days, sends the emails that wait, and
-// deletes what is over of the accounts: old codes, invitations and sign-ins.
+// deletes what is over of the accounts: old codes, invitations and sign-ins,
+// and of their locked files (cloudflare/sync/clean-up.js).
 import { account, forgetOver, isAccountPath } from "./account/index.js";
 import {
   confirm,
@@ -31,6 +32,7 @@ import {
   waitlist,
 } from "./waitlist.js";
 import { speech } from "./speech.js";
+import { cleanUp } from "./sync/clean-up.js";
 import { isSyncPath, sync } from "./sync/index.js";
 
 const PAGE_CACHE = "no-cache, no-transform";
@@ -74,6 +76,8 @@ export default {
       forgetUnconfirmed(env).then(() => sendWaiting(env)),
       forgetOver(env),
     ]);
+    // The longest, so after the others.
+    runs.push(...(await Promise.allSettled([cleanUp(env)])));
     const failed = runs.find((run) => run.status === "rejected");
     if (failed) throw failed.reason;
   },

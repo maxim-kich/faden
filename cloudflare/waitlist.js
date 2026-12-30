@@ -162,19 +162,19 @@ const emailOf = (value) => {
   return email.length <= MAX_EMAIL && EMAIL.test(email) ? email : null;
 };
 
-/** The request's body as text, or null when it is over 4 KB. */
-async function textOf(request) {
+/** The request's body as text, or null when it has more bytes than `most`. */
+async function textOf(request, most) {
   // Counted in bytes: the stated length first, then what arrived.
-  if (Number(request.headers.get("Content-Length")) > MAX_BODY) return null;
+  if (Number(request.headers.get("Content-Length")) > most) return null;
   const bytes = await request.arrayBuffer();
-  if (bytes.byteLength > MAX_BODY) return null;
+  if (bytes.byteLength > most) return null;
   return new TextDecoder().decode(bytes);
 }
 
 /** Reads the request's JSON object, or null. */
-export async function bodyOf(request) {
+export async function bodyOf(request, most = MAX_BODY) {
   try {
-    const body = JSON.parse(await textOf(request));
+    const body = JSON.parse(await textOf(request, most));
     return body && typeof body === "object" && !Array.isArray(body)
       ? body
       : null;

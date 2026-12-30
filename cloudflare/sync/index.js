@@ -13,9 +13,12 @@
 // - FILES: the bucket (R2) with the locked files. The deploy adds it from the
 //   variable SYNC_BUCKET (scripts/wrangler.mjs, syncBinding). Its object
 //   "site" says which site it belongs to.
-// - SYNC_NETWORK, SYNC_LIMIT: Cloudflare's rate limiters, the first for each
-//   network and the second for each account.
-// Without any of them but the last two everything answers 503. That is never
+// - SYNC_NETWORK, SYNC_LIMIT, SYNC_LIST: Cloudflare's rate limiters, the first
+//   for each network and the others for each account. The last is for the list
+//   of changes, which reads the most.
+// - OPERATOR_EMAIL, a Worker secret: where the hourly run reports what is odd
+//   (clean-up.js). Without it nobody is told.
+// Without the bucket or what the accounts need everything answers 503. That is never
 // to be taken for being signed out, or for a file that is gone.
 import { answer, Refused, refuse } from "../account/answers.js";
 import { sha256 } from "../account/hashes.js";
@@ -24,6 +27,7 @@ import { refuseClosed, refuseOthers } from "../account/site.js";
 import { checkDevice, checkKeys, look, SQL } from "./check.js";
 import { dayOf } from "./limits.js";
 import { numberOf } from "./numbers.js";
+import { deleteItem, nameVersions, readDeletion, readNames } from "./delete.js";
 import { changes, item } from "./read.js";
 import { readSave, save } from "./save.js";
 
@@ -31,12 +35,19 @@ const ROOT = "/api/sync";
 export const isSyncPath = (path) =>
   path === ROOT || path.startsWith(`${ROOT}/`);
 
-/** By the path, then the method: what does it, and what it looks at. */
+/** By the path, then the method: what does it, what reads the request, and
+ *  which limit it counts for, if it isn't SYNC_LIMIT. */
 const ROUTES = {
-  "/changes": { GET: { run: changes, at: "changes" } },
+  "/changes": { GET: { run: changes, by: "SYNC_LIST" } },
   "/items/:id": {
-    GET: { run: item, at: "item" },
-    PUT: { run: save, at: "item", reads: readSave },
+    GET: { run: item },
+    PUT: { run: save, reads: readSave },
+  },
+  "/items/:id/delete": {
+    POST: { run: deleteItem, reads: readDeletion },
+  },
+  "/items/:id/versions": {
+    POST: { run: nameVersions, reads: readNames },
   },
 };
 
@@ -75,13 +86,14 @@ async function limit(limiter, key) {
 async function route(request, env, context, clock) {
   refuseOthers(request);
   const { pathname, search } = new URL(request.url);
-  const [, id] = /^\/items\/([^/]+)$/.exec(pathname.slice(ROOT.length)) ?? [];
-  const path = id ? "/items/:id" : pathname.slice(ROOT.length);
+  const asks = pathname.slice(ROOT.length);
+  const [, id, more] = /^\/items\/([^/:]+)(\/[a-z]+)?$/.exec(asks) ?? [];
+  const path = id ? `/items/:id${more ?? ""}` : asks;
   const methods = Object.hasOwn(ROUTES, path)
     ? ROUTES[path]
     : refuse(404, "not-found");
   if (!Object.hasOwn(methods, request.method)) refuse(405, "wrong-method");
-  const { run, at, reads } = methods[request.method];
+  const { run, reads, by = "SYNC_LIMIT" } = methods[request.method];
   refuseClosed(env);
   if (!env.FILES) refuse(503, "not-available");
   await limit(env.SYNC_NETWORK, networkOf(request).near);
@@ -90,7 +102,7 @@ async function route(request, env, context, clock) {
   if (id && !hexOf(id, 16)) refuse(400, "bad-request");
   const given = {
     ...(await readDevice(request, after)),
-    save: reads?.(request),
+    sent: await reads?.(request, id),
   };
   /** The answer doesn't wait for `job`, but the Worker does. If it fails
    *  nobody is told, here or in a log. */
@@ -102,9 +114,9 @@ async function route(request, env, context, clock) {
     );
   const now = clock();
   const asked = { env, request, now, clock, given, later };
-  const seen = await look(asked, at, id ?? after);
+  const seen = await look(asked, id ?? null);
   await checkDevice(asked, seen);
-  await limit(env.SYNC_LIMIT, seen.device.id);
+  await limit(env[by], seen.device.id);
   const today = dayOf(now);
   if (seen.device.seen_day < today)
     await env.ACCOUNTS.prepare(SQL.seen).bind(given.tokenHash, today).run();

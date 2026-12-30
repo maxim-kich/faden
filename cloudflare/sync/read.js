@@ -1,13 +1,17 @@
 // Reading what the server has: what is new since a place in the list, and
 // one item.
 import { answer, HEADERS, refuse } from "../account/answers.js";
-import { itemOf, PAGE } from "./check.js";
+import { itemOf, PAGE, SQL } from "./check.js";
 import { SPACE } from "./limits.js";
 import { fileOf } from "./save.js";
 
 /** GET /api/sync/changes?after={seq}. An item that is saved while a device
  *  reads moves to the end: it may come twice, and is never missed. */
-export function changes({ given }, { site, device, rows }) {
+export async function changes({ env, given }, { site, device }) {
+  // Only now, after all limits: a page is the most any request reads.
+  const { results: rows } = await env.ACCOUNTS.prepare(SQL.changes)
+    .bind(device.id, given.after)
+    .all();
   const page = rows.slice(0, PAGE);
   return answer({
     restored: site[0].restored,

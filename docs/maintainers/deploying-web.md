@@ -21,7 +21,8 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
   answers `404`; `/speech/*` answers with
   [dictation's files](#dictations-files) (`cloudflare/speech.js`); anything else answers a plain
   `404`. Every hour it deletes the waitlist's entries left unconfirmed for
-  more than 7 days, and sends the waitlist's emails that had to wait.
+  more than 7 days, and sends the waitlist's emails that had to wait. It also
+  clears up what is over of accounts and locked files.
 - **`wrangler.jsonc`** holds the settings, and **`public/_headers`** the
   response headers, including the Content-Security-Policy. The build copies
   `_headers` into `dist/`; Cloudflare reads it and never serves it.
@@ -37,7 +38,7 @@ https://staging.writer.fdn.md, can serve the same build for checking (see
 | `observability.enabled: false`              | No request logs are kept.                                                                                            |
 | `ratelimits`: `WAITLIST_LIMIT`              | The waitlist takes 5 requests a minute from one address. Each site has its own counter.                              |
 | `ratelimits`: `ACCOUNT_LIMIT`               | The same for `/api/account`: 120 a minute from one network.                                                          |
-| `ratelimits`: `SYNC_NETWORK`, `SYNC_LIMIT`  | The same for `/api/sync`: 1,200 a minute from one network, and 600 for one account.                                  |
+| `ratelimits`: `SYNC_…`                      | The same for `/api/sync`: 1,200 a minute from one network; for one account 600, and 60 for the list of changes.      |
 | `triggers.crons`: `0 * * * *`               | Every hour the Worker deletes waitlist entries left unconfirmed for more than 7 days, and sends emails that waited.  |
 
 **The address never changes.** Browser storage belongs to an address, so

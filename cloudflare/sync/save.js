@@ -6,11 +6,10 @@
 import { answer, refuse } from "../account/answers.js";
 import { randomHex } from "../account/hashes.js";
 import { hexOf } from "../account/input.js";
-import { SIGNED_IN_DAYS } from "../account/sign-in.js";
-import { checkDevice, checkKeys, checkSave, isNamed, look } from "./check.js";
-import { dayOf, LEAST, MOST, SPACE } from "./limits.js";
+import { checkChange, isNamed, look } from "./check.js";
+import { LEAST, MOST, SPACE } from "./limits.js";
 import { numberOf } from "./numbers.js";
-import { SQL } from "./statements.js";
+import { checkAgain, write } from "./write.js";
 
 /** The file of one save. */
 export const fileOf = (account, item, save) =>
@@ -44,9 +43,9 @@ function checkSize(size) {
 
 export async function save(context, seen, item) {
   const { given, later } = context;
-  checkSize(given.save.size);
-  const change = { ...given.save, item };
-  const cost = checkSave(context, seen, change);
+  checkSize(given.sent.size);
+  const change = { ...given.sent, item };
+  const cost = checkChange(context, seen, change);
   const saving = store(context, seen, change, cost);
   // It is finished even if the device is gone by now.
   later(() => saving);
@@ -76,9 +75,9 @@ async function store(context, seen, change, cost) {
   if (file.size === size) {
     // If this throws, it may have been taken all the same: the file stays,
     // and the hourly run finds out.
-    const used = await decide(
+    const used = await write(
       then,
-      { ...change, account, act, restored },
+      { ...change, account, act, restored, state: "there" },
       cost,
     );
     if (used !== null) return taken(used);
@@ -86,42 +85,12 @@ async function store(context, seen, change, cost) {
   // Should the database ever have run it twice, it was taken the first time.
   const isTaken = await isNamed(env, account, item, act);
   if (!isTaken) await env.FILES.delete(name).catch(() => {});
-  const now = await look(then, "item", item);
+  const now = await look(then, item);
   if (isTaken && now.device) return taken(now.device.used);
   // More or fewer bytes came than were announced.
   if (file.size !== size) refuse(400, "bad-request");
   // Something has changed since the first look: the same checks say what.
-  await checkDevice(then, now);
-  checkKeys(then, now);
-  checkSave(then, now, change);
+  await checkAgain(then, now);
+  checkChange(then, now, change);
   refuse(503, "not-available");
-}
-
-/** The space the account uses now, or null if it wasn't taken. */
-async function decide({ env, now, given }, change, cost) {
-  const { account, act, item, base, version, key, size, restored } = change;
-  const db = env.ACCOUNTS;
-  const today = dayOf(now);
-  const run = (sql, ...values) => db.prepare(sql).bind(account, act, ...values);
-  const [decided] = await db.batch([
-    run(
-      SQL.decide,
-      given.tokenHash,
-      today - SIGNED_IN_DAYS,
-      given.set,
-      given.proofHash,
-      restored,
-      now,
-      cost.rows,
-      today,
-      item,
-      base,
-      size,
-      cost.bytes,
-    ),
-    run(SQL.keepOld, item, now),
-    run(SQL.write, item, version, "there", key, size, null, now, null),
-    run(SQL.count, today, cost.rows),
-  ]);
-  return decided.results[0]?.used ?? null;
 }

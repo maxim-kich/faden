@@ -30,10 +30,32 @@ export const BYTES_AHEAD = Math.floor(500_000_000 / 6);
 export const byteTime = (bytes) => Math.ceil(bytes / 6);
 
 /** The rows a save writes. A first one replaces nothing. */
-export const rowsFor = (row) => (row ? 8 : 4);
+export const NEW_ROWS = 4;
+export const CHANGE_ROWS = 8;
+/** For each version that a deletion names, or a request that only names. */
+export const NAME_ROWS = 2;
+/** The hourly run: for each version it empties, and each file or row it finds
+ *  left over. */
+export const EMPTY_ROWS = 6;
+export const LEFT_ROWS = 4;
+/** And for each deleted file that has no versions. */
+export const NONE_ROWS = 2;
 /** For the whole site on one day. The rest of what the database's plan allows
- *  is for clearing up and signing in. */
+ *  is for signing in. The hourly run may go on a little longer, so that
+ *  clearing up isn't kept from its turn. */
 export const SITE_ROWS = 60_000;
+export const RUN_ROWS = 75_000;
+
+/** How many versions one request may name. */
+export const NAMES = 1000;
+/** The versions of a deleted file stay this long, for a deletion that is taken
+ *  back on another device. */
+export const VERSIONS_STAY = 30 * DAY;
+/** A replaced file stays this long: a day more than the database can be put
+ *  back (7 days on Cloudflare's free plan, 30 on the paid one). */
+export const COPIES_STAY = 8 * DAY;
+/** The mark of a deleted account stays this long. */
+export const MARKS_STAY = 31 * DAY;
 
 /** After each restore the numbers of the versions start this much higher. */
 export const RESTORE_STEP = 2 ** 32;

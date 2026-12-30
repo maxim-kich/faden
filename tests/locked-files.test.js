@@ -800,13 +800,28 @@ test("the limits on requests are asked by network and by account", async () => {
   const w = await site({
     SYNC_NETWORK: limiter("network"),
     SYNC_LIMIT: limiter("account"),
+    SYNC_LIST: limiter("list"),
   });
   const mac = await w.start();
   await mac.changes();
+  await mac.save(FILE, 0);
   equal(asked, [
+    ["network", "192.0.2.1"],
+    ["list", mac.account],
     ["network", "192.0.2.1"],
     ["account", mac.account],
   ]);
+  // Past the limit not even the page is read.
+  const { db } = w;
+  w.env.SYNC_LIST = { limit: async () => ({ success: false }) };
+  w.env.ACCOUNTS = {
+    ...db,
+    prepare: (sql) => {
+      assert.ok(!sql.includes("seq >"));
+      return db.prepare(sql);
+    },
+  };
+  equal(word(await mac.changes()), [429, "too-many"]);
 });
 
 test("no answer, error or log holds a token or a proof, and the database has only their hashes", async (t) => {

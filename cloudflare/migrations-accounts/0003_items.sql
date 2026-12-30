@@ -10,9 +10,10 @@ ALTER TABLE site ADD COLUMN restored INTEGER NOT NULL DEFAULT 0;
 -- How many rows sync has written on this day, for the whole site.
 ALTER TABLE site ADD COLUMN sync_day INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE site ADD COLUMN sync_rows INTEGER NOT NULL DEFAULT 0;
--- For the hourly run: how far its round through the bucket is, and the day of
--- its last report.
+-- For the hourly run: how far its round through the bucket is, how many bytes
+-- it has met there so far, and the day of its last report.
 ALTER TABLE site ADD COLUMN sweep TEXT;
+ALTER TABLE site ADD COLUMN sweep_bytes INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE site ADD COLUMN reported_day INTEGER NOT NULL DEFAULT 0;
 
 -- The mark of the last request that was allowed to write.
@@ -64,7 +65,8 @@ CREATE TABLE IF NOT EXISTS old_copy (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS old_copy_since ON old_copy (since);
 
--- Accounts that were deleted.
+-- Accounts that were deleted, for a month: what is left of them in the bucket
+-- may go. A file of an account that is in neither table is never touched.
 CREATE TABLE IF NOT EXISTS gone (
   account_id TEXT PRIMARY KEY NOT NULL,
   at INTEGER NOT NULL

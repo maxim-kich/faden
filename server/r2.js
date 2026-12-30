@@ -4,19 +4,20 @@
 // refused.
 import { createHash } from "node:crypto";
 
-/** A new bucket with `objects` in it, by name, each a text. */
-export function openR2(objects = {}) {
+/** A new bucket with `objects` in it, by name, each a text. `clock` gives the
+ *  time of an upload. */
+export function openR2(objects = {}, clock = Date.now) {
   const files = new Map();
   const keep = (name, bytes, customMetadata = {}) =>
-    files.set(name, { bytes, customMetadata });
+    files.set(name, { bytes, customMetadata, uploaded: new Date(clock()) });
   for (const [name, text] of Object.entries(objects))
     keep(name, Buffer.from(text));
   const about = (name) => {
-    const { bytes, customMetadata } = files.get(name);
-    return { key: name, size: bytes.length, customMetadata };
+    const { bytes, customMetadata, uploaded } = files.get(name);
+    return { key: name, size: bytes.length, customMetadata, uploaded };
   };
   return {
-    /** What is in it: a Map of { bytes, customMetadata }. */
+    /** What is in it: a Map of { bytes, customMetadata, uploaded }. */
     files,
     async put(name, value, { customMetadata, sha256 } = {}) {
       const bytes = Buffer.from(await new Response(value).arrayBuffer());
@@ -35,7 +36,22 @@ export function openR2(objects = {}) {
       };
     },
     async delete(names) {
-      for (const name of [names].flat()) files.delete(name);
+      const all = [names].flat();
+      if (all.length > 1000) throw new Error("At most 1,000 at once.");
+      for (const name of all) files.delete(name);
+    },
+    /** By name. `cursor` goes on where a list ended. */
+    async list({ prefix = "", startAfter = "", cursor = "", limit = 1000 }) {
+      const names = [...files.keys()]
+        .filter((n) => n.startsWith(prefix) && n > startAfter && n > cursor)
+        .sort();
+      const objects = names.slice(0, limit).map(about);
+      const truncated = names.length > limit;
+      return {
+        objects,
+        truncated,
+        ...(truncated && { cursor: objects.at(-1).key }),
+      };
     },
   };
 }

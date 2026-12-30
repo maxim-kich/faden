@@ -19,6 +19,7 @@ In a D1 database of its own, apart from the waitlist's
 | `session` | A signed-in device: what it calls itself, when it was added, the day it was last seen, a hash of its token                                                                                                                           | It signs out, or 180 days without contact, the last of them still counting |
 | `pairing` | While a device is added: the two devices and their four messages. The third has the new device's name; the last has the account key, locked so that the server can't open it                                                         | Ten minutes, or sooner                                                     |
 | `attempt` | One for each code asked for: hashes of the address, the network, the code                                                                                                                                                            | A day                                                                      |
+| `gone`    | The id of an account that was deleted                                                                                                                                                                                                | 31 days                                                                    |
 | `invite`  | A hash of the invitation, and which account was made with it                                                                                                                                                                         | 30 days                                                                    |
 
 - An address is kept only once it has an account. One that somebody typed is
@@ -77,6 +78,7 @@ that a device is signed out.
   themselves if the server changes a message.
 - **Deleting** needs a fresh code, which works only on the device that asked.
   These codes are counted for each account, apart from those to sign in.
+  With the account go its [locked files](locked-files.md#deleting-an-account).
 - **Limits** are counted in the database, by the same statement that adds what
   is counted. They are constants at the top of `cloudflare/account/sign-in.js`
   and `invitations.js`. Before that, Cloudflare's own counter
@@ -111,6 +113,7 @@ logged in (`npx wrangler login`). For the live site, use `faden-accounts`,
    ```sh
    npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0001_accounts.sql
    npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0002_devices.sql
+   npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0003_items.sql
    npx wrangler d1 execute faden-accounts-staging --remote --command "INSERT INTO site (name) VALUES ('staging')"
    ```
 

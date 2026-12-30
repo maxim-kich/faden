@@ -14,12 +14,13 @@ export const sumOf = (bytes) =>
   createHash("sha256").update(bytes).digest("hex");
 export const id = (n) => n.toString(16).padStart(32, "0");
 export const KEY = "ab".repeat(61);
+export const LOCKED = "0a".repeat(150);
 /** Bytes nobody could open: most tests need no more. */
 export const some = (length = 100) => new Uint8Array(length).fill(7);
 
 export async function site(more = {}) {
   const w = accounts(more);
-  const files = openR2({ site: '{"site":"live","restored":0}' });
+  const files = openR2({ site: '{"site":"live","restored":0}' }, () => w.now);
   w.files = files.files;
   /** Runs once, while a file is on its way to the bucket. */
   w.meanwhile = null;
@@ -90,6 +91,25 @@ export async function site(more = {}) {
       });
       return [response.status, await response.json(), response];
     };
+    /** A request with a JSON body. */
+    d.post = async (path, body) => {
+      const response = await w.fetch("POST", path, {
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: typeof body === "string" ? body : JSON.stringify(body),
+      });
+      return [response.status, await response.json()];
+    };
+    d.delete = (item, base, versions = [], more) =>
+      d.post(`/items/${item}/delete`, {
+        base,
+        version: base + 1,
+        key: KEY,
+        locked: LOCKED,
+        versions,
+        ...more,
+      });
+    d.name = (item, versions) =>
+      d.post(`/items/${item}/versions`, { versions });
     /** The item as it comes: { status, version, state, key, body }. */
     d.get = async (item) => {
       const response = await w.fetch("GET", `/items/${item}`, { headers });
@@ -133,7 +153,7 @@ export async function site(more = {}) {
   w.kept = async () => ({
     ...Object.fromEntries(
       await Promise.all(
-        ["site", "account", "item", "old_copy"].map(async (table) => [
+        ["site", "account", "item", "old_copy", "gone"].map(async (table) => [
           table,
           await w.rows(table),
         ]),

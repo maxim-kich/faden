@@ -756,7 +756,7 @@ test("the deploy binds the accounts' database beside the waitlist's, only when A
     );
   const limits = (c) => c.ratelimits.map((r) => r.namespace_id);
   const all = [...limits(config), ...limits(config.env.staging)];
-  assert.equal(new Set(all).size, 8);
+  assert.equal(new Set(all).size, 10);
 });
 
 test("the local server runs the same code: an invitation by the script, the code on the terminal, signed in", async (t) => {

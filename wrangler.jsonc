@@ -37,7 +37,8 @@
   // (binding ACCOUNTS) comes from ACCOUNTS_DATABASE_ID in the same way
   // (accountsBinding), and without it /api/account answers 503.
   // SYNC_NETWORK and SYNC_LIMIT are for /api/sync: 1,200 a minute from one
-  // network, and 600 for one account. Its bucket (binding FILES) comes from
+  // network, and for one account 600, or 60 for the list of changes
+  // (SYNC_LIST). Its bucket (binding FILES) comes from
   // SYNC_BUCKET (syncBinding), and without it /api/sync answers 503.
   // Which site this is: the waitlist writes only to a database that names
   // the same site (cloudflare/waitlist.js).
@@ -62,6 +63,11 @@
       "name": "SYNC_LIMIT",
       "namespace_id": "1006",
       "simple": { "limit": 600, "period": 60 },
+    },
+    {
+      "name": "SYNC_LIST",
+      "namespace_id": "1009",
+      "simple": { "limit": 60, "period": 60 },
     },
   ],
   // Every hour the Worker deletes the waitlist's entries left unconfirmed for
@@ -108,6 +114,11 @@
           "name": "SYNC_LIMIT",
           "namespace_id": "1008",
           "simple": { "limit": 600, "period": 60 },
+        },
+        {
+          "name": "SYNC_LIST",
+          "namespace_id": "1010",
+          "simple": { "limit": 60, "period": 60 },
         },
       ],
       "triggers": { "crons": ["0 * * * *"] },
