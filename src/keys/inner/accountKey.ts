@@ -60,8 +60,8 @@ export class AccountKey {
   }
 
   /** Shows the server that this device has the account key: 32 bytes that say
-   *  nothing about the key. For the server alone, and never kept or logged:
-   *  who knows them and is signed in may write to the account. */
+   *  nothing about the key. For the server alone, and never stored or logged:
+   *  who knows them and is signed in can overwrite what the server holds. */
   proofForServer(): Bytes {
     return this.#serverProof.slice();
   }

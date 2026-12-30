@@ -4,10 +4,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   codeEmail,
+  deleteCodeEmail,
+  deletedEmail,
   invitationEmail,
   signedInEmail,
 } from "../cloudflare/account/emails.js";
-import { account as handle, forgetOver } from "../cloudflare/account/index.js";
+import { forgetOver } from "../cloudflare/account/index.js";
 import { randomCode, sha256 } from "../cloudflare/account/hashes.js";
 import {
   addressOf,
@@ -25,91 +27,19 @@ import { run as invite } from "../scripts/invite.mjs";
 import { accountTables } from "../server/account.js";
 import { openD1 } from "../server/d1.js";
 import { startServer } from "../server/index.js";
-
-const SITE = "https://writer.fdn.md";
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-const START = Date.parse("2027-01-04T10:00:00Z");
-const OPERATOR = "ab".repeat(32);
-
-/** The code on a line of its own in an email's text. */
-const codeIn = (text) =>
-  text
-    ?.match(/^(\d{4}) (\d{4})$/m)
-    ?.slice(1)
-    .join("");
-
-/** A site with accounts, its clock (`now`) and the emails it sent. */
-function site(more = {}) {
-  const db = openD1([...accountTables(), "INSERT INTO site VALUES ('live')"]);
-  const w = { db, now: START, mails: [], jobs: [], answers: [] };
-  w.env = {
-    ACCOUNTS: db,
-    SITE: "live",
-    ACCOUNT_SECRET: "s".repeat(32),
-    OPERATOR_KEY: OPERATOR,
-    MAIL: async (mail) => w.mails.push(mail),
-    ...more,
-  };
-  w.ask = async (method, path, body, { token, headers, at } = {}) => {
-    const response = await handle(
-      new Request(`${SITE}/api/account${path}`, {
-        method,
-        headers: {
-          "CF-Connecting-IP": "192.0.2.1",
-          ...(body && { "Content-Type": "application/json" }),
-          ...(token && { Authorization: `Bearer ${token}` }),
-          ...headers,
-        },
-        ...(body && {
-          body: typeof body === "string" ? body : JSON.stringify(body),
-        }),
-      }),
-      w.env,
-      { waitUntil: (job) => w.jobs.push(job) },
-      at ?? w.now,
-    );
-    assert.equal(response.headers.get("Cache-Control"), "no-store");
-    assert.equal(response.headers.get("Access-Control-Allow-Origin"), null);
-    const text = await response.text();
-    w.answers.push(text);
-    return [response.status, text ? JSON.parse(text) : null];
-  };
-  /** All emails that were to go out have. */
-  w.sent = async () => {
-    await Promise.all(w.jobs);
-    return w.mails;
-  };
-  w.invite = async (email) =>
-    (await w.ask("POST", "/invitations", { email }, { token: OPERATOR }))[1];
-  w.askCode = async (email, invitation, from) => {
-    const answer = await w.ask(
-      "POST",
-      "/code",
-      { email, invitation },
-      { headers: from && { "CF-Connecting-IP": from } },
-    );
-    await w.sent();
-    const code = codeIn(w.mails.at(-1)?.text);
-    return { answer, attempt: answer[1].attempt, code };
-  };
-  w.enter = ({ attempt, code }, email, name = "Mac, Safari") =>
-    w.ask("POST", "/sign-in", { attempt, email, code, name });
-  /** Signs in with an address that has an account or not yet. */
-  w.join = async (email) => {
-    const { code } = await w.invite();
-    const [status, body] = await w.enter(await w.askCode(email, code), email);
-    assert.equal(status, 201);
-    return body;
-  };
-  w.rows = async (table) =>
-    (await db.prepare(`SELECT * FROM ${table}`).all()).results;
-  return w;
-}
-const error = (word) => ({ error: word });
-const ADA = "ada@example.com";
-const wrong = (code) => String((Number(code) + 1) % 1e8).padStart(8, "0");
+import {
+  ADA,
+  codeIn,
+  DAY,
+  error,
+  HOUR,
+  MINUTE,
+  OPERATOR,
+  site,
+  SITE,
+  START,
+  wrong,
+} from "./account-site.js";
 
 test("with an invitation a writer gets a code by email, an account and a signed-in device, and can sign out", async () => {
   const w = site();
@@ -132,7 +62,7 @@ test("with an invitation a writer gets a code by email, an account and a signed-
   assert.match(account, /^[0-9a-f]{32}$/);
   assert.deepEqual(await w.ask("GET", "", null, { token }), [
     200,
-    { account, device },
+    { account, device, keys: null },
   ]);
   // A new account: no word of a device signing in.
   assert.equal((await w.sent()).length, 1);
@@ -540,6 +470,7 @@ test("what isn't a whole request is refused before the database is asked, and co
     { code: 12345678 },
     { name: "" },
     { name: "a\nb" },
+    { name: "Mac \u202exyz" },
     { name: "\ud800" },
     { name: "é".repeat(101) },
   ])
@@ -568,7 +499,9 @@ test("what isn't a whole request is refused before the database is asked, and co
     ["GET", "/code", 405],
     ["POST", "", 405],
     ["POST", "/x", 404],
-    ["DELETE", "/devices/abc", 404],
+    ["GET", "/devices/abc", 405],
+    ["PUT", "/pairing/a/2/3", 404],
+    ["GET", "/:id", 404],
     ["GET", "/toString", 404],
     ["GET", "/__proto__/x", 404],
   ])
@@ -638,6 +571,9 @@ test("invitations and names are read as people type them", () => {
     assert.equal(invitationOf(bad), null, String(bad));
   assert.equal(deviceNameOf("  iPhone, Safari "), "iPhone, Safari");
   assert.equal(deviceNameOf("é".repeat(100)), "é".repeat(100));
+  assert.equal(deviceNameOf("👩‍💻"), "👩‍💻");
+  for (const unseen of ["\u200b", "\u3164", "\u2800", "\u00ad \u200d"])
+    assert.equal(deviceNameOf(unseen), null);
 });
 
 test("codes are 8 digits, zeros in front included", () => {
@@ -746,7 +682,15 @@ test("the database, the answers and the errors hold no address, code, token or n
   ])
     assert.ok(!kept.includes(secret), secret);
   const accounts = await w.rows("account");
-  assert.deepEqual(Object.keys(accounts[0]).sort(), ["email", "id", "made_at"]);
+  assert.deepEqual(Object.keys(accounts[0]).sort(), [
+    "email",
+    "id",
+    "key_set",
+    "made_at",
+    "proof_hash",
+    "recovery",
+    "recovery_number",
+  ]);
   assert.equal(accounts.length, 1);
   const answers = w.answers.join("\n");
   for (const secret of [ADA, "eve@example.com", asked.code])
@@ -920,6 +864,18 @@ test("the account's emails say what was agreed, as text and in Faden's look", ()
       "Was this you?",
       "A device signed in to your account on 4 January 2027 at 14:20 UTC.",
       "If it was, you can delete this email. If not, sign the device out in Faden under Devices, and change the password of your email.",
+    ],
+    "Delete your Faden account?": [
+      deleteCodeEmail("59301184", SITE),
+      "Delete your account?",
+      "5930 1184",
+      "Type this code in Faden to delete your account. It can’t be undone. The writing on your devices stays.",
+      "It works for 10 minutes. Didn’t ask for it? Give it to nobody, and sign out devices you don’t know in Faden, under Devices.",
+    ],
+    "Your Faden account is deleted": [
+      deletedEmail(SITE),
+      "Your account is deleted",
+      "Your writing stays on your devices, and you can go on using Faden without an account.",
     ],
   };
   for (const [subject, [mail, ...lines]] of Object.entries(all)) {

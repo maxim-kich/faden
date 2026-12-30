@@ -3,8 +3,9 @@
 //
 // A signed-in device has a random token and sends it in the Authorization
 // header. There is no cookie. The database has the address of each account,
-// its signed-in devices and, as hashes only, codes, invitations, tokens and
-// network addresses. Nothing about a request is logged.
+// its signed-in devices, its locked account key, the messages of a device
+// being added and, as hashes only, codes, invitations, tokens and network
+// addresses. Nothing about a request is logged.
 //
 // docs/maintainers/accounts.md has every request, the limits and the set-up.
 //
@@ -20,19 +21,29 @@
 // Without the database, the secret or a way to send emails, everything
 // answers 503. That is never to be taken for being signed out.
 import { bodyOf } from "../waitlist.js";
+import { askToDelete, deleteWithCode } from "./delete.js";
+import { listDevices, renameDevice, signOutDevice } from "./devices.js";
 import { answer, done, Refused, refuse } from "./answers.js";
 import { canMail } from "./emails.js";
 import { networkOf } from "./input.js";
 import { invite, withdraw } from "./invitations.js";
+import { readAccount, writeKeys } from "./keys.js";
+import {
+  PAIRING_LASTS,
+  passMessage,
+  readPairing,
+  SQL as PAIRING,
+  startPairing,
+  stopPairing,
+  waitingPairing,
+} from "./pairing.js";
 import {
   askForCode,
   DAY,
   dayOf,
   INVITATION_LASTS,
-  readAccount,
   SIGNED_IN_DAYS,
   signIn,
-  signOut,
   SQL,
 } from "./sign-in.js";
 
@@ -40,13 +51,20 @@ const ROOT = "/api/account";
 export const isAccountPath = (path) =>
   path === ROOT || path.startsWith(`${ROOT}/`);
 
-/** The path after /api/account, then the method. A name after a "/" that
- *  isn't here goes to the entry ending in ":id". */
+/** The path after /api/account, then the method. What stands for ":id" and
+ *  ":message" is passed on. */
 const ROUTES = {
   "": { GET: readAccount },
   "/code": { POST: askForCode },
   "/sign-in": { POST: signIn },
-  "/devices/this": { DELETE: signOut },
+  "/devices": { GET: listDevices },
+  "/devices/:id": { PATCH: renameDevice, DELETE: signOutDevice },
+  "/keys": { PUT: writeKeys },
+  "/pairing": { GET: waitingPairing, POST: startPairing },
+  "/pairing/:id": { GET: readPairing, DELETE: stopPairing },
+  "/pairing/:id/:message": { PUT: passMessage },
+  "/delete-code": { POST: askToDelete },
+  "/delete": { POST: deleteWithCode },
   "/invitations": { POST: invite },
   "/invitations/:id": { DELETE: withdraw },
 };
@@ -76,12 +94,12 @@ function fromElsewhere(request) {
 async function route(request, env, context, now) {
   if (fromElsewhere(request)) refuse(403, "wrong-site");
   const path = new URL(request.url).pathname.slice(ROOT.length);
-  const [, folder, id] = /^(\/[a-z-]+)\/([^/]+)$/.exec(path) ?? [];
-  const own = Object.hasOwn(ROUTES, path);
-  const methods =
-    (own && ROUTES[path]) ||
-    (Object.hasOwn(ROUTES, `${folder}/:id`) && ROUTES[`${folder}/:id`]) ||
-    refuse(404, "not-found");
+  const [, folder, id, message] =
+    /^((?:\/[a-z-]+)?)(?:\/([^/:]+)(?:\/([^/:]+))?)?$/.exec(path) ?? [];
+  const name = `${folder}${id ? "/:id" : ""}${message ? "/:message" : ""}`;
+  const methods = Object.hasOwn(ROUTES, name)
+    ? ROUTES[name]
+    : refuse(404, "not-found");
   if (!Object.hasOwn(methods, request.method)) refuse(405, "wrong-method");
   if (!env.ACCOUNTS || !enough(env.ACCOUNT_SECRET) || !canMail(env))
     refuse(503, "not-available");
@@ -92,7 +110,7 @@ async function route(request, env, context, now) {
     if (!success) refuse(429, "too-many");
   }
   let body = null;
-  if (request.method === "POST") {
+  if (["POST", "PUT", "PATCH"].includes(request.method)) {
     if (
       !/^application\/json\b/i.test(request.headers.get("Content-Type") ?? "")
     )
@@ -109,7 +127,7 @@ async function route(request, env, context, now) {
         .catch(() => {}),
     );
   const given = { env, request, body, now, later };
-  return (await methods[request.method](given, own ? undefined : id)) ?? done();
+  return (await methods[request.method](given, id, message)) ?? done();
 }
 
 export async function account(request, env, context, now = Date.now()) {
@@ -131,6 +149,7 @@ export async function forgetOver(env, now = Date.now()) {
   await db.batch([
     db.prepare(SQL.forgetAttempts).bind(now - DAY),
     db.prepare(SQL.forgetInvitations).bind(now - INVITATION_LASTS),
+    db.prepare(PAIRING.forget).bind(now - PAIRING_LASTS),
     db.prepare(SQL.forgetSessions).bind(dayOf(now) - SIGNED_IN_DAYS),
   ]);
 }

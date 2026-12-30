@@ -54,12 +54,18 @@ export function codeOf(value) {
   return /^[0-9]{8}$/.test(code) ? code : null;
 }
 
-/** What a device calls itself: 1 to 200 bytes on one line. */
+/** What a device calls itself: 1 to 200 bytes on one line, with
+ *  something to see, and without the characters that turn the direction of the
+ *  text around them. */
 export function deviceNameOf(value) {
   if (typeof value !== "string" || !value.isWellFormed()) return null;
   const name = value.trim();
   const bytes = encoder.encode(name).length;
-  return bytes >= 1 && bytes <= 200 && !/[\p{Cc}\u2028\u2029]/u.test(name)
+  if (!/[^\p{Z}\p{C}\p{Default_Ignorable_Code_Point}\u2800]/u.test(name))
+    return null;
+  return bytes >= 1 &&
+    bytes <= 200 &&
+    !/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/u.test(name)
     ? name
     : null;
 }

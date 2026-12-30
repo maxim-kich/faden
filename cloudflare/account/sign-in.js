@@ -47,9 +47,9 @@ export const SQL = {
   // The limits are counted by the statement that adds the attempt, so that
   // two at once can't both be the last one allowed.
   ask: `INSERT INTO attempt (id_hash, purpose, address_hash, network_hash, wide_hash, code_hash, invite_hash, made_at)
-    SELECT ?1, 'sign-in', ?2, ?3, ?4, ?5, ?6, ?7
-    WHERE ((SELECT COUNT(*) FROM attempt WHERE address_hash = ?2 AND purpose = 'sign-in' AND made_at > ?7 - ${DAY}) < ${CODES_AT_ONCE}
-        OR NOT EXISTS (SELECT 1 FROM attempt WHERE address_hash = ?2 AND purpose = 'sign-in' AND made_at > ?7 - ${SLOWER}))
+    SELECT ?1, ?8, ?2, ?3, ?4, ?5, ?6, ?7
+    WHERE ((SELECT COUNT(*) FROM attempt WHERE address_hash = ?2 AND purpose = ?8 AND made_at > ?7 - ${DAY}) < ${CODES_AT_ONCE}
+        OR NOT EXISTS (SELECT 1 FROM attempt WHERE address_hash = ?2 AND purpose = ?8 AND made_at > ?7 - ${SLOWER}))
       AND (SELECT COUNT(*) FROM attempt WHERE network_hash = ?3 AND made_at > ?7 - ${60 * MINUTE}) < ${CODES_PER_NETWORK}
       AND (SELECT COUNT(*) FROM attempt WHERE wide_hash = ?4 AND made_at > ?7 - ${60 * MINUTE}) < ${CODES_PER_WIDE_NETWORK}
       AND (?6 IS NULL OR EXISTS (SELECT 1 FROM invite WHERE code_hash = ?6 AND codes < ${CODES_PER_INVITATION}))`,
@@ -58,7 +58,7 @@ export const SQL = {
     "UPDATE invite SET codes = codes + 1 WHERE code_hash = ?1 AND EXISTS (SELECT 1 FROM attempt WHERE id_hash = ?2)",
   // Counts the try and checks it, in one statement.
   enter: `UPDATE attempt SET tries = tries + 1, won = CASE WHEN code_hash = ?2 THEN ?3 END
-    WHERE id_hash = ?1 AND purpose = 'sign-in' AND won IS NULL AND tries < ${TRIES} AND made_at > ?4 - ${CODE_LASTS}
+    WHERE id_hash = ?1 AND purpose = ?5 AND won IS NULL AND tries < ${TRIES} AND made_at > ?4 - ${CODE_LASTS}
     RETURNING won IS NOT NULL AS won, ${TRIES} - tries AS left, invite_hash IS NOT NULL AS invited`,
   // The three below run in one transaction with `enter`. A statement that
   // changes nothing is no error and the next one still runs, so each checks
@@ -75,7 +75,6 @@ export const SQL = {
   session:
     "SELECT id, account_id, seen_day FROM session WHERE token_hash = ?1 AND seen_day >= ?2",
   seen: "UPDATE session SET seen_day = ?2 WHERE token_hash = ?1 AND seen_day < ?2",
-  signOut: "DELETE FROM session WHERE token_hash = ?1",
   forgetAttempts: "DELETE FROM attempt WHERE made_at <= ?1",
   forgetInvitations: "DELETE FROM invite WHERE made_at <= ?1",
   forgetSessions: "DELETE FROM session WHERE seen_day < ?1",
@@ -108,22 +107,31 @@ export async function askForCode({ env, request, body, now, later }) {
       .prepare(SQL.openInvitation)
       .bind(inviteHash, now - INVITATION_LASTS, CODES_PER_INVITATION),
   ]);
-  const add = (...values) => db.prepare(SQL.ask).bind(attemptHash, ...values);
+  const add = (...values) =>
+    db.prepare(SQL.ask).bind(attemptHash, ...values, now, "sign-in");
   if (invited && !open.results.length) {
     // Whatever the address is. It counts for the network and not for the
     // address, so that typing mistakes don't use up the writer's codes.
-    const added = await add(null, near, wide, null, null, now).run();
+    const added = await add(null, near, wide, null, null).run();
     refuse(...(added.meta.changes ? [400, "invitation"] : [429, "too-many"]));
   }
   const sends = invited || account.results.length > 0;
   const [added] = await db.batch([
-    add(address, near, wide, sends ? codeHash : null, inviteHash, now),
+    add(address, near, wide, sends ? codeHash : null, inviteHash),
     db.prepare(SQL.countCode).bind(inviteHash, attemptHash),
   ]);
   if (!added.meta.changes) refuse(429, "too-many");
   if (sends)
     later(() => mail(env, email, codeEmail(code, new URL(request.url).origin)));
   return answer({ attempt });
+}
+
+/** What entering a code gave, if it was right. */
+export function entered([result]) {
+  // Used, too old, out of tries or never there: which one isn't said.
+  if (!result) refuse(410, "code-over");
+  if (!result.won) refuse(401, "wrong-code", { left: result.left });
+  return result;
 }
 
 /** POST /api/account/sign-in: { attempt, email, code, name } gives { token,
@@ -145,8 +153,10 @@ export async function signIn({ env, request, body, now, later }) {
     sha256(token),
   ]);
   const db = env.ACCOUNTS;
-  const [entered, , , signedIn] = await db.batch([
-    db.prepare(SQL.enter).bind(attemptHash, codeHash, tokenHash, now),
+  const [tried, , , signedIn] = await db.batch([
+    db
+      .prepare(SQL.enter)
+      .bind(attemptHash, codeHash, tokenHash, now, "sign-in"),
     db
       .prepare(SQL.useInvitation)
       .bind(attemptHash, tokenHash, newAccount, now, email),
@@ -157,10 +167,7 @@ export async function signIn({ env, request, body, now, later }) {
       .prepare(SQL.signIn)
       .bind(attemptHash, tokenHash, device, name, now, dayOf(now), email),
   ]);
-  const [result] = entered.results;
-  // Used, too old, out of tries or never there: which one isn't said.
-  if (!result) refuse(410, "code-over");
-  if (!result.won) refuse(401, "wrong-code", { left: result.left });
+  const result = entered(tried.results);
   const [session] = signedIn.results;
   if (!session)
     // Meanwhile the invitation was used by somebody else, was withdrawn or
@@ -192,16 +199,4 @@ export async function signedInDevice({ env, request, now }) {
   if (row.seen_day < today)
     await db.prepare(SQL.seen).bind(tokenHash, today).run();
   return { tokenHash, id: row.id, account: row.account_id };
-}
-
-/** GET /api/account */
-export async function readAccount(context) {
-  const { account, id } = await signedInDevice(context);
-  return answer({ account, device: id });
-}
-
-/** DELETE /api/account/devices/this */
-export async function signOut(context) {
-  const { tokenHash } = await signedInDevice(context);
-  await context.env.ACCOUNTS.prepare(SQL.signOut).bind(tokenHash).run();
 }

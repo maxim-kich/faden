@@ -92,15 +92,19 @@ nothing else in this table. Recovery keys and account keys are random and not
 chosen by a person, so no slow password function is needed.
 
 **The proof for the server** shows it that a device has the account key. A
-device that is signed in but doesn't have the key can't make it, so it can't
-write to the account. The server keeps only its SHA-256, which can't be used
-in its place. None of the other keys can be worked out from the proof.
+device that is signed in but doesn't have the key can't make it. So it can't
+replace the locked account key, change any item, or answer when a device is
+added. It can still sign devices out, start adding a device, and with a code
+from the writer's email delete the account. The server keeps only the SHA-256
+of the proof (of its 64 characters, `0-9a-f`), which can't be used in its
+place. None of the other keys can be worked out from the proof.
 
-- A device works it out when it is needed. It never keeps it, and sends it only
-  to Faden's own server, over HTTPS and in the body of a request, never in an
+- A device works it out when it is needed. It never stores it, and sends it
+  only to Faden's own server, over HTTPS and in the body of a request, never in an
   address.
-- The proof isn't new for each request. Who has seen it can use it again, but
-  needs a signed-in device for that as well.
+- The proof isn't new for each request. Somebody who has seen it and is signed
+  in as well can overwrite what the server holds. They can't read it, or make
+  anything the writer's devices accept.
 - It changes only with the account key.
 - It proves nothing to the writer's devices. They trust only what opens with
   their own keys.
@@ -344,8 +348,9 @@ Once somebody's writing is locked in a format, it has to open for good. So:
   included, gets a new number.
 - The messages for adding a device live for ten minutes and are kept nowhere.
   They can change, but both devices then need a Faden that knows the change.
-- The labels of the key set and the id stay the same in every format.
-  Otherwise each file would be there twice.
+- The labels of the key set, the id and the proof for the server stay the same
+  in every format. Otherwise each file would be there twice, and the server
+  would take nothing more for the account.
 
 ## Checking it
 
