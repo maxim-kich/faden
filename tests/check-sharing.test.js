@@ -7,6 +7,7 @@ import {
   readFileSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import os from "node:os";
@@ -1079,6 +1080,43 @@ test("snapshots keep untracked files out of the repository", () => {
     code.remove();
     assert.equal(existsSync(code.env.GIT_OBJECT_DIRECTORY), false);
     assert.equal(git(["status", "--short"]).stdout, " M tracked\n?? note\n");
+  } finally {
+    process.chdir(here);
+  }
+});
+
+test("a snapshot sees a file changed twice in one second", () => {
+  const repo = path.join(dir, "snapshots-second");
+  mkdirSync(repo);
+  const git = (...args) =>
+    spawnSync("git", args, { cwd: repo, encoding: "utf8" }).stdout;
+  const file = path.join(repo, "tracked");
+  // Everything happens in this second, and the snapshot is taken later.
+  const second = Math.floor(Date.now() / 1000) - 10;
+  const write = (text) => {
+    writeFileSync(file, text);
+    utimesSync(file, second, second);
+  };
+  git("init", "-q");
+  // The one time that can't be set.
+  git("config", "core.trustctime", "false");
+  write("1\n");
+  git("add", "tracked");
+  utimesSync(path.join(repo, ".git/index"), second, second);
+  write("2\n");
+  const here = process.cwd();
+  process.chdir(repo);
+  try {
+    const code = snapshots();
+    const tree = code.take();
+    const blob = git("hash-object", "tracked").trim();
+    const listed = spawnSync("git", ["ls-tree", tree], {
+      cwd: repo,
+      encoding: "utf8",
+      env: { ...process.env, ...code.env },
+    }).stdout;
+    code.remove();
+    assert.match(listed, new RegExp(`blob ${blob}\\ttracked`));
   } finally {
     process.chdir(here);
   }

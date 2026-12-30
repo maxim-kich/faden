@@ -17,6 +17,8 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
+  utimesSync,
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -143,7 +145,13 @@ export function snapshots(
       if (where.status !== 0) return null;
       try {
         rmSync(temporary, { force: true });
-        if (existsSync(index)) copyFileSync(index, temporary);
+        if (existsSync(index)) {
+          copyFileSync(index, temporary);
+          // Git looks again into files changed in the index's own second. A
+          // copy with a newer time would hide a second change made in it.
+          const second = Math.floor(statSync(index).mtimeMs / 1000);
+          utimesSync(temporary, second, second);
+        }
         const local = { ...env, GIT_INDEX_FILE: temporary };
         if (git(["add", "-A"], local).status !== 0) return null;
         const tree = git(["write-tree"], local);
