@@ -115,9 +115,10 @@ place. None of the other keys can be worked out from the proof.
 
 ## Items
 
-An item is a file, a version of a file, or the folder list, of which an account
-has one. The server knows it by an id that every device works out alike and
-that says nothing about it:
+An item is a file, a version of a file, the folder list, the settings, or the
+words written on a device. An account has one folder list, one item of settings,
+and one item of words for each device. The server knows an item by an id that
+every device works out alike and that says nothing about it:
 
 `id` = the first 16 bytes of HMAC-SHA-256(id key, `F(kind, part, …)`)
 
@@ -126,6 +127,10 @@ that says nothing about it:
 | 1, file     | the file's id                        |
 | 2, version  | the file's id, then the version's id |
 | 3, list     | none                                 |
+| 4, settings | the word `settings`                  |
+| 5, words    | the device's random name             |
+
+The random name of a device is only for this. It isn't the name people see.
 
 A part is 1 to 1,000 bytes. As text, `id` and the key set are 32 characters,
 `0-9a-f`.
@@ -146,18 +151,21 @@ bound to `F("faden/item/1", key set, id, version as u64)`. It has at most
 
 The content of a file is an object whose `id` is the file's id. That of a
 version has the file's id as `file` and the version's as `revision.id`. That of
-the folder list has three arrays: `folders`, `places` and `sends`. More fields
-than these are left to sync and not checked here.
+the folder list has three arrays: `folders`, `places` and `sends`. That of the
+settings has an object `entries`, with a field for each
+[setting](../maintainers/locked-files.md#the-settings). That of the words has
+the device's random name as `device`, and an object `days`:
+`{ "2026-12-30": { "words": 812, "goal": 500 }, … }`, without `goal` if there
+was none. More than these ids, arrays and objects is left to sync and not
+checked here.
 
-A file or a version can be deleted, the folder list can't. A deletion has
-exactly three fields, and none of them is the writer's text: `sends` (up to 20
-ids of the last changes the device knew of, each 1 to 64 characters
-`0-9A-Za-z-`), `at` (the time, as `2026-12-28T14:20:00.000Z`) and `device` (the
-device's name, 1 to 200 bytes).
+Only a file or a version can be deleted. A deletion has exactly three fields,
+and none of them is the writer's text: `sends` (up to 20 ids of the last changes
+the device knew of, each 1 to 64 characters `0-9A-Za-z-`), `at` (the time, as
+`2026-12-28T14:20:00.000Z`) and `device` (the device's name, 1 to 200 bytes).
 
-A kind of 4 or more, or 2 or more in the second place, comes from a newer
-Faden: the item is left as it is. The numbers 4, the settings, and 5, the words
-of a day, are already given away.
+A kind of 6 or more, or 2 or more in the second place, comes from a newer
+Faden: the item is left as it is.
 
 Browsers pack the same text into different bytes. So neither packed nor
 locked bytes say whether two contents are equal, and every valid packing is

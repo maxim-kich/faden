@@ -218,6 +218,32 @@ PACKED = {
     "places by name": (
         "ab564acbcf49492d2a56b28a8ed5512ac8494c4e05b2ab6b75948a53f352c0c2b500"
     ),
+    "settings": (
+        "158d4b0a83301400af226f6de0f949d5ac4b7b836e4a17d13c6be8232949a48878b3"
+        "ee7ab1ea76186656209782a5086a05a32d2f57af199444cce145f4be5188d6bb78d6"
+        "cbee743b8d930f699853d67b36a0dccc9c43d2e149291b2d53568d65df0e050969ea"
+        "46d4ba43d10d1589a62f46d427539294c7eee383d99b2de23133a40d5b47a0a0c4b2"
+        "1158092c60cb8175a200ea0e97f0fb4ef0d8b63f"
+    ),
+    "no settings": (
+        "ab564acd2b29ca4c2d56b2aaaead0500"
+    ),
+    "settings as a list": (
+        "ab564acd2b29ca4c2d56b28a8ead0500"
+    ),
+    "words": (
+        "4dca410a84300c40d1bb64dd4092b6daf636b589220882032322bdbb339b6196fff3"
+        "6e507bafcda040566ec34c15473f198639264c268c2d548ad3a8d9d88303add70bca"
+        "0d4232200b4afed6b91ffad989c5c1b2d70d4a24eaeea73cfda940bdf707"
+    ),
+    "no words": (
+        "ab564a492dcb4c4e55b252b24c314c364b3348d435374e4ad5354933b5d0b5483532"
+        "d44d364934304d324fb14c353456d2514a49ac2c56b2aaaead0500"
+    ),
+    "words as a list": (
+        "ab564a492dcb4c4e55b252b24c314c364b3348d435374e4ad5354933b5d0b5483532"
+        "d44d364934304d324fb14c353456d2514a49ac2c56b28a8ead0500"
+    ),
 }
 
 
@@ -237,6 +263,7 @@ KEY_NONCE = ordered(128, 12)
 NONCE = ordered(160, 12)
 FILE_ID = "3f2b8c1e-5d47-4a90-9c3e-7b1f0a6d2e55"
 VERSION_ID = "c81d4e2e-bcf2-41e6-8a0b-0242ac120002"
+DEVICE = "9d1c6f0a-73be-4f58-8e21-c4a05b7d9e13"
 
 TEXTS = {
     "file": '{"id":"%s","title":"Kapitel 1 – Früh","markdown":"It was raining."}'
@@ -260,6 +287,17 @@ TEXTS = {
     "empty folder list": '{"folders":[],"places":[],"sends":[]}',
     "no sends": '{"folders":[],"places":[]}',
     "places by name": '{"folders":[],"places":{},"sends":[]}',
+    "settings": '{"entries":{"dailyGoal":500,"keepVersionsDays":90,'
+    '"shortcut bold":null,'
+    '"target file %s":{"words":80000,"deadline":"2027-03-01"},'
+    '"later":["Früh"]}}' % FILE_ID,
+    "no settings": '{"entries":{}}',
+    "settings as a list": '{"entries":[]}',
+    "words": '{"device":"%s","days":{'
+    '"2026-12-29":{"words":812,"goal":500},'
+    '"2026-12-30":{"words":40}}}' % DEVICE,
+    "no words": '{"device":"%s","days":{}}' % DEVICE,
+    "words as a list": '{"device":"%s","days":[]}' % DEVICE,
 }
 
 
@@ -270,6 +308,8 @@ def examples():
     file_id = a.id(1, FILE_ID)
     version_id = a.id(2, FILE_ID, VERSION_ID)
     list_id = a.id(3)
+    settings_id = a.id(4, "settings")
+    words_id = a.id(5, DEVICE)
 
     def item(kind, deleted, name, version, id=file_id, parts=(FILE_ID,)):
         content = inside(kind, int(deleted), parts, p[name])
@@ -288,12 +328,23 @@ def examples():
         example = {"name": name, "reason": reason, "locked": locked}
         return {**example, "where": where} if where else example
 
+    def refused_as(id, name, content):
+        locked = a.item(id, 7, ITEM_KEY, NONCE, content)
+        return {"name": name, "reason": "damaged", "id": id, "locked": locked}
+
     def refused_list(name, content):
-        locked = a.item(list_id, 7, ITEM_KEY, NONCE, content)
-        return {"name": name, "reason": "damaged", "id": list_id, "locked": locked}
+        return refused_as(list_id, name, content)
+
+    def refused_settings(name, content):
+        return refused_as(settings_id, name, content)
+
+    def refused_words(name, content):
+        return refused_as(words_id, name, content)
 
     good = p["file"]
     mine = [FILE_ID]
+    word = ["settings"]
+    device = [DEVICE]
     recovery_key = ordered(200, 16)
     zeros = bytes(3) + ordered(9, 13)
     return {
@@ -330,6 +381,10 @@ def examples():
             ),
             "folder list": item(3, False, "folder list", 4, list_id, ()),
             "empty folder list": item(3, False, "empty folder list", 1, list_id, ()),
+            "settings": item(4, False, "settings", 3, settings_id, ("settings",)),
+            "no settings": item(4, False, "no settings", 1, settings_id, ("settings",)),
+            "words": item(5, False, "words", 9, words_id, (DEVICE,)),
+            "no words": item(5, False, "no words", 1, words_id, (DEVICE,)),
         },
         "refusedId": file_id,
         "refusedVersion": 7,
@@ -378,8 +433,8 @@ def examples():
                 inside(1, 0, mine, good + good),
                 "browsers",
             ),
-            refused("a later kind and no more", "newer-format", b"\x04"),
-            refused("a later kind", "newer-format", inside(4, 0, [], good)),
+            refused("settings and no more", "damaged", b"\x04"),
+            refused("settings without their word", "damaged", inside(4, 0, [], good)),
             refused("the last kind", "newer-format", inside(255, 0, [], good)),
             refused(
                 "a file's id in a folder list",
@@ -400,6 +455,47 @@ def examples():
             ),
             refused_list("a list that isn't one", inside(3, 0, [], p["list"])),
             refused_list("a file for the folder list", inside(1, 0, mine, good)),
+            refused("a later kind and no more", "newer-format", b"\x06"),
+            refused("a later kind", "newer-format", inside(6, 0, [], good)),
+            refused("words and no more", "damaged", b"\x05"),
+            refused("settings for a file", "damaged", inside(4, 0, word, p["settings"])),
+            refused("words for a file", "damaged", inside(5, 0, device, p["words"])),
+            refused(
+                "settings of a later state", "newer-format", inside(4, 2, word, good)
+            ),
+            refused_settings(
+                "settings with another word",
+                inside(4, 0, ["Settings"], p["settings"]),
+            ),
+            refused_settings(
+                "settings with a part more",
+                inside(4, 0, word * 2, p["settings"]),
+            ),
+            refused_settings("deleted settings", inside(4, 1, word, p["deletion"])),
+            refused_settings(
+                "settings marked deleted", inside(4, 1, word, p["settings"])
+            ),
+            refused_settings(
+                "settings as a list", inside(4, 0, word, p["settings as a list"])
+            ),
+            refused_settings("words as settings", inside(4, 0, word, p["words"])),
+            refused_settings(
+                "words for the settings", inside(5, 0, device, p["words"])
+            ),
+            refused_words("words without a device", inside(5, 0, [], p["words"])),
+            refused_words(
+                "words with a part more", inside(5, 0, device * 2, p["words"])
+            ),
+            refused_words(
+                "words of another device", inside(5, 0, ["another"], p["words"])
+            ),
+            refused_words("deleted words", inside(5, 1, device, p["deletion"])),
+            refused_words("words marked deleted", inside(5, 1, device, p["words"])),
+            refused_words(
+                "words as a list", inside(5, 0, device, p["words as a list"])
+            ),
+            refused_words("settings as words", inside(5, 0, device, p["settings"])),
+            refused_words("a file as words", inside(5, 0, device, good)),
         ],
         "codes": [
             {"key": key, "code": code(key)}

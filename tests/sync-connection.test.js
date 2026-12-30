@@ -38,6 +38,7 @@ const UNITS = [
   },
   { kind: "cleared", file: "a", version: "v", deletion },
   { kind: "list", folders: [], places: [["a", ""]], sends: ["two"] },
+  { kind: "settings", entries: { dailyGoal: 500, later: ["kept"] } },
 ];
 
 async function signIn(d, email = ADA) {
@@ -116,11 +117,27 @@ test("every kind of unit is the same after it was locked", async () => {
   // A deletion has the id of what it deletes.
   assert.equal(ids[0], ids[1]);
   assert.equal(ids[2], ids[3]);
-  assert.equal(new Set(ids).size, 3);
+  assert.equal(new Set(ids).size, 4);
   const none = { version: 2, state: "emptied", key: "", locked: null };
   assert.deepEqual(await d.openUnit(by.key, ids[2], none), {
     kind: "emptied",
     id: ids[2],
+  });
+});
+
+test("the words of a device are left for a newer app", async () => {
+  const { d } = await start();
+  const { key: account } = await connect(d);
+  const item = { kind: "words", device: "one" };
+  const content = { device: "one", days: {} };
+  const id = await d.locks.itemId(account, item);
+  const { key, locked: itsKey } = await d.locks.makeItemKey(account, id);
+  const state = { deleted: false, content };
+  const locked = await d.locks.lockItem(account, key, item, 1, state);
+  const { toHex } = d.locks;
+  const given = { version: 1, state: "there", key: toHex(itsKey), locked };
+  await assert.rejects(d.openUnit(account, toHex(id), given), {
+    reason: "newer-format",
   });
 });
 

@@ -57,6 +57,17 @@ const deflated = async (pieces) =>
 const FILE = { kind: "file", file: "one" };
 const VERSION = { kind: "version", file: "one", version: "two" };
 const LIST = { kind: "list" };
+const SETTINGS = { kind: "settings" };
+const WORDS = { kind: "words", device: "one" };
+/** Which item an example is, by its kind and its parts. */
+const itemOf = (name, [first, second]) => {
+  if (name.endsWith("folder list")) return LIST;
+  if (name.endsWith("settings")) return SETTINGS;
+  if (name.endsWith("words")) return { kind: "words", device: first };
+  return second
+    ? { kind: "version", file: first, version: second }
+    : { kind: "file", file: first };
+};
 const text = (id, markdown = "It was raining.") => ({
   deleted: false,
   content: { id, markdown },
@@ -196,7 +207,7 @@ export const cases = [
     },
   },
   {
-    name: "a file, a version and a deletion are locked as in the examples, and open",
+    name: "every kind of item is locked as in the examples, and opens",
     async run(k, x) {
       const account = await k.accountKeyFrom(bytes(x.account.key));
       const id = bytes(x.itemKey.id);
@@ -210,12 +221,7 @@ export const cases = [
       equal(opened.key.extractable, false);
       equal(opened.id, id);
       for (const [name, e] of Object.entries(x.items)) {
-        const [file, version] = e.parts;
-        const item = !file
-          ? LIST
-          : version
-            ? { kind: "version", file, version }
-            : { kind: "file", file };
+        const item = itemOf(name, e.parts);
         equal(await k.itemId(account, item), bytes(e.id), name);
         const { key } = await k.makeItemKeyWith(
           account,
@@ -255,12 +261,21 @@ export const cases = [
       const list = await k.makeItemKey(account, await k.itemId(account, LIST));
       // Fields beside the three are for sync to judge, not checked here.
       const folders = { folders: [], places: [], sends: ["a"], more: 1 };
+      const entries = { entries: { a: null, ["__proto__"]: 1 }, more: 1 };
+      const days = { device: "one", days: { "2026-12-30": {} }, more: 1 };
+      const [settings, words] = await Promise.all(
+        [SETTINGS, WORDS].map(async (item) =>
+          k.makeItemKey(account, await k.itemId(account, item)),
+        ),
+      );
       for (const [item, key, state] of [
         [FILE, fileKey, text("one", "x\ud83d\ufeff\u0000")],
         [FILE, fileKey, gone({ sends: [] })],
         [VERSION, other.key, { deleted: false, content }],
         [VERSION, other.key, gone()],
         [LIST, list.key, { deleted: false, content: folders }],
+        [SETTINGS, settings.key, { deleted: false, content: entries }],
+        [WORDS, words.key, { deleted: false, content: days }],
       ]) {
         const locked = await k.lockItem(account, key, item, 3, state);
         equal(await k.openItem(account, key, 3, locked), {
@@ -467,6 +482,33 @@ export const cases = [
             `a folder list with ${value} as ${field}`,
           );
       await no(lockList(text("one")), "a file as the folder list");
+      const name = { device: "one" };
+      for (const [item, good, bad] of [
+        [SETTINGS, { entries: {} }, [{}, { entries: [] }, { entries: null }]],
+        [
+          WORDS,
+          { ...name, days: {} },
+          [
+            name,
+            { days: {} },
+            { ...name, days: [] },
+            { ...name, days: null },
+            { device: "two", days: {} },
+          ],
+        ],
+      ]) {
+        const its = await k.makeItemKey(account, await k.itemId(account, item));
+        const lockIt = (state) => () =>
+          k.lockItem(account, its.key, item, 1, state);
+        await lockIt({ deleted: false, content: good })();
+        await no(lockIt(gone()), `deleted ${item.kind}`);
+        for (const content of [...bad, { id: "one" }])
+          await no(
+            lockIt({ deleted: false, content }),
+            `${item.kind}: ${JSON.stringify(content)}`,
+          );
+      }
+      await no(() => k.itemId(account, { ...WORDS, device: "" }), "no name");
       const circle = { id: "one" };
       circle.circle = circle;
       for (const content of [

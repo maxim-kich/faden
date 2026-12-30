@@ -1,6 +1,6 @@
 // Locking what sync carries: a file, a version of a file, that one of them was
-// deleted, or the folder list. Each item has a key of its own, locked with the
-// account key.
+// deleted, the folder list, the settings, or the words written on a device. Each
+// item has a key of its own, locked with the account key.
 import type { AccountKey } from "./accountKey";
 import {
   aesKey,
@@ -26,14 +26,20 @@ import {
 } from "./bytes";
 
 /** What is locked. A version needs its file's id too: version ids are unique
- *  only within one file. An account has one folder list, never deleted. */
+ *  only within one file. An account has one folder list and one item of
+ *  settings, and each device one for its words. These are never deleted. */
 export type Item =
   | { kind: "file"; file: string }
   | { kind: "version"; file: string; version: string }
-  | { kind: "list" };
+  | { kind: "list" }
+  | { kind: "settings" }
+  /** `device`: the random name it has for this, not the one people see. */
+  | { kind: "words"; device: string };
 /** A file as `FileUnit` has it, a version as `VersionUnit`, the folder list as
- *  `ListUnit`. Only the ids are looked at here, and that a list has its three
- *  arrays. */
+ *  `ListUnit`, the settings as `SettingsUnit`, and the words of a device as
+ *  `{ device, days: { [day]: { words, goal? } } }`. Only the ids are looked at
+ *  here, that a list has its three arrays, and that `entries` and `days` are
+ *  objects. */
 export type Content = Record<string, unknown>;
 /** All that is said about a deletion. None of it is the writer's text. */
 export type Deletion = {
@@ -58,14 +64,28 @@ const SENDS_LIMIT = 20;
 
 // ---- Its id and its key ----
 
-const KINDS = { file: 1, version: 2, list: 3 };
+const KINDS = { file: 1, version: 2, list: 3, settings: 4, words: 5 };
 /** How many parts each kind has, by its number. */
-const PARTS = [-1, 1, 2, 0];
+const PARTS = [-1, 1, 2, 0, 1, 1];
+/** The one part the settings have. */
+const SETTINGS = "settings";
 const kindNumber = (item: Item) => KINDS[item.kind];
 function parts(item: Item): string[] {
-  if (item.kind === "list") return [];
-  return item.kind === "file" ? [item.file] : [item.file, item.version];
+  switch (item.kind) {
+    case "file":
+      return [item.file];
+    case "version":
+      return [item.file, item.version];
+    case "list":
+      return [];
+    case "settings":
+      return [SETTINGS];
+    case "words":
+      return [item.device];
+  }
 }
+/** Only a file and a version can be deleted. */
+const canBeDeleted = (kind: number) => kind <= KINDS.version;
 
 /** The id the server sees: the same from every device, and saying nothing. */
 export async function itemId(account: AccountKey, item: Item): Promise<Bytes> {
@@ -136,16 +156,24 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
 /** A content belongs to its item: it has the same ids. */
 function belongs(item: Item, content: unknown): content is Content {
   if (!isObject(content)) return false;
-  if (item.kind === "list")
-    return [content.folders, content.places, content.sends].every(
-      Array.isArray,
-    );
-  if (item.kind === "file") return content.id === item.file;
-  return (
-    content.file === item.file &&
-    isObject(content.revision) &&
-    content.revision.id === item.version
-  );
+  switch (item.kind) {
+    case "file":
+      return content.id === item.file;
+    case "version":
+      return (
+        content.file === item.file &&
+        isObject(content.revision) &&
+        content.revision.id === item.version
+      );
+    case "list":
+      return [content.folders, content.places, content.sends].every(
+        Array.isArray,
+      );
+    case "settings":
+      return isObject(content.entries);
+    case "words":
+      return content.device === item.device && isObject(content.days);
+  }
 }
 
 /** Exactly the three fields, so that no text can travel in a deletion. */
@@ -177,7 +205,7 @@ function isName(name: unknown) {
 /** The JSON of `state`, checked as it will be read: making it can change a
  *  value, or leave it out. */
 function jsonOf(item: Item, state: State): Bytes {
-  if (item.kind === "list" && state.deleted) refuse("bad-input");
+  if (state.deleted && !canBeDeleted(kindNumber(item))) refuse("bad-input");
   let json: string;
   let read: unknown;
   try {
@@ -313,10 +341,10 @@ export async function openItem(
 function readInside(inside: Bytes) {
   // What is missing is undefined, and more than nothing.
   const [kind, state, count] = inside;
-  if (kind > 3 || state > 1) refuse("newer-format");
+  if (kind > KINDS.words || state > 1) refuse("newer-format");
   if (inside.length < 3) refuse("damaged");
   if (count !== PARTS[kind]) refuse("damaged");
-  if (kind === KINDS.list && state === 1) refuse("damaged");
+  if (state === 1 && !canBeDeleted(kind)) refuse("damaged");
   const names: string[] = [];
   let at = 3;
   for (let i = 0; i < count; i++) {
@@ -334,9 +362,18 @@ function readInside(inside: Bytes) {
     packed: inside.slice(at),
   };
 }
-function itemOf(kind: number, [file, version]: string[]): Item {
-  if (kind === KINDS.list) return { kind: "list" };
-  return kind === KINDS.file
-    ? { kind: "file", file }
-    : { kind: "version", file, version };
+function itemOf(kind: number, [first, second]: string[]): Item {
+  switch (kind) {
+    case KINDS.file:
+      return { kind: "file", file: first };
+    case KINDS.version:
+      return { kind: "version", file: first, version: second };
+    case KINDS.list:
+      return { kind: "list" };
+    case KINDS.settings:
+      return first === SETTINGS ? { kind: "settings" } : refuse("damaged");
+    case KINDS.words:
+      return { kind: "words", device: first };
+  }
+  return refuse("damaged");
 }

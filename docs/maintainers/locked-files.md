@@ -7,8 +7,9 @@ bucket for it, every request answers `503`. It needs [accounts](accounts.md),
 and uses their database.
 
 Everything is [locked on the device](../development/encryption.md) before it is
-sent. An **item** is a file, a version of a file or the folder list. The server
-isn't told which, and can open none.
+sent. An **item** is a file, a version of a file, the folder list, the
+settings or the words written on a device. The server isn't told which, and can
+open none.
 
 ## What is kept
 
@@ -29,8 +30,8 @@ rows can be [made anew](#after-a-restore) from the bucket.
 
 ## The settings
 
-An account's settings will be one more kind of item, with one entry for each
-setting: `{ "entries": { "dailyGoal": 500, … } }` (`src/sync/settings.ts`).
+An account's settings are one item, with one entry for each setting:
+`{ "entries": { "dailyGoal": 500, … } }` (`src/sync/settings.ts`).
 
 | Entry                | Value                                                        |
 | -------------------- | ------------------------------------------------------------ |

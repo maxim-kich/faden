@@ -12,7 +12,8 @@ import {
   type Refusal,
   type Space,
 } from "../../core/sync/answers";
-import { lockUnit, serverId, type Lockable } from "../../core/sync/items";
+import { lockUnit, serverId } from "../../core/sync/items";
+import type { Outgoing } from "../../sync/round";
 import { KeysError, toHex, type Reason } from "../../keys/index";
 import {
   askThrough,
@@ -93,7 +94,7 @@ export const fetchItem = (
  */
 export async function saveUnit(
   by: Connection,
-  unit: Lockable,
+  unit: Outgoing["unit"],
   { base, restored, key }: { base: number; restored: number; key: string },
 ): Promise<
   Answer<Space & { version: number }> | { is: "not-locked"; reason: Reason }

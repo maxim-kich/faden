@@ -4,6 +4,7 @@
 import {
   idFromHex,
   itemId,
+  KeysError,
   lockItem,
   makeItemKey,
   openItem,
@@ -17,12 +18,10 @@ import {
 import type { Outgoing, Unit } from "../../sync/round";
 import type { Fetched } from "./answers";
 
-/** The settings can't be locked yet: their item has no format so far
- *  (src/keys/inner/items.ts). */
-export type Lockable = Exclude<Outgoing["unit"], { kind: "settings" }>;
+type Sent = Outgoing["unit"];
 
 /** Which item a unit is. A deletion is a state of what it deletes. */
-function itemOf(unit: Lockable): Item {
+function itemOf(unit: Sent): Item {
   switch (unit.kind) {
     case "file":
       return { kind: "file", file: unit.file.id };
@@ -33,17 +32,18 @@ function itemOf(unit: Lockable): Item {
     case "cleared":
       return { kind: "version", file: unit.file, version: unit.version };
     case "list":
-      return { kind: "list" };
+    case "settings":
+      return { kind: unit.kind };
   }
 }
-function stateOf(unit: Lockable): State {
+function stateOf(unit: Sent): State {
   if (unit.kind === "deleted" || unit.kind === "cleared")
     return { deleted: true, deletion: unit.deletion };
   if (unit.kind === "file") return { deleted: false, content: unit.file };
   const { kind: _, ...content } = unit;
   return { deleted: false, content };
 }
-function unitOf({ item, ...state }: { item: Item } & State): Lockable {
+function unitOf({ item, ...state }: { item: Item } & State): Sent {
   if (state.deleted) {
     const { deletion } = state;
     if (item.kind === "file")
@@ -52,24 +52,27 @@ function unitOf({ item, ...state }: { item: Item } & State): Lockable {
       const { file, version } = item;
       return { kind: "cleared", file, version, deletion };
     }
-    // `openItem` refuses a list that is deleted.
-    throw new Error("A folder list can't be deleted.");
+    // `openItem` refuses every other one that is deleted.
+    throw new KeysError("damaged");
   }
+  // The rules don't know the words of a device yet, so to this app they come
+  // from a newer one.
+  if (item.kind === "words") throw new KeysError("newer-format");
   // Locked by a device of this writer, and its ids were checked.
   const content: unknown = state.content;
   return item.kind === "file"
     ? {
         kind: "file",
-        file: content as Extract<Lockable, { kind: "file" }>["file"],
+        file: content as Extract<Sent, { kind: "file" }>["file"],
       }
-    : ({ ...(content as Content), kind: item.kind } as Lockable);
+    : ({ ...(content as Content), kind: item.kind } as Sent);
 }
 
 const bytesOf = (hex: string) =>
   Uint8Array.from(hex.match(/../g)!, (pair) => parseInt(pair, 16));
 
 /** The id the server has for a unit. */
-export const serverId = async (account: AccountKey, unit: Lockable) =>
+export const serverId = async (account: AccountKey, unit: Sent) =>
   toHex(await itemId(account, itemOf(unit)));
 /** A key for an item that has none yet, locked. To be stored before the item
  *  is first sent: every later version is locked with it too. */
@@ -81,7 +84,7 @@ export async function lockUnit(
   account: AccountKey,
   id: string,
   key: string,
-  unit: Lockable,
+  unit: Sent,
   version: number,
 ) {
   const own = await openItemKey(account, idFromHex(id), bytesOf(key));

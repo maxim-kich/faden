@@ -106,6 +106,8 @@ export async function device(w) {
     ...(await load("platform/account/connection.ts")),
     ...(await load("platform/sync/requests.ts")),
     ...(await load("core/sync/items.ts")),
+    /** What locks the items, by itself. */
+    locks: await load("keys/index.ts"),
     /** The site it asks. */
     w,
     asked: [],
