@@ -5,7 +5,8 @@ it between a writer's own devices without being able to read it.
 
 **Nothing in Faden uses this yet.** There are no accounts and no sync; the
 code in `src/keys/`, and what keeps and sends an account's keys
-(`src/platform/account/keys.ts` and `adding.ts`), is tested and not called by
+(`src/platform/account/keys.ts` and `adding.ts`) and an item
+(`connection.ts` there, and `src/platform/sync/`), is tested and not called by
 the app. This page says exactly what it does, so that anybody can check it, or
 write their own.
 

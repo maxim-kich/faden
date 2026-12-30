@@ -80,6 +80,40 @@ const storage = {
   ],
 };
 
+// What only some files may import, by name.
+const KEEPS_KEYS = [
+  "src/keys/**",
+  "src/platform/account/adding.ts",
+  "src/platform/account/connection.ts",
+  "src/platform/account/keys.ts",
+];
+const theKey = {
+  regex: "(^|/)keys(/index)?$",
+  importNames: ["accountKeyFrom"],
+  message: "Take the key from platform/account/connection.ts.",
+};
+const inner = {
+  regex: "(^|/)keys/inner(/|$)",
+  message: "Only src/keys/index.ts is for the app.",
+};
+const asking = {
+  regex: "(^|/)connection$",
+  importNames: ["askThrough"],
+  message: "Only platform/sync/requests.ts sends, and it locks first.",
+};
+/** An import() names nothing, so it isn't let through at all. */
+const onlyOwn = (...patterns) => ({
+  "no-restricted-imports": ["error", { patterns }],
+  "no-restricted-syntax": [
+    "error",
+    {
+      selector:
+        "ImportExpression[source.value=/(^|\\u002F)(keys(\\u002F|$)|connection$)/]",
+      message: "Import it by name, so that it is checked.",
+    },
+  ],
+});
+
 export default [
   {
     files: ["src/**/*.ts", "src/**/*.tsx"],
@@ -149,5 +183,17 @@ export default [
       "faden/platform-not-ui": "error",
       "faden/desktop-apart": "error",
     },
+  },
+  {
+    // The key that opens everything, as it is stored: what locks or opens the
+    // writing gets it from a connection, which knows whose it is. And what goes
+    // to the server is locked where it is sent.
+    files: ["src/**/*.ts", "src/**/*.tsx"],
+    ignores: [...KEEPS_KEYS, "src/platform/sync/requests.ts"],
+    rules: onlyOwn(theKey, inner, asking),
+  },
+  {
+    files: ["src/platform/sync/requests.ts"],
+    rules: onlyOwn(theKey, inner),
   },
 ];

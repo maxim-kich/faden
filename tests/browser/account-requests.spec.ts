@@ -1,4 +1,6 @@
 import { account as handle } from "../../cloudflare/account/index.js";
+import { isSyncPath, sync } from "../../cloudflare/sync/index.js";
+import { openR2 } from "../../server/r2.js";
 import { codeIn, site } from "../account-site.js";
 import { test, expect, type Page } from "./test";
 
@@ -9,17 +11,21 @@ type Site = ReturnType<typeof site>;
 /** The page's requests go to `w`. Gives their headers. */
 async function reach(page: Page, w: Site) {
   const sent: Record<string, string>[] = [];
-  await page.route("**/api/account**", async (route) => {
+  await page.route(/\/api\/(account|sync)/, async (route) => {
     const request = route.request();
     const headers = await request.allHeaders();
     sent.push(headers);
     for (const name of Object.keys(headers))
       if (name.startsWith(":")) delete headers[name];
-    const answer = await handle(
+    const body = request.postDataBuffer();
+    // Not every browser tells this one here; each sends it.
+    if (body) headers["content-length"] = String(body.length);
+    const isSync = isSyncPath(new URL(request.url()).pathname);
+    const answer = await (isSync ? sync : handle)(
       new Request(request.url(), {
         method: request.method(),
         headers,
-        body: request.postData() ?? undefined,
+        body: body ? new Uint8Array(body) : undefined,
       }),
       w.env,
       { waitUntil: (job: Promise<unknown>) => w.jobs.push(job) },
@@ -27,7 +33,7 @@ async function reach(page: Page, w: Site) {
     await route.fulfill({
       status: answer.status,
       headers: Object.fromEntries(answer.headers),
-      body: await answer.text(),
+      body: Buffer.from(await answer.arrayBuffer()),
     });
   });
   return sent;
@@ -132,4 +138,48 @@ test("a second browser is added with the digits it shows", async ({
   });
   expect(keys).toEqual({ is: "ok", keys: "ready", notice: null });
   await context.close();
+});
+
+test("a locked file goes to the server and comes back", async ({ page }) => {
+  const w = site({
+    FILES: openR2({ site: '{"site":"live","restored":0}' }),
+  });
+  w.now = Date.now();
+  await reach(page, w);
+  await page.goto("/");
+  await w.invite("ada@example.com");
+  await call(page, "askForCode", "ada@example.com");
+  expect(await call(page, "enterCode", await lastCode(w))).toEqual({
+    is: "ok",
+  });
+  const came = await page.evaluate(async () => {
+    const part = (path: string) => import(/* @vite-ignore */ `/src/${path}.ts`);
+    await (await (await part("platform/account/keys")).newRecoveryKey()).save();
+    const { connection } = await part("platform/account/connection");
+    const { fetchItem, saveUnit } = await part("platform/sync/requests");
+    const items = await part("core/sync/items");
+    const { connection: by } = await connection();
+    // More than a browser sends in one piece, and not to be packed away.
+    const text = Array.from({ length: 300_000 }, () =>
+      String.fromCharCode(0x4e00 + Math.random() * 20_000),
+    ).join("");
+    const unit = {
+      kind: "file",
+      file: { id: "a", title: "Night", markdown: text, sends: ["one"] },
+    };
+    const id = await items.serverId(by.key, unit);
+    const key = await items.newItemKey(by.key, id);
+    const save = { base: 0, restored: 0, key };
+    const saved = await saveUnit(by, unit, save);
+    const got = await fetchItem(by, id, 0);
+    const opened = await items.openUnit(by.key, id, got);
+    by.end();
+    return {
+      saved: saved.is,
+      size: got.locked.length,
+      same: JSON.stringify(opened) === JSON.stringify(unit),
+    };
+  });
+  expect(came).toMatchObject({ saved: "ok", same: true });
+  expect(came.size).toBeGreaterThan(400_000);
 });

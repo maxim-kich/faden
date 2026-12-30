@@ -146,6 +146,33 @@ export const inUse = ({ session, keys }: Kept): [string, Keys] | null =>
       account === session?.account && set === (session.set ?? set),
   ) ?? null;
 
+/** What sync may use, all of one sign-in: the token, and the key of the set the
+ *  server named last, once the server has taken it. Or why there is nothing. */
+export type ForSync =
+  | { is: "ok"; token: string; account: string; set: string; key: Uint8Array }
+  | {
+      is:
+        /** Nobody is signed in here. */
+        | "nobody"
+        | "signed-out"
+        /** The server hasn't named the account's keys to this sign-in yet, or
+         *  hasn't confirmed those made here. `checkKeys` asks. */
+        | "unconfirmed"
+        /** The account's keys aren't here. */
+        | "needed";
+    };
+export function forSync(kept: Kept): ForSync {
+  const { session } = kept;
+  if (!session) return { is: "nobody" };
+  const { token, account } = session;
+  if (!token) return { is: "signed-out" };
+  if (!session.set) return { is: "unconfirmed" };
+  const own = inUse(kept);
+  if (!own) return { is: "needed" };
+  const [set, { key, taken }] = own;
+  return taken ? { is: "ok", token, account, set, key } : { is: "unconfirmed" };
+}
+
 /** The keys of `set`, if `token` is the sign-in and they are its account's. */
 const ownKeys = ({ session, keys }: Kept, token: string, set: string) => {
   const own = keys.get(set);

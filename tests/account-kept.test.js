@@ -275,12 +275,19 @@ test("the writing and what is kept of an account don't know each other", () => {
   const src = new URL("../src/", import.meta.url);
   const allowed =
     /^(idb-keyval|\.\/\w+|\.\.\/\.\.\/(core\/account\/\w+|keys\/index))$/;
+  // Sync stands between the two: it uses the account, and nothing that keeps
+  // the writing. Nothing else uses sync yet.
+  const ofSync =
+    /^(\.\/\w+|\.\.\/account\/\w+|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+))$/;
   for (const file of readdirSync(src, { recursive: true })) {
     if (!/\.tsx?$/.test(file)) continue;
-    const own = /^(core|platform)[/\\]account[/\\]/.test(file);
+    const [, part] =
+      /^(?:core|platform)[/\\](account|sync)[/\\]/.exec(file) ?? [];
     const code = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8");
-    for (const [, name] of code.matchAll(/(?:from|import\() ?"([^"]+)"/g))
-      if (own) assert.match(name, allowed, `${file} imports ${name}`);
-      else assert.doesNotMatch(name, /\/account\//, `${file} imports ${name}`);
+    for (const [, name] of code.matchAll(/(?:from|import\() ?"([^"]+)"/g)) {
+      const says = `${file} imports ${name}`;
+      if (part) assert.match(name, part === "sync" ? ofSync : allowed, says);
+      else assert.doesNotMatch(name, /\/(account|sync)\//, says);
+    }
   }
 });

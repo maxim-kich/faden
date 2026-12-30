@@ -3,6 +3,7 @@
 // browser's database, and ask the server's own code (tests/account-site.js).
 // tests/browser/account-store.spec.ts has the real databases.
 import { account as handle } from "../cloudflare/account/index.js";
+import { isSyncPath, sync } from "../cloudflare/sync/index.js";
 import { loadChanged } from "./load-ts.js";
 import { SITE } from "./account-site.js";
 
@@ -89,6 +90,11 @@ export async function device(w) {
       from: "await fetch(",
       to: `await globalThis.fetchOf["${name}"](`,
     },
+    {
+      path: "platform/account/connection.ts",
+      from: "await fetch(",
+      to: `await globalThis.fetchOf["${name}"](`,
+    },
   ];
   const cache = new Map();
   const load = (path) => loadChanged(path, changes, cache);
@@ -97,6 +103,9 @@ export async function device(w) {
     ...(await load("platform/account/account.ts")),
     ...(await load("platform/account/keys.ts")),
     ...(await load("platform/account/adding.ts")),
+    ...(await load("platform/account/connection.ts")),
+    ...(await load("platform/sync/requests.ts")),
+    ...(await load("core/sync/items.ts")),
     /** The site it asks. */
     w,
     asked: [],
@@ -104,17 +113,25 @@ export async function device(w) {
     db: () => databases.get(name),
   };
   globalThis.fetchOf[name] = async (path, { signal, ...init }) => {
-    const asked = `${init.method} ${path.slice("/api/account".length)}`;
+    const isSync = isSyncPath(path);
+    const asked = `${init.method} ${isSync ? path : path.slice("/api/account".length)}`;
     d.asked.push(asked);
     const send = () =>
-      handle(
+      (isSync ? sync : handle)(
         new Request(SITE + path, {
           ...init,
-          headers: { ...init.headers, "CF-Connecting-IP": "192.0.2.1" },
+          headers: {
+            ...init.headers,
+            "CF-Connecting-IP": "192.0.2.1",
+            // A browser adds it by itself.
+            ...(init.body && {
+              "Content-Length": String(new Blob([init.body]).size),
+            }),
+          },
         }),
         d.w.env,
         { waitUntil: (job) => d.w.jobs.push(job) },
-        d.w.now,
+        isSync ? () => d.w.now : d.w.now,
       );
     const stopped = new Promise((_, reject) =>
       signal.addEventListener("abort", () => reject(signal.reason)),
@@ -122,7 +139,18 @@ export async function device(w) {
     stopped.catch(() => {});
     const answer = await Promise.race([d.net(asked, send, init), stopped]);
     const text = () => Promise.race([answer.text(), stopped]);
-    return { status: answer.status, text };
+    const body = answer.body && {
+      getReader() {
+        const reader = answer.body.getReader();
+        return { read: () => Promise.race([reader.read(), stopped]) };
+      },
+    };
+    return {
+      status: answer.status,
+      headers: answer.headers,
+      text,
+      body,
+    };
   };
   return d;
 }

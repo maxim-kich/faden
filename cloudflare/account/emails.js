@@ -88,8 +88,7 @@ const dayAndMonth = (time) => {
   return `${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
 };
 
-/** `until`: the last day on which it works all day. These words aren't agreed
- *  yet. */
+/** `until`: the last day on which it works all day. */
 export const invitationEmail = (address, site, until) =>
   email(
     site,
