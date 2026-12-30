@@ -50,7 +50,19 @@ test("a browser signs in, reads the account and signs out", async ({
   await page.reload();
   const code = codeIn((await w.sent()).at(-1)?.text);
   expect(await run("enterCode", code)).toEqual({ is: "ok" });
-  expect(await run("readAccount")).toEqual({ is: "ok", keys: null });
+  // Its first keys, with this browser's own cryptography.
+  const keys = await page.evaluate(async () => {
+    const path = "/src/platform/account/keys.ts";
+    const { checkKeys, newRecoveryKey, openWithRecoveryKey } = await import(
+      /* @vite-ignore */ path
+    );
+    const before = await checkKeys();
+    const { code, save } = await newRecoveryKey();
+    return [before, await save(), await openWithRecoveryKey(code)].map(
+      (now) => now.keys,
+    );
+  });
+  expect(keys).toEqual(["first", "ready", "ready"]);
   const { devices } = await run("listDevices");
   expect(devices).toHaveLength(1);
   expect(devices[0].name).toMatch(/^\w+, (Chrome|Firefox|Safari)$/);

@@ -60,18 +60,22 @@ export const look = () =>
 /**
  * One request of the signed-in device, with the token as it is kept now. An
  * answer that comes once another sign-in is kept is `changed`, whatever it
- * says. If the server says that this one is signed out, that is noted.
+ * says. If the server says that this one is signed out, that is noted. With
+ * `only`, nothing is sent for another sign-in: what goes to one account may
+ * never reach another.
  */
 export async function askSignedIn(
   method: string,
   path: string,
   body?: object,
+  only?: string,
 ): Promise<
   (Extract<Answer, { is: "ok" }> & { token: string; account: string }) | Problem
 > {
   const before = await look();
   if (before.is !== "ok") return before;
   const { token, account } = before.kept.session ?? {};
+  if (only && token !== only) return { is: "changed" };
   if (!token || !account) return { is: "signed-out" };
   const answer = await ask(method, path, { body, token });
   const after = await look();

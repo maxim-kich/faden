@@ -34,7 +34,11 @@ test("signing in, the account and its devices", async () => {
   assert.deepEqual([email, set], [ADA, null]);
   assert.equal(account, (await w.rows("account"))[0].id);
   assert.equal((await d.readStore()).asked, null);
-  assert.deepEqual(await d.readAccount(), { is: "ok", keys: null });
+  assert.deepEqual(await d.checkKeys(), {
+    is: "ok",
+    keys: "first",
+    notice: null,
+  });
 
   w.now += MINUTE;
   const phone = await device(w);
@@ -45,7 +49,7 @@ test("signing in, the account and its devices", async () => {
     [true, false],
   );
   assert.deepEqual(await d.signOutDevice(devices[1].id), ok);
-  assert.deepEqual(await phone.readAccount(), { is: "signed-out" });
+  assert.deepEqual(await phone.checkKeys(), { is: "signed-out" });
   const left = await session(phone);
   assert.deepEqual([left.token, left.email], [null, ADA]);
   // From now on it doesn't even ask.
@@ -60,7 +64,11 @@ test("which keys the server has is noted, also that it has none by now", async (
     ...kept,
     session: { ...kept.session, set: "51".repeat(16) },
   }));
-  assert.deepEqual(await d.readAccount(), { is: "ok", keys: null });
+  assert.deepEqual(await d.checkKeys(), {
+    is: "ok",
+    keys: "first",
+    notice: null,
+  });
   assert.equal((await session(d)).set, null);
 });
 
@@ -236,7 +244,7 @@ test("no answer but the server's own says signed out", async () => {
     [page(500, ""), "not-available"],
   ]) {
     d.net = net;
-    assert.deepEqual(await d.readAccount(), { is });
+    assert.deepEqual(await d.checkKeys(), { is });
     assert.ok((await session(d)).token);
   }
 });
@@ -262,9 +270,9 @@ test("signed out by the server, and it can't be stored: that is said", async () 
   const { w, d } = await start();
   w.now += 181 * DAY;
   d.db().refused = true;
-  assert.deepEqual(await d.readAccount(), { is: "not-kept" });
+  assert.deepEqual(await d.checkKeys(), { is: "not-kept" });
   d.db().refused = false;
-  assert.deepEqual(await d.readAccount(), { is: "signed-out" });
+  assert.deepEqual(await d.checkKeys(), { is: "signed-out" });
   assert.equal((await session(d)).token, null);
 });
 
@@ -276,7 +284,7 @@ test("a late answer to an old sign-in changes nothing", async () => {
     await signIn(w, d);
     return send();
   });
-  assert.deepEqual(await d.readAccount(), { is: "changed" });
+  assert.deepEqual(await d.checkKeys(), { is: "changed" });
   const now = await session(d);
   assert.ok(now.token);
   assert.notEqual(now.device, old);
@@ -307,6 +315,7 @@ test("deleting leaves the account that another tab signed in to meanwhile", asyn
     token: "72".repeat(32),
     email: "b@example.com",
     set: null,
+    notice: null,
   };
   d.net = async (_asked, send) => {
     const answer = await send();
@@ -343,7 +352,7 @@ test("an email to delete with that can't be sent is told", async () => {
 test("a device without contact for long is signed out", async () => {
   const { w, d } = await start();
   w.now += 181 * DAY;
-  assert.deepEqual(await d.readAccount(), { is: "signed-out" });
+  assert.deepEqual(await d.checkKeys(), { is: "signed-out" });
 });
 
 test("an answer means only what the server's words mean", () => {

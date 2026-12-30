@@ -1,5 +1,5 @@
 // Signing in and out, the account and its devices, and deleting it: one
-// function for each press. Not used by the app yet.
+// function for each press. Its keys are in keys.ts. Not used by the app yet.
 import {
   deviceName,
   readDevices,
@@ -11,7 +11,6 @@ import {
   asking,
   awaited,
   isHex,
-  serverNamed,
   signedIn,
   type Asked,
   type Rule,
@@ -82,23 +81,6 @@ export async function enterCode(code: string, now = Date.now()): Promise<Done> {
 
 /** The writer goes back from the code to the address. */
 export const forgetCode = () => keep(asking(null));
-
-/** Asks the server about the account, and notes which keys it has. */
-export async function readAccount(): Promise<
-  Done<{ keys: { set: string; recovery: string } | null }>
-> {
-  const answer = await askSignedIn("GET", "");
-  if (answer.is !== "ok") return answer;
-  const keys = answer.body.keys as { set: unknown; recovery: unknown } | null;
-  if (keys === null) {
-    const noted = await keep(serverNamed(answer.token, null));
-    return noted.is === "ok" ? { is: "ok", keys } : noted;
-  }
-  const { set, recovery } = keys ?? {};
-  if (!isHex(set, 16) || !isHex(recovery, 97)) return notOurs;
-  const noted = await keep(serverNamed(answer.token, set));
-  return noted.is === "ok" ? { is: "ok", keys: { set, recovery } } : noted;
-}
 
 export async function listDevices(): Promise<Done<{ devices: Device[] }>> {
   const answer = await askSignedIn("GET", "/devices");

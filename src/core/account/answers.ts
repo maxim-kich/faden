@@ -9,6 +9,10 @@ const WORDS = {
   "400 bad-request": "bad-request",
   "401 signed-out": "signed-out",
   "401 wrong-code": "wrong-code",
+  "403 proof": "proof",
+  "409 other-set": "overtaken",
+  "409 older": "overtaken",
+  "409 different": "overtaken",
   "410 code-over": "code-over",
   "429 too-many": "wait",
   "502 not-sent": "not-sent",
@@ -23,7 +27,7 @@ export type Problem = {
     /** Accounts can't be reached now, or this isn't our server's answer: a
      *  hotel's sign-in page, say. Never means signed out. */
     | "not-available"
-    /** The sign-in on this device is another one by now. */
+    /** The sign-in on this device, or its keys, are others by now. */
     | "changed"
     /** This browser can't keep a sign-in, or not read it. */
     | "not-kept"

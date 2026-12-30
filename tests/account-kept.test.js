@@ -149,7 +149,7 @@ test("keys the server never took go once it has others", () => {
   // Those it took stay, whatever it says now.
   for (const set of [SET_2, null]) {
     const kept = run(ready, K.serverNamed(TOKEN, set));
-    assert.equal(kept.session.set, set);
+    assert.equal(kept.session.set, set ?? SET, "the name of those to put back");
     assert.deepEqual(kept.keys, ready.keys);
   }
   assert.equal(K.serverNamed(TOKEN_2, SET_2)(ready), "changed");
@@ -236,6 +236,30 @@ test("a new recovery key: one at a time, until the server has it", () => {
     });
   // Not there yet.
   assert.deepEqual(after(1, 0), { recovery: locked(1), toSend: mine });
+});
+
+test("a new recovery key isn't stored if one as new is known by now", () => {
+  const kept = run(ready, K.serverHas(TOKEN, SET, locked(2, 9)));
+  for (const number of [1, 2])
+    assert.equal(K.newRecovery(TOKEN, SET, locked(number))(kept), "older");
+  run(kept, K.newRecovery(TOKEN, SET, locked(3)));
+});
+
+test("what the writer has to be told: that their own code isn't valid first", () => {
+  const notice = (kept) => kept.session.notice;
+  const other = (number) => K.serverHas(TOKEN, SET, locked(number, 9));
+  assert.equal(notice(ready), null);
+  assert.equal(notice(run(ready, other(2))), "replaced");
+  assert.equal(notice(run(ready, other(2), other(2))), "replaced");
+  assert.equal(notice(run(ready, other(2), K.told("replaced"))), null);
+  const mine = K.newRecovery(TOKEN, SET, locked(2));
+  const beaten = run(ready, mine, other(2));
+  assert.equal(notice(beaten), "refused");
+  assert.equal(notice(run(beaten, other(3))), "refused");
+  assert.equal(
+    notice(run(ready, mine, K.serverHas(TOKEN, SET, locked(2)))),
+    null,
+  );
 });
 
 test("an older one on the server, as after a restore, replaces nothing", () => {

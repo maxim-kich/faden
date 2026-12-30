@@ -370,13 +370,14 @@ export default [
   // Nor what a device keeps of an account, but each browser has a database of
   // its own.
   [
-    /^src\/(core|platform)\/account\/|^tests\/account-(app|(kept|requests)\.test)\.js$/,
+    /^src\/(core|platform)\/account\/|^tests\/account-(app|(keys|kept|requests)\.test)\.js$/,
     ["account-store", "account-requests"],
   ],
-  // Nor the keys, but each browser has its own cryptography.
+  // Nor the keys, but each browser has its own cryptography. What a device keeps
+  // of an account uses them.
   [
     /^src\/keys\/|^tests\/keys-((pairing-)?cases\.js|examples\.(json|py))$/,
-    ["keys"],
+    ["keys", "account-requests"],
   ],
   [/^src\/(style|theme)\.css$/, ALL],
   [/^src\/treeOrder\.ts$/, ALL],

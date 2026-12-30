@@ -18,6 +18,8 @@ globalThis.indexedDB = {
       turn: Promise.resolve(),
       /** What another tab does before each of the next transactions. */
       before: [],
+      /** Asked around each transaction. True: the page is closed there. */
+      closed: () => false,
     };
     databases.set(name, d);
     const db = {
@@ -50,11 +52,12 @@ globalThis.indexedDB = {
         store.transaction = tx;
         d.turn = d.turn.then(() => {
           d.before.shift()?.();
+          if (d.closed()) return;
           copy = new Map(d.stored);
           while (requests.length && !aborted) requests.shift()();
           if (aborted) return tx.onabort?.();
           d.stored = copy;
-          tx.oncomplete?.();
+          if (!d.closed()) tx.oncomplete?.();
         });
         return tx;
       },
@@ -92,6 +95,9 @@ export async function device(w) {
   const d = {
     ...(await load("platform/account/store.ts")),
     ...(await load("platform/account/account.ts")),
+    ...(await load("platform/account/keys.ts")),
+    /** The site it asks. */
+    w,
     asked: [],
     net: (_asked, send) => send(),
     db: () => databases.get(name),
@@ -105,9 +111,9 @@ export async function device(w) {
           ...init,
           headers: { ...init.headers, "CF-Connecting-IP": "192.0.2.1" },
         }),
-        w.env,
-        { waitUntil: (job) => w.jobs.push(job) },
-        w.now,
+        d.w.env,
+        { waitUntil: (job) => d.w.jobs.push(job) },
+        d.w.now,
       );
     const stopped = new Promise((_, reject) =>
       signal.addEventListener("abort", () => reject(signal.reason)),
