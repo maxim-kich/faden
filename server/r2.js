@@ -40,12 +40,24 @@ export function openR2(objects = {}, clock = Date.now) {
       if (all.length > 1000) throw new Error("At most 1,000 at once.");
       for (const name of all) files.delete(name);
     },
-    /** By name. `cursor` goes on where a list ended. */
-    async list({ prefix = "", startAfter = "", cursor = "", limit = 1000 }) {
+    /** By name. `cursor` goes on where a list ended. What was said of a file
+     *  comes only if `include` asks for it. */
+    async list({
+      prefix = "",
+      startAfter = "",
+      cursor = "",
+      limit = 1000,
+      include = [],
+    }) {
       const names = [...files.keys()]
         .filter((n) => n.startsWith(prefix) && n > startAfter && n > cursor)
         .sort();
-      const objects = names.slice(0, limit).map(about);
+      const objects = names.slice(0, limit).map((name) => {
+        const { customMetadata, ...more } = about(name);
+        return include.includes("customMetadata")
+          ? { ...more, customMetadata }
+          : more;
+      });
       const truncated = names.length > limit;
       return {
         objects,

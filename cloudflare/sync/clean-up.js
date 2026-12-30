@@ -43,8 +43,10 @@ export const SQL = {
   due: `SELECT account_id, id FROM item
     WHERE clear_at < ?1 AND EXISTS (SELECT 1 FROM account a WHERE a.id = item.account_id)
     ORDER BY clear_at LIMIT ${FILES}`,
-  // `used`: after a restore a row may name a file again that was replaced.
-  copies: `SELECT account_id, id, save, EXISTS (${HAS("item", "c")} AND state = 'there') AS used
+  // `stays`: after a restore a row may name a file again that was replaced, or
+  // its account isn't there. Those of deleted accounts go by their marks.
+  copies: `SELECT account_id, id, save, EXISTS (${HAS("item", "c")} AND state = 'there')
+      OR NOT EXISTS (SELECT 1 FROM account WHERE id = c.account_id) AS stays
     FROM old_copy c WHERE since < ?1 ORDER BY since LIMIT ${COPIES}`,
   forgetCopies: `DELETE FROM old_copy WHERE EXISTS (SELECT 1 FROM ${NAMED} n
     WHERE n.account_id = old_copy.account_id AND n.id = old_copy.id AND n.save = old_copy.save)`,
@@ -154,7 +156,7 @@ async function deleteCopies({ env, db, now }) {
     .bind(now - COPIES_STAY)
     .all();
   if (!results.length) return;
-  const over = results.filter(({ used }) => !used);
+  const over = results.filter(({ stays }) => !stays);
   if (over.length) await env.FILES.delete(over.map(nameOf));
   const names = results.map((r) => [r.account_id, r.id, r.save]);
   await db.prepare(SQL.forgetCopies).bind(JSON.stringify(names)).run();

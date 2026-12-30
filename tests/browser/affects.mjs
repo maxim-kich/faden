@@ -122,7 +122,7 @@ export default [
   [/^cloudflare\/migrations(-accounts)?\/.+\.sql$/, NONE],
   // Accounts and sync: no page uses them yet. The local server has them too.
   [/^cloudflare\/(account|sync)\/.+\.js$/, ["cloudflare"]],
-  [/^server\/account\.js$|^scripts\/invite\.mjs$/, NONE],
+  [/^server\/account\.js$|^scripts\/(invite|restore-accounts)\.mjs$/, NONE],
   [/^desktop\//, NONE, desktop],
   [
     /^index\.html$|^package(-lock)?\.json$|^tsconfig\.json$|^vite\.config\.ts$/,

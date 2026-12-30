@@ -6,9 +6,6 @@ that a writer's devices can exchange them: `/api/sync/*`
 bucket for it, every request answers `503`. It needs [accounts](accounts.md),
 and uses their database.
 
-**Still missing, so it can't be set up for anybody yet:** the steps after the
-database is put back to an older state.
-
 Everything is [locked on the device](../development/encryption.md) before it is
 sent. An **item** is a file, a version of a file or the folder list. The server
 isn't told which, and can open none.
@@ -28,7 +25,7 @@ In the bucket:
 | `files/{account}/{item}/{save}` | One locked file. `save` is random and new for each upload, so nothing is ever written over              |
 
 Each locked file also carries its version, its locked key and `restored`, so that the
-rows could be made anew from the bucket alone.
+rows can be [made anew](#after-a-restore) from the bucket.
 
 ## Numbers
 
@@ -129,7 +126,7 @@ fails doesn't stop the others.
    told. A file that is back by then keeps its versions. In one run: 1,000 deleted
    files that have no versions, and 20 that have some.
 2. **Replaced files** go 8 days after they were replaced, unless a row names them
-   again. That is a day more than the database can be put back on Cloudflare's
+   again or their account isn't there. That is a day more than the database can be put back on Cloudflare's
    free plan. **On the paid plan it is 30 days: then change `COPIES_STAY` to 31
    days first.**
 3. **Deleted accounts,** see below.
@@ -202,10 +199,76 @@ While this secret is set, to anything, `/api/account` and `/api/sync` answer
 through a deploy. `npx wrangler secret delete ACCOUNTS_CLOSED --env staging`
 opens them again.
 
+## After a restore
+
+Cloudflare can put the database back to any minute of the last 7 days (30 on the
+paid plan). The bucket isn't put back, so the two don't fit together any more:
+an account that was deleted since is there again, version numbers would be given
+twice, what was saved since has no row, and devices that were signed out would be
+signed in.
+`scripts/restore-accounts.mjs` puts that right. Examples for staging; for the live
+site, use `faden-accounts`, `live` and no `--env staging`.
+
+1. [Close it](#closing-it), and wait 16 minutes: an hourly run that has begun goes
+   on, for up to 15.
+2. Run the script once as in step 4, and keep what it says: only the database as it
+   is now knows when a device was last seen, and which deletions failed. Then note
+   where the database is, in case you want to go back, and put it back:
+
+   ```sh
+   npx wrangler d1 time-travel info faden-accounts-staging
+   npx wrangler d1 time-travel restore faden-accounts-staging --timestamp 2027-01-04T09:00:00Z
+   ```
+
+3. If there are tables in `cloudflare/migrations-accounts/` that are newer than
+   that time, make them again.
+4. Look at what there is. This changes nothing. The id is the database's:
+
+   ```sh
+   node scripts/restore-accounts.mjs staging --database <id>
+   ```
+
+   - **Deleted accounts** are deleted again.
+   - **A deletion that was begun,** and nobody knows whether it was finished: answer
+     with `--delete <account>` or `--keep <account>`. **What the
+     script said in step 2 decides.** If it named the account as still there, the
+     deletion had failed: `--keep`. If it didn't name it, the deletion was
+     finished: `--delete`. Only if step 2 couldn't be run, go by the newest file in
+     the bucket: one that came well after the deletion began means `--keep`. One
+     that came in the same moment says nothing, because a save may have been on its
+     way. The day a device was last seen says nothing either: it is as old as the
+     database.
+   - **Accounts made after that time** are gone, and can't be made again. Their
+     writers need a new invitation; their files are still on their devices. The
+     locked files stay in the bucket until you give `--delete <account>`.
+   - **Items saved after that time** get their row from the bucket, also if no
+     device has them any more. What was _deleted_ after that time isn't known
+     there: it is back until a device deletes it again. If there are two files with
+     the same number, one is from a save that failed. The later one is taken, which
+     is nearly always right.
+   - **Accounts with files but no keys** had none yet at that time. Their writers
+     have to sign in first on a device that has their writing: a new one would
+     make other keys, and couldn't open these files. All recovery keys go back to what they were then, until a device sends the newer one.
+   - **Items whose file isn't in the bucket:** normally none. A device that has
+     the item sends it again. If no device has it, it is lost.
+
+5. Do it, with the same answers and `--yes`. It checks that the site is closed,
+   and waits another 16 minutes for what was still running. If it stops, run it
+   again, and **leave the site closed until it is done**. On the free plan the
+   database takes 100,000 rows a day, about 20,000 items from the bucket; it then
+   stops, and goes on the next day. Deleted files keep their versions for 30 days
+   from then on.
+6. Open it again. Every writer has to sign in again on each device. The devices
+   then hear that the site was restored, keep everything they have, and send what
+   the server is missing. **The app can't do that yet, so nobody may use sync
+   before it can.**
+
+The script uses Wrangler's login on your computer. It shows ids and times, never
+an address.
+
 ## Setting it up
 
-Not done for any site, and not to be done before the missing parts are there.
-Once for each site, staging first, after the [accounts](accounts.md#setting-it-up).
+Not done for any site yet. Once for each site, staging first, after the [accounts](accounts.md#setting-it-up).
 For the live site, use `faden-sync`, `faden-accounts`, `"live"` and no
 `--env staging`.
 
