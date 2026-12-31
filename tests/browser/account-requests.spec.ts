@@ -132,7 +132,16 @@ test("a locked file goes to the server and comes back", async ({ page }) => {
     ).join("");
     const unit = {
       kind: "file",
-      file: { id: "a", title: "Night", markdown: text, sends: ["one"] },
+      file: {
+        format: 1,
+        id: "a",
+        title: "Night",
+        markdown: text,
+        comments: [],
+        updated: "2027-01-04T10:00:00.000Z",
+        editedOn: "Mac, Safari",
+        sends: ["one"],
+      },
     };
     const id = await items.serverId(by.key, unit);
     const key = await items.newItemKey(by.key, id);
