@@ -1,0 +1,31 @@
+/* The account's windows (AccountFrame.tsx), on top of the waitlist's, whose
+   window and photo they share: a little smaller. */
+:root .dialog-panel.account-window {
+  max-width: min(39rem, calc(100% - 2rem));
+}
+@media (min-width: 640px) {
+  .account-window .waitlist-art {
+    width: 236px;
+    min-height: 344px;
+  }
+}
+.account-window .panel-body p {
+  margin: 0;
+}
+.account-window b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.account-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+/* The code from the email, large enough to compare. On phones every field has
+   one size (phone.css), and this one a larger. */
+:root .account-window .account-code.account-code {
+  height: 40px;
+  font-size: 22px !important;
+  letter-spacing: 0.08em;
+  font-variant-numeric: tabular-nums;
+}

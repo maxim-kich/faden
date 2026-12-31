@@ -12,7 +12,7 @@ import {
 } from "../cloudflare/waitlist.js";
 
 // The starting app serves writing only. It starts no AI process and offers no
-// research or model endpoints. Accounts, which the app doesn't use yet, are the
+// research or model endpoints. Accounts, behind the flag "accounts", are the
 // live site's own code (server/account.js). Its waitlist is a stand-in for the
 // live one (cloudflare/worker.js), with the same answers, kept in memory
 // until the server stops, so `npm start` and previews can join it. Its

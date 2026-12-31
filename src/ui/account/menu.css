@@ -1,0 +1,24 @@
+/* The signed-in account button and its menu (AccountMenu.tsx). */
+.account-names {
+  display: grid;
+  min-width: 0;
+  line-height: 1.35;
+  text-align: left;
+}
+.account-names .account-alert {
+  color: var(--destructive);
+  font-size: 11.5px;
+}
+.account-state {
+  display: grid;
+  gap: 1px;
+}
+.account-state b {
+  color: var(--destructive);
+  font-size: 13px;
+  font-weight: 500;
+}
+.account-state span {
+  font-size: 12px;
+  line-height: 16px;
+}

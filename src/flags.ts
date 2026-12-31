@@ -35,8 +35,8 @@ const defaults = {
    *  Settings → Dictation starts off (platform/dictationSwitch.ts). Also
    *  needs something to listen with (platform/voice.ts). */
   dictation: true,
-  /** Signing in to an account. Nothing asks for it yet: the parts it needs
-   *  come first (platform/account/). */
+  /** Signing in to an account (ui/account/), in the web app only. Off until
+   *  all of it is there. */
   accounts: false,
 };
 

@@ -20,7 +20,7 @@ import { dimmedText } from "./focusSettings";
 // Named before the rename to Faden and kept on purpose: a writer's custom
 // CSS can target them. Never rename them; tests/kept-names.test.js pins them.
 const THEME_STYLE_ID = "margin-theme";
-const CUSTOM_CSS_ID = "margin-custom-css";
+export const CUSTOM_CSS_ID = "margin-custom-css";
 // The last saved look, so the next start paints it before the workspace
 // finishes loading.
 // Named before the rename to Faden and kept on purpose: browsers already store

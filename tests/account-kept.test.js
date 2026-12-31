@@ -274,13 +274,16 @@ test("an older one on the server, as after a restore, replaces nothing", () => {
 test("the writing and what is kept of an account don't know each other", () => {
   const src = new URL("../src/", import.meta.url);
   const allowed =
-    /^(idb-keyval|\.\/\w+|\.\.\/\.\.\/(core\/account\/\w+|keys\/index))$/;
+    /^(idb-keyval|\.\/\w+|\.\.\/waitlist|\.\.\/\.\.\/(core\/account\/\w+|keys\/index|flags|desktop))$/;
   // Sync stands between the two: it uses the account, and nothing that keeps
   // the writing. Nothing else uses sync yet.
   const ofSync =
     /^(\.\/\w+|\.\.\/account\/\w+|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+))$/;
+  // The account's screens, and what the start loads of them.
+  const ofScreens =
+    /^ui[/\\](account[/\\]\w+|AccountButton|AccountWindow)\.tsx?$/;
   for (const file of readdirSync(src, { recursive: true })) {
-    if (!/\.tsx?$/.test(file)) continue;
+    if (!/\.tsx?$/.test(file) || ofScreens.test(file)) continue;
     const [, part] =
       /^(?:core|platform)[/\\](account|sync)[/\\]/.exec(file) ?? [];
     const code = readFileSync(new URL(file.replaceAll("\\", "/"), src), "utf8");
@@ -289,5 +292,21 @@ test("the writing and what is kept of an account don't know each other", () => {
       if (part) assert.match(name, part === "sync" ? ofSync : allowed, says);
       else assert.doesNotMatch(name, /\/(account|sync)\//, says);
     }
+  }
+});
+
+test("the start loads only whether there is an account", () => {
+  // Everything else comes with an import() of ui/account/.
+  for (const file of ["ui/AccountButton.tsx", "ui/AccountWindow.tsx"]) {
+    const code = readFileSync(
+      new URL(`../src/${file}`, import.meta.url),
+      "utf8",
+    );
+    const loaded = [...code.matchAll(/from "([^"]*\/account\/[^"]*)"/g)];
+    assert.deepEqual(
+      loaded.map(([, name]) => name),
+      ["../platform/account/start"],
+      file,
+    );
   }
 });

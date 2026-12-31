@@ -183,3 +183,35 @@
     display: none;
   }
 }
+/* The way in for somebody who has an account or an invitation. */
+.waitlist-sign-in {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.waitlist-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.waitlist-link:hover {
+  color: var(--foreground);
+}
+.waitlist-sign-in .waitlist-link {
+  color: var(--foreground);
+  font-size: inherit;
+}
+@media (max-width: 759px) {
+  .waitlist-link {
+    font-size: 13px;
+  }
+  .waitlist-sign-in {
+    font-size: 15px;
+  }
+}

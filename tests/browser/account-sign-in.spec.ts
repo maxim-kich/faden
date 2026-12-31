@@ -1,0 +1,372 @@
+import { site } from "../account-site.js";
+import { lastCode, reach, type Site } from "./accounts";
+import { FLAGS_KEY } from "../../src/flags";
+import { defaultAppearance } from "../../src/appearance";
+import { startEmpty, test, expect, type Page } from "./test";
+
+// Signing in and out on the screen, with the server's own code answering.
+const ADA = "ada@example.org";
+const account = (page: Page) => page.locator(".sidebar-footer .account-button");
+const dialog = (page: Page, name: string) =>
+  page.getByRole("dialog", { name, exact: true });
+async function open(page: Page, address = "/") {
+  await page.goto(address);
+  await expect(page.locator(".tiptap")).toBeVisible();
+}
+/** A site that ADA is invited to, and the page's way to it. */
+async function invited(page: Page) {
+  const w = site();
+  w.now = Date.now();
+  await w.invite(ADA);
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) asked.push(pathname);
+  });
+  await reach(page, w);
+  return { w, asked };
+}
+async function signIn(page: Page, w: Site) {
+  await open(page, `/#sign-in=${encodeURIComponent(ADA)}`);
+  await dialog(page, "Sign in")
+    .getByRole("button", { name: "Send code" })
+    .click();
+  const code = dialog(page, "Check your email");
+  await expect(code).toBeVisible();
+  await code.getByLabel("Code").fill((await lastCode(w))!);
+  await code.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+const databases = (page: Page) =>
+  page.evaluate(async () =>
+    (await indexedDB.databases()).map(({ name }) => name),
+  );
+const wrongOf = (code: string) =>
+  String((Number(code) + 1) % 1e8).padStart(8, "0");
+
+test("with accounts off nothing of them is there: no way in, no request, no database", async ({
+  page,
+}) => {
+  const { asked } = await invited(page);
+  await open(page, "/#sign-in=ada%40example.org");
+  await account(page).click();
+  const waitlist = dialog(page, "Accounts are coming");
+  await expect(waitlist).toBeVisible();
+  await expect(waitlist.getByRole("button", { name: "Sign in" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  expect(new URL(page.url()).hash).toBe("#sign-in=ada%40example.org");
+  expect(asked).toEqual([]);
+  expect(await databases(page)).not.toContain("faden-account");
+  expect(await page.evaluate(() => localStorage.getItem("faden.account"))).toBe(
+    null,
+  );
+});
+
+test.describe("with accounts on", () => {
+  test.use({ flags: "accounts" });
+
+  test("signing in from the waitlist's window with the keyboard, a wrong code first, and signing out", async ({
+    page,
+  }) => {
+    const { w, asked } = await invited(page);
+    await open(page);
+    // Until somebody wants to sign in, nothing is asked or made.
+    expect(await databases(page)).not.toContain("faden-account");
+    await account(page).press("Enter");
+    const way = dialog(page, "Accounts are coming").getByRole("button", {
+      name: "Sign in",
+    });
+    await way.press("Enter");
+    const address = dialog(page, "Sign in");
+    const email = address.getByLabel("Email");
+    await expect(email).toBeFocused();
+    await expect(dialog(page, "Accounts are coming")).toHaveCount(0);
+    await email.press("Enter");
+    await expect(address.getByRole("alert")).toHaveText(
+      "Add your email address.",
+    );
+    await email.fill("ada@example");
+    await email.press("Enter");
+    await expect(address.getByRole("alert")).toHaveText(
+      "That email address doesn’t look complete.",
+    );
+    expect(asked).toEqual([]);
+    await email.fill(ADA);
+    await email.press("Enter");
+
+    const code = dialog(page, "Check your email");
+    await expect(code).toContainText(
+      `If ${ADA} has an account or an invitation, a code is on its way. It works for 10 minutes.`,
+    );
+    const field = code.getByLabel("Code");
+    await expect(field).toBeFocused();
+    const right = (await lastCode(w))!;
+    await page.keyboard.type("4821");
+    await field.press("Enter");
+    await expect(code.getByRole("alert")).toHaveText("The code has 8 digits.");
+    await field.fill("");
+    await page.keyboard.type(wrongOf(right));
+    await expect(field).toHaveValue(/^\d{4} \d{4}$/);
+    await field.press("Enter");
+    await expect(code.getByRole("alert")).toHaveText(
+      "That isn’t the code. 4 tries left.",
+    );
+
+    // The page is closed to look at the email: the code is still awaited.
+    await page.reload();
+    await account(page).click();
+    await way.click();
+    await expect(code).toContainText(ADA);
+    await field.fill(`${right.slice(0, 4)}-${right.slice(4)}`);
+    await field.press("Enter");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toBeFocused();
+
+    await page.reload();
+    await expect(account(page)).toHaveText("Aada");
+    await account(page).press("Enter");
+    const menu = page.getByRole("menu");
+    await expect(menu).toContainText(ADA);
+    await menu.getByRole("menuitem", { name: "Sign out" }).press("Enter");
+    await expect(menu).toHaveCount(0);
+    await expect(account(page)).toHaveText("Join waitlist");
+    await expect(account(page)).toBeFocused();
+    await expect.poll(() => w.rows("session")).toEqual([]);
+    expect(
+      await page.evaluate(() => localStorage.getItem("faden.account")),
+    ).toBe(null);
+  });
+
+  test("an invitation's link only fills in the field, and does nothing for somebody signed in", async ({
+    page,
+  }) => {
+    const { w, asked } = await invited(page);
+    await open(page, "/?a=b#sign-in=ada%40example.org");
+    const address = dialog(page, "Sign in");
+    await expect(address.getByLabel("Email")).toHaveValue(ADA);
+    const { search, hash } = new URL(page.url());
+    expect([search, hash]).toEqual(["?a=b", ""]);
+    expect(asked).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(address).toHaveCount(0);
+
+    // While Faden is open, and with something that is no address.
+    await page.evaluate(() => (location.hash = "#sign-in=%3Cb%3E%20Ada"));
+    await expect(address.getByLabel("Email")).toHaveValue("");
+    await page.keyboard.press("Escape");
+
+    await signIn(page, w);
+    await expect(account(page)).toHaveText("Aada");
+    await open(page, "/?again#sign-in=eve%40example.org");
+    await expect(account(page)).toHaveText("Aada");
+    await expect.poll(() => new URL(page.url()).hash).toBe("");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(await w.rows("session")).toHaveLength(1);
+  });
+
+  test("a code that is over, another address, and no more codes for now", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await open(page, `/#sign-in=${ADA}`);
+    const address = dialog(page, "Sign in");
+    await address.getByRole("button", { name: "Send code" }).click();
+    const code = dialog(page, "Check your email");
+    const field = code.getByLabel("Code");
+    const send = code.getByRole("button", { name: "Send a new code" });
+    const enter = code.getByRole("button", { name: "Sign in" });
+    await expect(field).toBeFocused();
+    const wrong = wrongOf((await lastCode(w))!);
+    await field.fill(wrong);
+    for (const left of ["4 tries", "3 tries", "2 tries", "1 try"]) {
+      await enter.click();
+      await expect(code.getByRole("alert")).toHaveText(
+        `That isn’t the code. ${left} left.`,
+      );
+    }
+    await enter.click();
+    await expect(code.getByRole("alert")).toHaveText(
+      "This code no longer works. Ask for a new one.",
+    );
+    await expect(code).not.toContainText("on its way");
+    await expect(enter).toHaveCount(0);
+    await send.click();
+    await expect(field).toHaveValue("");
+    await expect(code).toContainText("on its way");
+    for (let i = 0; i < 3; i++) {
+      await field.fill("1");
+      await send.click();
+      await expect(field).toHaveValue("");
+    }
+    // The sixth is one too many. The fifth still works.
+    const fifth = (await lastCode(w))!;
+    await send.click();
+    await expect(code.getByRole("alert")).toHaveText(
+      "No more codes for now. Try again in about 90 minutes.",
+    );
+    await field.fill(fifth);
+
+    await code.getByRole("button", { name: "Use another address" }).click();
+    await expect(address.getByLabel("Email")).toHaveValue(ADA);
+    await expect(address.getByRole("alert")).toHaveCount(0);
+    await address.getByRole("button", { name: "Send code" }).click();
+    await expect(address.getByRole("alert")).toHaveText(
+      "No more codes for now. Try again in about 90 minutes.",
+    );
+  });
+
+  test("no connection, and a server that isn't there, are told and can be tried again", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    const all = "**/api/account/**";
+    await page.route(all, (route) => route.abort());
+    await open(page, `/#sign-in=${ADA}`);
+    const address = dialog(page, "Sign in");
+    const send = address.getByRole("button", { name: "Send code" });
+    await send.click();
+    await expect(address.getByRole("alert")).toHaveText(
+      "We can’t reach our server. Try again when you’re online.",
+    );
+    await page.unroute(all);
+    await page.route(all, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<p>Hotel" }),
+    );
+    await send.click();
+    await expect(address.getByRole("alert")).toHaveText(
+      "That didn’t work. Try again later.",
+    );
+    await page.unroute(all);
+    await send.click();
+    await expect(dialog(page, "Check your email")).toBeVisible();
+    expect(await lastCode(w)).toMatch(/^\d{8}$/);
+  });
+
+  test("a device the server signed out says so and signs in again", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await signIn(page, w);
+    await w.db.prepare("DELETE FROM session").run();
+    // Nothing on the screen asks the server by itself yet.
+    await page.evaluate(async () => {
+      const path = "/src/platform/account/account.ts";
+      await (await import(/* @vite-ignore */ path)).listDevices();
+    });
+    await expect(account(page)).toHaveText("AadaSigned out");
+    await account(page).click();
+    const menu = page.getByRole("menu");
+    await expect(menu).toContainText("Sign in again to go on.");
+    await menu.getByRole("menuitem", { name: "Sign in again" }).click();
+    const address = dialog(page, "Sign in");
+    await expect(address.getByLabel("Email")).toHaveValue(ADA);
+    await address.getByRole("button", { name: "Send code" }).click();
+    const code = dialog(page, "Check your email");
+    await expect(code).toBeVisible();
+    await code.getByLabel("Code").fill((await lastCode(w))!);
+    await code.getByRole("button", { name: "Sign in" }).click();
+    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toBeFocused();
+  });
+
+  test("another tab shows who signed in, and that they signed out", async ({
+    page,
+    context,
+  }) => {
+    const { w } = await invited(page);
+    const other = await context.newPage();
+    await reach(other, w);
+    await other.addInitScript(
+      ([key]) => localStorage.setItem(key, "accounts"),
+      [FLAGS_KEY],
+    );
+    await open(page);
+    // Its window goes too: it has nothing left to do.
+    await open(other, `/#sign-in=${ADA}`);
+    await expect(dialog(other, "Sign in")).toBeVisible();
+    await page.evaluate(() => (location.hash = "#sign-in=ada@example.org"));
+    await dialog(page, "Sign in")
+      .getByRole("button", { name: "Send code" })
+      .click();
+    const code = dialog(page, "Check your email");
+    await expect(code).toBeVisible();
+    await code.getByLabel("Code").fill((await lastCode(w))!);
+    await code.getByRole("button", { name: "Sign in" }).click();
+    await expect(account(page)).toHaveText("Aada");
+    await expect(dialog(other, "Sign in")).toHaveCount(0);
+    await expect(account(other)).toHaveText("Aada");
+    await account(other).click();
+    await other.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(account(page)).toHaveText("Join waitlist");
+  });
+
+  test("the writer's custom CSS is off while the window is open", async ({
+    page,
+    baseURL,
+  }) => {
+    await invited(page);
+    await startEmpty(page, baseURL!, {
+      ...defaultAppearance(),
+      mode: "system",
+      css: "body { outline: 3px solid red; }",
+      cssEnabled: true,
+    });
+    await open(page);
+    const outline = () =>
+      page.evaluate(() => getComputedStyle(document.body).outlineStyle);
+    await expect.poll(outline).toBe("solid");
+    await page.evaluate(() => (location.hash = "#sign-in=ada@example.org"));
+    const address = dialog(page, "Sign in");
+    await expect(address).toBeVisible();
+    expect(await outline()).toBe("none");
+    // Also after the look was applied again.
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveClass(/dark/);
+    expect(await outline()).toBe("none");
+    await page.keyboard.press("Escape");
+    await expect.poll(outline).toBe("solid");
+  });
+
+  test("somebody on the waitlist signs in from its menu, on a phone", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "faden.waitlist",
+        JSON.stringify({
+          firstName: "Ada",
+          lastName: "Lovelace",
+          email: "ada@example.org",
+          status: "confirmed",
+        }),
+      ),
+    );
+    await page.setViewportSize({ width: 390, height: 664 });
+    await open(page);
+    await page.getByRole("button", { name: "Show files", exact: true }).click();
+    await account(page).click();
+    await page.getByRole("menuitem", { name: "Sign in" }).click();
+    const address = dialog(page, "Sign in");
+    await address.getByLabel("Email").fill(ADA);
+    await address.getByRole("button", { name: "Send code" }).click();
+    const code = dialog(page, "Check your email");
+    await expect(code).toBeVisible();
+    // Turning the phone takes the file list away, not the window.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect(code).toContainText(ADA);
+    await code.getByLabel("Code").fill((await lastCode(w))!);
+    await code.getByRole("button", { name: "Sign in" }).click();
+    await expect(code).toHaveCount(0);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(account(page)).toHaveText("Aada");
+    // The closed file list's strip has the same menu.
+    await page.getByRole("button", { name: "Hide files" }).click();
+    const strip = page.getByRole("navigation", { name: "Files" });
+    await strip.getByRole("button", { name: "ada", exact: true }).click();
+    await expect(page.getByRole("menu")).toContainText(ADA);
+  });
+});

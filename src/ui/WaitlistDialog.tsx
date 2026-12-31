@@ -25,13 +25,8 @@ import {
   sendToWaitlist,
 } from "../platform/waitlist";
 import { PanelFooter } from "../Panel";
+import { PRIVACY_NOTICE, WindowPhoto } from "./WindowPhoto";
 import "./waitlist.css";
-import windowDark from "./waitlist-window-dark.webp";
-import windowLight from "./waitlist-window-light.webp";
-
-/** Where Faden says what it does with the name and email (Art. 13 GDPR). */
-const PRIVACY_NOTICE =
-  "https://github.com/maxim-kich/faden/blob/main/PRIVACY.md#privacy-notice";
 
 /** What an account brings, each by its lead only. */
 const BRINGS = [
@@ -39,18 +34,6 @@ const BRINGS = [
   [LockKeyhole, "Encrypted before it leaves your device."],
   [Link, "Share privately."],
 ] as const;
-
-/** Window light on a stone wall and an open notebook, a photo by Sevde
- *  Şen (Pexels License; see THIRD_PARTY_NOTICES.md), graded once for the
- *  light themes and once for the dark. Only decoration, so no alt text. */
-function WaitlistPhoto() {
-  return (
-    <div className="waitlist-art">
-      <img className="waitlist-photo light" src={windowLight} alt="" />
-      <img className="waitlist-photo dark" src={windowDark} alt="" />
-    </div>
-  );
-}
 
 type Done = "added" | "later" | "sent-recently" | "already";
 const EMPTY: WaitlistForm = {
@@ -66,8 +49,11 @@ const EMPTY: WaitlistForm = {
 export default function WaitlistDialog({
   close,
   joined,
+  onSignIn,
 }: {
   close: () => void;
+  /** Goes to signing in instead. Only once there are accounts. */
+  onSignIn?: () => void;
   joined?: WaitlistEntry | null;
 }) {
   const ids = useId();
@@ -204,6 +190,18 @@ export default function WaitlistDialog({
           <div className="waitlist-sheet">
             <div className="panel-title">
               <DialogTitle>Accounts are coming</DialogTitle>
+              {onSignIn && (
+                <p className="waitlist-sign-in">
+                  Invited, or have an account?{" "}
+                  <button
+                    type="button"
+                    className="waitlist-link"
+                    onClick={onSignIn}
+                  >
+                    Sign in
+                  </button>
+                </p>
+              )}
             </div>
             <form className="panel-form" onSubmit={submit} noValidate>
               <div className="panel-body">
@@ -275,7 +273,7 @@ export default function WaitlistDialog({
             </form>
           </div>
         )}
-        <WaitlistPhoto />
+        <WindowPhoto />
         <DialogClose asChild>
           <Button
             type="button"

@@ -97,7 +97,11 @@ test("an account's sign-in and keys keep their names on this device", () => {
   );
   assert.match(text, /ACCOUNT_DATABASE = "faden-account";/);
   assert.match(text, /ACCOUNT_STORE = "kept";/);
-  assert.match(text, /ACCOUNT_KEY = "faden.account";/);
+  const start = readFileSync(
+    new URL("../src/platform/account/start.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(start, /ACCOUNT_KEY = "faden.account";/);
   const set = "ab".repeat(16);
   const names = K.recordsOf({
     session: {},

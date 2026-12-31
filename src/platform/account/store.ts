@@ -5,8 +5,6 @@
 //
 // The keys are plain bytes, because the writing lies unlocked beside them:
 // hiding them would protect nothing. Never log what is in here.
-//
-// Not used by the app yet.
 import { createStore } from "idb-keyval";
 import {
   readKept,
@@ -15,13 +13,11 @@ import {
   type Kept,
   type Rule,
 } from "../../core/account/kept";
+import { markSignedIn as mark } from "./start";
 
 // New names: see tests/kept-names.test.js.
 export const ACCOUNT_DATABASE = "faden-account";
 export const ACCOUNT_STORE = "kept";
-/** Whether somebody signed in here, so that the start needn't open a database
- *  to learn that nobody did. The database is what counts. */
-export const ACCOUNT_KEY = "faden.account";
 
 let store = createStore(ACCOUNT_DATABASE, ACCOUNT_STORE);
 /** Another tab wants to delete or upgrade the database: this one is not in
@@ -62,17 +58,6 @@ export function onKeptChange(tell: () => void) {
   }
   listeners.add(tell);
   return () => void listeners.delete(tell);
-}
-
-/** Without `localStorage` only the start doesn't know: opening the account
- *  finds the sign-in all the same. */
-function mark(signedIn: boolean) {
-  try {
-    if (signedIn) localStorage.setItem(ACCOUNT_KEY, "1");
-    else localStorage.removeItem(ACCOUNT_KEY);
-  } catch {
-    // As above.
-  }
 }
 
 /** Runs `body` with everything stored, in one transaction. Done once the

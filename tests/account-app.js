@@ -68,6 +68,8 @@ globalThis.indexedDB = {
     return opened;
   },
 };
+// Not the desktop app (src/desktop.ts).
+globalThis.window ??= {};
 globalThis.BroadcastChannel = class {
   postMessage() {}
 };

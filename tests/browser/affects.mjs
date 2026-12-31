@@ -367,13 +367,12 @@ export default [
   [/^src\/store\//, ALL],
   // Sync's rules: nothing in the app uses them yet.
   [/^src\/sync\//, NONE],
-  // Nor what a device keeps of an account, but each browser has a database of
-  // its own.
+  // What a device keeps of an account: each browser has a database of its own.
   [
     /^src\/(core|platform)\/(account|sync)\/|^tests\/(account-(app|(adding|keys|kept|requests)\.test)|sync-connection\.test)\.js$/,
-    ["account-store", "account-requests"],
+    ["account-store", "account-requests", "account-sign-in"],
   ],
-  // Nor the keys, but each browser has its own cryptography. What a device keeps
+  // The keys: each browser has its own cryptography. What a device keeps
   // of an account uses them.
   [
     /^src\/keys\/|^tests\/keys-((pairing-)?cases\.js|examples\.(json|py))$/,
@@ -422,10 +421,14 @@ export default [
     /^src\/ui\/(AccountButton\.tsx|account\.css)$|^src\/(core|platform)\/waitlist\.ts$/,
     ALL,
   ],
-  // The waitlist dialog, loaded when the account button is pressed.
+  // What the start loads of accounts, on every page, and their screens.
+  [/^src\/platform\/account\/start\.ts$|^src\/ui\/AccountWindow\.tsx$/, ALL],
+  [/^src\/ui\/account\//, ["account-sign-in"]],
+  [/^tests\/browser\/accounts\.ts$/, ["account-requests", "account-sign-in"]],
+  // The waitlist dialog, whose window the account's screens share, loaded when the account button is pressed.
   [
-    /^src\/ui\/(WaitlistDialog\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$/,
-    ["waitlist"],
+    /^src\/ui\/(WaitlistDialog\.tsx|WindowPhoto\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$/,
+    ["waitlist", "account-sign-in"],
   ],
   // The closed panels' strips and what moves the panels and the desk: the
   // spec that tests them and the ones that open those panels.

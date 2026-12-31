@@ -4,10 +4,11 @@
 //   /api/waitlist/confirm is the page its email links to, and
 //   /api/waitlist/status tells the app whether its join was confirmed
 //   (cloudflare/waitlist.js).
-// - /api/account/* is accounts (cloudflare/account/). Nothing uses it yet, and
-//   without its database it says that it isn't available.
+// - /api/account/* is accounts (cloudflare/account/). The app asks it only
+//   where its flag "accounts" is on, and without its database it says that it
+//   isn't available.
 // - /api/sync/* keeps the locked files of accounts (cloudflare/sync/). Nothing
-//   uses it yet either, and without its bucket it says the same.
+//   uses it yet, and without its bucket it says the same.
 // - The rest of /api/* says that nothing is available here, never with the app.
 // - /speech/* is dictation's engine and languages (cloudflare/speech.js).
 // - "/" is the app. With html_handling "none" it has no file of its own, so

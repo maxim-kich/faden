@@ -40,16 +40,22 @@ export function tidyForm(form: WaitlistForm): WaitlistForm {
   };
 }
 
+/** What is wrong with a trimmed email address, in the writer's words, or
+ *  null. */
+export function emailProblem(email: string): string | null {
+  if (!email) return "Add your email address.";
+  if (email.length > EMAIL_MAX || !EMAIL_SHAPE.test(email))
+    return "That email address doesn’t look complete.";
+  return null;
+}
+
 /** What is wrong with a tidied form, in the writer's words, or null. */
 export function formProblem(form: WaitlistEntry): string | null {
   if (!form.firstName) return "Add your first name.";
   if (!form.lastName) return "Add your last name.";
   if (form.firstName.length > NAME_MAX || form.lastName.length > NAME_MAX)
     return `A name can be at most ${NAME_MAX} characters.`;
-  if (!form.email) return "Add your email address.";
-  if (form.email.length > EMAIL_MAX || !EMAIL_SHAPE.test(form.email))
-    return "That email address doesn’t look complete.";
-  return null;
+  return emailProblem(form.email);
 }
 
 export type WaitlistAnswer =

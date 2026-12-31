@@ -1,8 +1,10 @@
 # Accounts
 
 The part of the web app's server that knows who somebody is:
-`/api/account/*` (`cloudflare/account/`). **Nothing in the app uses it yet**,
-and until a site has a database for it, every request answers `503`.
+`/api/account/*` (`cloudflare/account/`). The app asks it only
+where its flag `accounts` is on, which it is for nobody unless they turn it on
+themselves, and until a site has a database for it, every request answers
+`503`.
 
 Accounts are by invitation. A writer signs in with a code sent by email. That
 says who they are; it never opens their writing, which will be

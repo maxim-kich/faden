@@ -7,6 +7,7 @@ import "./theme.css";
 import "./style.css";
 import "./phoneBars.css";
 import App from "./App";
+import { AccountWindow } from "./ui/AccountWindow";
 import { loadFlagged } from "./flagged";
 import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
@@ -34,6 +35,7 @@ const render = () =>
           kept open by moving onto it. */}
       <TooltipProvider delayDuration={400} disableHoverableContent>
         <App />
+        <AccountWindow />
         <UpdateStatus />
       </TooltipProvider>
     </React.StrictMode>,

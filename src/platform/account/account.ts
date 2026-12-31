@@ -1,5 +1,5 @@
 // Signing in and out, the account and its devices, and deleting it: one
-// function for each press. Its keys are in keys.ts. Not used by the app yet.
+// function for each press. Its keys are in keys.ts.
 import {
   deviceName,
   readDevices,
@@ -28,6 +28,22 @@ const keep = <No extends "changed" = never>(rule: Rule<No>): Promise<Done> =>
     (kept): Done => (typeof kept === "string" ? { is: kept } : { is: "ok" }),
     () => ({ is: "not-kept" }),
   );
+
+/** Who signed in here. `signedOut`: the server has ended it since. */
+export type Who = { email: string; signedOut: boolean };
+/** Who signed in here, or null, and the address a code is awaited for. */
+export async function whoIsHere(
+  now = Date.now(),
+): Promise<Done<{ who: Who | null; awaited: string | null }>> {
+  const found = await look();
+  if (found.is !== "ok") return found;
+  const { session } = found.kept;
+  return {
+    is: "ok",
+    who: session && { email: session.email, signedOut: !session.token },
+    awaited: awaited(found.kept, now)?.email ?? null,
+  };
+}
 
 /** Asks for a code by email. `ok` says only that the server took it: an email
  *  comes only if the address has an account or an invitation, and that isn't

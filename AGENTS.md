@@ -137,11 +137,14 @@ changes that would make it seem to disappear:
   its own beyond its own files (dictation's engine and languages are among
   them, at `/speech/`: downloaded only when the writer asks for a language,
   and by the desktop app from the web app's address; sound and spoken words
-  never leave the device), with two exceptions: a request to the AI
+  never leave the device), with three exceptions: a request to the AI
   provider the writer set up in Settings → AI, and only when the writer
-  starts it (`src/platform/ai.ts`), and joining the waitlist, which sends
+  starts it (`src/platform/ai.ts`); joining the waitlist, which sends
   only the name and email the writer typed and a random key
-  (`src/platform/waitlist.ts`).
+  (`src/platform/waitlist.ts`); and, only where the flag `accounts` is on,
+  signing in and out, which sends the email and the code the writer typed,
+  the browser's and system's names, and the random keys of the sign-in
+  (`src/platform/account/requests.ts`).
   The requests without a press:
   opening Settings → AI with a saved OpenRouter key asks OpenRouter about
   that key, its credit and its list of models, with no writing; and, after
