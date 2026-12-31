@@ -294,7 +294,9 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (!sends.length) {
     // Nothing to rely on: the next round works it out again.
     if (plan.more) return { is: "no-room" };
-    return { is: failed.length ? "not-available" : "done" };
+    return failed.length
+      ? { is: "not-available" }
+      : (left.isFull() ?? { is: "done" });
   }
   const ids = new Map<Outgoing, string>();
   try {
@@ -312,7 +314,6 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   let end: End | null = null;
   let again = plan.more;
-  let space: End | null = null;
 
   /** Whether what comes after it, of the same file, may go. */
   async function send(out: Outgoing): Promise<boolean> {
@@ -350,8 +351,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
           return true;
         }
         case "full":
-          left.full(key, here.now());
-          space = said;
+          left.full(key, here.now(), said);
           return true;
         case "too-large":
         case "bad-request":
@@ -453,7 +453,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (end) return end;
   if (failed.length) return { is: "not-available" };
   if (again) return { is: "again" };
-  return space ?? { is: "done" };
+  return left.isFull() ?? { is: "done" };
 }
 
 /** Why something couldn't be locked or opened. */

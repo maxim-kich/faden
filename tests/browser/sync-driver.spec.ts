@@ -242,6 +242,21 @@ test("signed out, the notes stay, and a save without room frees their texts", as
     .poll(async () => JSON.stringify(await savedWorkspace(page)))
     .toContain("There was room after all.");
   expect(await texts()).toBe(0);
+  // A browser that never says what is stored doesn't hold up a save: it fails,
+  // and says so.
+  await page.evaluate(() => {
+    IDBFactory.prototype.databases = () => new Promise(() => {});
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name === "keyval-store")
+        throw new DOMException("Full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  await page.locator(".tiptap").fill("No room any more.");
+  await expect(
+    page.getByText("This browser has no more room for Faden").first(),
+  ).toBeVisible({ timeout: 10_000 });
 });
 
 test("no version is thinned out before the notes have said which stay whole", async ({
@@ -255,8 +270,9 @@ test("no version is thinned out before the notes have said which stay whole", as
     });
   // Without a sign-in and notes, also not for a moment.
   await page.addInitScript(() => {
-    const { databases } = indexedDB;
-    indexedDB.databases = async function () {
+    // On the prototype: WebKit may make `indexedDB` anew.
+    const { databases } = IDBFactory.prototype;
+    IDBFactory.prototype.databases = async function () {
       const all = await databases.call(this);
       (window as any).asked = true;
       return all;

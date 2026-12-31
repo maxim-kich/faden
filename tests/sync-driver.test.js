@@ -222,6 +222,25 @@ test("it sends as Faden opens, after a pause in saving, and nothing without need
   assert.equal(s.d.asked.length, 1);
 });
 
+test("a full account: what is new is tried again, also if something else went meanwhile", async () => {
+  const s = await open([file("a", "It was night.")]);
+  await s.w.db.prepare("UPDATE account SET used = 100000000").run();
+  const docs = [...s.writing.docs, file("n", "New.")];
+  s.writing = { ...s.writing, docs };
+  s.write("a", "It was dark.");
+  await s.pass(2 * MINUTE);
+  assert.equal(s.is(), "full");
+  // An old file still goes, and that isn't all.
+  s.write("a", "It was day.");
+  await s.pass(2 * MINUTE);
+  assert.equal(s.is(), "full");
+  await s.w.db.prepare("UPDATE account SET used = 1000").run();
+  await s.pass(15 * MINUTE);
+  assert.equal(s.is(), "done");
+  assert.equal(await s.files(), 3, "two files and the list");
+  s.stop();
+});
+
 test("hidden, it starts nothing; seen again, it sends", async () => {
   const s = await open([file("a", "It was night.")]);
   s.d.asked.length = 0;

@@ -9,14 +9,15 @@ import { freeTexts } from "./platform/sync/notes";
 import { storedInTrash } from "./platform/trash";
 import { isTrashEntry } from "./core/trash";
 
-/** Sync's texts give way to the writing. Whether there were any. */
-const makeRoom = async () => {
-  try {
-    return (await hasNotes(true)) && (await freeTexts());
-  } catch {
-    return false;
-  }
-};
+/** Sync's texts give way to the writing. Whether there were any, as far as the
+ *  browser says so soon: a save waits for it. */
+const makeRoom = () =>
+  Promise.race([
+    hasNotes(true)
+      .then((has) => has && freeTexts())
+      .catch(() => false),
+    new Promise<false>((done) => setTimeout(done, 3000, false)),
+  ]);
 
 export function syncWriting(session: Session) {
   saveWith((save) => async (workspace) => {

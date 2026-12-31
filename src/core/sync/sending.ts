@@ -11,6 +11,8 @@ import {
 import { isOwnSend, unitKey, type Outgoing, type Unit } from "../../sync/round";
 import type { WritingDoc } from "../../types";
 
+/** The account has no room for something new. */
+type Full = { is: "full"; used: number; limit: number };
 /** How a round ended. */
 export type End =
   /** The server has all that is here, but for what can't go (`Left`). */
@@ -30,7 +32,7 @@ export type End =
   | { is: "no-crypto" | "not-kept" }
   | { is: "no-answer" | "not-available" }
   | { is: "wait"; seconds: number }
-  | { is: "full"; used: number; limit: number }
+  | Full
   /** This device has no room for the notes. */
   | { is: "no-room" }
   /** Something is from a newer Faden. */
@@ -138,6 +140,7 @@ export function leftOut() {
   const left = new Map<string, { why: Why; thing: Thing; until: number }>();
   const failed = new Map<string, { thing: Thing; times: number }>();
   let fullUntil = 0;
+  let space: Full | null = null;
   let docs: readonly WritingDoc[] = [];
   const thingOf = (key: string): Thing => {
     const [file, version] = readVersionKey(key);
@@ -157,7 +160,8 @@ export function leftOut() {
       left.set(key, { why, thing: thingOf(key), until: Infinity });
     },
     /** The account has no room for this one. What is new there waits. */
-    full(key: string, at: number) {
+    full(key: string, at: number, said: Full) {
+      space = said;
       fullUntil = at + FULL_LASTS;
       left.set(key, { why: "full", thing: thingOf(key), until: fullUntil });
     },
@@ -168,7 +172,8 @@ export function leftOut() {
       for (const [key, { why }] of left) if (why === "full") left.delete(key);
       return waited;
     },
-    isFull: () => fullUntil > 0,
+    /** While what is new waits: then the server doesn't have all yet. */
+    isFull: () => (fullUntil > 0 ? space : null),
     /** The server failed with this one, though it took others. */
     failed(key: string) {
       const thing = thingOf(key);
