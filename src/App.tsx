@@ -10,7 +10,13 @@ import {
   type FormEvent,
 } from "react";
 import { flushSync } from "react-dom";
-import { useEditorState, type Editor, type JSONContent } from "@tiptap/react";
+import {
+  isAndroid,
+  isiOS,
+  useEditorState,
+  type Editor,
+  type JSONContent,
+} from "@tiptap/react";
 import { Selection, TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import {
@@ -1588,8 +1594,13 @@ export default function App() {
   }
   // The text gets the focus once the dialog has closed. Tiptap's `focus()` would
   // give it once more a frame later, and put the caret back over the next key.
+  // Phones may show their keyboard only for a focus inside the tap.
+  const focusInTap = () => {
+    if (isiOS() || isAndroid()) writing?.view.dom.focus();
+  };
   function removeLink() {
     const target = linkTarget.current;
+    focusInTap();
     if (writing && target)
       writing
         .chain()
@@ -1610,6 +1621,7 @@ export default function App() {
     }
     if (showingSource) source?.insertLink(label || value, value);
     else if (writing) {
+      focusInTap();
       const target = linkTarget.current;
       const text = label.trim() ? label : target?.label || value;
       if (target && text === target.label)
