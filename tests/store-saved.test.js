@@ -1226,6 +1226,21 @@ test("typed in a file while it is brought back from the trash: it is saved, and 
   assert.match(await savedIn(mem, id), / during 1 after in b$/);
 });
 
+test("typed in a brought back file during its first save and again during the second: the third is saved", async () => {
+  const { mem, a } = await twoSessions();
+  const doc = { ...a.get().docs[chapter(a.get())] };
+  const { id, markdown } = doc;
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, doc, () => typeIn(a, id, "one"));
+  // Made from a copy without a mark, as the second save isn't done either.
+  const second = a.save();
+  typeIn(a, id, "two");
+  assert.equal(await second, true);
+  assert.equal(await a.save(), true);
+  assert.equal(await savedIn(mem, id), `${markdown} one two`);
+});
+
 test("a file brought back and typed in during its save: what another tab saved in it meanwhile is protected", async () => {
   const { mem, a, b, storageB } = await twoSessions();
   const doc = { ...a.get().docs[chapter(a.get())] };
