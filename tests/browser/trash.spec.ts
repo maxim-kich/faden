@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./test";
-import { savedWorkspace } from "./helpers";
+import { backUp, savedWorkspace } from "./helpers";
 
 const DAY = 24 * 60 * 60 * 1000;
 const chapter = {
@@ -281,6 +281,58 @@ test("a file goes from the trash after 30 days, or at once with Delete now", asy
   await expect(trash).toBeFocused();
   await expect(trash.getByRole("listitem")).toHaveCount(0);
   expect(await trashedIds(page)).toEqual(["here"]);
+});
+
+test("what sync keeps of a file deleted for good is no file to anybody", async ({
+  page,
+}) => {
+  // As core/trashTrace.ts leaves it, also from long ago.
+  const trace = (id: string, days: number) => ({
+    version: 1,
+    id,
+    deletedAt: Date.now() - days * DAY,
+    gone: { id: `gone-${id}`, updated: "2026-12-02T10:00:00.000Z" },
+  });
+  const traces = [trace("new", 1), trace("old", 400)];
+  const other = { ...chapter, id: "other", title: "Other" };
+  const deletedAt = Date.now() - DAY;
+  const kept = { version: 1, id: "real", deletedAt, doc: other };
+  await start(page, [...traces, kept]);
+  // Not counted, not listed, and in the way of nothing.
+  await showFiles(page);
+  await expect(trashRow(page)).toHaveAccessibleName("Trash, 1 file");
+  const trash = await openTrash(page);
+  await expect(trash.getByRole("listitem")).toHaveCount(1);
+  await trash.getByRole("button", { name: "Bring back “Other”" }).click();
+  await expect(trash.getByRole("status")).toHaveText("Back in “Book”");
+  await page.keyboard.press("Escape");
+  await expect(trashRow(page)).toHaveCount(0);
+  const titles = async () =>
+    (await savedWorkspace(page)).docs.map((d: any) => d.title).sort();
+  await expect.poll(titles).toEqual(["Chapter", "Other", "Untitled"]);
+  // In no backup, and still there after one is restored.
+  const backup = await backUp(page);
+  expect(backup).toContain("Other");
+  expect(backup).not.toContain("gone");
+  await page.locator('input[accept=".json"]').setInputFiles({
+    name: "backup.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(backup),
+  });
+  await expect(page.getByText("Backup restored.")).toBeVisible();
+  // The next start, which empties what is over 30 days old.
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  await showFiles(page);
+  await expect(trashRow(page)).toHaveCount(0);
+  await expect.poll(titles).toEqual(["Chapter", "Other", "Untitled"]);
+  // A file deleted now stands alone in the list.
+  const dialog = await askToDelete(page);
+  await dialog.getByRole("button", { name: "Move to Trash" }).click();
+  await expect(trashRow(page)).toHaveAccessibleName("Trash, 1 file");
+  const ids = await trashedIds(page);
+  expect(ids).toHaveLength(3);
+  expect(ids).toEqual(expect.arrayContaining(["new", "old"]));
 });
 
 for (const [where, size] of [

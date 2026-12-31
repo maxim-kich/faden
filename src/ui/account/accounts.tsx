@@ -7,11 +7,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Session } from "../../core/session";
+import { traceOf } from "../../core/trashTrace";
 import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
 import { startUpdate } from "../../offline/offline";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
 import { hasNotes } from "../../platform/sync/here";
+import { leaveTraces } from "../../platform/trash";
 import {
   AccountTrigger,
   WaitlistButton,
@@ -251,6 +253,7 @@ export async function spareFirst() {
 /** Loads sync once somebody signed in here, or if there are notes from
  *  before. */
 export function startSync(session: Session) {
+  leaveTraces(async () => ((await hasNotes(true)) ? traceOf : null));
   let stop: (() => void) | null = () => {};
   let loading = false;
   const start = async () => {

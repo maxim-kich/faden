@@ -6,6 +6,7 @@
 //
 // Files, folders, named versions and deletions go. The settings don't yet.
 import {
+  doneTraces,
   leftOut,
   ownOf,
   unsureDeleted,
@@ -68,8 +69,9 @@ export type Here = {
   isBehind(): Promise<boolean>;
   /** The writing as it was last saved. */
   stored(): Workspace | null;
-  /** Everything in Trash. */
+  /** Everything in Trash, and the traces of what was deleted for good. */
   trash(): Promise<readonly InTrash[]>;
+  forgetTrace(trace: string): Promise<void>;
   /** The name of this device. */
   device: string;
   newId(): string;
@@ -275,6 +277,8 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   // ---- The plan ----
 
   const noted = withDeletions(p, docs, trash);
+  for (const trace of doneTraces(noted, trash))
+    void here.forgetTrace(trace).catch(() => {});
   const texts = docs.flatMap((doc) => [doc, ...(doc.revisions ?? [])]);
   const size = texts.reduce((sum, { markdown }) => sum + markdown.length, 0);
   const limit = await roomForFiles(2 * size);

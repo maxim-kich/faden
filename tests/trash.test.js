@@ -9,6 +9,7 @@ const T = {
   ...(await loadTs("core/trash.ts")),
   ...(await loadTs("core/bringBack.ts")),
 };
+const { deletedFiles, traceOf } = await loadTs("core/trashTrace.ts");
 const { deleteFile } = await loadTs("core/files.ts");
 const { createSession } = await loadTs("core/session.ts");
 const { recordsBackend } = await loadTs("store/saved.ts");
@@ -379,8 +380,15 @@ test("an entry of a later version is not read as one of this one", () => {
   const entry = { version: 1, id: "e", deletedAt: NOW, doc: chapter() };
   assert.equal(T.isTrashEntry(entry), true);
   assert.equal(T.isTrashEntry({ ...entry, version: 2 }), false);
-  for (const bad of [null, "e", {}, { ...entry, doc: null }])
+  // What stays of a file deleted for good is none either.
+  const trace = traceOf(entry);
+  for (const bad of [null, "e", {}, { ...entry, doc: null }, trace])
     assert.equal(T.isTrashEntry(bad), false);
+  const { id, updated } = entry.doc;
+  assert.deepEqual(deletedFiles([null, NOW, {}, entry, trace]), [
+    entry,
+    { doc: { id, updated }, deletedAt: NOW, trace: "e" },
+  ]);
 });
 
 test("a clock put right, or a long time away, never ends a file's 30 days", () => {

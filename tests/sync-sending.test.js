@@ -7,6 +7,9 @@ import { ADA, codeIn } from "./account-site.js";
 import { device, lost, once, unanswered } from "./account-app.js";
 import { site } from "./locked-files-site.js";
 import { file, named } from "./sync-devices.js";
+import { loadTs } from "./load-ts.js";
+
+const { deletedFiles, traceOf } = await loadTs("core/trashTrace.ts");
 
 let held = false;
 Object.defineProperty(globalThis.navigator, "locks", {
@@ -68,7 +71,9 @@ async function make() {
     here: {
       isBehind: async () => s.behind,
       stored: () => s.writing,
-      trash: async () => s.trash,
+      trash: async () => deletedFiles(s.trash),
+      forgetTrace: async (id) =>
+        void (s.trash = s.trash.filter((x) => x.id !== id)),
       device: "Mac, Safari",
       newId: () => `send-${++count}`,
       now: () => w.now,
@@ -121,6 +126,11 @@ async function make() {
       s.trash.push({ version: 1, id: `t${w.now}`, deletedAt: w.now, doc });
       const docs = s.writing.docs.filter((x) => x.id !== id);
       s.writing = { ...s.writing, docs };
+    },
+    /** Deletes all in Trash for good. */
+    emptyTrash() {
+      s.trash = s.trash.map((x) => (x.doc ? traceOf(x) : x));
+      assert.ok(!/markdown|title/.test(JSON.stringify(s.trash)));
     },
     bringBack(id) {
       const { doc } = s.trash.findLast((x) => x.doc.id === id);
@@ -588,6 +598,61 @@ test("a deletion goes after the clock was put back, and an old entry deletes not
   s.writing = { ...s.writing, docs };
   assert.equal((await s.send()).is, "done");
   assert.equal((await s.there()).files.a.markdown, "Written later.");
+});
+
+test("deleted for good before a round: the server is told all the same", async () => {
+  const s = await start(chapters());
+  await s.send();
+  s.delete("a");
+  s.emptyTrash();
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted, ["a"]);
+  assert.equal(s.trash.length, 1);
+  // Then the trace goes, too.
+  s.write("b", "Goes on.");
+  await s.send();
+  assert.deepEqual(s.trash, []);
+  // One that was sent without an answer.
+  s.writing = { ...s.writing, docs: [...s.writing.docs, file("n", "New.")] };
+  s.d.net = once("PUT", unanswered);
+  await s.send();
+  s.delete("n");
+  s.emptyTrash();
+  s.reload();
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted.sort(), ["a", "n"]);
+  // One the server never had.
+  s.writing = { ...s.writing, docs: [...s.writing.docs, file("m", "New.")] };
+  s.delete("m");
+  s.emptyTrash();
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual(s.trash, []);
+  await s.w.holds();
+});
+
+test("deleted for good here, and brought back or changed elsewhere: that stays", async () => {
+  // The server knew it was deleted, and another device brings it back.
+  const s = await start(chapters());
+  await s.send();
+  const { a } = (await s.there()).files;
+  s.delete("a");
+  await s.send();
+  await sentElsewhere(s, { kind: "file", file: { ...a, back: 2 } }, 2);
+  s.emptyTrash();
+  s.write("b", "Goes on.");
+  assert.equal((await s.send()).is, "done");
+  assert.equal((await s.there()).files.a.markdown, a.markdown);
+  assert.deepEqual(s.trash, []);
+  // It didn't know yet, and another device goes on writing.
+  const t = await start(chapters());
+  await t.send();
+  const was = (await t.there()).files.a;
+  const more = { markdown: "Written elsewhere.", sends: ["elsewhere"] };
+  await sentElsewhere(t, { kind: "file", file: { ...was, ...more } });
+  t.delete("a");
+  t.emptyTrash();
+  assert.equal((await t.send()).is, "another-device");
+  assert.equal((await t.there()).files.a.markdown, "Written elsewhere.");
 });
 
 test("a cleared name whose answer is lost is this device's own", async () => {

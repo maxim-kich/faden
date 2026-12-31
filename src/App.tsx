@@ -840,9 +840,12 @@ export default function App() {
   // Files whose time in the trash is over go, once the writing has opened.
   const loaded = !!workspace;
   useEffect(() => {
-    if (loaded) void emptyExpired();
-    // Sync, only where the flag for accounts is on.
-    return loaded ? flagged.accounts?.startSync(session) : undefined;
+    if (!loaded) return;
+    // Sync, only where the flag for accounts is on. It has to hear of what the
+    // trash lets go of.
+    const stop = flagged.accounts?.startSync(session);
+    void emptyExpired();
+    return stop;
   }, [loaded]);
   /** Saves the newest writing after the saves before it (see the session). */
   function save(): Promise<boolean> {

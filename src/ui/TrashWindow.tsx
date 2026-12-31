@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "../Panel";
 import { TRASH_DAYS, trashDaysLeft, type TrashedFile } from "../core/trash";
-import { refreshTrash, trash } from "../platform/trash";
+import { refreshTrash, removeForGood, trash } from "../platform/trash";
 import type { WritingDoc } from "../types";
 import { bringBack } from "../core/bringBack";
 import type { Session } from "../core/session";
@@ -90,7 +90,7 @@ export default function TrashWindow({
     // Its row goes: the focus stays in the window, on none of the others'
     // buttons, where a second Enter would press one.
     panel.current?.focus();
-    const deleted = await trash.remove(file.id).then(
+    const deleted = await removeForGood(file.id).then(
       () => true,
       () => false,
     );

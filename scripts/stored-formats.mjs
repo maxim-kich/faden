@@ -77,6 +77,9 @@ export const NOT_STORED = {
   // a later format alone, and an older one never opens the trash. No save
   // is refused because of them, and none is lost.
   "src/core/trash.ts TrashEntry": "deleted files",
+  // The id and times of a file deleted for good, in the same database. No
+  // version takes it for a file.
+  "src/core/trashTrace.ts Trace": "what sync keeps of deleted files",
   // What sync will send, locked. Nothing uses it yet; the change that first
   // sends or keeps any of it has to move these two to FORMATS.
   "src/keys/inner/items.ts FORMAT": "locked items, not used yet",

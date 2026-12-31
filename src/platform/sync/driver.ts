@@ -118,7 +118,9 @@ export function keepSending(around: Around, { set, clear } = timers) {
   const forget = async ({ docs }: Workspace) => {
     const trash = await around.trash();
     const ids = new Set(docs.map((doc) => doc.id));
-    const gone = trash.map(({ doc }) => doc).filter(({ id }) => !ids.has(id));
+    const gone = trash
+      .flatMap((one) => (one.trace === undefined ? [one.doc] : []))
+      .filter(({ id }) => !ids.has(id));
     await alone(() => forgetEarlier([...gone, ...docs]));
   };
 

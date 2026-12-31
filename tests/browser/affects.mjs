@@ -356,8 +356,8 @@ export default [
   // The trash: its rules, its database and its window. Space used
   // counts it.
   [
-    /^src\/(core|platform)\/trash\.ts$|^src\/core\/bringBack\.ts$|^src\/ui\/TrashWindow\.tsx$/,
-    ["trash", "storage"],
+    /^src\/(core|platform)\/trash\.ts$|^src\/core\/(bringBack|trashTrace)\.ts$|^src\/ui\/TrashWindow\.tsx$/,
+    ["trash", "storage", "sync-driver"],
   ],
   // Its row in the file panel, on every page.
   [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs"]],

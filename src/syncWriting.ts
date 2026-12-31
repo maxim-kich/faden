@@ -6,8 +6,8 @@ import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
 import { hasNotes } from "./platform/sync/here";
 import { freeTexts } from "./platform/sync/notes";
-import { storedInTrash } from "./platform/trash";
-import { isTrashEntry } from "./core/trash";
+import { storedInTrash, trash } from "./platform/trash";
+import { deletedFiles } from "./core/trashTrace";
 
 /** Sync's texts give way to the writing. Whether there were any, as far as the
  *  browser says so soon: a save waits for it. */
@@ -32,7 +32,8 @@ export function syncWriting(session: Session) {
   return keepSending({
     isBehind: async () => !!(await newerSaved()),
     stored: session.stored,
-    trash: async () => (await storedInTrash()).filter(isTrashEntry),
+    trash: async () => deletedFiles(await storedInTrash()),
+    forgetTrace: trash.remove,
     newId: uid,
     now: Date.now,
     onSaved: (tell) =>

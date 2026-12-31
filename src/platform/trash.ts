@@ -8,6 +8,7 @@ import {
   trashExpired,
   isTrashEntry,
   type Trash,
+  type TrashEntry,
   type TrashedFile,
 } from "../core/trash";
 
@@ -87,6 +88,26 @@ export const trash: Trash = {
   },
 };
 
+/** What an entry leaves behind once it is deleted for good, or null for
+ *  nothing: sync has to tell the server (core/trashTrace.ts). */
+let traces = async (): Promise<((e: TrashEntry) => unknown) | null> => null;
+export const leaveTraces = (leave: typeof traces) => {
+  traces = leave;
+};
+/** Deletes a file for good. */
+export async function removeForGood(id: string) {
+  const trace = await traces();
+  await transaction("readwrite", (s) => {
+    const entry = s.get(id);
+    entry.onsuccess = () => {
+      if (trace && isTrashEntry(entry.result)) s.put(trace(entry.result), id);
+      else s.delete(id);
+    };
+    return entry;
+  });
+  changed();
+}
+
 /** Everything stored in the trash, for its size. */
 export const storedInTrash = () =>
   transaction<unknown[]>("readonly", (s) => s.getAll());
@@ -151,7 +172,7 @@ export async function emptyExpired() {
     await look();
     const now = Date.now();
     for (const e of await entries())
-      if (trashExpired(e.deletedAt, now)) await trash.remove(e.id);
+      if (trashExpired(e.deletedAt, now)) await removeForGood(e.id);
   } catch {
     // The writing doesn't depend on the trash.
   }

@@ -126,6 +126,44 @@ test("switched on, what is written is sent, and the writing stays as it is", asy
   expect(now).not.toContain("It was night.");
 });
 
+test("deleted for good: where somebody signed in a trace without words stays", async ({
+  page,
+}) => {
+  const trashed = () =>
+    part(page, "/src/platform/trash.ts", async (t) => {
+      const all = await t.storedInTrash();
+      return all.filter((one: unknown) => typeof one === "object");
+    }) as Promise<object[]>;
+  /** Deletes the open file, and then for good. */
+  const deleteOpen = async () => {
+    const id = (await savedWorkspace(page)).activeId;
+    await part(
+      page,
+      "/src/platform/trash.ts",
+      async (t, doc) => {
+        await t.trash.keep({ version: 1, id: "t", deletedAt: Date.now(), doc });
+        await t.removeForGood("t");
+      },
+      (await savedWorkspace(page)).docs.find((doc: any) => doc.id === id),
+    );
+  };
+  await open(page);
+  await page.locator(".tiptap").fill("It was night.");
+  await waitForSave(page);
+  // Nobody signed in here: nothing is left.
+  await deleteOpen();
+  expect(await trashed()).toEqual([]);
+  const { switchTo } = await ready(page);
+  await switchTo(true);
+  await ended(page).toBe("done");
+  await deleteOpen();
+  const left = await trashed();
+  expect(left.map((one) => Object.keys(one).sort())).toEqual([
+    ["deletedAt", "gone", "id", "version"],
+  ]);
+  expect(JSON.stringify(left)).not.toContain("night");
+});
+
 test("switched off in another tab, this one stops", async ({
   page,
   context,

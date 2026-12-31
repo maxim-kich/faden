@@ -46,8 +46,12 @@ export type End =
 
 // ---- What the writer deleted ----
 
-/** What a round has to know of a file in Trash. */
-export type InTrash = { doc: WritingDoc; deletedAt: number };
+/** What a round has to know of a file in Trash, or that was deleted for good
+ *  since: of that only a `trace` is left, by its id. */
+export type InTrash = { deletedAt: number } & (
+  | { doc: WritingDoc; trace?: undefined }
+  | { doc: Pick<WritingDoc, "id" | "updated">; trace: string }
+);
 /** The entries of files in Trash that aren't in the writing. */
 function goneToTrash(docs: readonly WritingDoc[], trash: readonly InTrash[]) {
   const here = new Set(docs.map((doc) => doc.id));
@@ -87,6 +91,12 @@ export function withDeletions(
   }
   return p;
 }
+
+/** The traces the server needn't be told of any more. */
+export const doneTraces = (p: Progress, trash: readonly InTrash[]) =>
+  trash.flatMap(({ doc: { id }, trace }) =>
+    !trace || p.deleting.has(id) || p.sent.has(id) ? [] : [trace],
+  );
 
 // ---- What the server has already ----
 

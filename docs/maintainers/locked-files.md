@@ -115,7 +115,9 @@ it knows which versions stay whole, or thins out none until it does.
   got lost, it is noted. If not, sending stops: this app can't take in yet what
   another device sent.
 - **A deletion** is known by what is in Trash, if that is no older than what the
-  server has. A file that is only missing isn't deleted on the server.
+  server has. A file that is only missing isn't deleted on the server. Deleted
+  for good where somebody signed in, a file leaves only its id and times there
+  (`src/core/trashTrace.ts`), until the server knows.
 - **What can't go** waits, and the rest goes on: what is too large, what the
   server failed with three times while it took other things, and new items for 10
   minutes once the account is full. The folder list always goes.
