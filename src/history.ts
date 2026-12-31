@@ -98,8 +98,8 @@ export function pruneRevisions(
 
 /**
  * Appends a snapshot. An automatic snapshot is skipped when the newest
- * version already has that text; a named one then names that version if it
- * has no name yet, and otherwise becomes a version of its own.
+ * version already has that text and stays; a named one then names that
+ * version if it has no name yet, and otherwise becomes a version of its own.
  */
 export function recordRevision(
   revisions: readonly Revision[] | undefined,
@@ -115,7 +115,7 @@ export function recordRevision(
   const latest = list.at(-1);
   if (
     latest?.markdown === snapshot.markdown &&
-    !(snapshot.name && latest.name)
+    (snapshot.name ? !latest.name : pruneRevisions(list, now).includes(latest))
   ) {
     if (snapshot.name)
       list[list.length - 1] = {

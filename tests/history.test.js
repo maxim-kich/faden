@@ -173,6 +173,33 @@ test("recording never duplicates the newest text", () => {
   const same = recordRevision(list, { markdown: "text a", at: ago(0) }, NOW);
   assert.deepEqual(ids(same), ["a"]);
 });
+test("the text before an edit is kept, also when an old version that has it goes now", () => {
+  // Named on day 0, the name cleared on day 1, the text still on the page.
+  const day = (n) => NOW + n * DAY;
+  const page = { markdown: "Draft", updated: ago(HOUR) };
+  const named = saveNamedVersion(page, "First", "", NOW);
+  const [{ id }] = named;
+  const revisions = renameVersion(named, id, "", "", day(1));
+  const doc = { ...page, revisions };
+  const edit = (n) => autosaveRevisions(doc, "Rewritten", day(n));
+  const shown = (list) => list.map((r) => r.markdown);
+  assert.deepEqual(ids(edit(20)), [id]);
+  const late = edit(32);
+  assert.deepEqual(shown(late), ["Draft"]);
+  assert.notEqual(late[0].id, id);
+  assert.equal(late[0].at, page.updated);
+  // As any version taken now, it stays for 30 days.
+  assert.equal(pruneRevisions(late, day(61)).length, 1);
+  // One that is spared has the text; it needs no second.
+  setSparedVersions([id]);
+  try {
+    assert.deepEqual(ids(edit(32)), [id]);
+  } finally {
+    setSparedVersions([]);
+  }
+  // Spared no more, it goes, and the text is kept.
+  assert.deepEqual(shown(edit(32)), ["Draft"]);
+});
 
 test("saving a named version snapshots the current text, or names an identical newest version", () => {
   const doc = { markdown: "Draft two", revisions: [v("a", 10 * MINUTE)] };
