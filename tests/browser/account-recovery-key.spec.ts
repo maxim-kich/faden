@@ -159,21 +159,24 @@ test("the server doesn't answer: the key is kept, and once it works that is told
   await expect(page.getByRole("menu")).toContainText(
     "Waiting for our serverKeep the recovery key you saved.",
   );
-  // The start asks, in vain, and a minute passes before it does again.
+  // The start asks in vain.
   const vain = page.waitForEvent("requestfailed");
   await page.reload();
   await expect(account(page)).toHaveText("Aada");
   await vain;
 
-  await page.unroute(all);
   await page.locator(".tiptap").click();
   // From here on time only passes as this test says.
   await page.clock.install();
   await page.clock.pauseAt(Date.now() + 1000);
-  const sent = page.waitForResponse(all);
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await sent;
-  await expect.poll(() => waits(page)).toBe(null);
+  // Only now: what sends the writing may have asked once more by itself.
+  await page.unroute(all);
+  // Again and again: while such a request is still on its way, this only waits
+  // for its answer.
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    expect(await waits(page)).toBe(null);
+  }).toPass();
   // Not while the writer types.
   const works = dialog(page, "Your recovery key works");
   for (let i = 0; i < 20; i++) {
