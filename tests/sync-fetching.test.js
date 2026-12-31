@@ -111,7 +111,7 @@ function take({ rules }, on, { incoming, keyOf }) {
     trashed: () => undefined,
     device: "iPhone",
     now: NOW,
-    nameOf: ({ why }) => why,
+    nameOf: ({ why }) => ({ name: why }),
     isKept: () => true,
     blank: () => file("blank", ""),
   });

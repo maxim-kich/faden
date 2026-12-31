@@ -17,10 +17,13 @@ import {
   type VersionUnit,
 } from "./units";
 
-/** Why a text is kept as a named version, for its name. */
+/** Why a text is kept as a named version, for its name and description. */
 export type KeptText =
   | { why: "changed on both"; device: string; at: string }
   | { why: "original text" };
+/** Both travel with the version. So they come from `KeptText` alone, never from
+ *  the device that asks: else two devices would say different things of it. */
+export type NameOf = (kept: KeptText) => { name: string; description?: string };
 
 /** One of two texts that met: the version that keeps it. None if the text is
  *  empty, as when one device cleared the page: a screen has to say so. */
@@ -49,8 +52,8 @@ export type Meeting = {
   /** This device's name. */
   device: string;
   now: string;
-  /** The name of a version that keeps a text. */
-  nameOf: (kept: KeptText) => string;
+  /** What a version that keeps a text is called. */
+  nameOf: NameOf;
   /** Whether the app reads a text and writes it again as it is. */
   isKept: (markdown: string) => boolean;
   /** Whether the writer can choose between passages here. Not in the first
@@ -110,7 +113,7 @@ export function meet({
   const keepNamed = (markdown: string, at: string, why: KeptText) => {
     const id = copyOf(markdown);
     if (markdown.trim() && !kept.some((v) => v.id === id))
-      kept.push({ id, markdown, at, captured: at, name: nameOf(why) });
+      kept.push({ id, markdown, at, captured: at, ...nameOf(why) });
   };
 
   const text = changedOn(common?.markdown, here.markdown, there.markdown);

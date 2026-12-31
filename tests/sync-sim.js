@@ -1853,7 +1853,12 @@ function simulate(rules, off, run) {
         device: name,
         now: now(),
         nameOf: (kept) =>
-          kept.why === "original text" ? "Original" : `From ${kept.device}`,
+          kept.why === "original text"
+            ? { name: "Original" }
+            : {
+                name: `From ${kept.device}`,
+                description: "Changed on both devices",
+              },
         isKept: () => true,
         blank: () => blankDoc({}),
         hasSettings: true,

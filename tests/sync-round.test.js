@@ -346,6 +346,28 @@ test("a stop before the writing is saved: the same is done again", () => {
   assert.deepEqual(mac.named("a"), ["From Mac", "From iPhone"]);
 });
 
+test("both devices say the same of the texts kept because both changed one", () => {
+  const { mac, iPhone } = both([file("a", "One.")]);
+  mac.write("a", "Mine.", 1);
+  iPhone.write("a", "Two.", 2);
+  for (const d of [iPhone, mac, iPhone, mac]) d.sync();
+  for (const d of [mac, iPhone])
+    assert.deepEqual(
+      d.docs.a.revisions
+        .filter((v) => v.name)
+        .map((v) => [v.name, v.description, v.markdown]),
+      [
+        ["From Mac", "Changed on both devices", "Mine."],
+        ["From iPhone", "Changed on both devices", "Two."],
+      ],
+      d.name,
+    );
+  // Nothing is left to send, and no copy was made of a copy.
+  const { a } = mac.docs;
+  mac.sync();
+  assert.equal(mac.docs.a, a);
+});
+
 test("a clash saved just before a stop makes one pair of copies, also if one of two names was cleared since", () => {
   const { mac, iPhone } = both([file("a", "One."), file("b", "Uno.")]);
   for (const [d, minute] of [
