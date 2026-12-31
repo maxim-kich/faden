@@ -156,8 +156,9 @@ settings has an object `entries`, with a field for each
 [setting](../maintainers/locked-files.md#the-settings). That of the words has
 the device's random name as `device`, and an object `days`:
 `{ "2026-12-30": { "words": 812, "goal": 500 }, … }`, without `goal` if there
-was none. More than these ids, arrays and objects is left to sync and not
-checked here.
+was none. Each but, so far, that of the words also has a number `format`, 1 for
+now, which [sync reads](../maintainers/locked-files.md#what-is-in-a-locked-file).
+More than these ids, arrays and objects is left to sync and not checked here.
 
 Only a file or a version can be deleted. A deletion has exactly three fields,
 and none of them is the writer's text: `sends` (up to 20 ids of the last changes

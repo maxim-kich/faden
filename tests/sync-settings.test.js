@@ -184,6 +184,7 @@ test("what a newer app set is kept as it came, and sent on", () => {
   const key = plain.unitKey({ kind: "settings" });
   const newer = {
     kind: "settings",
+    format: 1,
     entries: {
       "shortcut fly": "mod+9",
       dailyGoal: { words: 500, days: [1, 2] },
@@ -200,9 +201,9 @@ test("what a newer app set is kept as it came, and sent on", () => {
   shortcut(mac, "history", null);
   mac.sync();
   iPhone.sync();
-  assert.deepEqual(server.rows.get(key).unit.entries, {
-    ...newer.entries,
-    "shortcut history": null,
+  assert.deepEqual(server.rows.get(key).unit, {
+    ...newer,
+    entries: { ...newer.entries, "shortcut history": null },
   });
   // Until the writer changes it here.
   daily(iPhone, 400);

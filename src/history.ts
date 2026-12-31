@@ -36,6 +36,17 @@ export function setVersionRetention(days: unknown) {
   keepDays = validKeepDays(days) ?? RETENTION_DAYS;
 }
 export const versionRetention = () => keepDays;
+let spared: ReadonlySet<string> = new Set();
+/**
+ * The ids of versions that stay whole though they have no name: the writer
+ * cleared it a while ago (`sparedVersions`, sync/progress.ts). To be set
+ * before the next edit is handled, like the period. None without sync.
+ */
+export function setSparedVersions(ids: Iterable<string>) {
+  spared = new Set(ids);
+}
+/** Whether a version is never thinned out nor dropped for lack of room. */
+const staysWhole = (r: Revision) => !!r.name || spared.has(r.id);
 
 /** Reserved for the text a file had when Faden first opened it. */
 export const ORIGINAL_ID = "original";
@@ -55,7 +66,7 @@ const byTime = (a: Revision, b: Revision) => time(a) - time(b);
  * - the newest version of each clock hour for the last day,
  * - the newest version of each (UTC) day for the last `days` days (30
  *   unless the writer chose another period),
- * - named versions forever.
+ * - named versions forever, and spared ones for as long as they are.
  * Versions dated in the future (a clock moved back) count as recent.
  * The result is sorted oldest first, like the stored list.
  */
@@ -69,7 +80,7 @@ export function pruneRevisions(
   for (const revision of revisions) {
     const at = captured(revision);
     const age = now - at;
-    if (revision.name || age < HOUR) {
+    if (staysWhole(revision) || age < HOUR) {
       kept.add(revision);
       continue;
     }
@@ -425,7 +436,7 @@ export function limitRevisions(
   if (total <= target) return revisions;
   const dropped = new Set<Revision>();
   for (const r of revisions
-    .filter((r) => !r.name)
+    .filter((r) => !staysWhole(r))
     .sort((a, b) => captured(a) - captured(b))) {
     if (total <= target) break;
     dropped.add(r);

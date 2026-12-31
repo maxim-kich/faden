@@ -4,10 +4,13 @@ import { loadTs } from "./load-ts.js";
 globalThis.window ??= {};
 export const plain = {
   ...(await loadTs("sync/round.ts")),
+  ...(await loadTs("sync/format.ts")),
+  ...(await loadTs("sync/units.ts")),
   ...(await loadTs("sync/progress.ts")),
   ...(await loadTs("sync/files.ts")),
   ...(await loadTs("sync/merge.ts")),
   ...(await loadTs("welcome.ts")),
+  ...(await loadTs("history.ts")),
   ...(await loadTs("core/files.ts")),
   ...(await loadTs("core/scrollMarks.ts")),
   ...(await loadTs("treeOrder.ts")),
@@ -35,6 +38,14 @@ export const named = (id, markdown, name = "Draft", minute = 0) => ({
   name,
 });
 
+/** A unit as it comes out of a locked item: as JSON, read by the app. */
+export function travelled(rules, unit) {
+  const { kind } = unit;
+  const isContent = /^(file|version|list|settings)$/.test(kind);
+  const json = JSON.stringify(isContent ? rules.contentOf(unit) : unit);
+  return isContent ? rules.unitOf(kind, JSON.parse(json)) : JSON.parse(json);
+}
+
 export function makeServer(rules) {
   const rows = new Map();
   let seq = 0;
@@ -57,7 +68,8 @@ export function makeServer(rules) {
         .sort(([, a], [, b]) => a.seq - b.seq)
         .map(([key, { rev, seq }]) => ({ key, listed: { rev, seq } })),
     /** The number it took a send as, or what it has. */
-    take({ unit, base, versions = [] }) {
+    take({ unit: made, base, versions = [] }) {
+      const unit = travelled(rules, made);
       const key = rules.unitKey(unit);
       const had = rows.get(key)?.rev;
       if (had && had !== base) return { newer: had };
@@ -94,6 +106,9 @@ export function makeDevice(name, server, docs, rules = plain) {
     isKept: () => true,
     /** How many changes it reads at once. */
     page: Infinity,
+    /** How many files it plans to send at once. */
+    limit: Infinity,
+    leaveOut: undefined,
     get docs() {
       return Object.fromEntries(d.w.docs.map((x) => [x.id, x]));
     },
@@ -111,6 +126,17 @@ export function makeDevice(name, server, docs, rules = plain) {
         v.id === version ? { ...v, name: undefined } : v,
       );
       d.change(id, { revisions });
+    },
+    /** The history is thinned out, as at the writer's next edit: `days` is how
+     *  long versions are kept, `room` how much of them. */
+    thin(minute, { days = 30, room = Infinity } = {}) {
+      const now = Date.parse(at(minute));
+      rules.setSparedVersions(rules.sparedVersions(d.s, now, days));
+      for (const { id, revisions = [] } of d.w.docs) {
+        const kept = rules.pruneRevisions(revisions, now, days);
+        d.change(id, { revisions: rules.limitRevisions(kept, room) });
+      }
+      rules.setSparedVersions([]);
     },
     delete(id) {
       d.t.push({ id: `trash ${d.t.length}`, deletedAt: 0, doc: d.docs[id] });
@@ -217,6 +243,7 @@ export function makeDevice(name, server, docs, rules = plain) {
           d.s,
           name,
           () => `${name}-${++sends}`,
+          { limit: d.limit, leaveOut: d.leaveOut },
         );
         d.s = plan.progress;
         for (const out of plan.sends) {

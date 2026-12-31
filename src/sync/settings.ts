@@ -6,11 +6,12 @@ import { sanitizeGoals } from "../goals";
 import { RETENTION_DAYS, validKeepDays } from "../history";
 import { sanitizeKeybindings } from "../keybindings";
 import type { Workspace } from "../types";
+import { FORMAT } from "./format";
 
 /** The settings as they travel, each by its name. An app keeps an entry it
  *  doesn't know, or a value it can't use, as it came, and sends it on: a newer
  *  app on another device may know it. */
-export type SettingsUnit = { entries: Record<string, unknown> };
+export type SettingsUnit = { format: number; entries: Record<string, unknown> };
 type Entries = ReadonlyMap<string, unknown>;
 export type Settled = Pick<Workspace, "settings" | "goals">;
 
@@ -23,6 +24,7 @@ const TARGET = "target file ";
 export const readSettings = (unit?: SettingsUnit): Entries =>
   new Map(Object.entries(unit?.entries ?? {}));
 export const settingsUnit = (entries: Entries): SettingsUnit => ({
+  format: FORMAT,
   // In one order: settings are compared as text.
   entries: Object.fromEntries(
     [...entries].sort(([a], [b]) => (a < b ? -1 : 1)),

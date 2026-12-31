@@ -70,9 +70,10 @@ export const NOT_STORED = {
   // is refused because of them, and none is lost.
   "src/core/trash.ts TrashEntry": "deleted files",
   // What sync will send, locked. Nothing uses it yet; the change that first
-  // sends or keeps any of it has to move these two to FORMATS.
+  // sends or keeps any of it has to move these three to FORMATS.
   "src/keys/inner/items.ts FORMAT": "locked items, not used yet",
   "src/keys/inner/recovery.ts FORMAT": "locked account key, not used yet",
+  "src/sync/format.ts FORMAT": "what is in locked items, not used yet",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT

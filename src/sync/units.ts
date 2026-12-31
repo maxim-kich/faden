@@ -4,10 +4,12 @@
 import { onlyLinksFollowed } from "../documentLinks";
 import { derivedId } from "../id";
 import type { Comment, Revision, WritingDoc } from "../types";
+import { FORMAT, namedComment } from "./format";
 
 /** A file as it travels. Where it lies isn't part of it, nor is what stays
  *  on a device: its link to a file on disk, AI chats and suggestions. */
 export type FileUnit = {
+  format: number;
   id: string;
   title: string;
   markdown: string;
@@ -49,6 +51,13 @@ export type CommonFile = {
   sends: string[];
   back?: number;
 };
+/** A file as this device sent it. Only the last one sent keeps its text, and
+ *  that may go too where there is no room: then merging has to do without. */
+export type SentFile = Omit<CommonFile, "markdown"> & {
+  /** A fingerprint of the text. */
+  print: string;
+  markdown?: string;
+};
 /** The same where the words may not be known any more: as nothing in common. */
 export type Known = Omit<CommonFile, "title" | "markdown"> &
   Partial<Pick<CommonFile, "title" | "markdown">>;
@@ -61,7 +70,7 @@ export type CommonComment = {
 };
 
 /** A version of a file, named or automatic. */
-export type VersionUnit = { file: string; revision: Revision };
+export type VersionUnit = { format: number; file: string; revision: Revision };
 
 /** A short stand-in for a text: equal for equal texts. */
 export const fingerprint = (text: string) => derivedId("text", text);
@@ -70,7 +79,8 @@ export const fingerprint = (text: string) => derivedId("text", text);
  * The id of a copy the rules make when both changed something: of `text`, as it
  * was in `of`. It belongs to this one clash, as the server's version number
  * `rev` is part of it: the file never meets that version again once it was
- * joined with it. So the same copy made on a repeat finds itself, and a later
+ * joined with it. Where another device can meet the same version and make the
+ * same copy, `of` has what met it here as well. So the same copy made on a repeat finds itself, and a later
  * clash over the same words makes a copy of its own, whatever the writer did
  * with the earlier one: changed it, or deleted it, here or elsewhere.
  *
@@ -131,6 +141,21 @@ export const commonFile = (file: FileUnit, rev: number): CommonFile => ({
   ...(file.back ? { back: file.back } : {}),
 });
 
+export const sentFile = (file: FileUnit, rev: number): SentFile => ({
+  ...commonFile(file, rev),
+  print: fingerprint(file.markdown),
+});
+/** Its text, if it is known: from the notes, or as one of `files` has it. */
+export const withText = (
+  sent: SentFile,
+  files: readonly { markdown: string }[],
+): Known => ({
+  ...sent,
+  markdown:
+    sent.markdown ??
+    files.find((f) => fingerprint(f.markdown) === sent.print)?.markdown,
+});
+
 /** Whether a file says what is in common: nothing was changed since. */
 export const unchanged = (file: FileUnit, common: Known) => {
   const said = (c: Known) =>
@@ -183,6 +208,7 @@ export const fileUnit = (
   common: Pick<Known, "markdown" | "editedOn" | "sends" | "back"> | null,
   device: string,
 ): FileUnit => ({
+  format: FORMAT,
   id: doc.id,
   title: doc.title,
   markdown: doc.markdown,
@@ -190,7 +216,7 @@ export const fileUnit = (
   ...(doc.originalMarkdown !== undefined
     ? { originalMarkdown: doc.originalMarkdown }
     : {}),
-  comments: doc.comments,
+  comments: doc.comments.map(namedComment),
   updated: doc.updated,
   editedOn: common?.markdown === doc.markdown ? common.editedOn : device,
   sends: common?.sends ?? [],

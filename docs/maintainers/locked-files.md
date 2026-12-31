@@ -28,10 +28,36 @@ In the bucket:
 Each locked file also carries its version, its locked key and `restored`, so that the
 rows can be [made anew](#after-a-restore) from the bucket.
 
+## What is in a locked file
+
+JSON, in the form `src/sync/format.ts` names field by field for a file, a
+version, the folder list and the settings. Each has **`format`: 1**.
+
+- **An app takes in only what it knows whole.** A higher `format`, or a field it
+  doesn't know, also inside a comment, a version or a folder: it leaves the item
+  as it is, sends nothing in its place, and has to be updated first. If it
+  dropped the field, its next change would take it away on every device.
+- **So a new field needs a higher `format`**, and so does a new value that an
+  older app would refuse. All of a writer's devices need the new app then. What
+  isn't named there doesn't travel, and the build fails until a new field of a
+  comment or a version has its line.
+- **A newer app goes on reading every earlier `format`.** What is on the server
+  stays as it was sent. With only the number raised, `readContent` would call
+  all of it damaged.
+- **A new setting inside `entries` doesn't**: an older app keeps it and sends it
+  on. Nor does a new field inside a day of the words, which an older app
+  ignores.
+- **Dropping or reshaping an id, `entries`, `days` or an array of the list**
+  needs a new kind, state or outer format byte: `src/keys` refuses the item as
+  damaged before `format` is read.
+- The visual form of a text (`content`) isn't looked into.
+- A deletion has [three fixed fields](../development/encryption.md#items) and no
+  `format`.
+
 ## The settings
 
 An account's settings are one item, with one entry for each setting:
-`{ "entries": { "dailyGoal": 500, … } }` (`src/sync/settings.ts`).
+`{ "format": 1, "entries": { "dailyGoal": 500, … } }` (`src/sync/settings.ts`).
 
 | Entry                | Value                                                        |
 | -------------------- | ------------------------------------------------------------ |
@@ -43,7 +69,7 @@ An account's settings are one item, with one entry for each setting:
 **An app keeps an entry it doesn't know, or a value it can't use, as it came,
 and sends it on.** Otherwise an older app would take away what a newer one set
 on another device. So a value may get a new form, but an entry never a new
-meaning. Looks, dictation, and everything about AI stay on each device.
+meaning. What an older app mustn't even keep needs a higher `format`. Looks, dictation, and everything about AI stay on each device.
 
 ## Numbers
 

@@ -316,6 +316,232 @@ test("a clash saved just before a stop makes one pair of copies, also if one of 
   assert.deepEqual(iPhone.named("b"), ["From Mac", "From iPhone"]);
 });
 
+test("a copy's name cleared on one device leaves the copy that another device needs", () => {
+  const { server, mac, iPhone } = both([file("a", "One.")]);
+  const iPad = makeDevice("iPad", server, []);
+  iPad.sync();
+  mac.write("a", "Mac.", 1);
+  iPhone.write("a", "Phone.", 2);
+  iPad.write("a", "Pad.", 3);
+  iPhone.sync();
+  mac.sync();
+  // It is on the page there, so its copy isn't needed.
+  assert.equal(mac.docs.a.markdown, "Phone.");
+  const copy = mac.docs.a.revisions.find((v) => v.name === "From iPhone");
+  mac.clearName("a", copy.id);
+  // The iPad meets the same text of the iPhone, and puts its own on the page.
+  for (const d of [iPad, mac, iPhone, iPad, mac]) d.sync();
+  for (const d of [mac, iPhone, iPad]) {
+    assert.equal(d.docs.a.markdown, "Pad.");
+    const kept = d.docs.a.revisions.filter((v) => v.name);
+    assert.ok(
+      kept.some((v) => v.markdown === "Phone."),
+      d.name,
+    );
+  }
+});
+
+/** The file's versions without a name, by their text. */
+const unnamed = (d) =>
+  d.docs.a.revisions.filter((v) => !v.name).map((v) => v.markdown);
+/** The file "X.", and a version "Draft" that says the same. */
+const withDraft = () =>
+  both([file("a", "X.", { revisions: [named("v", "X.")] })]);
+test("a name cleared while the text is on the page, and that page gives way 40 days later: the text is there for 30 more days", () => {
+  const { mac, iPhone } = withDraft();
+  iPhone.write("a", "Y.", 2);
+  mac.clearName("a", "v");
+  mac.sync();
+  mac.thin(29 * DAY);
+  assert.deepEqual(unnamed(mac), ["X."]);
+  mac.thin(31 * DAY);
+  assert.deepEqual(unnamed(mac), []);
+  assert.equal(mac.docs.a.markdown, "X.");
+  // The iPhone was offline until now. It hears of it only today.
+  for (const d of [mac, iPhone]) d.minute = 40 * DAY;
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    assert.equal(d.docs.a.markdown, "Y.");
+    assert.deepEqual(d.named("a"), []);
+  }
+  // Also if there is no room.
+  iPhone.thin(69 * DAY, { room: 1 });
+  assert.deepEqual(unnamed(iPhone), ["X."]);
+  iPhone.thin(71 * DAY);
+  assert.deepEqual(unnamed(iPhone), []);
+});
+test("who keeps versions for longer keeps one whose name was cleared for as long", () => {
+  const { mac } = withDraft();
+  mac.clearName("a", "v");
+  mac.thin(89 * DAY, { days: 90, room: 1 });
+  assert.deepEqual(unnamed(mac), ["X."]);
+  mac.thin(91 * DAY, { days: 90 });
+  assert.deepEqual(unnamed(mac), []);
+});
+test("the server is restored: a version whose name was cleared stays for as long as before, and the notes forget it after a year", () => {
+  const { mac, iPhone } = withDraft();
+  mac.clearName("a", "v");
+  mac.s = plain.afterRestore(mac.s, 1, at(2));
+  mac.thin(29 * DAY);
+  assert.deepEqual(unnamed(mac), ["X."]);
+  for (const day of [364, 366]) {
+    mac.minute = day * DAY;
+    iPhone.write("a", `Y ${day}.`, mac.minute);
+    for (const d of [iPhone, mac]) d.sync();
+    assert.equal(mac.s.cleared.size, day < 365 ? 1 : 0);
+  }
+});
+test("a stop just after another device's clearing was stored: the version is still kept", () => {
+  for (const settles of [false, true]) {
+    const { mac, iPhone } = withDraft();
+    iPhone.write("a", "Y.", 2);
+    mac.clearName("a", "v");
+    mac.sync();
+    iPhone.minute = 40 * DAY;
+    iPhone.sync("after the writing is saved");
+    assert.deepEqual(unnamed(iPhone), ["X."]);
+    if (settles) iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+    iPhone.thin(41 * DAY);
+    assert.deepEqual(unnamed(iPhone), ["X."]);
+    iPhone.sync();
+    iPhone.thin(69 * DAY);
+    assert.deepEqual(unnamed(iPhone), ["X."]);
+  }
+});
+test("a version restored over by its own text, deleted and brought back, and its name cleared elsewhere meanwhile: the text is still there", () => {
+  for (const first of ["mac", "iPhone"]) {
+    const { mac, iPhone } = both([
+      file("a", "New.", {
+        revisions: [named("o", "Old.", "First"), named("v", "New.")],
+      }),
+    ]);
+    // What was on the page is in "Draft", so no copy is made.
+    const restored = plain.restoreVersion(mac.docs.a, "Old.", "First");
+    assert.equal(restored.savedAs, "Draft");
+    mac.write("a", restored.markdown, 3);
+    mac.delete("a");
+    mac.bringBack("a");
+    iPhone.clearName("a", "v");
+    const order = first === "mac" ? [mac, iPhone] : [iPhone, mac];
+    for (const d of [...order, ...order]) d.sync();
+    for (const d of [mac, iPhone]) {
+      d.thin(29 * DAY);
+      assert.equal(d.docs.a.markdown, "Old.");
+      assert.ok(d.docs.a.revisions.some((v) => v.id === "v" && !v.name));
+    }
+  }
+});
+test("a cleared name stays cleared, and there are as many versions as if it had never been, also as the other device writes on", () => {
+  const cases = {
+    "not cleared": () => {},
+    "never sent": ({ mac }) => {
+      mac.change("a", { revisions: [named("v", "X.")] });
+      mac.clearName("a", "v");
+    },
+    "the answer gets lost": ({ mac }) => {
+      mac.clearName("a", "v");
+      mac.sync("before the answers");
+    },
+    "cleared on both": ({ mac, iPhone }) => {
+      mac.clearName("a", "v");
+      iPhone.clearName("a", "v");
+      iPhone.sync();
+    },
+  };
+  const counts = Object.entries(cases).map(([name, clear]) => {
+    const all = name === "never sent" ? both([file("a", "X.")]) : withDraft();
+    const { mac, iPhone } = all;
+    clear(all);
+    mac.sync();
+    for (let i = 1; i < 6; i++) {
+      iPhone.write("a", `X. And ${i}.`, 10 + i);
+      for (const d of [iPhone, mac]) d.sync();
+    }
+    for (const d of [mac, iPhone]) {
+      assert.equal(d.docs.a.markdown, "X. And 5.");
+      assert.deepEqual(d.named("a"), name === "not cleared" ? ["Draft"] : []);
+    }
+    return mac.docs.a.revisions.length;
+  });
+  assert.deepEqual(new Set(counts).size, 1, String(counts));
+});
+test("a file deleted elsewhere, brought back and deleted again is in Trash twice, as it was each time", () => {
+  const { mac, iPhone } = both([file("a", "One.")]);
+  iPhone.delete("a");
+  for (const d of [iPhone, mac]) d.sync();
+  iPhone.bringBack("a");
+  iPhone.write("a", "Two.", 9);
+  for (const d of [iPhone, mac]) d.sync();
+  iPhone.delete("a");
+  for (const d of [iPhone, mac]) d.sync();
+  assert.deepEqual(
+    mac.t.map((x) => x.doc.markdown),
+    ["One.", "Two."],
+  );
+});
+
+test("a copy's name cleared on another device, and an older state brought back from Trash: the text is still in Trash", () => {
+  const { mac, iPhone } = both([
+    file("a", "Old.", { revisions: [named("v", "New.", "Copy")] }),
+  ]);
+  mac.delete("a");
+  // Changed there meanwhile: it comes back.
+  iPhone.write("a", "New.", 2);
+  iPhone.sync();
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, "New.");
+  const older = mac.t.shift();
+  mac.delete("a");
+  // On the page of the iPhone, so the version isn't needed there.
+  iPhone.clearName("a", "v");
+  mac.sync();
+  mac.t.push(older);
+  mac.bringBack("a");
+  for (const d of [mac, iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    assert.equal(d.docs.a.markdown, "Old.");
+    assert.deepEqual(d.named("a"), []);
+    // Without a name, the version is still there for a while.
+    assert.ok(d.docs.a.revisions.some((v) => v.markdown === "New."));
+  }
+  assert.deepEqual(
+    mac.t.map((x) => x.doc.markdown),
+    ["New."],
+  );
+});
+
+test("a deletion nobody was told of, taken back in two steps: what the writer chose elsewhere meanwhile stands", () => {
+  const { mac, iPhone } = both([file("a", "Old.")]);
+  iPhone.delete("a");
+  mac.write("a", "New.", 1);
+  mac.sync();
+  iPhone.sync();
+  // It came back; the older state is still in Trash.
+  iPhone.write("a", "Phone.", 2);
+  mac.write("a", "Mac.", 3);
+  iPhone.sync();
+  mac.sync();
+  assert.deepEqual(mac.named("a"), ["From iPhone", "From Mac"]);
+  mac.clearName("a", mac.docs.a.revisions.find((v) => v.name).id);
+  mac.sync();
+  const older = iPhone.t.shift();
+  iPhone.delete("a");
+  iPhone.t.push(older);
+  iPhone.bringBack("a");
+  iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+  const last = iPhone.t.shift();
+  iPhone.delete("a");
+  iPhone.t.push(last);
+  iPhone.bringBack("a");
+  assert.equal(iPhone.docs.a.markdown, "Phone.");
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const d of [iPhone, mac]) {
+    assert.equal(d.docs.a.markdown, "Mac.");
+    // Its name was cleared: the text is there for as long as others without.
+    assert.ok(d.docs.a.revisions.some((v) => v.markdown === "Phone."));
+  }
+});
+
 const text = (...paragraphs) => paragraphs.join("\n\n");
 const [ONE, TWO, THREE] = [
   "Anna opened the old door.",
@@ -1086,7 +1312,7 @@ test("a cleared name stays cleared, on both devices", async () => {
   };
   const again = {
     path: "sync/round.ts",
-    from: "!(p.clearing.has(key) && noted?.print === print)",
+    from: "!(p.clearing.has(key) && common === said)",
     to: "true",
   };
   const without = {

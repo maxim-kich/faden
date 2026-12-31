@@ -6,6 +6,7 @@ const {
   DAY,
   MINUTE,
   pruneRevisions,
+  setSparedVersions,
   recordRevision,
   autosaveRevisions,
   saveNamedVersion,
@@ -34,6 +35,31 @@ const v = (id, ms, extra = {}) => ({
   ...extra,
 });
 const ids = (list) => list.map((r) => r.id);
+
+test("a spared version stays whole like a named one, and without any nothing changes", () => {
+  const list = [
+    v("month", 40 * DAY),
+    v("named", 39 * DAY, { name: "Draft" }),
+    v("day", 3 * DAY + HOUR),
+    v("later", 3 * DAY),
+    v("recent", MINUTE),
+  ].map((x) => ({ ...x, captured: x.at }));
+  const both = () => [
+    ids(pruneRevisions(list, NOW)),
+    ids(limitRevisions(list, 10)),
+  ];
+  const usual = [["named", "later", "recent"], ["named"]];
+  assert.deepEqual(both(), usual);
+  setSparedVersions(["elsewhere"]);
+  assert.deepEqual(both(), usual);
+  setSparedVersions(["month", "day"]);
+  assert.deepEqual(both(), [
+    ["month", "named", "day", "later", "recent"],
+    ["month", "named", "day"],
+  ]);
+  setSparedVersions([]);
+  assert.deepEqual(both(), usual);
+});
 
 test("retention keeps every version from the last hour", () => {
   const recent = Array.from({ length: 120 }, (_, i) =>

@@ -6,6 +6,7 @@
 import { withScrollFolders } from "../core/scrollMarks";
 import { allFolders, parentOf, type TreeOrder } from "../treeOrder";
 import type { Workspace } from "../types";
+import { FORMAT } from "./format";
 import { changedOn } from "./units";
 
 export type Folder = {
@@ -25,6 +26,7 @@ export type FolderList = {
 };
 /** The list as it travels. */
 export type ListUnit = {
+  format: number;
   folders: Folder[];
   places: [file: string, folder: string][];
   /** The ids of the last 20 sends it goes on from. */
@@ -47,6 +49,7 @@ export const readList = (unit: ListUnit): FolderList => ({
 const byId = ([a]: [string, unknown], [b]: [string, unknown]) =>
   a < b ? -1 : a > b ? 1 : 0;
 export const listUnit = (list: FolderList, sends: string[]): ListUnit => ({
+  format: FORMAT,
   folders: [...list.folders]
     .sort(byId)
     // The fields in one order: lists are compared as text.

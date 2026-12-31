@@ -2,7 +2,17 @@
 // when both have it, and that nothing written is lost.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { loadTs } from "./load-ts.js";
+import { loadChanged } from "./load-ts.js";
+// The words of comments are followed by a mark, `by`: here it travels as well.
+const marked = [
+  {
+    path: "sync/format.ts",
+    from: "    Object.keys(fields).flatMap(",
+    to: '    [...Object.keys(fields), "by"].flatMap(',
+  },
+];
+const cache = new Map();
+const loadTs = (path) => loadChanged(path, marked, cache);
 const { meet, meetVersion, versionFingerprint, sameFile } =
   await loadTs("sync/files.ts");
 const { commonFile, fileUnit, fingerprint } = await loadTs("sync/units.ts");
@@ -140,6 +150,17 @@ test("a text that gives way is kept even if a named version has it: that name ma
     `From Mac, ${at(1)}`,
     `From iPhone, ${at(5)}`,
   ]);
+});
+
+test("two devices that keep the same text from elsewhere make a copy each, a repeat makes none", () => {
+  const copyOn = (markdown) =>
+    meetOnMac(
+      file(),
+      file({ markdown, updated: at(1) }),
+      file({ markdown: "iPhone text", updated: at(5) }),
+    ).doc.revisions.find((v) => v.markdown === "iPhone text").id;
+  assert.notEqual(copyOn("Mac text"), copyOn("iPad text"));
+  assert.equal(copyOn("Mac text"), copyOn("Mac text"));
 });
 
 test("an automatic version with that text isn't enough: it may be thinned", () => {

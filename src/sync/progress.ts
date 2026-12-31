@@ -2,12 +2,21 @@
 // common with the server, how far it has read, and what it is in the middle
 // of. The writing and these notes can't be saved in one go, so each function
 // here says when its result has to be stored.
+import { DAY, KEEP_VERSIONS_DAYS, RETENTION_DAYS } from "../history";
 import type { WritingDoc } from "../types";
 import type { ListUnit } from "./folders";
 import type { Clash } from "./files";
 import { openChoices, type Choice } from "./merge";
 import type { SettingsUnit } from "./settings";
-import { fingerprint, type CommonFile, type Known } from "./units";
+import {
+  fingerprint,
+  type CommonFile,
+  type Known,
+  type SentFile,
+} from "./units";
+
+/** No writer keeps versions for longer, in days. */
+const LONGEST = Math.max(...KEEP_VERSIONS_DAYS);
 
 /** A deleted file, and what was in common of it before: each part, as any of
  *  them may have been changed here and not sent. Only fingerprints, so that no
@@ -48,6 +57,8 @@ export type Expecting = {
   /** Versions whose name was cleared here before, and which come with a new
    *  one from another device: that name stays. */
   anew: Set<string>;
+  /** Versions whose name was cleared on another device. */
+  cleared: Set<string>;
   /** Files it adds, with their text. */
   added: Map<string, string>;
   titles: TitleGaveWay[];
@@ -77,11 +88,16 @@ export type Progress = {
   versions: Map<string, VersionProgress>;
   /** Each file as sent, until its fate is known: the answer may get lost. The
    *  number is that of the version it builds on. */
-  sent: Map<string, CommonFile[]>;
+  sent: Map<string, SentFile[]>;
+  /** The fingerprints of each version as sent, likewise. */
+  sentVersions: Map<string, string[]>;
   /** Files the writer deleted, not told the server yet, and when. */
   deleting: Map<string, string>;
   /** Versions whose name the writer cleared, likewise. */
   clearing: Map<string, string>;
+  /** Versions whose name was cleared on any device, and when this one learned
+   *  of it (`sparedVersions`). */
+  cleared: Map<string, string>;
   list?: ListProgress;
   /** The list as sent, until its fate is known. */
   sentLists: ListUnit[];
@@ -106,8 +122,10 @@ export const noProgress = (): Progress => ({
   files: new Map(),
   versions: new Map(),
   sent: new Map(),
+  sentVersions: new Map(),
   deleting: new Map(),
   clearing: new Map(),
+  cleared: new Map(),
   sentLists: [],
   sentSettings: [],
   unplaced: new Set(),
@@ -131,7 +149,7 @@ export function afterRestore(
   const deleting = new Map(p.deleting);
   for (const [id, file] of p.files)
     if (isDeleted(file) && file.trashed) deleting.set(id, now);
-  const { titles, namedHere, clashes, keptAt } = p;
+  const { titles, namedHere, clashes, keptAt, cleared } = p;
   return {
     ...noProgress(),
     restored,
@@ -140,7 +158,27 @@ export function afterRestore(
     titles,
     clashes,
     keptAt,
+    cleared,
   };
+}
+
+/** The ids of versions that stay whole (`setSparedVersions`, history.ts): one
+ *  whose name was cleared is there for 30 days from when this device learned
+ *  of it, or for as long as it keeps versions (`days`). Where it was cleared,
+ *  its text may still have been on the page, and on another device not any
+ *  more. To be set at the start, after each batch and with `noteCleared`; not
+ *  to be dropped when the writer signs out. */
+export function sparedVersions(
+  { cleared, expecting: e }: Progress,
+  now: number,
+  days: number,
+): string[] {
+  const since = now - Math.max(days, RETENTION_DAYS) * DAY;
+  return [
+    ...[...cleared].filter(([, at]) => Date.parse(at) > since).map(([k]) => k),
+    // Its writing may be stored already.
+    ...(e?.cleared ?? []),
+  ].map((key) => readVersionKey(key)[1]);
 }
 
 export const isDeleted = (
@@ -149,7 +187,7 @@ export const isDeleted = (
 
 export const deletedFile = (
   rev: number,
-  was: CommonFile | undefined,
+  was: CommonFile | SentFile | undefined,
   trashed: boolean,
   sends = was?.sends ?? [],
 ): DeletedFile => ({
@@ -161,7 +199,7 @@ export const deletedFile = (
     was: {
       ...was,
       title: fingerprint(was.title),
-      markdown: fingerprint(was.markdown),
+      markdown: "print" in was ? was.print : fingerprint(was.markdown),
     },
   }),
 });
@@ -215,7 +253,8 @@ export const noteDeletion = (
   ...p,
   deleting: new Map(p.deleting).set(file, now),
 });
-/** The writer clears a version's name. Stored before the name goes. */
+/** The writer clears a version's name. Stored, and the version spared, before
+ *  the name goes. */
 export const noteCleared = (
   p: Progress,
   file: string,
@@ -224,11 +263,12 @@ export const noteCleared = (
 ): Progress => {
   const key = versionKey(file, version);
   const clearing = new Map(p.clearing).set(key, now);
+  const cleared = new Map(p.cleared).set(key, now);
   const { expecting: e } = p;
-  if (!e?.anew.has(key)) return { ...p, clearing };
+  if (!e?.anew.has(key)) return { ...p, clearing, cleared };
   // Its new name came just now, and is what the writer clears.
   const anew = new Set([...e.anew].filter((x) => x !== key));
-  return { ...p, clearing, expecting: { ...e, anew } };
+  return { ...p, clearing, cleared, expecting: { ...e, anew } };
 };
 
 /** The server was told that these versions belong to their file. */
@@ -275,8 +315,15 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     files: new Map([...p.files, ...e.files]),
     versions: new Map([...p.versions, ...e.versions]),
     sent: new Map(p.sent),
+    sentVersions: new Map(p.sentVersions),
     deleting: new Map(p.deleting),
     clearing: new Map(p.clearing),
+    cleared: new Map([
+      ...[...p.cleared].filter(
+        ([, at]) => Date.parse(e.at) - Date.parse(at) < LONGEST * DAY,
+      ),
+      ...[...e.cleared].map((key) => [key, e.at] as const),
+    ]),
     titles: [...p.titles, ...e.titles],
     clashes: new Map([...p.clashes, ...e.clashes]),
     keptAt: new Map([...p.keptAt, ...e.keptAt]),
@@ -286,6 +333,7 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
     namedHere: new Set([...p.namedHere].filter((id) => !e.namedThere.has(id))),
   };
   for (const key of e.anew) next.clearing.delete(key);
+  for (const key of e.versions.keys()) next.sentVersions.delete(key);
   const here = new Set(docs.map((d) => d.id));
   for (const [id, file] of e.files) {
     next.sent.delete(id);

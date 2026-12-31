@@ -15,7 +15,9 @@
 //      each the server took, with the version number it has there. It refuses
 //      one that builds on an older version than it has. That one comes in with
 //      the changes, or else `missing` asks for it: they may have told of it
-//      long ago, when this device had no use for it.
+//      long ago, when this device had no use for it. If it is what this device
+//      sent itself, the answer got lost (`isOwnSend`): then `accepted` with
+//      what the server has does as well.
 //   Again from 2, until nothing came in, is missing or was sent.
 // Stopping between any two steps is harmless: the same is done again.
 //
@@ -39,6 +41,7 @@ import {
   versionFingerprint,
   type KeptText,
 } from "./files";
+import { readContent, versionUnit, type Content } from "./format";
 import {
   NO_LIST,
   joinLists,
@@ -82,12 +85,15 @@ import {
   fileUnit,
   fingerprint,
   lacksLast,
+  sentFile,
   unchanged,
   unwritten,
+  withText,
   writtenAt,
   type CommonFile,
   type FileUnit,
   type Known,
+  type SentFile,
   type VersionUnit,
 } from "./units";
 
@@ -108,6 +114,20 @@ type Sent =
  *  still has the version, as the file came back, sends it again. The server
  *  knows only its own id of it (`BatchInput.keyOf`). */
 type Emptied = { kind: "emptied"; id: string };
+/** What of a unit is locked and sent. A deletion is locked as it is. */
+export function contentOf(
+  unit: Extract<Sent, { kind: keyof Content }>,
+): Content[keyof Content] {
+  if (unit.kind === "file") return unit.file;
+  const { kind: _, ...content } = unit;
+  return content;
+}
+/** The unit of a content that was opened. Throws `UnitError` for one that a
+ *  newer app made, or that no app makes. */
+export const unitOf = (kind: keyof Content, content: unknown): Unit =>
+  kind === "file"
+    ? { kind, file: readContent(kind, content) }
+    : ({ kind, ...readContent(kind, content) } as Unit);
 const LIST_KEY = "[]";
 const SETTINGS_KEY = "{}";
 /** What the unit's id on the server is made of. */
@@ -207,13 +227,12 @@ function commonWith(
   here: WritingDoc | undefined,
   isBack = false,
 ): Known | null {
+  const files = [here, there].filter(isThere);
   const arrived = arrivedIn(p, id, there?.sends);
   const noted = p.files.get(id);
   const common =
-    arrived ??
-    (isDeleted(noted)
-      ? beforeDeletion(noted, [here, there].filter(isThere))
-      : noted);
+    (arrived && withText(arrived, files)) ??
+    (isDeleted(noted) ? beforeDeletion(noted, files) : noted);
   if (!common) return null;
   if (common.rev >= (there?.back ?? 0))
     return there && lacksLast(common, there.sends) ? null : common;
@@ -228,6 +247,28 @@ const arrivedIn = (p: Progress, id: string, sends: string[] = []) =>
     .get(id)
     ?.filter((s) => sends.includes(s.sends.at(-1)!))
     .at(-1);
+
+/** Whether something the server has is what this device sent itself, and only
+ *  the answer got lost. The ids and fingerprints in the notes are enough to
+ *  tell. A version is, if it says the same: two devices may make the same
+ *  copy. A deletion never is: it isn't asked for. */
+export function isOwnSend(p: Progress, unit: Unit): boolean {
+  const isLast = (sent: readonly { sends: string[] }[], sends: string[]) =>
+    sent.some((s) => s.sends.at(-1) === sends.at(-1));
+  if (unit.kind === "file")
+    return isLast(p.sent.get(unit.file.id) ?? [], unit.file.sends);
+  if (unit.kind === "list") return isLast(p.sentLists, unit.sends);
+  if (unit.kind === "version")
+    return wasSent(p, unitKey(unit), versionFingerprint(unit.revision));
+  return (
+    unit.kind === "settings" &&
+    p.sentSettings.some((s) =>
+      sameSettings(readSettings(s), readSettings(unit)),
+    )
+  );
+}
+const wasSent = (p: Progress, key: string, print: string) =>
+  !!p.sentVersions.get(key)?.includes(print);
 
 const isThere = <T>(x: T | null | undefined): x is T => !!x;
 
@@ -308,6 +349,7 @@ export function planBatch(
     versions: new Map(),
     proof: [],
     anew: new Set(),
+    cleared: new Set(),
     added: new Map(),
     titles: [],
     clashes: new Map(),
@@ -327,7 +369,8 @@ export function planBatch(
         unit.kind === "version" &&
         unit.file === id &&
         !!unit.revision.name &&
-        !isSent(p, id, unit.revision),
+        !isSent(p, id, unit.revision) &&
+        !isOwnSend(p, unit),
     );
   const takeFile = (there: FileUnit, rev: number) => {
     const { id } = there;
@@ -498,6 +541,7 @@ export function planBatch(
         ),
       });
     };
+    if (unit.kind === "cleared" || !unit.revision.name) e.cleared.add(key);
     if (unit.kind === "cleared") {
       e.versions.set(key, { rev, print: "", named: false });
       // Named anew here since: it keeps its name, and is sent again.
@@ -509,7 +553,10 @@ export function planBatch(
     }
     // One whose file isn't here is only noted. Once the file is, maybe with an
     // earlier state of the version from Trash, it is asked for.
-    const print = doc ? versionFingerprint(unit.revision) : "";
+    const said = versionFingerprint(unit.revision);
+    const print = doc ? said : "";
+    // One this device sent is no change of another one.
+    const common = wasSent(p, key, said) ? said : noted?.print;
     e.versions.set(key, {
       rev,
       print,
@@ -517,26 +564,16 @@ export function planBatch(
       ...(listed?.rev !== rev &&
         (!noted || noted.untold || rev > noted.rev) && { untold: true }),
     });
-    if (
-      unit.revision.name &&
-      p.clearing.has(key) &&
-      versionFingerprint(unit.revision) !== noted?.print
-    )
+    if (unit.revision.name && p.clearing.has(key) && said !== common)
       e.anew.add(key);
     if (!doc) return;
     if (here) {
-      const kept = meetVersion(
-        noted?.print,
-        { file: unit.file, revision: here },
-        unit,
-        versions,
-        rev,
-      ).map((v) => v.revision);
+      const mine = versionUnit(unit.file, here);
+      const kept = meetVersion(common, mine, unit, versions, rev).map((v) =>
+        v === mine ? here : v.revision,
+      );
       if (kept.length > 1 || kept[0] !== here) put(kept);
-    } else if (
-      unit.revision.name &&
-      !(p.clearing.has(key) && noted?.print === print)
-    )
+    } else if (unit.revision.name && !(p.clearing.has(key) && common === said))
       put([unit.revision]);
   };
 
@@ -707,48 +744,96 @@ export const isUntouched = (doc: WritingDoc) =>
  * can tell.
  * `newId` gives each send and each new folder an id. `progress` is stored
  * before anything is sent.
+ *
+ * It covers `limit` files at most. If there are `more`, they are all it covers,
+ * and the next plan follows once these are answered. What was sent before and
+ * is as it was goes again under its old id. `leaveOut`: files and versions, by
+ * their keys, that can't be sent, as they are too large. They don't count, and
+ * nothing waits for them.
+ *
+ * Whoever sends has one send of an item under way at a time, and takes in its
+ * answer (`accepted`), or gives it up, before the next plan. An answer
+ * settles every try of its item: one that came later than that would take away
+ * what tells a newer send as this device's own, and set the notes back.
  */
 export function planSends(
   writing: Writing & Settled,
   p: Progress,
   device: string,
   newId: () => string,
-): { sends: Outgoing[]; progress: Progress } {
+  {
+    limit = Infinity,
+    leaveOut = () => false,
+  }: { limit?: number; leaveOut?: (key: string) => boolean } = {},
+): { sends: Outgoing[]; progress: Progress; more: boolean } {
   const { docs } = writing;
   const sends: Outgoing[] = [];
   const sent = new Map(p.sent);
+  const sentVersions = new Map(p.sentVersions);
+  let files = 0;
+  let more = false;
   const newestFirst = [...docs].sort(
     (a, b) => Date.parse(b.updated) - Date.parse(a.updated),
   );
   for (const doc of newestFirst) {
     const noted = p.files.get(doc.id);
     if (!noted && isUntouched(doc)) continue;
+    const before = sends.length;
     for (const revision of doc.revisions ?? []) {
       const key = versionKey(doc.id, revision.id);
       const known = p.versions.get(key);
+      if (leaveOut(key)) continue;
       // To be asked for first (`missing`).
       if (known?.named && !known.print && !p.clearing.has(key)) continue;
-      if (revision.name ? !isSent(p, doc.id, revision) : known?.named)
+      // The server may have the name of one whose answer got lost.
+      const mayBeNamed = known?.named || p.sentVersions.has(key);
+      if (revision.name ? !isSent(p, doc.id, revision) : mayBeNamed)
         sends.push({
-          unit: { kind: "version", file: doc.id, revision },
+          unit: { kind: "version", ...versionUnit(doc.id, revision) },
           base: known?.rev ?? 0,
         });
     }
     const common = noted && !isDeleted(noted) ? noted : null;
     const known = isDeleted(noted) ? beforeDeletion(noted, [doc]) : common;
     const file = fileUnit(doc, known, device);
-    if (common && unchanged(file, common)) continue;
-    file.sends = [...file.sends, newId()].slice(-SENDS);
-    file.updated = writtenAt(doc, known);
     const base = noted?.rev ?? 0;
     if (noted && isDeleted(noted)) file.back = noted.rev;
-    sends.push({ unit: { kind: "file", file }, base });
+    const isNew =
+      !leaveOut(fileKey(doc.id)) && (!common || !unchanged(file, common));
+    if (isNew) sends.push({ unit: { kind: "file", file }, base });
+    if (sends.length === before) continue;
+    if (++files > limit) {
+      sends.length = before;
+      more = true;
+      break;
+    }
+    for (const { unit } of sends.slice(before)) {
+      if (unit.kind !== "version") continue;
+      const key = unitKey(unit);
+      const print = versionFingerprint(unit.revision);
+      if (!wasSent(p, key, print))
+        sentVersions.set(key, [...(sentVersions.get(key) ?? []), print]);
+    }
+    if (!isNew) continue;
+    file.updated = writtenAt(doc, known);
+    const tries = sent.get(doc.id) ?? [];
+    const again = tries.find(
+      (s) =>
+        s.rev === base &&
+        s.back === file.back &&
+        s.print === fingerprint(doc.markdown) &&
+        unchanged(file, { ...s, markdown: doc.markdown }),
+    );
+    file.sends = again?.sends ?? [...file.sends, newId()].slice(-SENDS);
     // Its number isn't known before the answer, but that it builds on this one.
-    sent.set(doc.id, [...(sent.get(doc.id) ?? []), commonFile(file, base)]);
+    sent.set(doc.id, [
+      ...tries.filter((s) => s !== again).map(withoutText),
+      sentFile(file, base),
+    ]);
   }
   const here = new Set(docs.map((d) => d.id));
   const versionsHere = versionKeys(docs);
-  for (const [key, at] of p.clearing) {
+  for (const [key, at] of more ? [] : p.clearing) {
     const [file, version] = readVersionKey(key);
     const known = p.versions.get(key);
     if (known?.named && here.has(file) && !versionsHere.has(key))
@@ -763,7 +848,7 @@ export function planSends(
         base: known.rev,
       });
   }
-  for (const [file, at] of p.deleting) {
+  for (const [file, at] of more ? [] : p.deleting) {
     const noted = p.files.get(file);
     if (!noted || here.has(file)) continue;
     const deletion = { sends: noted.sends, at, device };
@@ -792,29 +877,32 @@ export function planSends(
   // With itself: a folder that is gone stays if something missing is in it.
   const { list } = joinLists(common, said, common, isGone);
   const sentLists = [...p.sentLists];
-  if (!sameList(list, common)) {
-    const ids = [...(p.list?.unit.sends ?? []), newId()].slice(-SENDS);
-    const unit = listUnit(list, ids);
+  if (!more && !sameList(list, common)) {
+    const again = sentLists.find((s) => sameList(readList(s), list));
+    const unit =
+      again ??
+      listUnit(list, [...(p.list?.unit.sends ?? []), newId()].slice(-SENDS));
     sends.push({ unit: { kind: "list", ...unit }, base: p.list?.rev ?? 0 });
-    sentLists.push(unit);
+    if (!again) sentLists.push(unit);
   }
   const known = readSettings(p.settings?.unit);
   const settings = settingsHere(writing, known);
   const sentSettings = [...p.sentSettings];
-  if (!p.settings || !sameSettings(settings, known)) {
+  if (!more && (!p.settings || !sameSettings(settings, known))) {
     const unit = settingsUnit(settings);
     sends.push({
       unit: { kind: "settings", ...unit },
       base: p.settings?.rev ?? 0,
     });
-    sentSettings.push(unit);
+    if (!sentSettings.some((s) => sameSettings(readSettings(s), settings)))
+      sentSettings.push(unit);
   }
   if (
-    !sends.some(({ unit }) => unit.kind === "file") &&
+    !files &&
     sentLists.length === p.sentLists.length &&
     sentSettings.length === p.sentSettings.length
   )
-    return { sends, progress: p };
+    return { sends, progress: p, more };
   const namedHere = new Set(p.namedHere);
   for (const doc of docs)
     if (
@@ -824,11 +912,14 @@ export function planSends(
       namedHere.add(doc.id);
   return {
     sends,
-    progress: { ...p, sent, sentLists, sentSettings, namedHere },
+    progress: { ...p, sent, sentVersions, sentLists, sentSettings, namedHere },
+    more,
   };
 }
+const withoutText = ({ markdown: _, ...sent }: SentFile): SentFile => sent;
 
-/** The notes once the server took a send, as version `rev`. */
+/** The notes once the server took a send, as version `rev`. Not for an answer
+ *  that comes after a later send of the same item (`planSends`). */
 export function accepted(
   p: Progress,
   { unit, versions: told = [] }: Outgoing,
@@ -841,6 +932,7 @@ export function accepted(
   const files = new Map(p.files);
   const versions = new Map(p.versions);
   const sent = new Map(p.sent);
+  const sentVersions = new Map(p.sentVersions);
   const deleting = new Map(p.deleting);
   const clearing = new Map(p.clearing);
   const clashes = new Map(p.clashes);
@@ -861,6 +953,7 @@ export function accepted(
     clashes.delete(unit.file);
     keptAt.delete(unit.file);
   } else {
+    sentVersions.delete(key);
     versions.set(key, {
       rev,
       print: unit.kind === "version" ? versionFingerprint(unit.revision) : "",
@@ -874,6 +967,7 @@ export function accepted(
     files,
     versions,
     sent,
+    sentVersions,
     deleting,
     clearing,
     clashes,

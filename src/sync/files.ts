@@ -96,10 +96,14 @@ export function meet({
   };
   const versions = doc.revisions ?? [];
   const kept: Revision[] = [];
+  /** With the text that met here: another device may keep the same one from the
+   *  server, and its name may be cleared there while that text is on the page. */
+  const copyOf = (markdown: string) =>
+    copyId([doc.id, here.markdown], markdown, rev);
   /** Keeps `markdown` as a named version of its own, also if a named one has
    *  the text: that one's name may be cleared on another device just now. */
   const keepNamed = (markdown: string, at: string, why: KeptText) => {
-    const id = copyId([doc.id], markdown, rev);
+    const id = copyOf(markdown);
     if (markdown.trim() && !kept.some((v) => v.id === id))
       kept.push({ id, markdown, at, captured: at, name: nameOf(why) });
   };
@@ -162,6 +166,7 @@ export function meet({
     );
 
   const unit: FileUnit = {
+    format: here.format,
     id: doc.id,
     title: title === "here" ? here.title : there.title,
     markdown: merged?.markdown ?? stands.markdown,
@@ -180,7 +185,7 @@ export function meet({
     ...(there.back ? { back: there.back } : {}),
   };
   const sideOf = ({ markdown, editedOn, updated }: FileUnit): Side => ({
-    ...(markdown.trim() && { version: copyId([doc.id], markdown, rev) }),
+    ...(markdown.trim() && { version: copyOf(markdown) }),
     editedOn,
     updated,
   });
@@ -299,8 +304,8 @@ export function meetVersion(
     versionFingerprint(here.revision),
     versionFingerprint(there.revision),
   );
-  if (side === "here") return [here];
-  if (side !== "both") return [there];
+  if (side === "here" || side === "same") return [here];
+  if (side === "there") return [there];
   const { revision } = here;
   if (revision.markdown === there.revision.markdown) {
     if (!revision.name) return [there];
@@ -309,5 +314,5 @@ export function meetVersion(
   const id = copyId([here.file, revision.id], versionText(revision), rev);
   return versions.some((v) => v.id === id)
     ? [there]
-    : [there, { file: here.file, revision: { ...revision, id } }];
+    : [there, { ...here, revision: { ...revision, id } }];
 }
