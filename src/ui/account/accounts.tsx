@@ -13,7 +13,8 @@ import {
   WaitlistButton,
   type AccountLook,
 } from "../AccountButton";
-import { useWho } from "./who";
+import { stateOf } from "./states";
+import { useStanding, useWho } from "./who";
 import "./menu.css";
 
 const AccountMenu = lazyPart(() => import("./AccountMenu"), {
@@ -33,6 +34,7 @@ export function AccountButton(look: AccountLook) {
 }
 function SignedInButton(look: AccountLook) {
   const who = useWho();
+  const standing = useStanding();
   const [menu, setMenu] = useState(false);
   // Its place, until it is known who it is.
   if (who === undefined)
@@ -44,6 +46,7 @@ function SignedInButton(look: AccountLook) {
   // Nobody, or what is kept here can't be read.
   if (who === null) return <WaitlistButton {...look} signIn={openSignIn} />;
   const name = who.email.slice(0, who.email.lastIndexOf("@"));
+  const state = stateOf(who, standing);
   const close = () => setMenu(false);
   return (
     <DropdownMenu open={menu} onOpenChange={setMenu}>
@@ -54,17 +57,18 @@ function SignedInButton(look: AccountLook) {
           avatar={[...name][0]?.toUpperCase()}
           name={name}
         >
-          {who.signedOut ? (
+          {state?.bad ? (
             <span className="account-names">
               <span className="account-name">{name}</span>
-              <span className="account-alert">Signed out</span>
+              <span className="account-alert">{state.title}</span>
             </span>
           ) : undefined}
         </AccountTrigger>
       </DropdownMenuTrigger>
       {menu && (
         <AccountMenu
-          who={who}
+          email={who.email}
+          state={state}
           side={look.strip ? "right" : "top"}
           close={close}
           onMissing={close}
@@ -78,12 +82,21 @@ const SignIn = lazyPart(() => import("./SignIn"), {
   name: "Sign in",
   idle: true,
 });
-type Opened = {
-  /** What stands after `#sign-in=`, as it came: a stranger may have made it. */
-  link?: string;
-  /** The address of the sign-in that is over. */
-  email?: string;
-};
+const RecoveryKey = lazyPart(() => import("./RecoveryKey"), {
+  name: "The window for your recovery key",
+});
+const Watch = lazyPart(() => import("./Watch"), { idle: true });
+
+type Opened =
+  | {
+      is: "sign-in";
+      /** What stands after `#sign-in=`, as it came: a stranger may have made
+       *  it. */
+      link?: string;
+      /** The address of the sign-in that is over. */
+      email?: string;
+    }
+  | { is: "recovery-key" };
 let opened: Opened | null = null;
 let tell = () => {};
 const set = (next: Opened | null) => {
@@ -96,8 +109,9 @@ const subscribe = (listener: () => void) => {
     tell = () => {};
   };
 };
-export const openSignIn = () => set({});
-export const openSignInAgain = (email: string) => set({ email });
+export const openSignIn = () => set({ is: "sign-in" });
+export const openSignInAgain = (email: string) => set({ is: "sign-in", email });
+export const openRecoveryKey = () => set({ is: "recovery-key" });
 const close = () => set(null);
 
 const LINK = "#sign-in=";
@@ -107,7 +121,7 @@ function followLink() {
   if (!hash.startsWith(LINK)) return;
   // All of it: a path that begins with two slashes is another site's by itself.
   history.replaceState(history.state, "", href.slice(0, -hash.length));
-  set({ link: hash.slice(LINK.length) });
+  set({ is: "sign-in", link: hash.slice(LINK.length) });
 }
 followLink();
 window.addEventListener("hashchange", followLink);
@@ -115,6 +129,22 @@ window.addEventListener("hashchange", followLink);
 /** Beside the app and not inside the file list, which goes when a phone is
  *  turned. */
 export function AccountWindow() {
-  const from = useSyncExternalStore(subscribe, () => opened);
-  return from && <SignIn {...from} close={close} onMissing={close} />;
+  const window = useSyncExternalStore(subscribe, () => opened);
+  const signedIn = useSyncExternalStore(onSignedInHere, signedInHere);
+  return (
+    <>
+      {signedIn && <Watch />}
+      {window?.is === "sign-in" && (
+        <SignIn
+          link={window.link}
+          email={window.email}
+          close={close}
+          onMissing={close}
+        />
+      )}
+      {window?.is === "recovery-key" && (
+        <RecoveryKey close={close} onMissing={close} />
+      )}
+    </>
+  );
 }

@@ -87,7 +87,8 @@ const isAsked = (v: Record<string, unknown>) =>
   typeof v.at === "number";
 
 /** Reads all that is stored. `newer`: a newer Faden wrote some of it.
- *  `damaged`: some of it can't be read. Both are left as they are. */
+ *  `damaged`: some of it can't be read. Both are left as they are. A code that
+ *  was asked for and can't be read doesn't matter: there is none, then. */
 export function readKept(
   stored: ReadonlyMap<string, unknown>,
 ): Kept | "newer" | "damaged" {
@@ -105,7 +106,7 @@ export function readKept(
       keys.set(set, record as Keys);
     else if (ok && name === ASKED && isAsked(record))
       kept.asked = record as Asked;
-    else damaged = true;
+    else if (name !== ASKED) damaged = true;
   }
   return damaged ? "damaged" : kept;
 }

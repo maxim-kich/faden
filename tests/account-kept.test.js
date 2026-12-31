@@ -85,6 +85,22 @@ test("a newer Faden's records and damaged ones are told apart", () => {
   assert.equal(K.readKept(newer), "newer");
 });
 
+test("a code request that can't be read counts as none, and hides nothing else", () => {
+  const withKeys = run(signedIn, K.firstKeys(TOKEN, SET, KEY, locked(1)));
+  const stored = new Map(
+    [...K.recordsOf(withKeys)].map(([name, one]) => [name, K.stored(one)]),
+  );
+  const good = K.readKept(stored);
+  assert.equal(good.keys.size, 1);
+  stored.set("asked", { format: 1, attempt: "zz" });
+  assert.deepEqual(K.readKept(stored), good);
+  stored.set("asked", { format: 2 });
+  assert.equal(K.readKept(stored), "newer");
+  stored.set("asked", { format: 1, attempt: "zz" });
+  stored.set("other", { format: 1 });
+  assert.equal(K.readKept(stored), "damaged");
+});
+
 test("a code is awaited for ten minutes, whatever the clock does", () => {
   const at = 1_000_000_000;
   const kept = run(nothing, K.asking({ email: "w@example.org", at }));

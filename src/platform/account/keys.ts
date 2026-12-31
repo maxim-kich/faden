@@ -1,6 +1,6 @@
 // The keys of the signed-in account: the first ones, a new recovery key,
 // opening them with the recovery key, and putting them back if the server lost
-// them. Not used by the app yet.
+// them. The app makes the first ones; the rest isn't used yet.
 //
 // The code of a recovery key is made here and shown to the writer, and what it
 // opens stays in memory with it. Only once the writer has saved the code are
@@ -192,9 +192,10 @@ async function settle(
 
 /**
  * Makes a recovery key: with the account's first keys, or a new one. `code` is
- * for the writer's eyes only. Until `save` nothing is stored or sent, and
- * closing the page changes nothing. A notice isn't passed on here: a screen
- * calls `checkKeys` first and shows it.
+ * for the writer's eyes only, and `number` tells it from others. Until `save`
+ * nothing is stored or sent, and closing the page changes nothing. A notice
+ * isn't passed on here: a screen calls `checkKeys` first and shows it. With
+ * `first`, only the account's first keys are made: `changed` if it has some.
  *
  * `save`: the writer says that they have saved the code. It answers for this
  * code alone, whatever other tabs and devices do:
@@ -205,10 +206,16 @@ async function settle(
  * - `notice: "refused"`, or anything that isn't `ok`: it isn't valid and never
  *   will be. The writer has to be told. After `not-kept` it may be saved again.
  */
-export const newRecoveryKey = () =>
+export const newRecoveryKey = (only?: "first") =>
   withCrypto(
     async (): Promise<
-      { is: "ok"; code: string; save(): Promise<Standing | Problem> } | Problem
+      | {
+          is: "ok";
+          code: string;
+          number: number;
+          save(): Promise<Standing | Problem>;
+        }
+      | Problem
     > => {
       const stands = await settle();
       if (stands.is !== "ok") return stands;
@@ -217,12 +224,16 @@ export const newRecoveryKey = () =>
       const { token } = stands;
       const { session } = now.kept;
       const own = inUse(now.kept);
+      if (own && only) return { is: "changed" };
       // Not while another waits, nor where another tab was first.
       if (session?.token !== token || stands.keys !== (own ? "ready" : "first"))
         return { is: "changed" };
       const { account } = session;
       const key = await (own ? accountKeyFrom(own[1].key) : makeAccountKey());
-      const { code, locked } = await makeRecovery(key, own && own[1].recovery);
+      const { code, number, locked } = await makeRecovery(
+        key,
+        own && own[1].recovery,
+      );
       const set = toHex(key.set);
       const store = () =>
         keep<string>(
@@ -268,7 +279,7 @@ export const newRecoveryKey = () =>
           ? { ...waiting, keys: "ready" }
           : waiting;
       };
-      return { is: "ok", code, save };
+      return { is: "ok", code, number, save };
     },
   );
 

@@ -5,7 +5,7 @@
 - [Testing and checks](testing.md): which check to run when, the spec map,
   and how to write browser tests.
 - [Encryption](encryption.md): how writing is locked before it leaves a
-  device. Nothing uses it yet.
+  device. No writing is sent yet.
 - [The desktop app](desktop.md): how the Electron shell serves the app and
   where it keeps data.
 

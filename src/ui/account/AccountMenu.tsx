@@ -7,20 +7,23 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { signOut } from "../../platform/account/account";
-import type { Who } from "../../platform/account/who";
-import { openSignInAgain } from "./accounts";
+import { openRecoveryKey, openSignInAgain } from "./accounts";
 import { focusAccountButton } from "./focus";
+import type { AccountState } from "./states";
 import { NOT_SIGNED_OUT } from "./words";
 
 export default function AccountMenu({
-  who: { email, signedOut },
+  email,
+  state,
   side,
   close,
 }: {
-  who: Who;
+  email: string;
+  state: AccountState | null;
   side: "right" | "top";
   close: () => void;
 }) {
+  const action = state?.action;
   const [problem, setProblem] = useState(false);
   const [busy, setBusy] = useState(false);
   async function leave() {
@@ -41,19 +44,23 @@ export default function AccountMenu({
     >
       <DropdownMenuLabel className="grid gap-1.5 [overflow-wrap:anywhere]">
         <span>{email}</span>
-        {signedOut && (
-          <span className="account-state">
-            <b>Signed out</b>
-            <span>Sign in again to go on.</span>
+        {state && (
+          <span className={state.bad ? "account-state bad" : "account-state"}>
+            <b>{state.title}</b>
+            <span>{state.line}</span>
           </span>
         )}
       </DropdownMenuLabel>
-      {signedOut && (
+      {action && (
         <DropdownMenuItem
           className="font-medium"
-          onSelect={() => openSignInAgain(email)}
+          onSelect={() =>
+            action.does === "sign-in"
+              ? openSignInAgain(email)
+              : openRecoveryKey()
+          }
         >
-          Sign in again
+          {action.name}
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />

@@ -2,6 +2,7 @@
 // save dialog in the desktop app. Each format's code is loaded only here,
 // when the writer actually exports.
 import type { FileSaver } from "../platform/index";
+import { printInBrowser } from "../platform/print";
 import type { WritingDoc } from "../types";
 import {
   buildManuscript,
@@ -35,37 +36,6 @@ function downloadBytes(name: string, data: Uint8Array | string, type: string) {
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/** The browser's print dialog, where "Save as PDF" is one choice. */
-async function printInBrowser(html: string, title: string) {
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.tabIndex = -1;
-  frame.style.cssText =
-    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  const loaded = new Promise((resolve) =>
-    frame.addEventListener("load", resolve, { once: true }),
-  );
-  frame.srcdoc = html;
-  document.body.append(frame);
-  try {
-    await loaded;
-    const view = frame.contentWindow!;
-    await Promise.all(
-      [...view.document.images].map((img) => img.decode().catch(() => {})),
-    );
-    // Browsers name the PDF after the page that prints.
-    const before = document.title;
-    document.title = title;
-    // Prints this frame without the focus, which the writer may have moved
-    // since the export began.
-    view.print();
-    document.title = before;
-  } finally {
-    // Some browsers return from print() before the dialog closes.
-    setTimeout(() => frame.remove(), 60_000);
-  }
 }
 
 const language = () =>

@@ -1,43 +1,22 @@
-import { site } from "../account-site.js";
-import { lastCode, reach, type Site } from "./accounts";
+import {
+  account,
+  ADA,
+  dialog,
+  invited,
+  lastCode,
+  open,
+  reach,
+  notNow,
+  signInLater,
+} from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { defaultAppearance } from "../../src/appearance";
 import { startEmpty, test, expect, type Page } from "./test";
 
 // Signing in and out on the screen, with the server's own code answering.
-const ADA = "ada@example.org";
 const EVE = "eve@example.org";
-const account = (page: Page) => page.locator(".sidebar-footer .account-button");
-const dialog = (page: Page, name: string) =>
-  page.getByRole("dialog", { name, exact: true });
-async function open(page: Page, address = "/") {
-  await page.goto(address);
-  await expect(page.locator(".tiptap")).toBeVisible();
-}
-/** A site that ADA is invited to, and the page's way to it. */
-async function invited(page: Page) {
-  const w = site();
-  w.now = Date.now();
-  await w.invite(ADA);
-  const asked: string[] = [];
-  page.on("request", (request) => {
-    const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/")) asked.push(pathname);
-  });
-  await reach(page, w);
-  return { w, asked };
-}
-async function signIn(page: Page, w: Site) {
-  await open(page, `/#sign-in=${encodeURIComponent(ADA)}`);
-  await dialog(page, "Sign in")
-    .getByRole("button", { name: "Send code" })
-    .click();
-  const code = dialog(page, "Check your email");
-  await expect(code).toBeVisible();
-  await code.getByLabel("Code").fill((await lastCode(w))!);
-  await code.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-}
+/** The button of an account that has no keys yet. */
+const ADAS = "AadaNot set up yet";
 const joined = (page: Page) =>
   page.addInitScript(() =>
     localStorage.setItem(
@@ -149,12 +128,12 @@ test.describe("with accounts on", () => {
     await expect(code).toContainText(ADA);
     await field.fill(`${right.slice(0, 4)}-${right.slice(4)}`);
     await field.press("Enter");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(account(page)).toHaveText("Aada");
+    await notNow(page);
+    await expect(account(page)).toHaveText(ADAS);
     await expect(account(page)).toBeFocused();
 
     await page.reload();
-    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toHaveText(ADAS);
     await account(page).press("Enter");
     const menu = page.getByRole("menu");
     await expect(menu).toContainText(ADA);
@@ -203,10 +182,10 @@ test.describe("with accounts on", () => {
       .click();
     await page.keyboard.press("Escape");
 
-    await signIn(page, w);
-    await expect(account(page)).toHaveText("Aada");
+    await signInLater(page, w);
+    await expect(account(page)).toHaveText(ADAS);
     await open(page, "/?again#sign-in=eve%40example.org");
-    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toHaveText(ADAS);
     await expect.poll(() => new URL(page.url()).hash).toBe("");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await w.rows("session")).toHaveLength(1);
@@ -294,13 +273,10 @@ test.describe("with accounts on", () => {
     page,
   }) => {
     const { w } = await invited(page);
-    await signIn(page, w);
+    await signInLater(page, w);
     await w.db.prepare("DELETE FROM session").run();
-    // Nothing on the screen asks the server by itself yet.
-    await page.evaluate(async () => {
-      const path = "/src/platform/account/account.ts";
-      await (await import(/* @vite-ignore */ path)).listDevices();
-    });
+    // A start asks how the keys stand, and learns it.
+    await page.reload();
     await expect(account(page)).toHaveText("AadaSigned out");
     await account(page).click();
     const menu = page.getByRole("menu");
@@ -313,7 +289,8 @@ test.describe("with accounts on", () => {
     await expect(code).toBeVisible();
     await code.getByLabel("Code").fill((await lastCode(w))!);
     await code.getByRole("button", { name: "Sign in" }).click();
-    await expect(account(page)).toHaveText("Aada");
+    await notNow(page);
+    await expect(account(page)).toHaveText(ADAS);
     await expect(account(page)).toBeFocused();
   });
 
@@ -340,9 +317,10 @@ test.describe("with accounts on", () => {
     await expect(code).toBeVisible();
     await code.getByLabel("Code").fill((await lastCode(w))!);
     await code.getByRole("button", { name: "Sign in" }).click();
-    await expect(account(page)).toHaveText("Aada");
+    await notNow(page);
+    await expect(account(page)).toHaveText(ADAS);
     await expect(dialog(other, "Sign in")).toHaveCount(0);
-    await expect(account(other)).toHaveText("Aada");
+    await expect(account(other)).toHaveText(ADAS);
     await account(other).click();
     await other.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(account(page)).toHaveText("Join waitlist");
@@ -395,7 +373,8 @@ test.describe("with accounts on", () => {
       .getByLabel("Code")
       .fill((await lastCode(w))!);
     await page.keyboard.press("Enter");
-    await expect(account(page)).toHaveText("Aada");
+    await notNow(page);
+    await expect(account(page)).toHaveText(ADAS);
   });
 
   test("two tabs, one address: the code asked for last signs in, also if it was typed before", async ({
@@ -432,8 +411,8 @@ test.describe("with accounts on", () => {
     await expect(here.getByLabel("Code")).toHaveValue("1234");
     await here.getByLabel("Code").fill((await lastCode(w))!);
     await here.getByRole("button", { name: "Sign in" }).click();
-    await expect(here).toHaveCount(0);
-    await expect(account(page)).toHaveText("Aada");
+    await notNow(page);
+    await expect(account(page)).toHaveText(ADAS);
     expect(await w.rows("session")).toHaveLength(1);
   });
 
@@ -441,11 +420,11 @@ test.describe("with accounts on", () => {
     page,
   }) => {
     const { w } = await invited(page);
-    await signIn(page, w);
+    await signInLater(page, w);
     const file = /\/AccountMenu\b/;
     await page.route(file, (route) => route.abort());
     await page.reload();
-    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toHaveText(ADAS);
     await account(page).click();
     const message = page.getByText(
       "The account menu couldn’t be opened. Check your connection and try again.",
@@ -488,7 +467,7 @@ test.describe("with accounts on", () => {
     page,
   }) => {
     const { w, asked } = await invited(page);
-    await signIn(page, w);
+    await signInLater(page, w);
     const kept = (change: boolean) =>
       page.evaluate(
         (change) =>
@@ -564,8 +543,12 @@ test.describe("with accounts on", () => {
     await expect(code).toHaveCount(0);
     hold = false;
     held.shift()!();
-    await expect(account(page)).toHaveText("Aada");
-    expect(asked).toEqual(["/api/account/code", "/api/account/sign-in"]);
+    await expect(account(page)).toHaveText(ADAS);
+    expect(asked.slice(0, 2)).toEqual([
+      "/api/account/code",
+      "/api/account/sign-in",
+    ]);
+    expect(asked.slice(2).every((path) => path === "/api/account")).toBe(true);
     expect(await w.rows("session")).toHaveLength(1);
   });
 
@@ -616,9 +599,9 @@ test.describe("with accounts on", () => {
     await expect(code).toContainText(ADA);
     await code.getByLabel("Code").fill((await lastCode(w))!);
     await code.getByRole("button", { name: "Sign in" }).click();
-    await expect(code).toHaveCount(0);
+    await notNow(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(account(page)).toHaveText("Aada");
+    await expect(account(page)).toHaveText(ADAS);
     // The closed file list's strip has the same menu.
     await page.getByRole("button", { name: "Hide files" }).click();
     const strip = page.getByRole("navigation", { name: "Files" });

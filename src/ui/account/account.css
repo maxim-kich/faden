@@ -8,6 +8,9 @@
     width: 236px;
     min-height: 344px;
   }
+  .account-window.tall .waitlist-art {
+    min-height: 372px;
+  }
 }
 .account-window .panel-body p {
   margin: 0;
@@ -28,4 +31,50 @@
   font-size: 22px !important;
   letter-spacing: 0.08em;
   font-variant-numeric: tabular-nums;
+}
+.account-window .panel-body .account-quiet {
+  color: var(--muted-foreground);
+}
+
+/* The recovery key, in groups to compare, and the ways to keep it. */
+.account-window .panel-body .account-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  padding: 12px 0 12px 14px;
+  background: var(--toggle-on);
+  font-family: var(--font-source);
+  font-size: 19px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  user-select: all;
+}
+.account-ways {
+  display: flex;
+  gap: 8px;
+}
+:root .account-ways [data-slot="button"] {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner);
+  background: transparent;
+  box-shadow: none;
+  font-size: 13px;
+  font-weight: 400;
+}
+:root .account-window .account-group.account-group {
+  width: 8.5rem;
+  height: 40px;
+  font-family: var(--font-source);
+  font-size: 20px !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+@media (max-width: 639px) {
+  :root .account-ways [data-slot="button"] {
+    height: 40px;
+    padding: 0 16px;
+    font-size: 15px;
+  }
 }

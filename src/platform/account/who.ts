@@ -1,11 +1,28 @@
 // Who signed in here, and whether a code is awaited. Asks nothing, and loads
 // without the keys and their cryptography.
 import type { Problem } from "../../core/account/answers";
-import { awaited, type Asked } from "../../core/account/kept";
+import {
+  awaited,
+  inUse,
+  type Asked,
+  type Notice,
+} from "../../core/account/kept";
 import { look } from "./requests";
 
-/** `signedOut`: the server has ended it since. */
-export type Who = { email: string; signedOut: boolean };
+export type Who = {
+  email: string;
+  /** Another one with each sign-in. */
+  device: string;
+  /** The server has ended it since. */
+  signedOut: boolean;
+  /** A recovery key whose code the writer has saved, and the server hasn't
+   *  confirmed: the account's first, or a new one. */
+  waiting: "first" | "new" | null;
+  /** What the writer has to be told about the recovery key. */
+  notice: Notice | null;
+  /** Changes with the sign-in and its keys, and with nothing else. */
+  state: string;
+};
 /** Who signed in here, or null, and the code that is awaited. */
 export async function whoIsHere(
   now = Date.now(),
@@ -13,9 +30,24 @@ export async function whoIsHere(
   const found = await look();
   if (found.is !== "ok") return found;
   const { session } = found.kept;
+  const [set, keys] = inUse(found.kept) ?? [];
+  const waiting = keys?.toSend ? (keys.taken ? "new" : "first") : null;
   return {
     is: "ok",
-    who: session && { email: session.email, signedOut: !session.token },
+    who: session && {
+      email: session.email,
+      device: session.device,
+      signedOut: !session.token,
+      waiting,
+      notice: session.notice,
+      state: [
+        session.device,
+        !!session.token,
+        set,
+        keys?.taken,
+        waiting,
+      ].join(),
+    },
     awaited: awaited(found.kept, now),
   };
 }

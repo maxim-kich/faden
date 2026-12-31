@@ -4,8 +4,7 @@
 // change once somebody has data.
 //
 // No network and no storage in here: platform/account/keys.ts has those for the
-// account key, and the app doesn't use that yet. Only the browser's
-// own cryptography is used (Web Crypto). Everything refused throws a
+// account key. Only the browser's own cryptography is used (Web Crypto). Everything refused throws a
 // KeysError with its reason.
 import { AccountKey as Account } from "./inner/accountKey";
 import { browserRandom, KeysError } from "./inner/bytes";

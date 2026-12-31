@@ -14,11 +14,14 @@
   gap: 1px;
 }
 .account-state b {
-  color: var(--destructive);
+  color: var(--foreground);
   font-size: 13px;
   font-weight: 500;
 }
 .account-state span {
   font-size: 12px;
   line-height: 16px;
+}
+.account-state.bad b {
+  color: var(--destructive);
 }

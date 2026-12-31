@@ -143,14 +143,16 @@ changes that would make it seem to disappear:
   only the name and email the writer typed and a random key
   (`src/platform/waitlist.ts`); and, only where the flag `accounts` is on,
   signing in and out, which sends the email and the code the writer typed,
-  the browser's and system's names, and the random keys of the sign-in
-  (`src/platform/account/requests.ts`).
-  The requests without a press:
+  the browser's and system's names, and the random keys of the sign-in, and
+  making a recovery key, which sends the account key locked with it
+  (`src/platform/account/requests.ts`). The requests without a press:
   opening Settings → AI with a saved OpenRouter key asks OpenRouter about
-  that key, its credit and its list of models, with no writing; and, after
+  that key, its credit and its list of models, with no writing; after
   joining, the app asks the waitlist whether the email was confirmed, with
-  only the random key it sent with the join. Never send
-  the provider's key anywhere else, or put it in the writing, a backup, an
+  only the random key it sent with the join; and, where somebody is signed
+  in, the app asks the account server how the account's keys stand, as it
+  starts and while something waits (`src/platform/account/watch.ts`). Never
+  send the provider's key anywhere else, or put it in the writing, a backup, an
   export, a log or an error message.
 
 ## Pull requests

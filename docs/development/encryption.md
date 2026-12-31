@@ -3,11 +3,12 @@
 How writing is locked before it leaves a device, so that a server can carry
 it between a writer's own devices without being able to read it.
 
-**Nothing in Faden uses this yet.** There is no sync, and accounts are behind
-a flag that is off, and can only be signed in to. The code in `src/keys/`, and
-what keeps and sends an account's keys (`src/platform/account/keys.ts` and
-`adding.ts`) and an item (`connection.ts` there, and `src/platform/sync/`), is
-tested and not called by the app. This page says exactly what it does, so that anybody can check it, or
+**No writing is sent yet.** There is no sync, and accounts are behind a flag
+that is off. Where it is on, the first device makes the account key and its
+first recovery key (`src/platform/account/keys.ts`), and nothing else. Adding a
+device (`adding.ts` there), what sends an item (`connection.ts` there, and
+`src/platform/sync/`) and the rest of `src/keys/` are tested and not called by
+the app. This page says exactly what it does, so that anybody can check it, or
 write their own.
 
 ## What it does, and what it doesn't

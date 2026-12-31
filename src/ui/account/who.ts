@@ -1,11 +1,16 @@
 // Who signed in here, for the screens: read again after each change, also by
 // another tab.
 import { useSyncExternalStore } from "react";
+import type { Problem } from "../../core/account/answers";
+import type { Standing } from "../../platform/account/keys";
 import { onKeptChange } from "../../platform/account/store";
 import { whoIsHere, type Who } from "../../platform/account/who";
 
 /** Undefined until it was looked up; null for nobody, or if it can't be read. */
 let who: Who | null | undefined;
+/** How the account's keys stood when the server was last asked (Watch.tsx).
+ *  Null until then. */
+let standing: Standing | Problem | null = null;
 let turn = 0;
 const listeners = new Set<() => void>();
 
@@ -13,7 +18,9 @@ export async function lookAgain() {
   const mine = ++turn;
   const found = await whoIsHere();
   if (mine !== turn) return;
+  const before = who?.device;
   who = found.is === "ok" ? found.who : null;
+  if (who?.device !== before) standing = null;
   listeners.forEach((tell) => tell());
 }
 
@@ -28,3 +35,13 @@ const subscribe = (tell: () => void) => {
   };
 };
 export const useWho = () => useSyncExternalStore(subscribe, () => who);
+export const useStanding = () =>
+  useSyncExternalStore(subscribe, () => standing);
+export function setStanding(found: Standing | Problem) {
+  standing = found;
+  listeners.forEach((tell) => tell());
+}
+/** Whether the writer knows that a recovery key they saved isn't confirmed yet:
+ *  only then they are told once it is. */
+export const wasToldOfWaiting = { current: false };
+export const waitingWasTold = () => void (wasToldOfWaiting.current = true);

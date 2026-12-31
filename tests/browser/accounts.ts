@@ -3,7 +3,7 @@
 import { account as handle } from "../../cloudflare/account/index.js";
 import { isSyncPath, sync } from "../../cloudflare/sync/index.js";
 import { codeIn, site } from "../account-site.js";
-import type { Page } from "./test";
+import { expect, type Page } from "./test";
 
 export type Site = ReturnType<typeof site>;
 /** The page's requests go to `w`. Gives their headers. */
@@ -39,3 +39,50 @@ export async function reach(page: Page, w: Site) {
 /** The code in the last email. */
 export const lastCode = async (w: Site) =>
   codeIn((await w.sent()).at(-1)?.text);
+
+// ---- On the screen ----
+
+export const ADA = "ada@example.org";
+export const account = (page: Page) =>
+  page.locator(".sidebar-footer .account-button");
+export const dialog = (page: Page, name: string) =>
+  page.getByRole("dialog", { name, exact: true });
+export async function open(page: Page, address = "/") {
+  await page.goto(address);
+  await expect(page.locator(".tiptap")).toBeVisible();
+}
+/** A site that ADA is invited to, and the page's way to it. */
+export async function invited(page: Page) {
+  const w = site();
+  w.now = Date.now();
+  await w.invite(ADA);
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith("/api/")) asked.push(pathname);
+  });
+  await reach(page, w);
+  return { w, asked };
+}
+export async function signIn(page: Page, w: Site, address = ADA) {
+  await open(page, `/#sign-in=${encodeURIComponent(address)}`);
+  await dialog(page, "Sign in")
+    .getByRole("button", { name: "Send code" })
+    .click();
+  const code = dialog(page, "Check your email");
+  await expect(code).toBeVisible();
+  await code.getByLabel("Code").fill((await lastCode(w))!);
+  await code.getByRole("button", { name: "Sign in" }).click();
+  await expect(code).toHaveCount(0);
+}
+/** An account without keys is asked to make its first ones: not now. */
+export async function notNow(page: Page) {
+  await dialog(page, "Locked before it leaves")
+    .getByRole("button", { name: "Not now" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+export async function signInLater(page: Page, w: Site) {
+  await signIn(page, w);
+  await notNow(page);
+}

@@ -370,7 +370,12 @@ export default [
   // What a device keeps of an account: each browser has a database of its own.
   [
     /^src\/(core|platform)\/(account|sync)\/|^tests\/(account-(app|(adding|keys|kept|requests)\.test)|sync-connection\.test)\.js$/,
-    ["account-store", "account-requests", "account-sign-in"],
+    [
+      "account-store",
+      "account-requests",
+      "account-sign-in",
+      "account-recovery-key",
+    ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
   // of an account uses them.
@@ -421,9 +426,17 @@ export default [
     /^src\/ui\/(AccountButton\.tsx|account\.css)$|^src\/(core|platform)\/waitlist\.ts$/,
     ALL,
   ],
+  // "print"
+  [
+    /^src\/platform\/print\.ts$/,
+    ["account-recovery-key", "cloudflare", "export"],
+  ],
   // The account's button and screens, only where accounts are on.
-  [/^src\/ui\/account\//, ["account-sign-in"]],
-  [/^tests\/browser\/accounts\.ts$/, ["account-requests", "account-sign-in"]],
+  [/^src\/ui\/account\//, ["account-sign-in", "account-recovery-key"]],
+  [
+    /^tests\/browser\/accounts\.ts$/,
+    ["account-requests", "account-sign-in", "account-recovery-key"],
+  ],
   // The waitlist's dialog and form, loaded when the account button is pressed.
   // The account's screens share its window.
   [

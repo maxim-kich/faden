@@ -1,5 +1,12 @@
 // The window the account's screens share: the waitlist's, with its photo.
-import type { FormEvent, ReactNode, RefObject } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,14 +31,20 @@ export function AccountFrame({
   close,
   submit,
   first,
+  about,
+  tall,
   buttons,
   children,
 }: {
   title: string;
   close: () => void;
   submit: () => void;
-  /** What has the focus as the window opens. */
-  first: RefObject<HTMLElement | null>;
+  /** What has the focus as the window opens. Without it, the window. */
+  first?: RefObject<HTMLElement | null>;
+  /** The id for what the window says, if it is read out as it opens. */
+  about?: string;
+  /** As all but the sign-in are, so that steps don't change its height. */
+  tall?: boolean;
   buttons: ReactNode;
   children: ReactNode;
 }) {
@@ -41,13 +54,13 @@ export function AccountFrame({
       <DialogContent
         panel
         showCloseButton={false}
-        className="waitlist-dialog account-window"
-        aria-describedby={undefined}
+        className={`waitlist-dialog account-window ${tall ? "tall" : ""}`}
+        aria-describedby={about}
         // `close` gives the focus back: what opened this may be gone.
         onCloseAutoFocus={(event) => event.preventDefault()}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          first.current?.focus();
+          (first?.current ?? (event.currentTarget as HTMLElement)).focus();
         }}
       >
         <div className="waitlist-sheet">
@@ -62,7 +75,9 @@ export function AccountFrame({
               submit();
             }}
           >
-            <div className="panel-body">{children}</div>
+            <div className="panel-body" id={about}>
+              {children}
+            </div>
             <PanelFooter>{buttons}</PanelFooter>
           </form>
         </div>
@@ -80,5 +95,69 @@ export function AccountFrame({
         </DialogClose>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** One of several steps in a window, or something it has to say: its words, and
+ *  one or two buttons. The next step takes the place of the one before in the
+ *  same window. */
+export function AccountStep({
+  title,
+  close,
+  quiet,
+  main,
+  busy,
+  first,
+  unasked,
+  children,
+}: {
+  title: string;
+  /** The X and Escape. */
+  close: () => void;
+  quiet?: [name: string, does: () => void];
+  main: [name: string, does: () => void];
+  busy?: boolean;
+  /** What has the focus, if not the main button. */
+  first?: RefObject<HTMLElement | null>;
+  /** It opens by itself: a key that is just pressed answers nothing. */
+  unasked?: boolean;
+  children: ReactNode;
+}) {
+  const about = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const focus = first ?? button;
+  useEffect(() => {
+    if (!unasked) focus.current?.focus();
+    // With each step.
+  }, [title, focus, unasked]);
+  return (
+    <AccountFrame
+      title={title}
+      close={close}
+      submit={() => busy || main[1]()}
+      first={unasked ? undefined : focus}
+      about={about}
+      tall
+      buttons={
+        <>
+          {quiet && (
+            <Button type="button" variant="ghost" size="sm" onClick={quiet[1]}>
+              {quiet[0]}
+            </Button>
+          )}
+          <Button
+            ref={button}
+            type="submit"
+            size="sm"
+            disabled={busy}
+            aria-describedby={about}
+          >
+            {main[0]}
+          </Button>
+        </>
+      }
+    >
+      {children}
+    </AccountFrame>
   );
 }

@@ -26,7 +26,9 @@ import {
   forgetCode,
 } from "../../platform/account/account";
 import { onKeptChange } from "../../platform/account/store";
+import { checkNow } from "../../platform/account/watch";
 import { whoIsHere } from "../../platform/account/who";
+import { openRecoveryKey } from "./accounts";
 import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
@@ -37,7 +39,7 @@ import {
   problemWords,
   wrongCode,
 } from "./words";
-import { lookAgain } from "./who";
+import { lookAgain, setStanding } from "./who";
 
 export default function SignIn({
   link,
@@ -67,6 +69,11 @@ export default function SignIn({
   const [busy, setBusy] = useState(false);
   const caret = useRef<number | null>(null);
   const opener = useRef(document.activeElement);
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => void (open.current = false);
+  }, []);
 
   const leave = useCallback(() => {
     close();
@@ -169,8 +176,22 @@ export default function SignIn({
       newer(awaited);
       return enterCode(digits, undefined, awaited.attempt);
     });
-    if (answer.is === "ok" || answer.is === "changed")
-      return follow(sent.email);
+    if (answer.is === "changed") return follow(sent.email);
+    if (answer.is === "ok") {
+      // An account without keys gets its first ones now. If the server takes
+      // its time, the menu offers it later.
+      setBusy(true);
+      const stands = await Promise.race([
+        checkNow(),
+        new Promise<null>((late) => setTimeout(late, 3000, null)),
+      ]);
+      await lookAgain();
+      if (!open.current) return;
+      if (stands?.is === "ok") setStanding(stands);
+      if (stands?.is === "ok" && stands.keys === "first") openRecoveryKey();
+      else leave();
+      return;
+    }
     if (
       answer.is === "code-over" ||
       (answer.is === "wrong-code" && answer.left === 0)
