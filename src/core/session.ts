@@ -63,7 +63,8 @@ export interface Session {
   /**
    * Takes over newer writing stored by someone else (another tab), in place
    * of the writing here, once the saves before it are done. Only while
-   * nothing here is unsaved, held or waiting, and `ready` agrees: checked
+   * nothing here is unsaved (but for an `exchange` that wasn't saved), held or
+   * waiting, and `ready` agrees: checked
    * before `read`, and again in the same step as the exchange, so nothing
    * typed meanwhile is lost. It isn't counted as words written. `show` tells
    * the listeners (`tell`), and must do so before it returns. Rejects, with
@@ -81,9 +82,12 @@ export interface Session {
    * the newest writing itself, stored, with nothing held or waiting, and
    * `ready` agrees. It isn't counted as words written.
    *
-   * Resolves to whether it was saved. If not, it stays on the page as unsaved
-   * writing, told like any failed save: going back could take away what was
-   * typed meanwhile. Until it is saved, every further exchange is null.
+   * Resolves to whether it was saved. False doesn't mean that nothing of it is
+   * stored: a save may leave out only the files another tab saved, and a later
+   * one may have worked. It stays on the page as unsaved writing, told like
+   * any failed save: going back could take away what was typed meanwhile. Until
+   * it is saved, every further exchange is null; `adopt` may replace it as long
+   * as nothing was typed since.
    *
    * The files changed in `after` are made from those in `before` (`{...d}`):
    * storage knows by them what this tab has read.
@@ -134,6 +138,8 @@ export function createSession(ports: SessionPorts): Session {
   /** Edits not made yet (`hold`). */
   const held = new Set<() => void>();
   const unsaved = () => latest !== stored || held.size > 0;
+  /** Put in place by `exchange`: nothing in it is the writer's own. */
+  let exchanged: Workspace | null = null;
   let saveFailure = "";
   // Each save is numbered as it is asked for (see `saved` in App.tsx).
   let saveCount = 0;
@@ -289,11 +295,11 @@ export function createSession(ports: SessionPorts): Session {
       // A save asked for since holds the writing from before: it goes first.
       const count = saveCount;
       const free = () =>
+        ready() &&
         latest !== null &&
-        !unsaved() &&
+        (!unsaved() || latest === exchanged) &&
         !session.waiting() &&
-        saveCount === count &&
-        ready();
+        saveCount === count;
       const done = saveQueue.then(async (): Promise<Adopted> => {
         if (!free()) return "later";
         const newer = await read();
@@ -308,11 +314,13 @@ export function createSession(ports: SessionPorts): Session {
       return done;
     },
     exchange(before, after, ready, show) {
-      if (latest !== before || unsaved() || session.waiting() || !ready())
+      if (!ready() || latest !== before || unsaved() || session.waiting())
         return null;
-      latest = after;
+      latest = exchanged = after;
+      // Queued first: whatever `show` does, this writing is saved.
+      const saved = session.save();
       show(tellChange, before, after);
-      return session.save();
+      return saved;
     },
     stored: () => stored,
     unsaved,

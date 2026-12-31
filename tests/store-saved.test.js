@@ -1817,6 +1817,62 @@ test("an exchange in a file another tab saved meanwhile is refused: that tab's t
   assert.ok(textOf(await tab(mem).load(), i).endsWith(" typed in b more"));
 });
 
+for (const [when, act, result] of [
+  [
+    "nothing was typed since: the other tab's writing comes in",
+    null,
+    "adopted",
+  ],
+  [
+    "something was typed since: it stays",
+    (a, i) => type(a, "mine", i),
+    "later",
+  ],
+  [
+    "typing is held since: it stays",
+    (a, i) => void a.hold(() => type(a, "mine", i)),
+    "later",
+  ],
+])
+  test(`a new file refused as another tab made a folder, and ${when}`, async () => {
+    const { mem, a, b, storageA } = await twoSessions();
+    const i = chapter(a.get());
+    b.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+    assert.equal(await b.save(), true);
+    const before = a.get();
+    const after = {
+      ...before,
+      docs: [...before.docs, makeDoc("Incoming", "came in")],
+    };
+    const done = a.exchange(
+      before,
+      after,
+      () => true,
+      (tell) => tell(),
+    );
+    assert.equal(await done, false);
+    act?.(a, i);
+    assert.equal(await a.adopt(storageA.newer), result);
+    a.flush();
+    if (act) {
+      // As with two tabs both typed in.
+      assert.ok(textOf(a.get(), i).endsWith(" mine"));
+      assert.equal(await a.save(), false);
+      assert.equal(a.saveFailure(), S.SAVED_ELSEWHERE);
+      return;
+    }
+    assert.ok(a.get().folders.includes("Later"));
+    assert.ok(!a.get().docs.some((d) => d.title === "Incoming"));
+    assert.equal(a.unsaved(), false);
+    // It saves again, and the file can come in once more.
+    type(a, "a page of mine", i);
+    assert.equal(await a.save(), true);
+    assert.equal(await exchange(a, "came in", i), true);
+    const w = await tab(mem).load();
+    assert.ok(textOf(w, i).endsWith(" a page of mine came in"));
+    assert.ok(w.folders.includes("Later"));
+  });
+
 test("an exchange without room for it changes nothing stored, twice in a row, and is stored once there is room", async () => {
   const { mem, a } = await twoSessions();
   const i = chapter(a.get());

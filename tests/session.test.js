@@ -1595,3 +1595,59 @@ test("an exchange during a take-over from another tab stops the take-over", asyn
   assert.equal(await done, true);
   assert.equal(session.get(), after);
 });
+
+test("what `ready` does itself is seen: nothing goes over it", async () => {
+  for (const act of [
+    (s) => s.set({ text: "typed" }),
+    (s) => void s.hold(() => s.set({ text: "typed" })),
+  ]) {
+    const { session, before } = await stored();
+    const ready = () => (act(session), true);
+    assert.equal(session.exchange(before, { text: "b" }, ready, show), null);
+    session.flush();
+    assert.deepEqual(session.get(), { text: "typed" });
+    // Likewise as another tab's writing is taken over.
+    const other = await stored();
+    const adopting = other.session.adopt(
+      async () => () => assert.fail("taken over"),
+      () => (act(other.session), true),
+    );
+    assert.equal(await adopting, "later");
+    other.session.flush();
+    assert.deepEqual(other.session.get(), { text: "typed" });
+  }
+});
+
+test("an exchange is saved whatever showing it does, and says how its own save went", async () => {
+  const { ports, session, before } = await stored();
+  const after = { text: "b" };
+  assert.throws(
+    () =>
+      session.exchange(before, after, free, () => {
+        throw new Error("page");
+      }),
+    { message: "page" },
+  );
+  await settle();
+  assert.equal(ports.calls[1].w, after);
+  ports.calls[1].ok();
+  await settle();
+  assert.equal(session.unsaved(), false);
+  // Showing it changes the writing.
+  const next = { text: "c" };
+  const done = session.exchange(after, next, free, (tell) => {
+    tell();
+    session.set((w) => ({ text: w.text + "!" }));
+    session.save();
+  });
+  await settle();
+  assert.equal(ports.calls[2].w, next);
+  ports.calls[2].ok();
+  assert.equal(await done, true);
+  assert.equal(session.unsaved(), true);
+  await settle();
+  assert.deepEqual(ports.calls[3].w, { text: "c!" });
+  ports.calls[3].fail(new Error("disk"));
+  await settle();
+  assert.deepEqual(session.get(), { text: "c!" });
+});
