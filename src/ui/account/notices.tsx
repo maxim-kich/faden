@@ -102,12 +102,17 @@ export const AlreadySetUp = ({ close, unasked }: Notice) => (
   </Step>
 );
 
-export const KeysUnsure = ({ close, unasked }: Notice) => (
+export const KeysUnsure = ({
+  close,
+  unasked,
+  photo,
+}: Notice & { photo?: boolean }) => (
   <Step
     title="The keys don’t fit together"
     close={close}
     main={["OK", close]}
     unasked={unasked}
+    photo={photo}
   >
     <p>
       The keys on this device and on our server don’t fit together. Nothing more

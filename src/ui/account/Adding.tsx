@@ -48,7 +48,7 @@ export default function Adding({
 /** Most of these windows come by themselves, or under a button that was just
  *  pressed. */
 const Step = (props: ComponentProps<typeof AccountStep>) => (
-  <AccountStep readFirst {...props} />
+  <AccountStep readFirst photo={false} {...props} />
 );
 /** After Yes the server may take longer: then the writer may leave. */
 const LONG = 8_000;
@@ -109,6 +109,11 @@ function NewDevice({ leave, email, device }: Side) {
   /** How often it ended without adding this device, one after the other. */
   const failed = useRef(0);
   const withKey = () => setView({ is: "key" });
+  const box = (
+    <p className="account-digits" translate="no">
+      {digits}
+    </p>
+  );
 
   function start() {
     stop();
@@ -195,9 +200,7 @@ function NewDevice({ leave, email, device }: Side) {
           close={leave}
           quiet={["Cancel", leave]}
         >
-          <p className="account-digits" translate="no">
-            {digits}
-          </p>
+          {box}
           <p>
             Type them into Faden on your other device, and nowhere else. Nobody
             will ask you for them.
@@ -210,21 +213,23 @@ function NewDevice({ leave, email, device }: Side) {
     case "question":
       return (
         <Step
-          title={`Was ${digits} added?`}
+          title="Was this device added?"
           close={leave}
           busy={answered}
-          answers={[
-            [
-              "Yes",
-              () => {
-                setAnswered(true);
-                void side.current?.yes();
-              },
-            ],
-            // Where Cancel was: who meant that one stops it too.
-            ["No, stop", () => side.current?.stop()],
+          quiet={["No, stop", () => answered || side.current?.stop()]}
+          main={[
+            "Yes",
+            () => {
+              setAnswered(true);
+              void side.current?.yes();
+            },
           ]}
+          // An Enter that is still held adds nothing. Yes stands where Cancel
+          // was: who just meant that one gets it.
+          unasked
+          tooSoon={leave}
         >
+          {box}
           <p>
             Does your other device say that <Said digits={digits} /> was added?
           </p>
@@ -258,7 +263,7 @@ function NewDevice({ leave, email, device }: Side) {
         </Step>
       );
     case "unsure":
-      return <KeysUnsure close={leave} unasked />;
+      return <KeysUnsure close={leave} unasked photo={false} />;
     case "key":
       return <UseKey leave={leave} email={email} />;
     case "fifth":
@@ -484,7 +489,7 @@ function OldDevice({ leave, email }: Side) {
         </Step>
       );
     case "unsure":
-      return <KeysUnsure close={leave} unasked />;
+      return <KeysUnsure close={leave} unasked photo={false} />;
     case "ended":
       switch (view.why) {
         case "wrong-digits":

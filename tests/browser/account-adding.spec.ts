@@ -26,8 +26,14 @@ test.use({ flags: "accounts" });
 test.setTimeout(90_000);
 const SOON = { timeout: 20_000 };
 
-const says = (page: Page, window: string) =>
-  expect(dialog(page, window)).toBeVisible(SOON);
+/** What the new device asks. */
+const QUESTION = "Was this device added?";
+
+/** The window is there. None of these has the photo. */
+async function says(page: Page, window: string) {
+  await expect(dialog(page, window)).toBeVisible(SOON);
+  await expect(dialog(page, window).locator("img")).toHaveCount(0);
+}
 /** A device with keys, and a new one that has just signed in. */
 async function two(page: Page, browser: Browser) {
   const { w, asked } = await invited(page);
@@ -127,17 +133,21 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await expect(added).toBeVisible();
   await expect(field(page)).toHaveCount(0);
 
-  const question = dialog(fresh, `Was ${digits} added?`);
+  const question = dialog(fresh, QUESTION);
   await expect(question).toBeVisible(SOON);
   await expect(question.getByRole("button")).toHaveText([
-    "Yes",
     "No, stop",
+    "Yes",
     "",
   ]);
   await expect(question.getByRole("heading")).toBeFocused();
+  // The same box as before, and the sentence.
+  await expect(question.getByText(digits)).toHaveCount(2);
+  await expect(question.locator("img")).toHaveCount(0);
   await fresh.keyboard.press("Enter");
   await expect(question).toBeVisible();
   await readIt(fresh);
+  await fresh.keyboard.press("Tab");
   await fresh.keyboard.press("Tab");
   await expect(question.getByRole("button", { name: "Yes" })).toBeFocused();
   await fresh.keyboard.press("Enter");
@@ -159,8 +169,8 @@ test("No, and once more: the digits are new, and the old ones count for nothing"
   const first = await begin(page, fresh);
   await type(page, first);
   await says(page, `${first} was added`);
-  await says(fresh, `Was ${first} added?`);
-  await press(fresh, `Was ${first} added?`, "No, stop");
+  await says(fresh, QUESTION);
+  await press(fresh, QUESTION, "No, stop");
   await expect(dialog(fresh, "Not added")).toContainText(
     "If the other one still says “added”, that was for the old digits.",
   );
@@ -174,8 +184,8 @@ test("No, and once more: the digits are new, and the old ones count for nothing"
   await expect(field(page)).toHaveValue("");
   const second = await shown(fresh);
   await type(page, second);
-  await says(fresh, `Was ${second} added?`);
-  await press(fresh, `Was ${second} added?`, "Yes");
+  await says(fresh, QUESTION);
+  await press(fresh, QUESTION, "Yes");
   await says(fresh, "This device is added");
   await fresh.context().close();
 });
@@ -264,13 +274,13 @@ test("the new device can't store the keys: that is said", async ({
   const { fresh } = await two(page, browser);
   const digits = await begin(page, fresh);
   await type(page, digits);
-  await says(fresh, `Was ${digits} added?`);
+  await says(fresh, QUESTION);
   await fresh.evaluate(() => {
     IDBObjectStore.prototype.put = () => {
       throw new DOMException("full", "QuotaExceededError");
     };
   });
-  await press(fresh, `Was ${digits} added?`, "Yes");
+  await press(fresh, QUESTION, "Yes");
   await expect(dialog(fresh, "Not added")).toContainText(
     "This browser can’t keep your keys, so this device wasn’t added.",
   );
@@ -284,7 +294,7 @@ test("it ends as the keys are being stored: what is said is what is true", async
   const { fresh, code } = await two(page, browser);
   const digits = await begin(page, fresh);
   await type(page, digits);
-  await says(fresh, `Was ${digits} added?`);
+  await says(fresh, QUESTION);
   let held = 0;
   let answer = () => {};
   const slow = new Promise<void>((done) => (answer = done));
@@ -292,7 +302,7 @@ test("it ends as the keys are being stored: what is said is what is true", async
     if (route.request().method() === "GET" && !held++) await slow;
     await route.fallback();
   });
-  await press(fresh, `Was ${digits} added?`, "Yes");
+  await press(fresh, QUESTION, "Yes");
   const moment = dialog(fresh, "One moment");
   await expect(moment).toBeVisible();
   await expect(moment.getByRole("button")).toHaveCount(0);
@@ -346,21 +356,17 @@ for (const width of [1280, 390])
     await fresh.setViewportSize({ width, height: 720 });
     const digits = await begin(page, fresh);
     const cancel = await middle(fresh, "Type these digits there", "Cancel");
-    // Whatever stands there is pressed as the question comes, and then Yes.
+    // Whatever stands there is pressed as the question comes.
     await fresh.evaluate((at) => {
       const clicked: string[] = [];
       Object.assign(window, { clicked });
       let since = 0;
       const press = () => {
-        const yes = [...document.querySelectorAll("button")].find(
-          (button) => button.textContent === "Yes",
-        );
-        if (!yes) return;
         const under = document.elementFromPoint(...at)?.closest("button");
-        if (!since) clicked.push(under?.textContent ?? "nothing", "Yes");
+        if (!under || (!since && under.textContent === "Cancel")) return;
+        if (!since) clicked.push(under.textContent);
         since ||= performance.now();
-        under?.click();
-        yes.click();
+        under.click();
       };
       // For 300 ms, and no more if the page stood still for longer.
       const again = () => {
@@ -377,22 +383,14 @@ for (const width of [1280, 390])
       coming.observe(document, { childList: true, subtree: true });
     }, cancel);
     await type(page, digits);
-    const question = `Was ${digits} added?`;
-    await says(fresh, question);
     await expect
-      .poll(() =>
-        fresh.evaluate(() => (window as { clicked?: string[] }).clicked),
+      .poll(
+        () => fresh.evaluate(() => (window as { clicked?: string[] }).clicked),
+        SOON,
       )
-      // On a phone the buttons stand elsewhere, as the window's height changes.
-      .toEqual([width < 640 ? "nothing" : "No, stop", "Yes"]);
-    await readIt(fresh);
-    await expect(
-      dialog(fresh, question).getByRole("button", { name: "Yes" }),
-    ).toBeEnabled();
-    // And once it can have been read, it stops.
-    if (width < 640) await press(fresh, question, "No, stop");
-    else await fresh.mouse.click(...cancel);
-    await says(fresh, "Not added");
+      .toEqual(["Yes"]);
+    // It does what Cancel would have done.
+    await expect(fresh.getByRole("dialog")).toHaveCount(0);
     expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
     await fresh.context().close();
   });
@@ -463,7 +461,7 @@ test("no connection after Yes: the writer can leave, and nothing is stored later
   await type(page, digits);
   const lost = (route: { abort(): Promise<void> }) => route.abort();
   await fresh.route("**/api/account", lost);
-  await press(fresh, `Was ${digits} added?`, "Yes");
+  await press(fresh, QUESTION, "Yes");
   await press(fresh, "One moment", "Close");
   await expect(fresh.getByRole("dialog")).toHaveCount(0);
   await fresh.unroute("**/api/account", lost);

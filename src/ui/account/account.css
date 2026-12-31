@@ -177,8 +177,7 @@
   }
 }
 
-/* Adding a device: the digits to compare, the field for them, and two answers
-   that are alike. */
+/* Adding a device: the digits to compare, and the field for them. */
 .account-window .panel-body .account-digits {
   justify-self: start;
   padding: 8px 18px;
@@ -207,13 +206,6 @@
   text-overflow: ellipsis;
   vertical-align: bottom;
   white-space: nowrap;
-}
-:root .account-window [data-slot="button"].account-answer {
-  min-width: 84px;
-  border: 1px solid var(--foreground);
-  background: transparent;
-  box-shadow: none;
-  color: var(--foreground);
 }
 .account-window [data-slot="dialog-title"]:focus {
   outline: none;

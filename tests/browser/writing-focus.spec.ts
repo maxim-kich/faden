@@ -196,14 +196,15 @@ async function wheelDuringGlide(page: Page) {
     await page.keyboard.type("y");
     await page.mouse.move(640, 400);
     await page.mouse.wheel(0, 900);
-    const at = await page.evaluate(
+    // The page may hear of the wheel a moment later.
+    const heard = await page.waitForFunction(
       () =>
         (window as unknown as { wheelAt?: { top: number; gliding: boolean } })
           .wheelAt,
     );
-    expect(at).toBeTruthy();
-    if (!at!.gliding && attempt < 3) continue;
-    expect(at!.gliding).toBe(true);
+    const at = (await heard.jsonValue())!;
+    if (!at.gliding && attempt < 3) continue;
+    expect(at.gliding).toBe(true);
     // The page comes to rest where the wheel took it.
     await expect
       .poll(async () => {
@@ -212,7 +213,7 @@ async function wheelDuringGlide(page: Page) {
       })
       .toBe(0);
     const scrolled = await scrollTop(page);
-    expect(scrolled).toBeGreaterThan(at!.top + 500);
+    expect(scrolled).toBeGreaterThan(at.top + 500);
     // Nothing pulls the page back afterwards.
     await page.waitForTimeout(400);
     expect(Math.abs((await scrollTop(page)) - scrolled)).toBeLessThan(2);

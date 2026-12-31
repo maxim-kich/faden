@@ -37,6 +37,7 @@ export function AccountFrame({
   first,
   about,
   tall,
+  photo = true,
   plain,
   buttons,
   children,
@@ -53,7 +54,9 @@ export function AccountFrame({
   about?: string;
   /** As all but the sign-in are, so that steps don't change its height. */
   tall?: boolean;
-  /** Without the photo, and only as high as what it says. */
+  /** The same window without it is only as high as what it says. */
+  photo?: boolean;
+  /** Smaller, like the app's other windows, and without the photo. */
   plain?: boolean;
   buttons: ReactNode;
   children: ReactNode;
@@ -112,7 +115,7 @@ export function AccountFrame({
           </div>
           {form}
         </div>
-        <WindowPhoto />
+        {photo && <WindowPhoto />}
         {close && (
           <DialogClose asChild>
             <Button
@@ -133,18 +136,20 @@ export function AccountFrame({
 
 /** How long something has to be on screen before anybody can have read it. */
 const READ = 700;
-/** Says whether `step` was. It counts again once a hidden page is seen. */
+/** Says whether `step` was: "new" if it has only just taken the place of
+ *  another. It counts again once a hidden page is seen. */
 function useRead(step: string) {
-  const read = useRef(false);
+  const read = useRef<"new" | "not yet" | "read">("new");
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     const look = () => {
       clearTimeout(timer);
-      read.current = false;
+      read.current = "not yet";
       if (!document.hidden)
-        timer = setTimeout(() => (read.current = true), READ);
+        timer = setTimeout(() => (read.current = "read"), READ);
     };
     look();
+    if (!document.hidden) read.current = "new";
     document.addEventListener("visibilitychange", look);
     return () => {
       clearTimeout(timer);
@@ -179,12 +184,13 @@ export function AccountStep({
   quiet,
   quietRef,
   main,
-  answers,
   danger,
   busy,
   first,
   unasked,
   readFirst,
+  tooSoon,
+  photo,
   plain,
   children,
 }: {
@@ -194,8 +200,6 @@ export function AccountStep({
   quiet?: [name: string, does: () => void];
   quietRef?: RefObject<HTMLButtonElement | null>;
   main?: [name: string, does: () => void];
-  /** Buttons that are alike, in place of the others. None is for Enter. */
-  answers?: [name: string, does: () => void][];
   /** The main button deletes something. */
   danger?: boolean;
   busy?: boolean;
@@ -207,6 +211,10 @@ export function AccountStep({
   /** It may come under a finger that is about to press what was there before:
    *  a button counts only once its words can have been read. */
   readFirst?: boolean;
+  /** With it, a press on the main button that came so soon that it was meant
+   *  for what stood there before does this. */
+  tooSoon?: () => void;
+  photo?: boolean;
   plain?: boolean;
   children: ReactNode;
 }) {
@@ -218,7 +226,11 @@ export function AccountStep({
   // Also when other buttons take the place of these.
   const read = useRead([step, quiet?.[0], main?.[0]].join());
   const press = (does?: () => void) => () => {
-    if (!readFirst || read.current) does?.();
+    if (!readFirst || read.current === "read") does?.();
+  };
+  const submit = () => {
+    if (tooSoon && read.current === "new") tooSoon();
+    else press(main?.[1])();
   };
   useEffect(() => {
     focus.current?.focus();
@@ -229,10 +241,11 @@ export function AccountStep({
       title={title}
       heading={heading}
       close={close}
-      submit={busy ? () => {} : press(main?.[1])}
+      submit={busy ? () => {} : submit}
       first={focus}
       about={about}
       tall
+      photo={photo}
       plain={plain}
       buttons={
         <>
@@ -260,20 +273,6 @@ export function AccountStep({
               {main[0]}
             </Button>
           )}
-          {answers?.map(([name, does]) => (
-            <Button
-              key={name}
-              type="button"
-              variant="outline"
-              size="sm"
-              className="account-answer"
-              disabled={busy}
-              aria-describedby={about}
-              onClick={press(does)}
-            >
-              {name}
-            </Button>
-          ))}
         </>
       }
     >
