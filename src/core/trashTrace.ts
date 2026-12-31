@@ -17,7 +17,7 @@ export const traceOf = ({ id, deletedAt, doc }: TrashEntry): Trace => ({
   deletedAt,
   gone: { id: doc.id, updated: doc.updated },
 });
-const isTrace = (value: unknown): value is Trace => {
+export const isTrace = (value: unknown): value is Trace => {
   const { gone, deletedAt } = (value ?? {}) as Partial<Trace>;
   return (
     typeof deletedAt === "number" &&

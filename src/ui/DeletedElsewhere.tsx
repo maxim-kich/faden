@@ -1,4 +1,4 @@
-// The open file was deleted in another tab or window: the line above its
+// The open file was deleted in another tab or on another device: the line above its
 // text, which stays on the page, and what "Keep it" does. Loaded with the
 // first writing taken over from another tab (`otherTabs` in App.tsx).
 import { useRef, type Ref } from "react";
@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { bringBack, withFileBack } from "../core/bringBack";
 import type { Session } from "../core/session";
-import { isTrashEntry } from "../core/trash";
+import { isTrashEntry, TRASH_DAYS } from "../core/trash";
 import { storedInTrash, trash } from "../platform/trash";
 import type { WritingDoc } from "../types";
 import { checkTrashed, makeDoc } from "../workspace";
@@ -37,12 +37,15 @@ export default function DeletedElsewhere({
   ref,
   file,
   session,
+  on,
   onKeep,
   onClose,
 }: {
   ref: Ref<HTMLDivElement>;
   file: WritingDoc;
   session: Session;
+  /** The device it was deleted on, in words, if not this one. */
+  on?: string;
   /** Just before the file is put back. */
   onKeep: () => void;
   onClose: () => void;
@@ -55,7 +58,9 @@ export default function DeletedElsewhere({
       className="restore-banner flex items-center gap-3"
     >
       <AlertDescription className="flex-1">
-        This file was deleted in another tab or window.
+        {on
+          ? `This file was deleted ${on}. It’s in Trash for ${TRASH_DAYS} days.`
+          : "This file was deleted in another tab or window."}
       </AlertDescription>
       <Button
         variant="ghost"

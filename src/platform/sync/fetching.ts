@@ -27,6 +27,8 @@ const ITEMS = 50;
 const BYTES = 10_000_000;
 /** How many at the same time. */
 const AT_ONCE = 4;
+/** How many files here another device may delete without a question. */
+const DELETED = 10;
 
 /** The server's ids of what this device knows, by the keys of the rules. They
  *  never change, so whoever goes on asking keeps them. */
@@ -164,6 +166,32 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
     return known;
   }
 
+  /** Whether the list, from `page` to its end, says that more files that are here
+   *  were deleted than may go without a question. All of it is looked at before
+   *  the first one goes: they may come in several batches. */
+  async function areMany(
+    page: Page,
+    p: Progress,
+    docs: readonly WritingDoc[],
+  ): Promise<End | null> {
+    const known = await knownBy(p, docs);
+    const byId = new Map(docs.map((doc) => [doc.id, doc]));
+    const deleted = new Set<string>();
+    for (;;) {
+      for (const { id, seq, state, version } of page.changes) {
+        const key = known.get(id);
+        const doc = key && byId.get(readVersionKey(key)[0]);
+        if (state !== "deleted" || seq <= p.cursor || !key || !doc) continue;
+        if (!isKnown(p, key, version, doc)) deleted.add(id);
+      }
+      if (deleted.size > DELETED) return { is: "many-deleted" };
+      if (!deleted.size || !page.more) return null;
+      const said = await askChanges(by, page.next, p.restored);
+      if (said.is !== "ok") return endOf(said);
+      page = said;
+    }
+  }
+
   return {
     /** The next batch of changes after those the notes `p` say were read; null
      *  once there are no more. `p` and `docs` are the notes and the writing the
@@ -179,8 +207,10 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
         got.clear();
         const said = await askChanges(by, p.cursor, p.restored);
         if (said.is !== "ok") return endOf(said);
+        if (!said.changes.length) return null;
+        const many = await areMany(said, p, docs);
+        if (many) return many;
         page = said;
-        if (!page.changes.length) return null;
       }
       // Stored in the writing by now.
       for (const entry of page.changes) if (!isNew(entry)) got.delete(entry.id);

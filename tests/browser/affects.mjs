@@ -360,7 +360,7 @@ export default [
     ["trash", "storage", "sync-driver", "sync-taking"],
   ],
   // Its row in the file panel, on every page.
-  [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs"]],
+  [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs", "sync-taking"]],
   [/^src\/ui\/TrashRow\.tsx$/, ALL],
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],

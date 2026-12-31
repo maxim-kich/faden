@@ -1,13 +1,12 @@
 // Takes in what other devices sent, a batch at a time (fetching.ts), by the
 // rules (`planBatch`, src/sync/round.ts). Each step is stored before the next,
 // and stopping between any two is harmless:
-//   1. The notes say what is expected, beside what was so far.
-//   2. The writing is changed on the page and saved by the app's own save, in
+//   1. What another device deleted is copied to Trash.
+//   2. The notes say what is expected, beside what was so far.
+//   3. The writing is changed on the page and saved by the app's own save, in
 //      one step that goes ahead only if nothing was typed meanwhile.
-//   3. The notes say that it is in common.
-// After a stop, `settle` finds out by the writing whether 2 was stored.
-//
-// A deletion of another device isn't taken in yet: it stops the round.
+//   4. The notes say that it is in common.
+// After a stop, `settle` finds out by the writing whether 3 was stored.
 import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
 import type { Notes } from "../../core/sync/notes";
 import type { NameOf } from "../../sync/files";
@@ -17,7 +16,7 @@ import {
   sparedVersions,
   type Progress,
 } from "../../sync/progress";
-import { missing, planBatch } from "../../sync/round";
+import { missing, planBatch, type Batch } from "../../sync/round";
 import type { Workspace, WritingDoc } from "../../types";
 import type { Connection } from "../account/connection";
 import { fetching, type Ids } from "./fetching";
@@ -25,6 +24,8 @@ import { fetching, type Ids } from "./fetching";
 /** How a change of the writing went. "stored": it is on the disk. Of all others
  *  the writing on the page is what it was, or the writer's own went on. */
 export type Written = "stored" | "busy" | "behind" | "no-room";
+/** A deleted file, as Trash keeps it. */
+type Copy = Batch["trash"][number];
 /** What taking in needs of the app. */
 export type Taking = {
   /** Waits until the writer pauses; false if they don't for long. */
@@ -32,8 +33,18 @@ export type Taking = {
   /** Puts `after` in the place of `before`, the writing it was worked out
    *  from, and saves it, if nothing was typed meanwhile. All of it is stored or
    *  nothing (src/syncPage.ts): the notes take one file that is there as proof
-   *  of the whole batch. */
-  write(before: Workspace, after: Workspace): Promise<Written>;
+   *  of the whole batch. `deleted`: the files that go to Trash, and the name of
+   *  the device each was deleted on. */
+  write(
+    before: Workspace,
+    after: Workspace,
+    deleted: ReadonlyMap<string, string>,
+  ): Promise<Written>;
+  trash: {
+    /** Done once it is stored. */
+    keep(entry: Copy): Promise<void>;
+    remove(id: string): Promise<void>;
+  };
   nameOf: NameOf;
   isKept(markdown: string): boolean;
   /** An empty file, for when the last one goes. */
@@ -92,7 +103,7 @@ type Round = {
 /** Takes in all there is. Null if it did, else why not. */
 export async function takeIn(
   round: Round,
-  { quiet, write, nameOf, isKept, blank, version }: Taking,
+  { quiet, write, trash: bin, nameOf, isKept, blank, version }: Taking,
   taken: Taken,
 ): Promise<End | null> {
   const { by, stored, spare, device, now, notes, store } = round;
@@ -167,16 +178,39 @@ export async function takeIn(
       isKept,
       blank,
     });
-    if (batch.trash.length) return { is: "another-device" };
     const isChange = batch.workspace !== writing;
     // Without room for what comes in, the writer's next sentence has none.
     if (isChange && !(await round.room(batch.workspace.docs)))
       return noRoom(taken, now());
+    // Without a copy in Trash nothing goes.
+    const copied: Copy[] = [];
+    const drop = () =>
+      Promise.all(copied.map(({ id }) => bin.remove(id).catch(() => {})));
+    try {
+      for (const entry of batch.trash) {
+        copied.push(entry);
+        await bin.keep(entry);
+      }
+    } catch (error) {
+      await drop();
+      const isFull = (error as Error | null)?.name === "QuotaExceededError";
+      return isFull ? noRoom(taken, now()) : { is: "busy" };
+    }
     await store(() => batch.progress, also);
     if (isChange) {
       spare(sparedVersions(batch.progress, now(), 0));
-      const how = await write(writing, batch.workspace);
+      const gone = new Set(batch.trash.map(({ doc }) => doc.id));
+      const deleted = new Map(
+        incoming.flatMap(({ unit }) =>
+          unit.kind === "deleted" && gone.has(unit.file)
+            ? [[unit.file, unit.deletion.device] as const]
+            : [],
+        ),
+      );
+      const how = await write(writing, batch.workspace, deleted);
       if (how !== "stored") {
+        // Still in the writing; if that isn't certain, the copies stay.
+        if (how !== "behind") await drop();
         return how === "no-room" ? noRoom(taken, now()) : { is: how };
       }
     }

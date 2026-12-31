@@ -6,7 +6,7 @@ import { ADA, codeIn, DAY, MINUTE, site, wrong } from "./account-site.js";
 import { device, lost, once, unanswered } from "./account-app.js";
 import { loadTs } from "./load-ts.js";
 
-const { readAnswer, readDevices, deviceName } = await loadTs(
+const { readAnswer, readDevices, deviceName, onDevice } = await loadTs(
   "core/account/answers.ts",
 );
 const ok = { is: "ok" };
@@ -538,4 +538,21 @@ test("what a device calls itself", () => {
     ["", 0, "Device, browser"],
   ])
     assert.equal(deviceName(agent, touch), name);
+});
+
+test("where something was done, in words", () => {
+  for (const [name, words] of [
+    ["iPhone, Safari", "on your iPhone"],
+    ["iPad, browser", "on your iPad"],
+    ["Mac, Chrome", "on your Mac"],
+    ["Chromebook, Chrome", "on your Chromebook"],
+    ["Android, Chrome", "on your Android device"],
+    ["Windows, Edge", "on your Windows computer"],
+    ["Linux, Firefox", "on your Linux computer"],
+    ["Device, browser", "on another device"],
+    // Whatever another device says of itself: only names from here are shown.
+    ["Toaster, <b>", "on another device"],
+    ["", "on another device"],
+  ])
+    assert.equal(onDevice(name), words);
 });

@@ -6,12 +6,14 @@ import { ADA, codeIn } from "./account-site.js";
 import { device } from "./account-app.js";
 import { loadTs } from "./load-ts.js";
 import { site } from "./locked-files-site.js";
-import { memory, size, tab } from "./store-memory.js";
+import { clone, memory, size, tab } from "./store-memory.js";
 import { file, named } from "./sync-devices.js";
 
 const { createSession } = await loadTs("core/session.ts");
 const { initialWorkspace, makeDoc } = await loadTs("workspace.ts");
 const { changesPage } = await loadTs("syncPage.ts");
+const { deleteFile } = await loadTs("core/files.ts");
+const { withFileBack } = await loadTs("core/bringBack.ts");
 
 Object.defineProperty(globalThis.navigator, "locks", {
   configurable: true,
@@ -61,6 +63,8 @@ async function app(d, name, { w }) {
     /** What the writer does while a batch is being worked out. */
     onAsked: null,
     trash: [],
+    /** Says why Trash can't take an entry. */
+    refusesTrash: () => null,
     spared: [],
     version: "1",
     writes: 0,
@@ -117,6 +121,29 @@ async function app(d, name, { w }) {
       a.session.set((w) => ({ ...w, docs, folders, activeId: docs[0].id }));
       assert.equal(await a.session.save(), true);
     },
+    /** The writer deletes a file: a copy goes to Trash first. */
+    async remove(...ids) {
+      for (const id of ids)
+        a.trash.push({
+          version: 1,
+          id: `trash ${++sends}`,
+          deletedAt: w.now,
+          doc: clone(a.doc(id)),
+        });
+      a.session.set((w) =>
+        ids.reduce((w, id) => deleteFile(w, id, makeDoc), w),
+      );
+      return a.session.save();
+    },
+    /** And brings it back. */
+    async restore(id) {
+      const entry = a.trash.find(({ doc }) => doc.id === id);
+      const doc = clone(entry.doc);
+      a.session.set((w) => withFileBack(w, doc, makeDoc).workspace);
+      const isSaved = await a.session.save();
+      if (isSaved) a.trash = a.trash.filter((one) => one !== entry);
+      return isSaved;
+    },
     here: {
       isBehind: async () => false,
       stored: () => a.session.stored(),
@@ -128,9 +155,22 @@ async function app(d, name, { w }) {
       now: () => w.now,
       taking: {
         quiet: () => a.page.quiet(),
-        write(before, after) {
+        write(...change) {
           a.writes++;
-          return a.page.write(before, after);
+          return a.page.write(...change);
+        },
+        trash: {
+          async keep(entry) {
+            if (isClosed("before Trash")) return never;
+            const why = a.refusesTrash(entry);
+            if (why) throw why;
+            const others = a.trash.filter(({ id }) => id !== entry.id);
+            a.trash = [...others, clone(entry)];
+            if (isClosed("after Trash")) return never;
+          },
+          async remove(id) {
+            a.trash = a.trash.filter((entry) => entry.id !== id);
+          },
         },
         nameOf: ({ why, device: from }) =>
           why === "original text"
@@ -198,6 +238,9 @@ async function start(docs, folders) {
   assert.equal(await mac.sync(), "done");
   return { w, mac, iPhone };
 }
+const inTrash = (x) => x.trash.map(({ doc }) => doc.markdown);
+const full = () => new DOMException("Full.", "QuotaExceededError");
+
 /** What the writer sees on a device, whatever the order it came in. The Welcome
  *  and empty files stay where they are. */
 const seen = ({ rules, writing: { docs, folders } }) => ({
@@ -689,18 +732,255 @@ test("a file that is gone here without having been deleted is fetched again; if 
   assert.equal(iPhone.d.asked.filter((x) => x.includes(id)).length, 1);
 });
 
-test("another device's deletion isn't taken in yet, and changes nothing", async () => {
+test("what another device deleted goes to Trash with all it holds, and nothing of it is sent", async () => {
+  const chapter = file("a", "One.", { revisions: [named("v1", "First.")] });
+  const { mac, iPhone, w } = await start([chapter, file("b", "Two.")]);
+  assert.equal(await iPhone.sync(), "done");
+  // Something only this device has.
+  iPhone.session.set((q) => ({
+    ...q,
+    docs: q.docs.map((doc) =>
+      doc.id === "a" ? { ...doc, pinned: "a note" } : doc,
+    ),
+  }));
+  assert.equal(await iPhone.session.save(), true);
+  const { doc } = { doc: clone(iPhone.doc("a")) };
+  await mac.remove("a");
+  assert.equal(await mac.sync(), "done");
+  let shown;
+  iPhone.shown.show = (tell, before, after, deletedOn) => {
+    tell();
+    shown = deletedOn;
+  };
+  w.now += 60_000;
+  assert.equal(await iPhone.sync(), "done");
+  assert.deepEqual([...shown], [["a", "Mac, Safari"]]);
+  assert.equal(iPhone.doc("a"), undefined);
+  assert.equal(iPhone.trash.length, 1);
+  const [entry] = iPhone.trash;
+  assert.deepEqual(clone(entry.doc), doc);
+  assert.equal(entry.version, 1);
+  // Its days count from when it went here.
+  assert.equal(entry.deletedAt, w.now);
+  // Also opened again, there is nothing more to do.
+  const { writes } = iPhone;
+  await iPhone.open();
+  iPhone.d.asked.length = 0;
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(iPhone.writes, writes);
+  assert.deepEqual(
+    iPhone.d.asked.filter((asked) => !asked.startsWith("GET")),
+    [],
+  );
+  assert.equal(await mac.sync(), "done");
+  assert.deepEqual(seen(iPhone), seen(mac));
+  assert.equal(seen(mac).files.length, 1);
+
+  // Brought back here, it is back there too, once.
+  w.now += 60_000;
+  assert.equal(await iPhone.restore("a"), true);
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(seen(iPhone), seen(mac));
+  assert.equal(mac.doc("a").markdown, "One.");
+  assert.equal(mac.doc("a").revisions.length, 1);
+});
+
+test("the last file may be deleted elsewhere: an empty one is there then", async () => {
+  const { mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.put([mac.doc("a"), file("empty", "", { title: "Untitled" })]);
+  await mac.remove("a");
+  assert.equal(await mac.sync(), "done");
+  iPhone.session.set((q) => ({
+    ...q,
+    docs: q.docs.filter((doc) => doc.id === "a"),
+    activeId: "a",
+  }));
+  assert.equal(await iPhone.session.save(), true);
+  assert.equal(await iPhone.sync(), "done");
+  assert.deepEqual(
+    iPhone.writing.docs.map(({ markdown }) => markdown),
+    [""],
+  );
+  assert.equal(iPhone.writing.activeId, iPhone.writing.docs[0].id);
+  assert.deepEqual(inTrash(iPhone), ["One."]);
+});
+
+test("closed at any moment while a deletion comes in: the file is in the writing or in Trash, and at the end once in Trash", async () => {
+  const { mac, iPhone } = await start([file("b", "Two.")]);
+  assert.equal(await iPhone.sync(), "done");
+  const places = new Set();
+  let isOver = false;
+  for (let n = 1; !isOver; n++) {
+    assert.ok(n < 60, "every moment was tried");
+    const id = `x${n}`;
+    await mac.put([mac.doc("b"), file(id, `Text ${n}.`)]);
+    for (const x of [mac, iPhone]) assert.equal(await x.sync(), "done");
+    assert.equal(iPhone.doc(id).markdown, `Text ${n}.`);
+    await mac.remove(id);
+    await mac.change("b", { markdown: `Two, ${n}.` });
+    assert.equal(await mac.sync(), "done");
+    iPhone.trash = [];
+    iPhone.moments = 0;
+    iPhone.closeAt = n;
+    const end = await iPhone.sync();
+    isOver = end === "done";
+    assert.ok(isOver || end === "closed", end);
+    if (!isOver) places.add(iPhone.at);
+    await iPhone.open();
+    const where = `closed at moment ${n}, ${[...places].at(-1)}`;
+    assert.ok(iPhone.doc(id) || inTrash(iPhone).length, where);
+    for (const x of [iPhone, mac, iPhone])
+      assert.equal(await x.sync(), "done", where);
+    assert.deepEqual(inTrash(iPhone), [`Text ${n}.`], where);
+    assert.equal(iPhone.doc(id), undefined, where);
+    assert.deepEqual(seen(iPhone), seen(mac), where);
+    assert.equal(mac.doc("b").markdown, `Two, ${n}.`, where);
+  }
+  assert.deepEqual([...places].sort(), [
+    "after Trash",
+    "after the notes",
+    "after the writing",
+    "before Trash",
+    "before the notes",
+    "before the writing",
+  ]);
+});
+
+test("without a copy in Trash nothing goes, and none stays there of what didn't go", async () => {
   const { w, mac, iPhone } = await start([
     file("a", "One."),
     file("b", "Two."),
+    file("c", "Three."),
   ]);
   assert.equal(await iPhone.sync(), "done");
-  mac.trash = [{ id: "t1", deletedAt: w.now, doc: mac.doc("a") }];
-  await mac.put([mac.doc("b")]);
+  await mac.remove("a", "b");
   assert.equal(await mac.sync(), "done");
-  assert.equal(await iPhone.sync(), "another-device");
-  assert.equal(iPhone.doc("a").markdown, "One.");
-  assert.equal((await iPhone.notes()).progress.expecting, undefined);
+  const before = JSON.stringify(iPhone.writing);
+  let times = 0;
+  // The second one fails.
+  iPhone.refusesTrash = () => (++times === 2 ? new Error("Not now.") : null);
+  assert.equal(await iPhone.sync(), "busy");
+  assert.equal(JSON.stringify(iPhone.writing), before);
+  assert.deepEqual(iPhone.trash, []);
+  times = 0;
+  iPhone.refusesTrash = () => (++times === 2 ? full() : null);
+  assert.equal(await iPhone.sync(), "no-room");
+  assert.equal(JSON.stringify(iPhone.writing), before);
+  assert.deepEqual(iPhone.trash, []);
+  iPhone.refusesTrash = () => null;
+  // What is written here goes meanwhile.
+  await iPhone.change("c", { markdown: "Three, on the iPhone." });
+  assert.equal(await iPhone.sync(), "no-room");
+  assert.equal(await mac.sync(), "done");
+  assert.equal(mac.doc("c").markdown, "Three, on the iPhone.");
+  w.now += 16 * 60_000;
+  // Nor if the writing finds no room.
+  iPhone.mem.fail = () => true;
+  const { transact } = iPhone.mem;
+  iPhone.mem.transact = async (mode, body) => {
+    if (mode === "readwrite") throw full();
+    return transact(mode, body);
+  };
+  assert.match(await iPhone.sync(), /^(no-room|behind)$/);
+  iPhone.mem.transact = transact;
+  iPhone.mem.fail = null;
+  assert.ok(iPhone.doc("a") && iPhone.doc("b"));
+  assert.deepEqual(iPhone.trash, []);
+  w.now += 16 * 60_000;
+  assert.equal(await iPhone.sync(), "done");
+  assert.deepEqual(inTrash(iPhone).sort(), ["One.", "Two."]);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("a file deleted elsewhere and written in here stays, and goes back there", async () => {
+  const { mac, iPhone } = await start([file("a", "One."), file("b", "Two.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.remove("a");
+  assert.equal(await mac.sync(), "done");
+  // Written just as its copy went to Trash.
+  iPhone.refusesTrash = () => {
+    iPhone.refusesTrash = () => null;
+    const { doc } = { doc: iPhone.doc("a") };
+    const updated = new Date(Date.parse(doc.updated) + 1000).toISOString();
+    iPhone.session.set((q) => ({
+      ...q,
+      docs: q.docs.map((one) =>
+        one === doc ? { ...one, updated, markdown: "One, and more." } : one,
+      ),
+    }));
+    return null;
+  };
+  assert.equal(await iPhone.sync(), "busy");
+  assert.deepEqual(iPhone.trash, []);
+  assert.equal(await iPhone.session.save(), true);
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.equal(iPhone.doc("a").markdown, "One, and more.");
+  assert.deepEqual(iPhone.trash, []);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("files deleted here, told to the server and brought back here ask nothing, however many", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { w, mac, iPhone } = await start([
+    file("a", "One."),
+    ...ids.map((id) => file(id, `Text of ${id}.`)),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  await iPhone.remove(...ids);
+  assert.equal(await iPhone.sync(), "done");
+  w.now += 60_000;
+  for (const id of ids) assert.equal(await iPhone.restore(id), true);
+  assert.equal(await iPhone.sync(), "done");
+  // Gone and back meanwhile: the other device never lost them.
+  assert.equal(await mac.sync(), "done");
+  assert.equal(seen(mac).files.length, 13);
+  assert.deepEqual(mac.trash, []);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("more than 10 files deleted elsewhere: none goes, and nothing comes in or is sent before some are back", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { w, mac, iPhone } = await start([
+    file("a", "One."),
+    ...ids.map((id) => file(id, `Text of ${id}.`)),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.change("a", { markdown: "One, on the Mac." });
+  // They are on two pages of the list, and the first has few.
+  await mac.remove(...ids.slice(0, 3));
+  assert.equal(await mac.sync(), "done");
+  await mac.remove(...ids.slice(3, 11));
+  assert.equal(await mac.sync(), "done");
+  const send = iPhone.d.net;
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    if (!asked.includes("changes?after=") || asked.includes("90071992"))
+      return answer;
+    const page = await answer.json();
+    const changes = page.changes.slice(0, 5);
+    const more = page.more || page.changes.length > 5;
+    const next = more ? changes.at(-1).seq : page.next;
+    return Response.json({ ...page, changes, more, next }, answer);
+  };
+  const before = JSON.stringify(iPhone.writing);
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await iPhone.sync(), "many-deleted");
+    assert.equal(JSON.stringify(iPhone.writing), before);
+    assert.deepEqual(iPhone.trash, []);
+  }
+  await iPhone.open();
+  assert.equal(await iPhone.sync(), "many-deleted");
+  // One is back: 10 may go.
+  w.now += 60_000;
+  assert.equal(await mac.restore("d0"), true);
+  assert.equal(await mac.sync(), "done");
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(iPhone.trash.length, 10);
+  assert.deepEqual(seen(iPhone), seen(mac));
+  iPhone.d.net = send;
+  // A device that has none of them has nothing to ask.
+  assert.equal(iPhone.doc("a").markdown, "One, on the Mac.");
 });
 
 test("a deleted file that was changed on the other device comes back with what was written here; not while Trash can't be read", async () => {
@@ -808,7 +1088,9 @@ test("a file deleted while something is taken in is told to the server in the sa
     return send();
   };
   assert.equal((await iPhone.round()).is, "done");
-  assert.equal(await mac.sync(), "another-device");
+  assert.equal(await mac.sync(), "done");
+  assert.equal(mac.doc("b"), undefined);
+  assert.deepEqual(inTrash(mac), ["Two."]);
 });
 
 test("what was refused with a number the server hasn't got is asked for once", async () => {
@@ -955,7 +1237,14 @@ async function atRandom(seed) {
         docs: q.docs.map((d) => (d.id === doc.id ? { ...d, folder } : d)),
       }));
     }
-    if (kind < 0.85) {
+    if (kind < 0.8) {
+      if (r() < 0.4 && x.trash.length) {
+        const { id } = pick(x.trash).doc;
+        if (!x.doc(id)) return x.restore(id).catch(() => false);
+      }
+      return x.remove(doc.id).catch(() => false);
+    }
+    if (kind < 0.87) {
       written.set(text, text);
       const made = { ...makeDoc(`New ${count}`, "", text), id: text, updated };
       return set((q) => ({ ...q, docs: [...q.docs, made] }));
@@ -999,7 +1288,7 @@ async function atRandom(seed) {
       await new Promise((done) => setTimeout(done, 2));
       const before = JSON.stringify(x.writing);
       await x.open();
-      const now = JSON.stringify(both.map((one) => one.writing));
+      const now = JSON.stringify(both.map((one) => [one.writing, one.trash]));
       // Typed and never saved, it went with the page.
       for (const text of written.keys())
         if (before.includes(text) && !now.includes(text)) written.delete(text);
@@ -1014,11 +1303,18 @@ async function atRandom(seed) {
       w.now += 60_000;
     }
   assert.deepEqual(seen(iPhone), seen(mac), why());
+  const trashed = JSON.stringify(both.map((one) => one.trash));
   for (const [text, id] of written) {
-    const { markdown, versions } = seen(mac).files.find((x) => x.id === id);
+    const there = seen(mac).files.find((x) => x.id === id);
+    if (!there) {
+      assert.ok(trashed.includes(text), `${text} isn't in Trash. ${why()}`);
+      continue;
+    }
+    const { markdown, versions } = there;
     const times = markdown.split(text).length - 1;
     assert.ok(times < 2, `${text} is there twice. ${why()}`);
-    const isThere = times || versions.some((v) => v.includes(text));
+    const isThere =
+      times || versions.some((v) => v.includes(text)) || trashed.includes(text);
     assert.ok(isThere, `${text} is lost. ${why()}`);
   }
 }

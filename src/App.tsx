@@ -977,6 +977,8 @@ export default function App() {
     caret: number | null;
     /** It had the focus, or "Keep it" was pressed. */
     focus: boolean;
+    /** Where it was deleted, if not in another tab. */
+    on?: string;
   } | null>(null);
   const goneDoc =
     gone && !scroll && gone.next === workspace?.activeId ? gone.doc : undefined;
@@ -2194,7 +2196,7 @@ export default function App() {
         )
       );
     },
-    show(tell, before, after) {
+    show(tell, before, after, deletedOn) {
       // Still deleted, or back (above).
       if (goneDoc)
         return flushSync(() => {
@@ -2248,6 +2250,7 @@ export default function App() {
             next: after.activeId,
             caret: offset,
             focus: !!focused,
+            on: deletedOn?.get(was.id),
           });
           // Drawn anew: the browser's own Undo reaches what was typed, also
           // without the focus.
@@ -3545,6 +3548,7 @@ export default function App() {
             ref={deletedBanner}
             file={goneDoc}
             session={session}
+            on={gone?.on}
             onKeep={() => setGone((g) => g && { ...g, focus: true })}
             onClose={() => {
               notePlace();

@@ -8,10 +8,11 @@ import { markdownEquivalent } from "./markdownPolicy";
 import { onRead, pageHere } from "./platform/otherTabs";
 import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
+import { onDevice } from "./core/account/answers";
 import { hasNotes } from "./platform/sync/here";
 import { freeTexts } from "./platform/sync/notes";
-import { storedInTrash, trash } from "./platform/trash";
-import { deletedFiles } from "./core/trashTrace";
+import { removeOnly, storedInTrash, trash } from "./platform/trash";
+import { deletedFiles, isTrace } from "./core/trashTrace";
 import { convertedMarkdown } from "./richExtensions";
 import { changesPage } from "./syncPage";
 import { makeDoc } from "./workspace";
@@ -49,7 +50,7 @@ export function syncWriting(session: Session) {
     isBehind: async () => !!(await newerSaved()),
     stored: session.stored,
     trash: async () => deletedFiles(await storedInTrash()),
-    forgetTrace: trash.remove,
+    forgetTrace: (id) => removeOnly(id, isTrace),
     newId: uid,
     now: Date.now,
     onSaved: (tell) =>
@@ -61,7 +62,13 @@ export function syncWriting(session: Session) {
     onRead,
     taking: {
       quiet,
-      write,
+      write: (before, after, deleted) =>
+        write(
+          before,
+          after,
+          new Map([...deleted].map(([id, name]) => [id, onDevice(name)])),
+        ),
+      trash,
       // Only by what is kept: every device has to say the same.
       nameOf: (kept) =>
         kept.why === "original text"

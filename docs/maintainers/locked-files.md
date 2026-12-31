@@ -142,11 +142,12 @@ it knows which versions stay whole, or thins out none until it does.
 sent, before the round sends anything. What it needs of the app it gets from
 `src/syncWriting.ts`.
 
-- **In this order,** for each batch, and each stored before the next: the notes
-  with what is expected; the writing, by the app's own save; the notes that it is
-  in common. After a stop in between, the next round tells by the writing whether
-  it was saved. One file that is there is proof of the whole batch, so a batch is
-  saved whole or not at all (`src/syncPage.ts`).
+- **In this order,** for each batch, and each stored before the next: a copy in
+  Trash of what goes; the notes with what is expected; the writing, by the app's
+  own save; the notes that it is in common. After a stop in between, the next
+  round tells by the writing whether it was saved. One file that is there is
+  proof of the whole batch, so a batch is saved whole or not at all
+  (`src/syncPage.ts`).
 - **On the page** it shows as when another tab saved: without a reload, with the
   caret where it was, and Undo takes back only what was typed here. If the save
   fails, the page goes back to what is stored.
@@ -164,7 +165,14 @@ sent, before the round sends anything. What it needs of the app it gets from
 - **What can't be read here** is noted by the server's id with the version of
   Faden that couldn't. The next version asks for it once more.
 - **The first time,** only into a Faden nobody has written in.
-- **Not yet:** a deletion from another device stops the round.
+- **What another device deleted** goes to Trash here, for 30 days from then on.
+  Without a copy in Trash it stays. A file that was written in here since stays
+  too, and is sent again. The open file stays on the page, with a line that says
+  on which device it was deleted.
+- **More than 10 files deleted elsewhere** stop the round: nothing comes in and
+  nothing is sent. The list of changes is read to its end before the first one
+  goes. The question to the writer is still to come; until then it asks again
+  every 15 minutes.
 
 ## Numbers
 

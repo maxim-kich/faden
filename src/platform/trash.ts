@@ -110,6 +110,18 @@ export async function removeForGood(id: string) {
   changed();
 }
 
+/** Removes what is stored as `id` if it is still what it was taken for (`is`):
+ *  something else may have its id by now. */
+export async function removeOnly(id: string, is: (stored: unknown) => boolean) {
+  await transaction("readwrite", (s) => {
+    const stored = s.get(id);
+    stored.onsuccess = () => {
+      if (is(stored.result)) s.delete(id);
+    };
+    return stored;
+  });
+}
+
 /** Notes that `doc` was deleted without the trash, which couldn't take it. Once
  *  that is saved: before, a round could find the file still there, and forget
  *  the note. Without one, sync takes the file for lost and brings it back. */

@@ -68,6 +68,16 @@ const sendAll = async (page: Page) => {
   await online(page);
   await ends(page, "done");
 };
+/** Deletes the open file. */
+async function deleteFile(page: Page) {
+  await button(page, "File menu").click();
+  await page.getByRole("menuitem", { name: "Delete file" }).click();
+  await page
+    .getByRole("dialog", { name: "Move to Trash?" })
+    .getByRole("button", { name: "Move to Trash" })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
 /** A Mac with a folder "Novel", and an iPhone that got it. */
 async function two(mac: Page, browser: Browser, extra = {}) {
   const { w } = await invited(mac, await site());
@@ -388,5 +398,41 @@ test("a version whose name another device cleared stays in every tab, also as on
   expect(all).toContainEqual(cleared);
   // The one that comes in with the Mac's text has the same words.
   expect(all).toHaveLength(3);
+  await iPhone.context().close();
+});
+
+test("the open file, deleted on another device, stays on the page and is in Trash; “Keep it” brings it back on both", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await writing(iPhone).click();
+  await iPhone.keyboard.press(keys.documentEnd);
+  await openFile(mac, "Beginning");
+  await deleteFile(mac);
+  await sendAll(mac);
+  const trash = (page: Page) => page.getByRole("button", { name: /^Trash/ });
+  await syncUntil(iPhone, () => trash(iPhone).isVisible());
+  // In the tests both run in the same browser on the same computer.
+  await expect(
+    iPhone.getByText(
+      /^This file was deleted on your [\w ]+\. It’s in Trash for 30 days\.$/,
+    ),
+  ).toBeVisible();
+  await expect(writing(iPhone)).toHaveText("It was a dark night.");
+  await expect(button(iPhone, "Beginning")).toHaveCount(0);
+  expect(await texts(iPhone)).not.toContain("It was a dark night.");
+  await expect(status(iPhone)).toHaveText("Saved");
+
+  await button(iPhone, "Keep it").click();
+  await expect(button(iPhone, "Beginning")).toBeVisible();
+  await expect(trash(iPhone)).toHaveCount(0);
+  await expect(writing(iPhone)).toBeFocused();
+  await iPhone.keyboard.insertText(" It rained.");
+  await sendAll(iPhone);
+  await syncUntil(mac, has(mac, "It was a dark night. It rained."));
+  await expect(button(mac, "Beginning")).toBeVisible();
   await iPhone.context().close();
 });

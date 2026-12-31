@@ -38,6 +38,9 @@ export type End =
   /** This device has no room for the notes. `toTake`: only what came in finds
    *  none, and sending goes on. */
   | { is: "no-room"; toTake?: true }
+  /** So many files here were deleted on other devices that the writer has to be
+   *  asked first. Nothing is taken in or sent until then. */
+  | { is: "many-deleted" }
   /** Something came in and has to wait a moment: the writer is in the middle of
    *  something, or Trash can't be read. */
   | { is: "busy" }

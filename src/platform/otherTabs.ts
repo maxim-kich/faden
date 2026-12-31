@@ -23,7 +23,13 @@ type Options = {
   prepare: () => Promise<void>;
   read: () => Promise<Newer | null>;
   ready: NonNullable<Adopt[1]>;
-  show: NonNullable<Adopt[2]>;
+  /** `deletedOn`: of the files that go, where that was if not in a tab here. */
+  show: (
+    ...change: [
+      ...Parameters<NonNullable<Adopt[2]>>,
+      deletedOn?: ReadonlyMap<string, string>,
+    ]
+  ) => void;
   /** Newer writing is stored that this tab can't take over (saved by a newer
    *  version, or damaged), while it has nothing unsaved itself. */
   behind: () => void;

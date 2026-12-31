@@ -91,7 +91,7 @@ test("each other end has a time after which it goes on", () => {
   assert.equal(next({ is: "full", used: 1, limit: 1 }), 10 * MINUTE);
   for (const is of ["elsewhere", "behind", "busy", "changed"])
     assert.equal(next({ is }), MINUTE, is);
-  for (const is of ["no-room", "not-kept"])
+  for (const is of ["no-room", "not-kept", "many-deleted"])
     assert.equal(next({ is }), 15 * MINUTE, is);
   for (const is of ["not-available", "other-keys", "unconfirmed"])
     assert.equal(next({ is }), MINUTE, is);

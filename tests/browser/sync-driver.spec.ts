@@ -162,6 +162,24 @@ test("deleted for good: where somebody signed in a trace without words stays", a
     ["deletedAt", "gone", "id", "version"],
   ]);
   expect(JSON.stringify(left)).not.toContain("night");
+  // Once the server knows, only a trace goes: not a file with its id.
+  const forget = () =>
+    part(page, "/src/platform/trash.ts", async (t) => {
+      const path = "/src/core/trashTrace.ts";
+      const { isTrace } = await import(/* @vite-ignore */ path);
+      await t.removeOnly("t", isTrace);
+    });
+  await forget();
+  expect(await trashed()).toEqual([]);
+  await part(
+    page,
+    "/src/platform/trash.ts",
+    (t, doc) =>
+      t.trash.keep({ version: 1, id: "t", deletedAt: Date.now(), doc }),
+    (await savedWorkspace(page)).docs[0],
+  );
+  await forget();
+  expect(await trashed()).toHaveLength(1);
 });
 
 test("deleted for good as Trash has no room: the server is told, too", async ({

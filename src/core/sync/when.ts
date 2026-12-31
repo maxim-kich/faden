@@ -59,6 +59,8 @@ export function whenToSend() {
           if (end.toTake) return now + LONG;
           return wait(now, LONG);
         case "not-kept":
+        // They may be brought back there.
+        case "many-deleted":
           return wait(now, LONG);
         case "no-answer":
         case "not-available":

@@ -11,6 +11,7 @@ import { workspaceSave } from "./workspace";
 const PAUSE = 3000;
 const LONGEST = 20_000;
 
+type Shown = NonNullable<Parameters<Session["adopt"]>[2]>;
 type Around = {
   session: Session;
   page(): Page | null;
@@ -47,16 +48,18 @@ export function changesPage(around: Around) {
   const write = async (
     before: Workspace,
     after: Workspace,
+    /** The files another device deleted, and in words where. */
+    deletedOn?: ReadonlyMap<string, string>,
   ): Promise<"stored" | "busy" | "behind" | "no-room"> => {
     const here = page();
     if (!here) return "busy";
     await here.prepare();
     // Signed out meanwhile, or the page is gone.
     if (isStopped || page() !== here) return "busy";
-    const show: Page["show"] = (...change) => {
+    const show = (...change: Parameters<Shown>) => {
       isOurs = true;
       try {
-        here.show(...change);
+        here.show(...change, deletedOn);
       } finally {
         isOurs = false;
       }

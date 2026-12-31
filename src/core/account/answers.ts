@@ -115,3 +115,11 @@ export function deviceName(userAgent: string, touchPoints: number) {
   );
   return `${device}, ${browser}`;
 }
+/** Where something was done, by that name. */
+export function onDevice(name: string) {
+  const kind = name.split(",")[0];
+  if (/^(iPhone|iPad|Mac|Chromebook)$/.test(kind)) return `on your ${kind}`;
+  if (kind === "Android") return "on your Android device";
+  if (/^(Windows|Linux)$/.test(kind)) return `on your ${kind} computer`;
+  return "on another device";
+}
