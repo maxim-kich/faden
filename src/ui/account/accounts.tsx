@@ -12,7 +12,7 @@ import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
 import { startUpdate } from "../../offline/offline";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
-import { hasNotes } from "../../platform/sync/here";
+import { hasNotes } from "../../platform/syncHere";
 import { leaveTraces } from "../../platform/trash";
 import {
   AccountTrigger,

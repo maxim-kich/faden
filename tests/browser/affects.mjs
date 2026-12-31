@@ -367,6 +367,11 @@ export default [
   [/^src\/store\//, ALL],
   // Sync's rules: the app only sends yet.
   [/^src\/(sync\/|core\/followedLinks\.ts$)/, ["sync-driver", "sync-taking"]],
+  // A restore looks for sync's notes with it, whatever the flags.
+  [
+    /^src\/platform\/syncHere\.ts$/,
+    ["settings", "sync-driver", "sync-notes-full", "sync-taking"],
+  ],
   // What a device keeps of an account: each browser has a database of its own.
   [
     /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|list|requests)\.test)|sync-(connection|notes)\.test)\.js$/,

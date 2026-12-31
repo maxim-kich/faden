@@ -49,16 +49,20 @@ const texts = async (page: Page): Promise<string[]> =>
   (await savedWorkspace(page)).docs.map((doc: any) => doc.markdown.trim());
 const has = (page: Page, text: string) => async () =>
   (await texts(page)).some((one) => one.includes(text));
-/** Until the last round ended so. */
+/** Until the last round ended so. If another tab was at it, this one would
+ *  wait a minute for its next one. */
 const ends = (page: Page, how: string) =>
   expect
     .poll(
-      () =>
-        page.evaluate(async () => {
+      async () => {
+        const is = await page.evaluate(async () => {
           const path = "/src/platform/sync/driver.ts";
           const { sending } = await import(/* @vite-ignore */ path);
           return sending()?.is.is;
-        }),
+        });
+        if (is === "elsewhere" && how !== is) await online(page);
+        return is;
+      },
       { timeout: 30_000 },
     )
     .toBe(how);
@@ -546,4 +550,46 @@ test("an old backup is restored: sync is off in every tab, and newer text stays 
   await switchOn(iPhone);
   await ends(iPhone, "not-empty");
   await iPhone.context().close();
+});
+
+test("a restore in a tab where accounts are off switches sync off too, and doesn't happen if that takes too long", async ({
+  page,
+}) => {
+  test.slow();
+  const { w } = await invited(page, await site());
+  await signInLater(page, w);
+  await keysCall(page, "make");
+  await reload(page);
+  await writing(page).fill("A month of work.");
+  await waitForSave(page);
+  await switchOn(page);
+  await sendAll(page);
+  const backup = await savedWorkspace(page);
+  backup.docs[0].markdown = "Old.";
+  delete backup.docs[0].content;
+  const restore = async (isSlow: boolean) => {
+    const other = await page.context().newPage();
+    if (isSlow) await other.route(/\/sync\/notes\.ts/, () => {});
+    await other.goto("/?flags=-accounts");
+    await expect(writing(other)).toHaveText("A month of work.");
+    await other.locator('input[accept=".json"]').setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
+    return other;
+  };
+  const slow = await restore(true);
+  await expect(slow.getByRole("alert")).toContainText(
+    "Faden couldn’t switch off sync first.",
+    { timeout: 15_000 },
+  );
+  await expect(writing(slow)).toHaveText("A month of work.");
+  await slow.close();
+  await sendAll(page);
+
+  const other = await restore(false);
+  await expect(writing(other)).toHaveText("Old.");
+  await online(page);
+  await ends(page, "off");
 });

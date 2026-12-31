@@ -190,7 +190,9 @@ sent, before the round sends anything. What it needs of the app it gets from
 - **A restore in Settings** switches sync off here, before the writing changes:
   the notes go (`forgetSync`), of every account that signed in here. Else the old
   texts would count as just written and replace newer ones on every device. If
-  the notes can't be deleted, nothing is restored. "Undo restore" leaves sync
+  the notes can't be deleted, nothing is restored. They are looked for in every
+  tab, also one where accounts are off; there, a restore goes ahead if the
+  browser can't say whether there are any. "Undo restore" leaves sync
   off, too. Switched on again, this device has nothing in common with the server
   and starts as one with writing of its own.
 

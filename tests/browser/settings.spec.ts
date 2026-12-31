@@ -2516,14 +2516,9 @@ test("a restore whose in-app copy can't be saved doesn't happen", async ({
   await expect(page.locator(".tiptap")).toHaveText("Keep me.");
 });
 
-test("an edit made while the in-app copy saves is in the copy", async ({
-  page,
-}) => {
-  await start(page);
-  await page.locator(".tiptap").fill("Draft");
-  const backup = JSON.parse(await backUp(page));
-  // Hold the first copy's save until released.
-  await page.evaluate(() => {
+/** Holds the save of the next restore's copy until `__releaseCopy()`. */
+const holdCopy = (page: Page) =>
+  page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
     let held = false;
     IDBObjectStore.prototype.put = function (value: any, key?: IDBValidKey) {
@@ -2550,6 +2545,80 @@ test("an edit made while the in-app copy saves is in the copy", async ({
       return request;
     } as typeof put;
   });
+
+test("a restore overtaken by another leaves no copy behind", async ({
+  page,
+}) => {
+  await start(page);
+  await page.locator(".tiptap").fill("Draft");
+  const backup = JSON.parse(await backUp(page));
+  await holdCopy(page);
+  const input = page.locator('input[accept=".json"]');
+  await input.setInputFiles(withText(backup, "The first."));
+  await page.waitForFunction(() => !!(window as any).__releaseCopy);
+  await input.setInputFiles(withText(backup, "The second."));
+  await expect(page.locator(".tiptap")).toHaveText("The second.");
+  await waitForSave(page);
+  await page.evaluate(() => (window as any).__releaseCopy());
+  // Also one that no list shows yet.
+  const copies = () =>
+    page.evaluate(async () => {
+      const db: IDBDatabase = await new Promise((done) => {
+        const asked = indexedDB.open("keyval-store");
+        asked.onsuccess = () => done(asked.result);
+      });
+      const all: IDBValidKey[] = await new Promise((done) => {
+        const s = db.transaction("keyval").objectStore("keyval");
+        const asked = s.getAllKeys();
+        asked.onsuccess = () => done(asked.result);
+      });
+      db.close();
+      return all.filter((key) =>
+        String(key).startsWith("margin.beforeRestore.v1."),
+      ).length;
+    });
+  await expect.poll(copies).toBe(1);
+  await expect(page.locator(".tiptap")).toHaveText("The second.");
+});
+
+test("where sync was never on, a restore goes ahead though the browser can't tell and nothing of sync loads", async ({
+  page,
+}) => {
+  await page.route(/\/sync\//, (route) => route.abort());
+  await start(page);
+  await page.locator(".tiptap").fill("Draft");
+  const backup = JSON.parse(await backUp(page));
+  for (const how of ["missing", "failing", "silent"]) {
+    await page.evaluate((how) => {
+      (IDBFactory.prototype as any).databases = {
+        failing: () => Promise.reject(new Error("Not now.")),
+        silent: () => new Promise(() => {}),
+      }[how];
+    }, how);
+    await page
+      .locator('input[accept=".json"]')
+      .setInputFiles(withText(backup, `Restored, ${how}.`));
+    await expect(page.locator(".tiptap")).toHaveText(`Restored, ${how}.`);
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  }
+});
+
+test("an edit made while the in-app copy saves is in the copy", async ({
+  page,
+}) => {
+  await start(page);
+  await page.locator(".tiptap").fill("Draft");
+  const backup = JSON.parse(await backUp(page));
+  await holdCopy(page);
+  // Each pass looks once more whether there is sync to switch off.
+  await page.evaluate(() => {
+    const { databases } = IDBFactory.prototype;
+    (window as any).looks = 0;
+    IDBFactory.prototype.databases = function () {
+      (window as any).looks++;
+      return databases.call(this);
+    };
+  });
   const safety = page.waitForEvent("download");
   await page
     .locator('input[accept=".json"]')
@@ -2565,6 +2634,7 @@ test("an edit made while the in-app copy saves is in the copy", async ({
   const downloaded_ = JSON.parse(await downloaded(await safety));
   expect(downloaded_.docs[0].markdown).toBe("Drafted more.");
   await expect(page.locator(".tiptap")).toHaveText("Restored writing.");
+  expect(await page.evaluate(() => (window as any).looks)).toBe(2);
   const dialog = await restoreCopies(page);
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: /^Download the copy from/ }).click();

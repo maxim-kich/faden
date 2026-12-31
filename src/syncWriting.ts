@@ -9,7 +9,7 @@ import { onRead, pageHere } from "./platform/otherTabs";
 import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
 import { onDevice } from "./core/account/answers";
-import { hasNotes } from "./platform/sync/here";
+import { hasNotes } from "./platform/syncHere";
 import { freeTexts } from "./platform/sync/notes";
 import { keepAll, removeOnly, storedInTrash, trash } from "./platform/trash";
 import { deletedFiles, isTrace } from "./core/trashTrace";

@@ -2,6 +2,7 @@ import { flagOn } from "./flags";
 import { offerCommands } from "./keybindings";
 import { accountsOn } from "./platform/account/on";
 import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
+import { hasNotes } from "./platform/syncHere";
 import { loadVoice } from "./platform/voice";
 
 /**
@@ -50,13 +51,21 @@ async function followSwitch() {
   }
 }
 
+const inTime = <T>(work: Promise<T>, ms: number) =>
+  Promise.race([
+    work,
+    new Promise<never>((_, late) => setTimeout(late, ms, new Error("Late."))),
+  ]);
 /** Before a restore replaces the writing: sync is off from then on
- *  (`forgetSync`). Rejects if that can't be stored. */
+ *  (`forgetSync`). Rejects if that can't be stored, or not soon. The flag may be
+ *  on in another tab only, so the notes are looked for without it too. Where it
+ *  is off and nobody can tell if there are any, the restore goes ahead. */
 export async function stopSync() {
-  if (!accountsOn) return;
-  const { hasNotes } = await import("./platform/sync/here");
-  if (await hasNotes(true))
-    await (await import("./platform/sync/notes")).forgetSync();
+  const notes = inTime(hasNotes(accountsOn), 1000).catch(() => accountsOn);
+  if (!(await notes)) return;
+  const forget = async () =>
+    (await import("./platform/sync/notes")).forgetSync();
+  await inTime(forget(), 5000);
 }
 
 /** Loads them. Null when there is nothing to wait for. */
