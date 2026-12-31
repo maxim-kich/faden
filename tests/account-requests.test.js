@@ -464,6 +464,28 @@ test("signing out where the browser refuses: another account's keys don't go wit
   assert.equal((await d.signOut()).is, "ok");
 });
 
+test("only the account of the sign-in it was asked for is deleted", async () => {
+  const { w, d } = await start();
+  const { device: here } = await session(d);
+  await d.signOut();
+  await signIn(w, d, "b@example.com");
+  d.asked.length = 0;
+  assert.deepEqual(await d.deleteAccount(notes, here), { is: "changed" });
+  await d.signOut();
+  assert.deepEqual(await d.deleteAccount(notes, here), { is: "changed" });
+  assert.ok(!d.asked.some((path) => path.endsWith("/delete")));
+  assert.equal((await w.rows("account")).length, 2);
+});
+
+test("deleting leaves the keys of another account", async () => {
+  const { w, d, hers } = await twoAccounts();
+  assert.deepEqual(await d.deleteAccount(notes), ok);
+  const left = await d.readStore();
+  assert.deepEqual([left.session, left.asked], [null, null]);
+  assert.deepEqual([...left.keys], hers);
+  assert.equal((await w.rows("account")).length, 1);
+});
+
 test("a device without contact for long is signed out", async () => {
   const { w, d } = await start();
   w.now += 181 * DAY;

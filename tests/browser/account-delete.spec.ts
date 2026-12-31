@@ -5,8 +5,13 @@ import {
   dialog,
   invited,
   keysCall,
+  notNow,
+  open,
   pressRead as press,
+  reach,
+  signIn,
   signInLater,
+  tooSoon,
   type Site,
 } from "./accounts";
 import { test, expect, type Page } from "./test";
@@ -18,6 +23,9 @@ test.setTimeout(60_000);
 
 const ASK = "Delete your account?";
 const DELETE = "Delete account";
+const OFFLINE = "We can’t reach our server. Try again when you’re online.";
+const LATER = "That didn’t work. Try again later.";
+const SIGNED_OUT = "This device was signed out. Sign in again first.";
 const accounts = async (w: Site) =>
   (await w.db.prepare("SELECT id FROM account").all()).results.length;
 
@@ -38,6 +46,24 @@ async function openQuestion(page: Page) {
     .click();
   await expect(dialog(page, ASK)).toBeVisible();
 }
+const refuseOnce = (page: Page) =>
+  page.route(
+    "**/api/account/delete",
+    (route) => route.fulfill({ status: 429, json: { error: "too-many" } }),
+    { times: 1 },
+  );
+/** Makes sync's notes for the keys that are here, and gives the name of their
+ *  set; with it, what there is of them. */
+const syncNotes = (page: Page, set?: string) =>
+  page.evaluate(async (known) => {
+    const load = (path: string) => import(/* @vite-ignore */ path);
+    const { readStore } = await load("/src/platform/account/store.ts");
+    const notes = await load("/src/platform/sync/notes.ts");
+    if (known) return notes.openAbout(known);
+    const [[set, { account }]] = [...(await readStore()).keys];
+    await notes.switchSending(set, account, true);
+    return set;
+  }, set);
 /** The browser refuses to change what it keeps of the account. */
 const refuseToForget = (page: Page, refuse: boolean) =>
   page.evaluate((refuse) => {
@@ -60,24 +86,15 @@ test("the account is deleted from Settings, with a backup before, and the writin
   await signInLater(page, w);
   await text.fill("What I wrote.");
   await keysCall(page, "make");
-  // The second click of a double click, as the question comes.
-  await page.evaluate((title) => {
-    const look = () => {
-      const button = [...document.querySelectorAll('[role="dialog"]')]
-        .find((window) => window.textContent?.startsWith(title))
-        ?.querySelector<HTMLElement>('button[type="submit"]');
-      if (!button) return void requestAnimationFrame(look);
-      button.click();
-      Object.assign(window, { hit: true });
-    };
-    look();
-  }, ASK);
+  const set = await syncNotes(page);
+  expect(await syncNotes(page, set)).toMatchObject({ on: true });
+  const pressed = await tooSoon(page, ASK);
   await openQuestion(page);
   const ask = dialog(page, ASK);
   await expect(ask).toContainText("This can’t be undone.");
   // A key that is still pressed deletes nothing.
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
-  expect(await page.evaluate(() => (window as { hit?: true }).hit)).toBe(true);
+  await pressed();
   const [file] = await Promise.all([
     page.waitForEvent("download"),
     ask.getByRole("button", { name: "Save a backup first" }).click(),
@@ -92,6 +109,7 @@ test("the account is deleted from Settings, with a backup before, and the writin
     "The writing on your devices is still there.",
   );
   expect(await accounts(w)).toBe(0);
+  expect(await syncNotes(page, set)).toBe("nothing");
   await press(page, "Your account is deleted", "OK");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -112,27 +130,19 @@ test("cancelled, offline, and refused: nothing is deleted, and that is said", as
   await context.setOffline(true);
   await press(page, ASK, DELETE);
   const alert = page.getByRole("alert");
-  await expect(alert).toHaveText(
-    "We can’t reach our server. Try again when you’re online.",
-  );
+  await expect(alert).toHaveText(OFFLINE);
   await expect(
     dialog(page, ASK).getByRole("button", { name: "Save a backup first" }),
   ).toHaveCount(0);
   await context.setOffline(false);
 
-  await page.route(
-    "**/api/account/delete",
-    (route) => route.fulfill({ status: 429, json: { error: "too-many" } }),
-    { times: 1 },
-  );
+  await refuseOnce(page);
   await press(page, ASK, DELETE);
-  await expect(alert).toHaveText("That didn’t work. Try again later.");
+  await expect(alert).toHaveText(LATER);
 
   await w.db.prepare("DELETE FROM session").run();
   await press(page, ASK, DELETE);
-  await expect(alert).toHaveText(
-    "This device was signed out. Sign in again first.",
-  );
+  await expect(alert).toHaveText(SIGNED_OUT);
   expect(await accounts(w)).toBe(1);
 });
 
@@ -141,7 +151,7 @@ test("no answer: it may be deleted, and trying again finds out", async ({
   context,
 }) => {
   const w = await asked(page);
-  // It arrives, and its answer is lost.
+  // It never arrives, and the device is signed out meanwhile.
   await page.route(
     "**/api/account/delete",
     async (route) => {
@@ -154,20 +164,68 @@ test("no answer: it may be deleted, and trying again finds out", async ({
   await expect(dialog(page, "No answer")).toContainText(
     "Your account may be deleted, or it may still be there.",
   );
-  // Offline now: that says nothing about the first try.
+  const silent = dialog(page, "No answer");
   await context.setOffline(true);
   await press(page, "No answer", "Try again");
-  await expect(dialog(page, "No answer")).toBeVisible();
+  await expect(silent.getByRole("alert")).toHaveText(OFFLINE);
   await context.setOffline(false);
+  await refuseOnce(page);
   await press(page, "No answer", "Try again");
-  await expect(dialog(page, "Probably deleted")).toContainText(
-    "This device is signed out now",
-  );
-  await press(page, "Probably deleted", "Forget on this device");
-  await expect(dialog(page, "Probably deleted")).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(silent.getByRole("alert")).toHaveText(LATER);
+  // The server would know of a deletion: there was none.
+  await press(page, "No answer", "Try again");
+  await expect(dialog(page, ASK).getByRole("alert")).toHaveText(SIGNED_OUT);
+  expect(await accounts(w)).toBe(1);
 });
+
+for (const where of ["the question", "No answer", "both are lost"])
+  test(`another tab signs in as somebody else: nobody's account is deleted (${where})`, async ({
+    page,
+    browser,
+  }) => {
+    const { w } = await invited(page);
+    await signInLater(page, w);
+    await keysCall(page, "make");
+    const lost = where === "both are lost";
+    const one = lost ? await another(browser, w) : page;
+    if (lost) {
+      await press(one, "Add this device", "Use your recovery key");
+      await press(one, "Use your recovery key", "I don’t have my key");
+      await press(one, "Without your key", "I have neither");
+    } else await openQuestion(one);
+    if (where === "No answer") {
+      await one.route("**/api/account/delete", (route) => route.abort(), {
+        times: 1,
+      });
+      await press(one, ASK, DELETE);
+      await expect(dialog(one, "No answer")).toBeVisible();
+    }
+
+    const other = await one.context().newPage();
+    await reach(other, w);
+    await open(other);
+    await other.evaluate(async () => {
+      const path = "/src/platform/account/account.ts";
+      await (await import(/* @vite-ignore */ path)).signOut();
+    });
+    await w.invite("bob@example.org");
+    await signIn(other, w, "bob@example.org");
+    await notNow(other);
+    expect(await accounts(w)).toBe(2);
+
+    await one.bringToFront();
+    let sent = 0;
+    one.on("request", (r) => void (r.url().endsWith("/delete") && sent++));
+    if (where === "No answer") await press(one, "No answer", "Try again");
+    else await press(one, ASK, DELETE);
+    await expect(dialog(one, ASK)).toHaveCount(0);
+    await expect(dialog(one, "No answer")).toHaveCount(0);
+    expect(sent).toBe(0);
+    expect(await accounts(w)).toBe(2);
+    await one.keyboard.press("Escape");
+    await expect(account(one)).toHaveText("BbobNot set up yet");
+    if (lost) await one.context().close();
+  });
 
 test("our server fails on the way: that isn't called undeleted", async ({
   page,
@@ -188,6 +246,12 @@ test("deleted, and it can't be removed from this device: tried again, or forgott
   page,
 }) => {
   await asked(page);
+  // Nothing but the deletion itself says that the sign-in is over.
+  await page.route("**/api/account/**", (route) =>
+    route.request().url().endsWith("/delete")
+      ? route.fallback()
+      : route.abort(),
+  );
   await refuseToForget(page, true);
   await press(page, ASK, DELETE);
   const left = dialog(page, "Your account is deleted");

@@ -2,15 +2,13 @@
 // once both the recovery key and the devices are lost (UseKey.tsx). Loads on
 // demand.
 import { useRef, useState } from "react";
-import { deleteAccount, signOut } from "../../platform/account/account";
+import { deleteAccount } from "../../platform/account/account";
 import { forgetNotes } from "../../platform/sync/notes";
 import { AccountStep, Quiet } from "./AccountFrame";
 import { saveBackup } from "./accounts";
 import { focusAccountButton } from "./focus";
-import { countAsSignedOut } from "./who";
+import { countAsSignedOut, useWho } from "./who";
 import { problemWords } from "./words";
-
-const LATER = problemWords({ is: "not-available" });
 
 /** The window by itself. */
 export default function DeleteWindow({ close }: { close: () => void }) {
@@ -19,19 +17,25 @@ export default function DeleteWindow({ close }: { close: () => void }) {
     close();
     focusAccountButton(opener.current);
   };
-  return <DeleteAccount leave={leave} />;
+  const who = useWho();
+  // Another tab may sign in as somebody else.
+  const [here] = useState(who?.device);
+  return <DeleteAccount here={here} leave={leave} />;
 }
 
 export function DeleteAccount({
+  here = "",
   lost,
   leave,
 }: {
+  /** The sign-in whose account the window is about, and no other. */
+  here?: string;
   /** Nothing opens the copy on the server any more: without the photo. */
   lost?: boolean;
   leave: () => void;
 }) {
   const [step, setStep] = useState<
-    "ask" | "no-answer" | "signed-out" | "deleted" | "not-removed"
+    "ask" | "no-answer" | "deleted" | "not-removed"
   >("ask");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -49,14 +53,8 @@ export function DeleteAccount({
   const back = () => busy || leave();
 
   async function ask() {
-    // After a try without an answer it may be deleted: then nothing is said
-    // that would mean that it isn't.
-    const first = step === "ask";
-    const not = (why: string) => {
-      if (first) setProblem(why);
-    };
-    if (!navigator.onLine) return not(problemWords({ is: "no-answer" }));
-    const answer = await deleteAccount(forgetNotes);
+    if (!navigator.onLine) return setProblem(problemWords({ is: "no-answer" }));
+    const answer = await deleteAccount(forgetNotes, here);
     switch (answer.is) {
       case "ok":
         return setStep("deleted");
@@ -69,23 +67,19 @@ export function DeleteAccount({
       case "not-available":
         return setStep("no-answer");
       case "signed-out":
-        if (first) not("This device was signed out. Sign in again first.");
-        else setStep("signed-out");
-        return;
+        // It knows of no deletion: also after a try without an answer the
+        // account is still there.
+        setStep("ask");
+        return setProblem("This device was signed out. Sign in again first.");
       case "changed":
         return leave();
       case "newer":
       case "damaged":
-        return not(problemWords(answer));
+        return setProblem(problemWords(answer));
       default:
-        return not(LATER);
+        return setProblem(problemWords({ is: "not-available" }));
     }
   }
-  const forget = async () => {
-    const answer = await signOut();
-    if (answer.is === "ok" || answer.is === "changed") leave();
-    else setProblem(LATER);
-  };
   const again = async () => {
     if (await remove.current?.()) setStep("deleted");
   };
@@ -144,26 +138,6 @@ export function DeleteAccount({
           <p>
             If it is deleted, an email confirms it. If none comes in a few
             minutes, try again.
-          </p>
-        </AccountStep>
-      );
-    case "signed-out":
-      return (
-        <AccountStep
-          {...its}
-          title="Probably deleted"
-          quiet={["Not yet", back]}
-          quietRef={cancel}
-          first={cancel}
-          main={["Forget on this device", () => void run(forget)]}
-        >
-          <p>
-            This device is signed out now, so your account is probably deleted.
-            An email confirms it.
-          </p>
-          <p>
-            Once you have that email, forget the account on this device. Your
-            writing stays here.
           </p>
           {said}
         </AccountStep>

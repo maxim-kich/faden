@@ -163,20 +163,24 @@ export async function signOut(
  * `ok`: it is deleted, now or before. After `no-answer` or `not-available` it
  * may be. The same call then finds out, also once this device isn't signed in
  * any more: the server knows for 31 days which accounts were deleted.
- * `signed-out`: it doesn't know of a deletion, and from here nothing can be
- * deleted without signing in again.
+ * `signed-out`: it knows of no deletion, and from here nothing can be deleted
+ * without signing in again.
  * `not-removed`: it is deleted, but the keys can't be removed here. `remove`
  * tries only that again.
+ * `changed`: `here` isn't the sign-in any more, and the account of no other is
+ * deleted.
  *
  * `first` goes before the keys: what else lies here of the account, sync's
  * notes. They hold words of the writer, and only the keys say whose they are.
  */
 export async function deleteAccount(
   first: (account: string, keys: Kept["keys"]) => Promise<void>,
+  here?: string,
 ): Promise<Done | { is: "not-removed"; remove: () => Promise<boolean> }> {
   const before = await look();
   if (before.is !== "ok") return before;
-  const { account, token } = before.kept.session ?? {};
+  const { account, token, device } = before.kept.session ?? {};
+  if (here !== undefined && device !== here) return { is: "changed" };
   if (!account) return { is: "signed-out" };
   const answer = await ask("POST", "/delete", {
     body: { account },

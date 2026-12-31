@@ -14,7 +14,7 @@ import { AccountStep, Quiet, useStillSo } from "./AccountFrame";
 import { openRecoveryKey } from "./accounts";
 import { DeleteAccount } from "./DeleteAccount";
 import { KeysUnsure, NewerKey, OwnNewerKey } from "./notices";
-import { lookAgain, saidEnough, setStanding } from "./who";
+import { lookAgain, saidEnough, setStanding, useWho } from "./who";
 import { keyWords } from "./words";
 
 export function UseKey({ leave, email }: { leave: () => void; email: string }) {
@@ -31,6 +31,8 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
     | "neither"
   >("type");
   const [typed, setTyped] = useState("");
+  const device = useWho()?.device;
+  const [here] = useState(device);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** It is known that the key that was typed counts: only then it is to be
@@ -187,7 +189,7 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
         </AccountStep>
       );
     case "neither":
-      return <DeleteAccount lost leave={leave} />;
+      return <DeleteAccount here={here} lost leave={leave} />;
     case "newer-key":
       return (
         <NewerKey
