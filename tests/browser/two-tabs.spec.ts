@@ -607,16 +607,25 @@ test(`typed in a file while "Keep it" saves it: all of it is saved, and what com
   await expect(text).toContainText("Rainy fell.");
   // The pause after which typing is in the writing.
   await page.waitForTimeout(1500);
+  const letAllEnd = async () => {
+    for (const text of await saves.texts()) await saves.letEnd(text);
+  };
   for (const more of ["", " soon"]) {
     if (more) await page.keyboard.insertText(more);
     await expect
       .poll(async () => {
-        for (const text of await saves.texts()) await saves.letEnd(text);
+        await letAllEnd();
         return (await stored(page)).Middle.markdown;
       })
       .toContain(`Rainy${more} fell.`);
   }
-  await expect(status(page)).toHaveText("Saved");
+  // The last one may be stored before its end is held.
+  await expect
+    .poll(async () => {
+      await letAllEnd();
+      return status(page).textContent();
+    })
+    .toBe("Saved");
   await expect(alert(page)).toHaveCount(0);
 });
 
