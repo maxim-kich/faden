@@ -359,11 +359,14 @@ export const goesOn = (from: Notes, now: About | Unread | "nothing") =>
   now.counter === from.about.counter;
 
 /** The record `restName` with the writer's answer. Null if it can't be read, or
- *  if all that was asked about was read meanwhile: then it is too late. */
+ *  if it is too late: all that was asked about was read meanwhile, or a newer
+ *  question was answered, maybe in another tab. */
 export function withAnswer(rest: unknown, answered: Answered) {
   if (numberOf(rest) !== FORMAT) return null;
   const { format: _, ...record } = rest as Stored;
-  if (!isRest(record) || (record.cursor as number) >= answered.upTo)
+  if (!isRest(record)) return null;
+  const { cursor, answered: before } = record as Rest;
+  if (cursor >= answered.upTo || (before && before.upTo > answered.upTo))
     return null;
   return stored({ ...record, answered });
 }

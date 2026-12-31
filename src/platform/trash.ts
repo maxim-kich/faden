@@ -111,13 +111,18 @@ let traces = async (): Promise<((e: TrashEntry) => unknown) | null> => null;
 export const leaveTraces = (leave: typeof traces) => {
   traces = leave;
 };
-/** Deletes a file for good. */
-export async function removeForGood(id: string) {
+/** Deletes a file for good. `is`: only if the entry is one of these by now. */
+export async function removeForGood(
+  id: string,
+  is: (entry: TrashEntry) => boolean = () => true,
+) {
   const trace = await traces();
   await transaction("readwrite", (s) => {
     const entry = s.get(id);
     entry.onsuccess = () => {
-      if (trace && isTrashEntry(entry.result)) s.put(trace(entry.result), id);
+      const isEntry = isTrashEntry(entry.result);
+      if (isEntry && !is(entry.result)) return;
+      if (trace && isEntry) s.put(trace(entry.result), id);
       else s.delete(id);
     };
     return entry;
@@ -217,8 +222,10 @@ export async function emptyExpired() {
   try {
     await look();
     const now = Date.now();
-    for (const e of await entries())
-      if (trashExpired(e.deletedAt, now)) await removeForGood(e.id);
+    const isOver = (e: TrashEntry) => trashExpired(e.deletedAt, now);
+    // One may be replaced meanwhile by a file that was deleted just now.
+    for (const e of (await entries()).filter(isOver))
+      await removeForGood(e.id, isOver);
   } catch {
     // The writing doesn't depend on the trash.
   }

@@ -126,7 +126,7 @@ export const RULES = {
   "a file whose place isn't told says nothing of it": {
     seenIn: 160198,
     path: "sync/round.ts",
-    from: "!d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)",
+    from: "!d.folder && p.unplaced.has(d.id)",
     to: "false",
   },
   "one of two files of one name is renamed": {
@@ -286,13 +286,13 @@ export const RULES = {
     to: 'i.unit.kind !== "skipped" && keyIn(i.unit) === key &&',
   },
   "what the writer wants back stays": {
-    seenIn: 18,
+    seenIn: 14,
     path: "sync/round.ts",
     from: "      isWanted ||\n",
     to: "",
   },
   "an answer lasts until all it goes for was read": {
-    seenIn: 273,
+    seenIn: 258,
     path: "sync/progress.ts",
     from: "cursor < answered.upTo && { answered }",
     to: "false && { answered }",
@@ -302,6 +302,12 @@ export const RULES = {
     path: "sync/round.ts",
     from: "doc || said === common ? said",
     to: "doc ? said",
+  },
+  "a file that comes back waits for its folder": {
+    seenIn: 19754,
+    path: "sync/round.ts",
+    from: "homeless.has(id) ||",
+    to: "",
   },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
@@ -422,6 +428,9 @@ function simulate(rules, off, run) {
   const folders = new Set();
   /** Files the writer never moved, by the one they were made beside. */
   const beside = new Map();
+  /** Files that were deleted with their folder while all other devices had them
+   *  in it. If they send them back, they are in one. */
+  const homes = new Set();
   /** In some runs the writer does few things, again and again, to one file on
    *  three devices: writes in it and clears the names of its versions, or also
    *  deletes it and brings it back. */
@@ -965,6 +974,7 @@ function simulate(rules, off, run) {
         const plan = rules.planRename(d.w, doc.id, doc.title, folder);
         if (!plan.ok || plan.unchanged) return;
         beside.delete(doc.id);
+        homes.delete(doc.id);
         // With all that another folder had, it may pass for that one, renamed.
         folders.delete(folder.split("/").at(-1));
         follow(plan.update(d.w));
@@ -1007,14 +1017,28 @@ function simulate(rules, off, run) {
         }
         follow(plan.workspace);
       },
-      deleteFolder() {
-        const path = pick(rules.allFolders(d.w));
+      deleteFolder(path = pick(rules.allFolders(d.w))) {
         const gone = path && rules.deleteFolder(d.w, path);
         if (!gone?.ok) return;
         for (const x of rules.allFolders(d.w))
           if (x === path || x.startsWith(`${path}/`))
             folders.delete(x.split("/").at(-1));
         d.w = gone.workspace;
+      },
+      /** A folder with all that is in it. */
+      removeFolder() {
+        const path = pick(rules.allFolders(d.w));
+        if (!path) return;
+        const isIn = (x) => `${x.folder}/`.startsWith(`${path}/`);
+        for (const { id } of d.w.docs.filter(isIn)) {
+          const isThere = (x) =>
+            x.s.list?.unit.places.some(([file, at]) => file === id && at) &&
+            x.w.docs.some((y) => y.id === id && y.folder);
+          const isHome = devices.every(isThere);
+          writer.remove(d.w.docs.find((x) => x.id === id));
+          if (isHome) homes.add(id);
+        }
+        writer.deleteFolder(path);
       },
       markScroll() {
         const path = pick(rules.allFolders(d.w));
@@ -1352,11 +1376,11 @@ function simulate(rules, off, run) {
         if (chance(0.3)) thin();
         forget(doc.id, v.markdown, name);
       },
-      remove() {
-        const doc = pickFile(d);
+      remove(doc = pickFile(d)) {
         deletedWithout(doc.id);
         d.back.delete(doc.id);
         d.wanted.delete(doc.id);
+        homes.delete(doc.id);
         removed.add(doc.id);
         const entry = { version: 1, id: fresh("t"), deletedAt: clock, doc };
         d.t = new Map(d.t).set(entry.id, entry);
@@ -1415,6 +1439,7 @@ function simulate(rules, off, run) {
           if (cleared.has(key)) need.named.delete(key);
         d.w = rules.withFileBack(d.w, entry.doc, rules.makeDoc).workspace;
         beside.delete(entry.doc.id);
+        homes.delete(entry.doc.id);
         save("w");
         d.back.add(entry.doc.id);
         d.t = new Map(d.t);
@@ -1676,6 +1701,7 @@ function simulate(rules, off, run) {
       }
     };
     d.write = () => {
+      if (isAsked && answering() < 0.1) return act("removeFolder");
       if (rarely && chance(0.4)) return act(pick(rarely));
       if (often && chance(0.85)) return act(pick(often));
       if (chance(0.3))
@@ -2065,6 +2091,13 @@ function simulate(rules, off, run) {
       const refused = new Map();
       for (const out of plan.sends) {
         if (d.crashing && chance(0.1)) return null;
+        // Another device takes in the files before it can know their folders.
+        if (isAsked && out.unit.kind === "list" && answering() < 0.4)
+          for (const other of nested ? [] : devices.filter((x) => x !== d)) {
+            nested = true;
+            other.attempt(other.sync);
+            nested = false;
+          }
         if (d.crashing && chance(0.03)) {
           late.push([out, name, restored]);
           throw new Crash();
@@ -2366,6 +2399,9 @@ function simulate(rules, off, run) {
   for (const name of folders)
     if (!folderNames.has(name)) lost.push(`${name} is gone`);
   const together = new Map();
+  for (const { id, folder } of w.docs)
+    if (homes.has(id) && !folder && !restored)
+      lost.push(`${id} came back without its folder`);
   for (const doc of w.docs) {
     const group = beside.get(doc.id);
     if (!group) continue;

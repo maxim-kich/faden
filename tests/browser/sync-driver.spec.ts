@@ -180,6 +180,27 @@ test("deleted for good: where somebody signed in a trace without words stays", a
   );
   await forget();
   expect(await trashed()).toHaveLength(1);
+  // One whose time is over goes, but not a file that took its place just then.
+  const kept = await part(page, "/src/platform/trash.ts", async (t) => {
+    // Beside when the trash was last looked at.
+    const all = async () =>
+      (await t.storedInTrash()).filter((one: any) => one.id);
+    const [now] = await all();
+    await t.trash.keep({ ...now, deletedAt: Date.now() - 40 * 86_400_000 });
+    t.leaveTraces(async () => {
+      await t.trash.keep(now);
+      return null;
+    });
+    await t.emptyExpired();
+    t.leaveTraces(async () => null);
+    const left = (await all()).length;
+    await t.trash.keep({ ...now, deletedAt: Date.now() - 40 * 86_400_000 });
+    await t.emptyExpired();
+    const none = (await all()).length;
+    await t.trash.keep(now);
+    return [left, none];
+  });
+  expect(kept).toEqual([1, 0]);
   // Copies come together or not at all, and what was there stays.
   const copies = await part(page, "/src/platform/trash.ts", async (t) => {
     const [{ doc }] = await t.storedInTrash();

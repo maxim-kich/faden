@@ -412,7 +412,7 @@ export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
     settings: undefined,
     unplaced: new Set([
       ...p.unplaced,
-      ...added.map(([id]) => id).filter((id) => e.unplaced.has(id)),
+      ...[...e.unplaced].filter((id) => byId.has(id)),
     ]),
     namedThere: new Set(),
   };

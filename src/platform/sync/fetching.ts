@@ -275,6 +275,18 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
       );
       const { count, end } = await fetchAll(toFetch, p.restored);
       const last = toFetch[count]?.id;
+      // The list doesn't have it as deleted yet, so it wasn't counted: the next
+      // round reads the list anew.
+      const isNews = ({ entry: { id, version } }: { entry: Listed }) => {
+        const one = got.get(id);
+        return (
+          typeof one === "object" &&
+          one.unit.kind === "deleted" &&
+          one.rev > version &&
+          byId.has(one.unit.file)
+        );
+      };
+      if (batch.some(isNews)) return { is: "again" };
       const incoming: Incoming[] = [];
       const taken: string[] = [];
       for (const { entry, one } of batch) {

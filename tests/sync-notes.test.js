@@ -724,13 +724,14 @@ test("an answer is stored with the notes, and stops who goes on from the ones be
   const now = await d.openNotes(SET);
   assert.deepEqual(now.progress, { ...full(), answered });
 
-  // Too late, of a set without notes, switched off, or from a newer Faden.
+  // Too late, to an older question, of a set without notes, switched off, or from a newer Faden.
   const before = stored(d);
   const isLeft = async (set, answered) => {
     assert.equal(await d.answerDeletions(set, answered), false);
     assert.deepEqual(stored(d), before);
   };
   await isLeft(SET, { upTo: 7, is: "back" });
+  await isLeft(SET, { upTo: 13, is: "back" });
   await isLeft(OTHER, answered);
   before.set(`${SET}.rest`, { ...before.get(`${SET}.rest`), format: 2 });
   d.syncDb().stored = new Map(before);

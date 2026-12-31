@@ -322,9 +322,7 @@ function unlisted(
 ) {
   const ids = docs
     .filter((d) =>
-      p.files.has(d.id)
-        ? !d.folder && p.unplaced.has(d.id) && !common.places.has(d.id)
-        : isUntouched(d),
+      p.files.has(d.id) ? !d.folder && p.unplaced.has(d.id) : isUntouched(d),
     )
     .map((d) => d.id);
   const found = new Set(ids);
@@ -374,6 +372,9 @@ export function planBatch(
   const { device, now, nameOf, isKept, blank } = input;
   const docs = new Map(workspace.docs.map((d) => [d.id, d]));
   const trash: TrashEntry[] = [];
+  /** Files back from Trash whose folder is gone here. Whoever sent them has it
+   *  still, and tells their place. */
+  const homeless = new Set<string>();
   const e: Expecting = {
     at: now,
     cursor: incoming.reduce(
@@ -425,13 +426,9 @@ export function planBatch(
       // Deleted, and changed on another device: it comes back, with what was
       // written here and never sent.
       const kept = trashed(id);
-      if (kept)
-        doc = {
-          ...kept,
-          folder: allFolders(workspace).includes(kept.folder)
-            ? kept.folder
-            : "",
-        };
+      const hasFolder = !!kept && allFolders(workspace).includes(kept.folder);
+      if (kept) doc = { ...kept, folder: hasFolder ? kept.folder : "" };
+      if (kept?.folder && !hasFolder) homeless.add(id);
     }
     e.files.set(id, commonFile(there, rev));
     if (!doc) {
@@ -696,7 +693,7 @@ export function planBatch(
     const { id } = d;
     if (!stayed(d)) e.namedThere.add(id);
     // One that comes back from Trash is where it was, if that was known.
-    const unknown = e.added.has(id) || p.unplaced.has(id);
+    const unknown = e.added.has(id) || homeless.has(id) || p.unplaced.has(id);
     if (unknown && !d.folder && !met.list.places.has(id)) e.unplaced.add(id);
   }
   for (;;) {

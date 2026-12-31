@@ -173,6 +173,8 @@ sent, before the round sends anything. What it needs of the app it gets from
   it was deleted.
 - **More than 10 files deleted elsewhere** stop the round: nothing comes in and
   nothing is sent. Only files that both devices had count: any other one stays.
+  If one is found deleted only as it is fetched, the round begins anew, so that
+  it is counted.
   The list of changes is read to its end before the first one goes. The round
   ends with the question (`ManyDeleted`): which files, on which devices they were
   deleted, and up to which place in the list. The screen that asks is still to
@@ -183,6 +185,8 @@ sent, before the round sends anything. What it needs of the app it gets from
   their folders and versions, and are sent again, so every device gets them back.
   If two devices answer differently, "bring back" wins. What is deleted later is
   counted anew.
+- **A file that comes back after its folder was deleted here** is at the top level
+  until the list of the device that sent it tells its place.
 
 ## Numbers
 

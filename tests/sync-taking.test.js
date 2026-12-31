@@ -1190,6 +1190,8 @@ test("an answer goes only for what was asked: what is deleted later counts anew,
     assert.equal(second.files.length, 22);
     assert.ok(second.upTo > first.upTo);
     assert.equal(await answer("delete", second), true);
+    // As in a tab that still shows the first question.
+    assert.equal(await answer("back", first), false);
     assert.equal(await iPhone.sync(), "done");
     assert.equal(iPhone.trash.length, 23);
     assert.deepEqual(seen(iPhone), seen(mac));
@@ -1197,6 +1199,144 @@ test("an answer goes only for what was asked: what is deleted later counts anew,
     quota = 1e12;
   }
 });
+
+test("many files deleted while they are being fetched: none goes without the question", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { mac, iPhone } = await start([
+    file("a", "One."),
+    ...ids.map((id) => file(id, `Text of ${id}.`)),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  for (const id of ids) await mac.change(id, { markdown: `Newer, ${id}.` });
+  assert.equal(await mac.sync(), "done");
+  // The list still says that they are there.
+  let isListed = false;
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    if (isListed || !asked.includes("changes?after=")) return answer;
+    isListed = true;
+    await mac.remove(...ids);
+    assert.equal(await mac.sync(), "done");
+    return answer;
+  };
+  assert.equal(await iPhone.sync(), "many-deleted");
+  assert.ok(isListed);
+  assert.deepEqual(iPhone.trash, []);
+});
+
+test("files this device sent without an answer count, once they are deleted elsewhere", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await iPhone.put([
+    iPhone.doc("a"),
+    ...ids.map((id) => file(id, `Text of ${id}.`)),
+  ]);
+  // All arrive, and only the first is answered.
+  let puts = 0;
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    return asked.startsWith("PUT") && puts++
+      ? new Response("", { status: 503 })
+      : answer;
+  };
+  assert.equal((await iPhone.round()).is, "not-available");
+  const { progress } = await iPhone.notes();
+  assert.equal(ids.filter((id) => progress.files.has(id)).length, 1);
+  iPhone.d.net = (_asked, send) => send();
+  assert.equal(await mac.sync(), "done");
+  assert.ok(ids.every((id) => mac.doc(id)));
+  await mac.remove(...ids);
+  assert.equal(await mac.sync(), "done");
+  assert.equal(await iPhone.sync(), "many-deleted");
+  assert.deepEqual(iPhone.trash, []);
+});
+
+test("files that are back by the time the rest of the list is read don't count", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { w, mac, iPhone } = await start([
+    file("a", "One."),
+    ...ids.map((id) => file(id, `Text of ${id}.`)),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.remove(...ids);
+  assert.equal(await mac.sync(), "done");
+  w.now += 60_000;
+  let isBack = false;
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    if (isBack || !asked.includes("changes?after=")) return answer;
+    isBack = true;
+    for (const id of ids.slice(0, 3)) await mac.restore(id);
+    assert.equal(await mac.sync(), "done");
+    const page = await answer.json();
+    return Response.json({ ...page, more: true }, answer);
+  };
+  assert.equal(await iPhone.sync(), "done");
+  assert.ok(isBack);
+  assert.equal(iPhone.trash.length, 9);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+for (const how of ["many, wanted back", "few, changed here"])
+  test(`files that come back (${how}) after their folder was deleted with them lie in it again, in their order`, async () => {
+    let isOver = false;
+    for (let n = 1; !isOver; n++) {
+      assert.ok(n < 40, "every moment was tried");
+      const all = Array.from({ length: 12 }, (_, i) => `d${i}`);
+      const ids = how.startsWith("many") ? all : all.slice(0, 3);
+      const { mac, iPhone } = await start(
+        [
+          file("a", "One."),
+          ...ids.map((id) => file(id, `Text of ${id}.`, { folder: "Notes" })),
+        ],
+        ["Notes"],
+      );
+      const order = { Notes: [...ids].reverse() };
+      mac.session.set((w) => ({ ...w, order }));
+      assert.equal(await mac.session.save(), true);
+      for (const x of [mac, iPhone, mac]) assert.equal(await x.sync(), "done");
+      await mac.remove(...ids);
+      await mac.put(mac.writing.docs, []);
+      assert.equal(await mac.sync(), "done");
+      if (ids === all) {
+        const { upTo } = await iPhone.round();
+        const { set } = await iPhone.notes();
+        assert.ok(await iPhone.d.answerDeletions(set, { upTo, is: "back" }));
+      } else
+        for (const id of ids)
+          await iPhone.change(id, { markdown: `Changed, ${id}.` });
+      // The list goes last: before that, the Mac takes in the files, and is
+      // closed at some moment.
+      let puts = 0;
+      let isLate = false;
+      iPhone.d.net = async (asked, send) => {
+        if (asked.startsWith("PUT") && puts++ === ids.length) {
+          isLate = true;
+          mac.moments = 0;
+          mac.closeAt = n;
+          isOver = (await mac.sync()) === "done";
+          await mac.open();
+          assert.equal(await mac.sync(), "done");
+          assert.equal(mac.writing.docs.length, ids.length + 1);
+        }
+        return send();
+      };
+      assert.equal(await iPhone.sync(), "done");
+      assert.ok(isLate);
+      iPhone.d.net = (_asked, send) => send();
+      for (const x of [mac, iPhone, mac]) assert.equal(await x.sync(), "done");
+      for (const x of [mac, iPhone]) {
+        const files = seen(x).files.filter(({ id }) => id !== "a");
+        assert.equal(
+          files.filter((f) => f.folder === "Notes").length,
+          ids.length,
+        );
+        assert.deepEqual(x.writing.order.Notes, order.Notes);
+      }
+      assert.deepEqual(seen(iPhone), seen(mac));
+    }
+  });
 
 test("files deleted elsewhere that were never in common, as from a backup, are no reason to ask: they stay, and are sent again", async () => {
   const all = Array.from({ length: 12 }, (_, i) =>
