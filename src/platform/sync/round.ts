@@ -15,7 +15,6 @@ import {
 } from "../../core/sync/sending";
 import type { End, InTrash, LeftOut } from "../../core/sync/sending";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
-import type { Refusal } from "../../core/sync/answers";
 import { namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
 import {
@@ -29,11 +28,8 @@ import {
 import { accepted, planSends, unitKey, type Outgoing } from "../../sync/round";
 import { versionFingerprint } from "../../sync/files";
 import type { Revision, Workspace } from "../../types";
-import {
-  connection,
-  type Connection,
-  type Unsaid,
-} from "../account/connection";
+import { connection, type Connection } from "../account/connection";
+import { endOf, whyNot } from "./ends";
 import {
   clearedBefore,
   openAbout,
@@ -128,32 +124,6 @@ async function notesNow({ set, account }: Connection, before?: Notes) {
   const notes = await openNotes(set);
   if (notes === "nothing") return over({ is: "changed" });
   return typeof notes === "string" ? over({ is: notes }) : notes;
-}
-
-/** What an answer means for the round, if nothing was done and it is not about
- *  one item. */
-function endOf(said: Refusal | Unsaid): End {
-  switch (said.is) {
-    case "too-many":
-      return { is: "wait", seconds: 60 };
-    case "later":
-    case "today":
-      return { is: "wait", seconds: said.seconds };
-    case "full":
-      return said;
-    case "restored":
-      return { is: "restored" };
-    case "newer":
-      // Of what is kept here: written by a newer Faden.
-      return { is: "newer" };
-    case "gone":
-    case "lost":
-    case "too-large":
-    case "bad-request":
-      return { is: "not-available" };
-    default:
-      return { is: said.is };
-  }
 }
 
 /** Works out what the versions here are, a few at a time: they are most of the
@@ -312,7 +282,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     leaveOut: (key) => left.has(key, noted) || isThere.has(key),
   });
   here.spare(namedThere(plan.progress));
-  const sends = plan.sends.filter(({ unit }) => unit.kind !== "settings");
+  const { sends } = plan;
   if (!sends.length) {
     // Nothing to rely on: the next round works it out again.
     if (plan.more) return { is: "no-room" };
@@ -330,7 +300,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   } catch (error) {
     return { is: whyNot(error) };
   }
-  await store(() => ({ ...plan.progress, sentSettings: p.sentSettings }));
+  await store(() => plan.progress);
 
   // ---- Sending ----
 
@@ -478,12 +448,3 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (again) return { is: "again" };
   return left.isFull() ?? { is: "done" };
 }
-
-/** Why something couldn't be locked or opened. */
-const whyNot = (error: unknown) => {
-  const reason = error instanceof KeysError ? error.reason : "failed";
-  if (reason === "newer-format") return "newer" as const;
-  if (reason === "not-available" || reason === "failed")
-    return "no-crypto" as const;
-  return "damaged" as const;
-};

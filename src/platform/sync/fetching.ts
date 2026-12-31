@@ -1,0 +1,263 @@
+// What other devices sent, a batch at a time, opened and in the form the rules
+// take in (`planBatch`, src/sync/round.ts). It only asks and opens: it stores
+// nothing and changes nothing here.
+import type { Listed, Page } from "../../core/sync/answers";
+import { openUnit, serverId } from "../../core/sync/items";
+import type { End } from "../../core/sync/sending";
+import {
+  fileKey,
+  isDeleted,
+  readVersionKey,
+  type Progress,
+} from "../../sync/progress";
+import {
+  isKnown,
+  versionsKnown,
+  type Incoming,
+  type Outgoing,
+} from "../../sync/round";
+import type { WritingDoc } from "../../types";
+import type { Connection } from "../account/connection";
+import { endOf, whyNot } from "./ends";
+import { askChanges, fetchItem } from "./requests";
+
+/** How many items are fetched for one batch, and about how many bytes: all of
+ *  it is in memory at once. A larger one comes alone. */
+const ITEMS = 50;
+const BYTES = 10_000_000;
+/** How many at the same time. */
+const AT_ONCE = 4;
+
+/** The server's ids of what this device knows, by the keys of the rules. They
+ *  never change, so whoever goes on asking keeps them. */
+export type Ids = Map<string, string>;
+
+export type Arrived = {
+  is: "arrived";
+  /** In the order of the list, for `planBatch`. */
+  incoming: Incoming[];
+  /** `BatchInput.keyOf`. */
+  keyOf(id: string): string | undefined;
+  /** The items' own keys, locked, by the server's ids: to be stored with the
+   *  notes of the batch. */
+  keys: ReadonlyMap<string, string>;
+  /** The server's ids of what nobody can read here. It is passed over, and
+   *  comes again only once it was changed. */
+  unread: string[];
+};
+/** Fetched and opened, with its version number. */
+type Got = { unit: Incoming["unit"]; rev: number; key?: string };
+/** Nothing to take in. `none`: the server hasn't got it, and who has it sends
+ *  it again. */
+type Not = "none" | "unread";
+/** `Late`: not this time, though others may come. */
+type Late = { end: End };
+
+/** The unit whose id is that of `key` (`unitKey`). */
+function unitFor(key: string) {
+  const parts: unknown = JSON.parse(key);
+  if (!Array.isArray(parts)) return { kind: "settings" } as Outgoing["unit"];
+  if (!parts.length) return { kind: "list" } as unknown as Outgoing["unit"];
+  const [file, version] = readVersionKey(key);
+  const deletion = { sends: [], at: "", device: "" };
+  return version === undefined
+    ? { kind: "deleted" as const, file, deletion }
+    : { kind: "cleared" as const, file, version, deletion };
+}
+
+export function fetching(by: Connection, ids: Ids) {
+  /** The page being taken in. */
+  let page: Page | null = null;
+  /** What was fetched of it already, if a batch is worked out again. */
+  const got = new Map<string, Got | Not>();
+  let unread = 0;
+  let read = 0;
+
+  const idOf = async (key: string) => {
+    const id = ids.get(key) ?? (await serverId(by.key, unitFor(key)));
+    ids.set(key, id);
+    return id;
+  };
+
+  /** One item, in version `least` or a newer one. */
+  async function fetchOne(
+    id: string,
+    restored: number,
+    least: number,
+    size?: number,
+  ): Promise<Got | Not | Late | { over: End }> {
+    const said = await fetchItem(by, id, restored, size);
+    if (said.is === "gone" || said.is === "lost") return "none";
+    if (said.is === "not-available" || said.is === "no-answer")
+      return { end: { is: said.is } };
+    if (said.is !== "ok") return { over: endOf(said) };
+    if (said.version < least) return { over: { is: "damaged" } };
+    try {
+      const unit = await openUnit(by.key, id, said);
+      read++;
+      const { version: rev, state, key } = said;
+      return { unit, rev, ...(state !== "emptied" && { key }) };
+    } catch (error) {
+      const is = whyNot(error);
+      // If nothing can be read, it isn't the items.
+      if (is !== "damaged" || (!read && ++unread >= AT_ONCE))
+        return { over: { is } };
+      return "unread";
+    }
+  }
+
+  /** Fetches `all`, and gives how many of the first came, and why no more. What
+   *  is behind one that failed waits for it: nothing is ever passed over that
+   *  may still come. */
+  async function fetchAll(
+    all: readonly { id: string; least: number; size?: number }[],
+    restored: number,
+  ): Promise<{ count: number; end?: End }> {
+    const late: { at: number; end: End }[] = [];
+    let over: End | null = null;
+    const turns = all.entries();
+    const lane = async () => {
+      for (const [at, { id, least, size }] of turns) {
+        if (over || late.length) return;
+        const one = await fetchOne(id, restored, least, size);
+        if (typeof one === "string" || "unit" in one) got.set(id, one);
+        else if ("end" in one) late.push({ at, end: one.end });
+        else over ??= one.over;
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, lane));
+    if (over) return { count: 0, end: over };
+    const [first] = late.sort((a, b) => a.at - b.at);
+    return first ? { count: first.at, end: first.end } : { count: all.length };
+  }
+
+  const arrived = (
+    incoming: Incoming[],
+    known: ReadonlyMap<string, string>,
+    ids: readonly string[],
+  ): Arrived => {
+    const keys = new Map<string, string>();
+    const unread: string[] = [];
+    for (const id of ids) {
+      const one = got.get(id);
+      if (one === "unread") unread.push(id);
+      else if (typeof one === "object" && one.key) keys.set(id, one.key);
+    }
+    const keyOf = (id: string) => known.get(id);
+    return { is: "arrived", incoming, keyOf, keys, unread };
+  };
+
+  /** The keys of all that this device knows, by the server's ids. */
+  async function knownBy(p: Progress, docs: readonly WritingDoc[]) {
+    const files = new Set([...p.files.keys(), ...docs.map(({ id }) => id)]);
+    const keys = ["[]", "{}", ...[...files].map(fileKey)];
+    const all = [...keys, ...versionsKnown(docs, p)];
+    const known = new Map<string, string>();
+    for (let i = 0; i < all.length; i += 100)
+      await Promise.all(
+        all
+          .slice(i, i + 100)
+          .map(async (key) => known.set(await idOf(key), key)),
+      );
+    return known;
+  }
+
+  return {
+    /** The next batch of changes after those the notes `p` say were read; null
+     *  once there are no more. `p` and `docs` are the notes and the writing the
+     *  batch is worked out from: if they changed, ask again, and nothing is
+     *  fetched twice. */
+    async next(
+      p: Progress,
+      docs: readonly WritingDoc[],
+    ): Promise<Arrived | null | End> {
+      const isNew = ({ seq }: Listed) => seq > p.cursor;
+      while (!page?.changes.some(isNew)) {
+        if (page && !page.more) return null;
+        got.clear();
+        const said = await askChanges(by, p.cursor, p.restored);
+        if (said.is !== "ok") return endOf(said);
+        page = said;
+        if (!page.changes.length) return null;
+      }
+      // Stored in the writing by now.
+      for (const entry of page.changes) if (!isNew(entry)) got.delete(entry.id);
+      const known = await knownBy(p, docs);
+      const byId = new Map(docs.map((doc) => [doc.id, doc]));
+      /** Whether it comes without being fetched, and as what. */
+      const without = ({ id, version, state }: Listed): Got | null => {
+        // Its text is gone there, and its number is the one it had.
+        if (state === "emptied")
+          return { unit: { kind: "emptied", id }, rev: version };
+        const key = known.get(id);
+        const doc = key && byId.get(readVersionKey(key)[0]);
+        return key && isKnown(p, key, version, doc || undefined)
+          ? { unit: { kind: "skipped", key }, rev: version }
+          : null;
+      };
+      const batch: { entry: Listed; one: Got | null }[] = [];
+      let items = 0;
+      let bytes = 0;
+      for (const entry of page.changes.filter(isNew)) {
+        const one = without(entry);
+        if (!one) {
+          items++;
+          bytes += entry.size;
+          if (items > ITEMS || (items > 1 && bytes > BYTES)) break;
+        }
+        batch.push({ entry, one });
+      }
+      const toFetch = batch.flatMap(({ entry: { id, version, size }, one }) =>
+        one || got.has(id) ? [] : [{ id, least: version, size }],
+      );
+      const { count, end } = await fetchAll(toFetch, p.restored);
+      const last = toFetch[count]?.id;
+      const incoming: Incoming[] = [];
+      const taken: string[] = [];
+      for (const { entry, one } of batch) {
+        const { id, version, seq } = entry;
+        if (id === last) break;
+        const found = one ?? got.get(id)!;
+        const listed = { seq, rev: version };
+        if (!one) taken.push(id);
+        incoming.push(
+          typeof found === "string"
+            ? // So that the list isn't read up to here for ever.
+              {
+                unit: { kind: "skipped", key: known.get(id) ?? id },
+                rev: version,
+                listed,
+              }
+            : { unit: found.unit, rev: found.rev, listed },
+        );
+      }
+      return incoming.length ? arrived(incoming, known, taken) : end!;
+    },
+
+    /** What the rules ask for by its key (`missing`), as many as one batch may
+     *  have. `none`: those that nothing came for. */
+    async named(
+      wanted: readonly string[],
+      p: Progress,
+      docs: readonly WritingDoc[],
+    ): Promise<(Arrived & { none: string[] }) | End> {
+      got.clear();
+      const some = await Promise.all(
+        wanted
+          .slice(0, ITEMS)
+          .map(async (key) => ({ key, id: await idOf(key), least: 0 })),
+      );
+      const { count, end } = await fetchAll(some, p.restored);
+      if (!count && end) return end;
+      const incoming: Incoming[] = [];
+      const none: string[] = [];
+      for (const { key, id } of some.slice(0, count)) {
+        const one = got.get(id)!;
+        if (typeof one === "string") none.push(key);
+        else incoming.push({ unit: one.unit, rev: one.rev });
+      }
+      const ids = some.slice(0, count).map(({ id }) => id);
+      return { ...arrived(incoming, await knownBy(p, docs), ids), none };
+    },
+  };
+}

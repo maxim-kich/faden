@@ -134,7 +134,8 @@ export type Page = Space & {
   more: boolean;
 };
 /** A page of the list of changes after place `after`. One that doesn't lead
- *  on would be read for ever. */
+ *  on would be read for ever, and one out of order would hide what it left
+ *  behind. */
 export function readPage(said: Json, after: number): Page | null {
   const space = readSpace(said);
   const { restored, changes, next, more } = said ?? {};
@@ -144,6 +145,7 @@ export function readPage(said: Json, after: number): Page | null {
     !Array.isArray(changes) ||
     changes.length > ENTRIES ||
     !changes.every(isListed) ||
+    changes.some(({ seq }, i) => seq <= (changes[i - 1]?.seq ?? after)) ||
     !isNumber(next) ||
     typeof more !== "boolean" ||
     next < after ||

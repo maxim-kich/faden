@@ -487,7 +487,14 @@ test("only complete answers are taken", () => {
     { ...page, changes: [{ ...item, state: "new" }] },
     { ...page, changes: [null] },
     { ...page, changes: [{ ...item, version: 0 }] },
-    { ...page, changes: Array(201).fill(item) },
+    {
+      ...page,
+      changes: Array.from({ length: 201 }, (_, i) => ({ ...item, seq: i + 1 })),
+    },
+    // Out of order, twice, or read before.
+    { ...page, changes: [3, 2].map((seq) => ({ ...item, seq })) },
+    { ...page, changes: [2, 2].map((seq) => ({ ...item, seq })) },
+    { ...page, changes: [{ ...item, seq: 0 }] },
     // No version number could follow.
     { ...page, restored: 2 ** 21 },
   ])
