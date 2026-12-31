@@ -12,16 +12,17 @@ import {
   sheetText,
   type RecoverySheet,
 } from "../../core/account/recoverySheet";
+import type { Notice } from "../../core/account/kept";
 import { isLastGroup } from "../../core/account/typed";
 import { newRecoveryKey, toldNotice } from "../../platform/account/keys";
 import { checkNow } from "../../platform/account/watch";
 import { whoIsHere } from "../../platform/account/who";
 import { download } from "../../platform/download";
 import { printInBrowser } from "../../platform/print";
-import { AccountStep } from "./AccountFrame";
+import { AccountStep, useStillSo } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
 import { AlreadySetUp, KeysUnsure, NewerKey, NewKeyWorks } from "./notices";
-import { setStanding, waitingWasTold } from "./who";
+import { lookAgain, saidEnough, setStanding, waitingWasTold } from "./who";
 import { KEY_NOT_KEPT, problemWords } from "./words";
 
 type Made = Extract<
@@ -45,6 +46,7 @@ export default function RecoveryKey({
   const ids = useId();
   const [step, setStep] = useState<
     | "opening"
+    | "news"
     | "why"
     | "key"
     | "type"
@@ -55,6 +57,7 @@ export default function RecoveryKey({
     | "over"
   >(renew ? "opening" : "why");
   const [stopping, setStopping] = useState(false);
+  const [news, setNews] = useState<Notice | null>(null);
   const [made, setMade] = useState<Made | null>(null);
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -78,6 +81,8 @@ export default function RecoveryKey({
     close();
     focusAccountButton(opener.current);
   };
+  // `news` too: the key that would come next is overtaken by then.
+  useStillSo(["news", "refused", "works"].includes(step), leave);
   /** The key was shown, and may be saved somewhere: it won't work. */
   const stop = () => !busy && setStopping(true);
   const said = problem && (
@@ -103,8 +108,13 @@ export default function RecoveryKey({
     }
     if (changed || answer.is === "signed-out") return leave();
     if (answer.is !== "ok") return setProblem(problemWords(answer));
+    // What the writer wasn't told yet is about a key before this one.
+    const who = renew ? await lookAgain() : null;
+    if (!open.current) return;
+    saidEnough.of = who?.counts;
+    setNews(who?.notice ?? null);
     setMade({ ...answer, at: new Date() });
-    setStep("key");
+    setStep(who?.notice ? "news" : "key");
   }
   const latest = useRef(make);
   latest.current = make;
@@ -141,6 +151,8 @@ export default function RecoveryKey({
     const answer = await key.save();
     clearTimeout(slow);
     if (!open.current) return;
+    const now = await lookAgain();
+    if (!open.current) return;
     setBusy(false);
     if (["changed", "newer", "damaged"].includes(answer.is))
       return setStep("over");
@@ -149,6 +161,7 @@ export default function RecoveryKey({
         answer.is === "not-kept" ? KEY_NOT_KEPT : problemWords(answer),
       );
     setStanding(answer);
+    if (renew && answer.keys === "ready") saidEnough.of = now?.counts;
     if (answer.notice) setStep("refused");
     else if (answer.keys === "ready" && renew) setStep("works");
     else if (answer.keys === "ready") leave();
@@ -192,6 +205,15 @@ export default function RecoveryKey({
         {said}
       </AccountStep>
     ) : null;
+  if (step === "news" && news)
+    return (
+      <NewerKey
+        close={() => {
+          void toldNotice(news);
+          setStep("key");
+        }}
+      />
+    );
   if (step === "why")
     return (
       <AccountStep
@@ -315,7 +337,8 @@ export default function RecoveryKey({
         </p>
       </AccountStep>
     );
-  if (step === "works") return <NewKeyWorks close={leave} />;
+  if (step === "works" && made)
+    return <NewKeyWorks number={made.number} close={leave} />;
   if (step === "refused") {
     const Refused = renew ? NewerKey : AlreadySetUp;
     return (

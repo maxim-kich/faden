@@ -77,6 +77,14 @@ test("first keys, and a new recovery key", async () => {
   assert.deepEqual(await d.checkKeys(), ready);
 });
 
+test("only the first keys, or only another recovery key: never the other", async () => {
+  const { d } = await start();
+  assert.deepEqual(await d.newRecoveryKey("new"), { is: "changed" });
+  await (await d.newRecoveryKey("first")).save();
+  assert.deepEqual(await d.newRecoveryKey("first"), { is: "changed" });
+  assert.equal((await d.newRecoveryKey("new")).number, 2);
+});
+
 test("wherever the page is closed, no code that nobody saved counts", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const { d } = await start();
@@ -276,7 +284,12 @@ test("only the notice that was shown is over, and a new code ends it once it cou
   const { save } = await d.newRecoveryKey();
   d.net = lost;
   assert.deepEqual(await save(), waiting);
-  assert.equal((await session(d)).notice, "replaced", "it may never leave");
+  const held = await session(d);
+  assert.equal(
+    held.notice,
+    null,
+    "the screen tells it before it shows a new one",
+  );
   d.net = (_asked, send) => send();
   await renew(other);
   assert.equal((await d.checkKeys()).notice, "refused");

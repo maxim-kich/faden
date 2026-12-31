@@ -21,6 +21,7 @@ import { Panel, PanelFooter } from "../../Panel";
 import { WindowPhoto } from "../WindowPhoto";
 import "../waitlist.css";
 import "./account.css";
+import { useWho } from "./who";
 import { useWithoutCustomCss } from "./withoutCustomCss";
 
 /** An underlined word that does something, or goes somewhere. */
@@ -151,6 +152,22 @@ function useRead(step: string) {
     };
   }, [step]);
   return read;
+}
+
+/** Calls `gone` once a window that is `open` says something of a recovery key
+ *  that may not hold any more: another tab made one since, or signed in again.
+ *  `lookAgain` has to be done by the time it opens. */
+export function useStillSo(open: boolean, gone: () => void) {
+  const who = useWho();
+  const now = who && [who.device, who.counts, who.waits].join();
+  const before = useRef<typeof now>(undefined);
+  const latest = useRef(gone);
+  latest.current = gone;
+  useEffect(() => {
+    if (!open) before.current = undefined;
+    else if (before.current === undefined) before.current = now;
+    else if (now !== before.current) latest.current();
+  }, [open, now]);
 }
 
 /** One of several steps in a window, or something it has to say: its words, and

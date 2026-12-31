@@ -481,8 +481,10 @@ test("signing out takes long: the words and the buttons stay as they were read",
     await expect(answers(page, title)).toHaveText([...buttons]);
     go();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    if (!keys) await signIn(page, w);
-    await page.keyboard.press("Escape");
+    if (keys) continue;
+    await signIn(page, w);
+    // It comes a moment after the code.
+    await press(page, "Add this device", "Close dialog");
   }
 });
 

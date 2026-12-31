@@ -331,7 +331,8 @@ export const keysCame =
 
 /** A new recovery key, once the writer has saved its code. Refused while
  *  another waits to be sent, whose code was called saved too, and if one as new
- *  is known by now. That the one before it was refused no longer matters. */
+ *  is known by now. What the writer wasn't told of the ones before it no
+ *  longer matters: it would be read as said of this one. */
 export const newRecovery =
   (
     token: string,
@@ -343,7 +344,8 @@ export const newRecovery =
     if (!keys) return "changed";
     if (keys.toSend && !same(keys.toSend, toSend)) return "waiting";
     if (numberOf(toSend) <= numberOf(keys.recovery)) return "older";
-    return withKeys(told("refused")(kept), set, { ...keys, toSend });
+    const session = { ...kept.session!, notice: null };
+    return withKeys({ ...kept, session }, set, { ...keys, toSend });
   };
 
 /** The server has `recovery`, which was checked with the key of `set`: it took

@@ -24,10 +24,12 @@ const NEWER: Who = {
   state: "newer",
   newer: true,
 };
-export async function lookAgain() {
-  const mine = ++turn;
+let looking: Promise<Who | null | undefined>;
+/** Gives what is kept now: if it changed while looking, what is kept since. */
+export const lookAgain = () => (looking = lookFor(++turn));
+async function lookFor(mine: number) {
   const found = await whoIsHere();
-  if (mine !== turn) return;
+  if (mine !== turn) return looking;
   const before = who?.device;
   who =
     found.is === "ok"
@@ -37,6 +39,7 @@ export async function lookAgain() {
         : null;
   if (who?.device !== before) standing = null;
   listeners.forEach((tell) => tell());
+  return who;
 }
 
 /** Looks only once somebody wants to know. */
@@ -63,3 +66,6 @@ export function setStanding(found: Standing | Problem) {
  *  only then they are told once it is. */
 export const wasToldOfWaiting = { current: false };
 export const waitingWasTold = () => void (wasToldOfWaiting.current = true);
+/** The recovery key that nothing more is said of: that it works was just said,
+ *  or a newer one was shown since, which "the new one" would mean now. */
+export const saidEnough = { of: undefined as string | undefined };

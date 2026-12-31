@@ -269,6 +269,9 @@ test("what the writer has to be told: that their own code isn't valid first", ()
   assert.equal(notice(run(ready, other(2))), "replaced");
   assert.equal(notice(run(ready, other(2), other(2))), "replaced");
   assert.equal(notice(run(ready, other(2), K.told("replaced"))), null);
+  // It would be read as said of the one made after it.
+  const after = K.newRecovery(TOKEN, SET, locked(3));
+  assert.equal(notice(run(ready, other(2), after)), null);
   const mine = K.newRecovery(TOKEN, SET, locked(2));
   const beaten = run(ready, mine, other(2));
   assert.equal(notice(beaten), "refused");

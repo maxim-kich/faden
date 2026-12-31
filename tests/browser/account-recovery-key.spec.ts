@@ -171,7 +171,7 @@ test("the server doesn't answer: the key is kept, and once it works that is told
   // A key pressed as it opens answers nothing.
   await page.keyboard.press("Enter");
   await expect(works).toBeVisible();
-  await press(page, "Your recovery key works", "OK");
+  await pressRead(page, "Your recovery key works", "OK");
   await expect(works).toHaveCount(0);
   await page.reload();
   await expect(account(page)).toHaveText("Aada");
@@ -274,6 +274,13 @@ test("somebody else signs in in another tab: the key shown here goes to nobody",
   await expect(account(page)).toHaveText("EeveNot set up yet");
 });
 
+/** What the writer wasn't told yet, as it is kept. */
+const notice = (page: Page) =>
+  page.evaluate(async () => {
+    const path = "/src/platform/account/who.ts";
+    const { whoIsHere } = await import(/* @vite-ignore */ path);
+    return (await whoIsHere()).who.notice;
+  });
 test("already set up, read at once: it isn't told again", async ({
   page,
   browser,
@@ -288,16 +295,10 @@ test("already set up, read at once: it isn't told again", async ({
   await other.context().close();
   await press(page, "Your recovery key", "I’ve saved it");
   await typeLast(page, groups[6]);
-  const notice = () =>
-    page.evaluate(async () => {
-      const path = "/src/platform/account/who.ts";
-      const { whoIsHere } = await import(/* @vite-ignore */ path);
-      return (await whoIsHere()).who.notice;
-    });
   await expect(dialog(page, "Already set up")).toBeVisible();
-  expect(await notice()).toBe("refused");
-  await press(page, "Already set up", "Not now");
-  await expect.poll(notice).toBe(null);
+  expect(await notice(page)).toBe("refused");
+  await pressRead(page, "Already set up", "Not now");
+  await expect.poll(() => notice(page)).toBe(null);
 });
 
 test("another device was first: the key saved here isn't valid, and that is told until it was read", async ({
@@ -321,9 +322,11 @@ test("another device was first: the key saved here isn't valid, and that is told
   // Closed without having been read: told again.
   await page.reload();
   await expect(already).toBeVisible({ timeout: 10_000 });
-  await press(page, "Already set up", "Not now");
+  await pressRead(page, "Already set up", "Not now");
   await expect(already).toHaveCount(0);
   await expect(account(page)).toHaveText("AadaNot added yet");
+  // Not before it is stored.
+  await expect.poll(() => notice(page)).toBe(null);
   await page.reload();
   await expect(account(page)).toHaveText("AadaNot added yet");
   await page.waitForTimeout(1500);
@@ -356,7 +359,7 @@ test("another device was first, and another tab has told it: the key saved here 
   );
   await reach(tab, w);
   await open(tab);
-  await press(tab, "Already set up", "Not now");
+  await pressRead(tab, "Already set up", "Not now");
   await expect(tab.getByRole("dialog")).toHaveCount(0);
   await expect(account(tab)).toHaveText("AadaNot added yet");
   await sleeping.wake();

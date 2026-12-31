@@ -1,5 +1,6 @@
 // What the writer has to be told about their recovery key, in the window of the
 // account.
+import type { ComponentProps } from "react";
 import { AccountStep } from "./AccountFrame";
 import { openAddThisDevice } from "./accounts";
 
@@ -9,31 +10,45 @@ type Notice = {
   unasked?: boolean;
 };
 
+/** They open by themselves, or where something was just pressed: what they say
+ *  has to be read. */
+const Step = (props: ComponentProps<typeof AccountStep>) => (
+  <AccountStep readFirst {...props} />
+);
+
 export const FirstKeyWorks = ({ close, unasked }: Notice) => (
-  <AccountStep
+  <Step
     title="Your recovery key works"
     close={close}
     main={["OK", close]}
     unasked={unasked}
   >
     <p>Our server has confirmed it. Keep it where only you can find it.</p>
-  </AccountStep>
+  </Step>
 );
 
-export const NewKeyWorks = ({ close, unasked }: Notice) => (
-  <AccountStep
+export const NewKeyWorks = ({
+  number,
+  close,
+  unasked,
+}: Notice & { number: number }) => (
+  <Step
     title="Your new recovery key works"
     close={close}
     main={["OK", close]}
     unasked={unasked}
   >
-    <p>The one before no longer works in Faden. Destroy it.</p>
-  </AccountStep>
+    <p>
+      It is number {number}. Number {number - 1} no longer works in Faden.
+      Destroy it.
+    </p>
+  </Step>
 );
 
-/** Another device made one meanwhile. */
+/** Another device made one meanwhile. No numbers: both made, say, number 3, and
+ *  one of them works. */
 export const NewerKey = ({ close, unasked }: Notice) => (
-  <AccountStep
+  <Step
     title="There is a newer key"
     close={close}
     main={["OK", close]}
@@ -41,12 +56,12 @@ export const NewerKey = ({ close, unasked }: Notice) => (
   >
     <p>Another device made a new recovery key in the meantime. Use that one.</p>
     <p>The key you saved on this device isn’t valid. Destroy it.</p>
-  </AccountStep>
+  </Step>
 );
 
 /** Another device made the first keys meanwhile. */
 export const AlreadySetUp = ({ close, unasked }: Notice) => (
-  <AccountStep
+  <Step
     title="Already set up"
     close={close}
     quiet={["Not now", close]}
@@ -64,11 +79,11 @@ export const AlreadySetUp = ({ close, unasked }: Notice) => (
       The key you saved on this device isn’t valid. Use the one from your other
       device.
     </p>
-  </AccountStep>
+  </Step>
 );
 
 export const KeysUnsure = ({ close, unasked }: Notice) => (
-  <AccountStep
+  <Step
     title="The keys don’t fit together"
     close={close}
     main={["OK", close]}
@@ -82,5 +97,5 @@ export const KeysUnsure = ({ close, unasked }: Notice) => (
       Don’t sign out any of your devices, and keep every recovery key you have.
       Your writing is safe on this device.
     </p>
-  </AccountStep>
+  </Step>
 );

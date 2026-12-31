@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inOrder } from "../../core/account/devices";
 import { listDevices } from "../../platform/account/account";
+import { checkNow } from "../../platform/account/watch";
 import { SettingsRow, SettingsSection } from "../../settings/SettingsLayout";
 import {
   act,
@@ -35,6 +36,10 @@ export default function AccountSettings() {
     });
     return () => void (shown = false);
   }, [signedIn, covered]);
+  // Another device may have made a newer recovery key since.
+  useEffect(() => {
+    if (signedIn) void checkNow();
+  }, [signedIn]);
   if (!who) return null;
   const state = stateOf(who, standing);
   const action = state?.action;
