@@ -1586,12 +1586,13 @@ export default function App() {
     setLinkAddress(href);
     openWriterDialog({ type: "link", value: "" });
   }
+  // The text gets the focus once the dialog has closed. Tiptap's `focus()` would
+  // give it once more a frame later, and put the caret back over the next key.
   function removeLink() {
     const target = linkTarget.current;
     if (writing && target)
       writing
         .chain()
-        .focus()
         .setTextSelection(target)
         .unsetLink()
         .setTextSelection(target.to)
@@ -1615,7 +1616,6 @@ export default function App() {
         // Same text: keep its other formatting and change only the address.
         writing
           .chain()
-          .focus()
           .setTextSelection(target)
           .setLink({ href: value })
           .setTextSelection(target.to)
@@ -1623,7 +1623,6 @@ export default function App() {
       else
         writing
           .chain()
-          .focus()
           .insertContentAt(target ?? writing.state.selection, {
             type: "text",
             text,
