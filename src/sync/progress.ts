@@ -166,19 +166,26 @@ export function afterRestore(
  *  whose name was cleared is there for 30 days from when this device learned
  *  of it, or for as long as it keeps versions (`days`). Where it was cleared,
  *  its text may still have been on the page, and on another device not any
- *  more. To be set at the start, after each batch and with `noteCleared`; not
- *  to be dropped when the writer signs out. */
+ *  more. What proves an unfinished batch (`Expecting.proof`) stays until that
+ *  is finished. To be set at the start, once the notes of a batch are stored
+ *  and before its writing is, after each batch, and with `noteCleared`; not to
+ *  be dropped when the writer signs out. */
 export function sparedVersions(
   { cleared, expecting: e }: Progress,
   now: number,
   days: number,
 ): string[] {
   const since = now - Math.max(days, RETENTION_DAYS) * DAY;
-  return [
+  const keys = [
     ...[...cleared].filter(([, at]) => Date.parse(at) > since).map(([k]) => k),
     // Its writing may be stored already.
     ...(e?.cleared ?? []),
-  ].map((key) => readVersionKey(key)[1]);
+  ];
+  return [
+    ...keys.map((key) => readVersionKey(key)[1]),
+    // Without it, `settle` can't tell that the writing was stored.
+    ...(e?.proof ?? []).map((v) => v.version),
+  ];
 }
 
 export const isDeleted = (

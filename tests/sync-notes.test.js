@@ -166,8 +166,8 @@ test("signing out keeps the notes, and with them the versions to spare", async (
       Date.parse(TIME) + days * 86_400_000,
       7,
     );
-  assert.deepEqual(spared(29), ["u", "t.1", "s"]);
-  assert.deepEqual(spared(31), ["s"], "its writing isn't stored yet");
+  assert.deepEqual(spared(29), ["u", "t.1", "s", "v"]);
+  assert.deepEqual(spared(31), ["s", "v"], "its writing isn't stored yet");
 });
 
 test("which versions stay whole is known from the notes of every set", async () => {

@@ -249,6 +249,12 @@ export const RULES = {
     from: "(!common || p.sent.has(doc.id) ||",
     to: "(!common ||",
   },
+  "what proves that a batch was stored isn't thinned out": {
+    seenIn: 3194837,
+    path: "sync/progress.ts",
+    from: "...(e?.proof ?? []).map((v) => v.version),",
+    to: "",
+  },
   "a version whose name another device cleared stays": {
     seenIn: 12,
     path: "sync/round.ts",

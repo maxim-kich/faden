@@ -1283,6 +1283,24 @@ test("a file or a version that went by itself is fetched, not deleted elsewhere"
   assert.deepEqual(iPhone.named("a"), ["Draft"]);
 });
 
+test("stopped before the notes are stored, with no room for versions: a text brought back elsewhere isn't replaced", () => {
+  const { mac, iPhone } = both([file("a", "First.")]);
+  iPhone.write("a", "Second.", 2);
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  assert.equal(mac.docs.a.markdown, "Second.");
+  // The writer edits something right then, and the history is full.
+  mac.thin(3, { room: 0 });
+  assert.equal(mac.docs.a.revisions.length, 1);
+  iPhone.write("a", "First.", 4);
+  iPhone.sync();
+  for (const d of [mac, iPhone, mac]) d.sync();
+  for (const d of [mac, iPhone]) assert.equal(d.docs.a.markdown, "First.");
+  // Once the notes are stored, it goes like any other.
+  mac.thin(5, { room: 0 });
+  assert.deepEqual(mac.docs.a.revisions, []);
+});
+
 /** The writer clears a name; the text is thinned out before the next round. */
 function clearAndSync(rules) {
   const { mac, iPhone } = both(
