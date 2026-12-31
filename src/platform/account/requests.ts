@@ -67,12 +67,29 @@ export const look = () =>
     () => ({ is: "not-kept" as const }),
   );
 
+/** What an answer to a request with `token` counts for by now. One that comes
+ *  once another sign-in is kept is `changed`, whatever it says. If the server
+ *  says that this one is signed out, that is noted. */
+export async function answerFor(
+  token: string,
+  answer: Answer,
+): Promise<Answer | Problem> {
+  const after = await look();
+  if (after.is !== "ok") return after;
+  if (after.kept.session?.token !== token) return { is: "changed" };
+  if (answer.is === "signed-out") {
+    // Not stored: signing in again would be refused beside the old token. The
+    // next request finds out again.
+    const noted = await change(signedOut(token)).catch(() => null);
+    if (!noted) return { is: "not-kept" };
+  }
+  return answer;
+}
+
 /**
- * One request of the signed-in device, with the token as it is kept now. An
- * answer that comes once another sign-in is kept is `changed`, whatever it
- * says. If the server says that this one is signed out, that is noted. With
- * `only`, nothing is sent for another sign-in: what goes to one account may
- * never reach another.
+ * One request of the signed-in device, with the token as it is kept now, and
+ * what its answer counts for (`answerFor`). With `only`, nothing is sent for
+ * another sign-in: what goes to one account may never reach another.
  */
 export async function askSignedIn(
   method: string,
@@ -87,15 +104,9 @@ export async function askSignedIn(
   const { token, account } = before.kept.session ?? {};
   if (only && token !== only) return { is: "changed" };
   if (!token || !account) return { is: "signed-out" };
-  const answer = await ask(method, path, { body, token });
-  const after = await look();
-  if (after.is !== "ok") return after;
-  if (after.kept.session?.token !== token) return { is: "changed" };
-  if (answer.is === "signed-out") {
-    // Not stored: signing in again would be refused beside the old token. The
-    // next request finds out again.
-    const noted = await change(signedOut(token)).catch(() => null);
-    if (!noted) return { is: "not-kept" };
-  }
+  const answer = await answerFor(
+    token,
+    await ask(method, path, { body, token }),
+  );
   return answer.is === "ok" ? { ...answer, token, account } : answer;
 }

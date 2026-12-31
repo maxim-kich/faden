@@ -16,7 +16,7 @@ import {
   type Rule,
 } from "../../core/account/kept";
 import { toHex } from "../../keys/index";
-import { ask, askSignedIn, look } from "./requests";
+import { answerFor, ask, askSignedIn, look } from "./requests";
 import { change, forgetAll } from "./store";
 
 type Done<More = object> = ({ is: "ok" } & More) | Problem;
@@ -141,10 +141,16 @@ export async function deleteAccount(): Promise<Done> {
   if (before.is !== "ok") return before;
   const { account, token } = before.kept.session ?? {};
   if (!account) return { is: "signed-out" };
-  const answer = token
-    ? await askSignedIn("POST", "/delete", { account }, token)
-    : await ask("POST", "/delete", { body: { account } });
-  if (answer.is !== "ok") return answer;
+  const answer = await ask("POST", "/delete", {
+    body: { account },
+    ...(token && { token }),
+  });
+  // Deleted is deleted: also if another request heard of it first, and noted
+  // that this device isn't signed in.
+  if (answer.is !== "ok") {
+    const now = token ? await answerFor(token, answer) : answer;
+    return now.is === "ok" ? notOurs : now;
+  }
   return forgetAll(account).then(
     () => ({ is: "ok" }),
     () => ({ is: "not-kept" }),

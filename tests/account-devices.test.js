@@ -349,18 +349,20 @@ test("adding a device: each message only from its own device, the second only wi
   assert.deepEqual(await w.put(eve, 2, two), gone);
   // Two devices answer at once: one gets it.
   const both = await Promise.all([w.put(w.mac, 2, two), w.put(tablet, 2, two)]);
-  assert.deepEqual(both, [
+  const isMac = both[0][0] === 204;
+  assert.deepEqual(isMac ? both : both.toReversed(), [
     [204, null],
     [409, error("taken")],
   ]);
-  assert.equal((await w.by(tablet, "GET", "/pairing"))[1].pairing, null);
-  assert.equal((await w.by(w.mac, "GET", "/pairing"))[1].pairing, w.id);
+  const [first, second] = isMac ? [w.mac, tablet] : [tablet, w.mac];
+  assert.equal((await w.by(second, "GET", "/pairing"))[1].pairing, null);
+  assert.equal((await w.by(first, "GET", "/pairing"))[1].pairing, w.id);
   assert.deepEqual(await w.put(w.mac, 3, M[3]), no);
   assert.deepEqual(await w.put(tablet, 3, M[3]), no);
   await w.put(w.phone, 3, M[3]);
   assert.deepEqual(await w.put(w.phone, 4, M[4]), no);
-  assert.deepEqual(await w.put(tablet, 4, M[4]), no);
-  for (const other of [tablet, eve])
+  assert.deepEqual(await w.put(second, 4, M[4]), no);
+  for (const other of [second, eve])
     assert.deepEqual(await w.read(other), gone);
   // Nor can another account stop it.
   await w.by(eve, "DELETE", `/pairing/${w.id}`);
@@ -477,6 +479,13 @@ test("deleting: whoever knows the account is told that it is deleted, for a mont
   // Signed out, and the account is there.
   for (const answer of [await remove(w, phone), await nobody()])
     assert.deepEqual(answer, [401, error("signed-out")]);
+  // A note that it is gone isn't enough, as after a restore.
+  await w.db
+    .prepare("INSERT INTO gone (account_id, at) VALUES (?1, ?2)")
+    .bind(account, w.now)
+    .run();
+  assert.deepEqual(await nobody(), [401, error("signed-out")]);
+  await w.db.prepare("DELETE FROM gone").run();
   assert.equal((await remove(w, w.mac))[0], 204);
   // The answer was lost, or it was another device that deleted it.
   for (const answer of [

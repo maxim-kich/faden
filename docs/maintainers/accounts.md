@@ -81,12 +81,15 @@ that a device is signed out.
   themselves if the server changes a message.
 - **Deleting** takes one request of a signed-in device; the app asks the writer
   before. So whoever holds an unlocked device that is signed in can delete the
-  account and what the server has. The writing on the devices stays, and an email
-  tells the owner of the address. With the account go its
-  [locked files](locked-files.md#deleting-an-account).
+  account and what the server has. The writing on the devices stays. With the
+  account go its [locked files](locked-files.md#deleting-an-account).
+- **An email tells the owner of the address** that the account is deleted. It is
+  sent once, after the answer. If the email service fails just then, or the
+  request stops before that, none comes.
 - **Deleted, or only signed out?** Both end the sign-in. A device whose answer
   got lost asks the same again: for 31 days the server knows the ids of accounts
   that were deleted, and answers `204` to whoever names one, signed in or not.
+  A device that is signed in to another account gets `400`.
   Only the account's devices know its id. After that time it says `signed-out`,
   and the app never takes that for deleted.
 - **Limits** are counted in the database, by the same statement that adds what

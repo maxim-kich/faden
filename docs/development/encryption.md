@@ -98,8 +98,8 @@ chosen by a person, so no slow password function is needed.
 **The proof for the server** shows it that a device has the account key. A
 device that is signed in but doesn't have the key can't make it. So it can't
 replace the locked account key, change any item, or answer when a device is
-added. It can still sign devices out, start adding a device, and with a code
-from the writer's email delete the account. The server keeps only the SHA-256
+added. It can still sign devices out, start adding a device, and delete the
+account. The server keeps only the SHA-256
 of the proof (of its 64 characters, `0-9a-f`), which can't be used in its
 place. None of the other keys can be worked out from the proof.
 

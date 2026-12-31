@@ -327,15 +327,27 @@ test("deleting leaves the account that another tab signed in to meanwhile", asyn
   };
   d.net = async (_asked, send) => {
     const answer = await send();
-    // After the look that follows the answer (two transactions, as idb-keyval
-    // opens one of its own), and before the clearing.
-    d.db().before.push(null, null, () => {
+    // Right before the clearing: idb-keyval opens a transaction of its own
+    // before that.
+    d.db().before.push(null, () => {
       d.db().stored = new Map([["session", { format: 1, ...later }]]);
     });
     return answer;
   };
   assert.deepEqual(await d.deleteAccount(), ok);
   assert.deepEqual(await session(d), later);
+});
+
+test("deleting, and another request hears first that this device is signed out", async () => {
+  const { w, d } = await start();
+  d.net = once("POST /delete", async (_asked, send) => {
+    const answer = await send();
+    assert.deepEqual(await d.listDevices(), { is: "signed-out" });
+    return answer;
+  });
+  assert.deepEqual(await d.deleteAccount(), ok);
+  assert.equal((await d.readStore()).session, null);
+  assert.deepEqual(await w.rows("account"), []);
 });
 
 test("deleting, and the answer is lost: nothing goes here by itself, and asking again finds out", async () => {
