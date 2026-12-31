@@ -5,15 +5,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { sha256 } from "../cloudflare/account/hashes.js";
 import { forgetOver } from "../cloudflare/account/index.js";
-import {
-  ADA,
-  codeIn,
-  DAY,
-  error,
-  MINUTE,
-  site,
-  wrong,
-} from "./account-site.js";
+import { cleanUp } from "../cloudflare/sync/clean-up.js";
+import { ADA, DAY, error, MINUTE, site } from "./account-site.js";
 import { loadTs } from "./load-ts.js";
 
 const keys = await loadTs("keys/index.ts");
@@ -440,28 +433,20 @@ test("adding a device: only messages of the right kind and length", async () => 
 
 // ---- Deleting ----
 
-const deleteCode = (w) => codeIn(w.mails.at(-1).text);
+const remove = (w, device, more) =>
+  w.by(device, "POST", "/delete", { account: w.mac.account }, more);
+const farewells = async (w) =>
+  (await w.sent()).filter((m) => /is deleted/.test(m.subject));
 
-test("deleting: a code by email, then everything is gone, and the address can start again", async () => {
+test("deleting: one request, then everything is gone, and the address can start again", async () => {
   const w = await pair({ begun: true });
   const eve = await w.join(EVE);
-  const [status, { attempt }] = await w.by(w.mac, "POST", "/delete-code", {});
-  assert.equal(status, 200);
-  const mail = w.mails.at(-1);
-  assert.equal(mail.to, ADA);
-  assert.doesNotMatch(mail.text, /sign in/);
-  const code = deleteCode(w);
-  const remove = (given, by = w.mac) =>
-    w.by(by, "POST", "/delete", { attempt, code, ...given });
-  assert.deepEqual(await remove({ code: wrong(code) }), [
-    401,
-    { error: "wrong-code", left: 4 },
-  ]);
-  // Only on the device that asked, and it doesn't sign anybody in.
-  assert.equal((await remove({}, w.phone))[0], 401);
-  assert.equal((await w.enter({ attempt, code }, ADA))[0], 410);
+  // Only a device of that account, and only by its id.
+  assert.deepEqual(await remove(w, eve), [400, error("bad-request")]);
+  for (const body of [{}, { account: "x" }, { account: 5 }])
+    assert.equal((await w.by(w.mac, "POST", "/delete", body))[0], 400);
   assert.equal((await w.rows("account")).length, 2);
-  assert.deepEqual(await remove({}), [204, null]);
+  assert.deepEqual(await remove(w, w.mac), [204, null]);
   for (const device of [w.mac, w.phone])
     assert.equal((await w.by(device, "GET", ""))[0], 401);
   assert.deepEqual(
@@ -471,9 +456,11 @@ test("deleting: a code by email, then everything is gone, and the address can st
   assert.deepEqual(await w.rows("pairing"), []);
   assert.equal((await w.rows("session")).length, 1);
   assert.equal((await w.by(eve, "GET", ""))[0], 200);
-  const last = (await w.sent()).at(-1);
-  assert.equal(last.to, ADA);
-  assert.match(last.subject, /is deleted/);
+  const mails = await farewells(w);
+  assert.deepEqual(
+    mails.map((m) => m.to),
+    [ADA],
+  );
   // From now on her address is like any other.
   const count = w.mails.length;
   assert.equal((await w.askCode(ADA)).answer[0], 200);
@@ -481,70 +468,91 @@ test("deleting: a code by email, then everything is gone, and the address can st
   assert.notEqual((await w.join(ADA)).account, w.mac.account);
 });
 
-test("deleting: codes are counted for the account, apart from those to sign in, and last ten minutes", async () => {
+test("deleting: whoever knows the account is told that it is deleted, for a month, and not of one that is there", async () => {
   const w = await started();
-  w.now += DAY;
-  const from = (n) => ({ headers: { "CF-Connecting-IP": `192.0.2.${n}` } });
-  // Somebody else uses up the codes to sign in.
-  for (let i = 0; i < 6; i++) await w.askCode(ADA, undefined, `192.0.3.${i}`);
-  const ask = (n, by = w.mac) => w.by(by, "POST", "/delete-code", {}, from(n));
-  for (let i = 0; i < 4; i++) assert.equal((await ask(i))[0], 200);
-  const both = await Promise.all([ask(5), ask(6)]);
-  assert.deepEqual(both.map(([status]) => status).sort(), [200, 429]);
-  w.now += 90 * MINUTE;
-  const [, { attempt }] = await ask(7);
-  const code = deleteCode(w);
-  const remove = (given) =>
-    w.by(w.mac, "POST", "/delete", { attempt, ...given });
-  w.now += 10 * MINUTE;
-  assert.deepEqual(await remove({ code }), [410, error("code-over")]);
-  assert.equal((await remove({ code: "1" }))[0], 400);
-  // A code to sign in deletes nothing.
-  w.now += DAY;
-  const signIn = await w.askCode(ADA);
-  const { attempt: other } = signIn;
-  assert.equal((await remove({ attempt: other, code: signIn.code }))[0], 410);
-  assert.equal((await w.rows("account")).length, 1);
-});
-
-test("deleting: a device signed out right after its code was checked deletes nothing", async () => {
-  const w = await started();
-  await w.add("iPhone, Safari");
-  const [, { attempt }] = await w.by(w.mac, "POST", "/delete-code", {});
-  before(w, "'deleting'", () =>
-    w.db.prepare("DELETE FROM session WHERE id = ?1").bind(w.mac.device).run(),
-  );
+  const phone = await w.add("iPhone, Safari");
+  const { account } = w.mac;
+  const nobody = () => w.ask("POST", "/delete", { account });
+  await w.by(w.mac, "DELETE", `/devices/${phone.device}`);
+  // Signed out, and the account is there.
+  for (const answer of [await remove(w, phone), await nobody()])
+    assert.deepEqual(answer, [401, error("signed-out")]);
+  assert.equal((await remove(w, w.mac))[0], 204);
+  // The answer was lost, or it was another device that deleted it.
+  for (const answer of [
+    await remove(w, w.mac),
+    await remove(w, phone),
+    await nobody(),
+  ])
+    assert.deepEqual(answer, [204, null]);
+  assert.equal((await farewells(w)).length, 1);
   assert.deepEqual(
-    await w.by(w.mac, "POST", "/delete", { attempt, code: deleteCode(w) }),
+    await w.ask("POST", "/delete", { account: "0".repeat(32) }),
     [401, error("signed-out")],
   );
-  assert.equal((await w.rows("account")).length, 1);
-  assert.equal((await w.rows("session")).length, 1);
-  await w.sent();
-  assert.ok(!w.mails.some((m) => /is deleted/.test(m.subject)));
+  w.now += 32 * DAY;
+  await cleanUp(w.env, w.now);
+  assert.deepEqual(await nobody(), [401, error("signed-out")]);
 });
 
-test("deleting: twice at once is done once, and an email that can't be sent is said", async () => {
+test("deleting: a device signed out right after it was checked deletes nothing", async () => {
   const w = await started();
-  const sends = w.env.MAIL;
-  w.env.MAIL = async () => {
-    throw new Error("no credits");
-  };
-  assert.deepEqual(await w.by(w.mac, "POST", "/delete-code", {}), [
-    502,
-    error("not-sent"),
+  await w.add("iPhone, Safari");
+  before(w, "INTO gone", () =>
+    w.db.prepare("DELETE FROM session WHERE id = ?1").bind(w.mac.device).run(),
+  );
+  assert.deepEqual(await remove(w, w.mac), [401, error("signed-out")]);
+  assert.equal((await w.rows("account")).length, 1);
+  assert.equal((await w.rows("session")).length, 1);
+  assert.deepEqual(await w.rows("gone"), []);
+  assert.deepEqual(await farewells(w), []);
+});
+
+test("deleting: twice at once, also from two devices, is done once and both are told", async () => {
+  for (const both of [
+    ["mac", "mac"],
+    ["mac", "phone"],
+  ]) {
+    const w = await started();
+    w.phone = await w.add("iPhone, Safari");
+    const answers = await Promise.all(both.map((by) => remove(w, w[by])));
+    assert.deepEqual(answers, [
+      [204, null],
+      [204, null],
+    ]);
+    assert.equal((await farewells(w)).length, 1);
+    assert.deepEqual(await w.rows("account"), []);
+    assert.equal((await w.rows("gone")).length, 1);
+  }
+});
+
+test("deleting: no other website can do it", async () => {
+  const w = await started();
+  const { account, token } = w.mac;
+  const from = (headers, given) =>
+    w.ask("POST", "/delete", { account }, { headers, ...given });
+  // Even with the token, which such a page can't have.
+  for (const headers of [
+    { Origin: "https://example.com" },
+    { Origin: "null" },
+    { "Sec-Fetch-Site": "cross-site" },
+    { "Sec-Fetch-Site": "same-site" },
+  ])
+    assert.deepEqual(await from(headers, { token }), [
+      403,
+      error("wrong-site"),
+    ]);
+  // A browser adds cookies by itself, and nothing goes by them.
+  assert.deepEqual(await from({ Cookie: `token=${token}` }), [
+    401,
+    error("signed-out"),
   ]);
-  w.env.MAIL = sends;
-  const [, { attempt }] = await w.by(w.mac, "POST", "/delete-code", {});
-  const body = { attempt, code: deleteCode(w) };
-  const both = await Promise.all([
-    w.by(w.mac, "POST", "/delete", body),
-    w.by(w.mac, "POST", "/delete", body),
+  // What a form can send.
+  assert.deepEqual(await from({ "Content-Type": "text/plain" }, { token }), [
+    400,
+    error("bad-request"),
   ]);
-  assert.equal(both.filter(([status]) => status === 204).length, 1);
-  await w.sent();
-  assert.equal(w.mails.filter((m) => /is deleted/.test(m.subject)).length, 1);
-  assert.deepEqual(await w.rows("account"), []);
+  assert.equal((await w.rows("account")).length, 1);
 });
 
 test("every request of a signed-in device needs its token, and says nothing without the tables", async () => {
@@ -559,8 +567,7 @@ test("every request of a signed-in device needs its token, and says nothing with
     ["GET", "/pairing/x"],
     ["PUT", "/pairing/x/2", { message: M[1] }],
     ["DELETE", "/pairing/x"],
-    ["POST", "/delete-code", {}],
-    ["POST", "/delete", {}],
+    ["POST", "/delete", { account: w.mac.account }],
   ];
   for (const [method, path, body] of requests)
     assert.deepEqual(

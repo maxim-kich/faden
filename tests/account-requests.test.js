@@ -310,23 +310,13 @@ test("a late answer to an old sign-in changes nothing", async () => {
 
 test("deleting the account", async () => {
   const { w, d } = await start();
-  const { is, attempt } = await d.askToDelete();
-  assert.equal(is, "ok");
-  const code = await lastCode(w);
-  assert.deepEqual(await d.deleteAccount(attempt, wrong(code)), {
-    is: "wrong-code",
-    left: 4,
-  });
-  assert.ok((await session(d)).token);
-  assert.deepEqual(await d.deleteAccount(attempt, code), ok);
+  assert.deepEqual(await d.deleteAccount(), ok);
   assert.equal((await d.readStore()).session, null);
   assert.deepEqual(await w.rows("account"), []);
 });
 
 test("deleting leaves the account that another tab signed in to meanwhile", async () => {
   const { w, d } = await start();
-  const { attempt } = await d.askToDelete();
-  const code = await lastCode(w);
   const later = {
     account: "b2".repeat(16),
     device: "d2".repeat(16),
@@ -344,27 +334,40 @@ test("deleting leaves the account that another tab signed in to meanwhile", asyn
     });
     return answer;
   };
-  assert.deepEqual(await d.deleteAccount(attempt, code), ok);
+  assert.deepEqual(await d.deleteAccount(), ok);
   assert.deepEqual(await session(d), later);
 });
 
-test("deleting, and the answer is lost: nothing goes here by itself", async () => {
-  const { w, d } = await start();
-  const { attempt } = await d.askToDelete();
-  const code = await lastCode(w);
-  d.net = once("POST /delete", unanswered);
-  assert.deepEqual(await d.deleteAccount(attempt, code), { is: "no-answer" });
-  assert.deepEqual(await d.deleteAccount(attempt, code), { is: "signed-out" });
-  const { token, email } = await session(d);
-  assert.deepEqual([token, email], [null, ADA]);
+test("deleting, and the answer is lost: nothing goes here by itself, and asking again finds out", async () => {
+  // Asked again at once, or after something else has noted that this device
+  // isn't signed in.
+  for (const noted of [false, true]) {
+    const { w, d } = await start();
+    d.net = once("POST /delete", unanswered);
+    assert.deepEqual(await d.deleteAccount(), { is: "no-answer" });
+    assert.ok((await session(d)).token);
+    if (noted) assert.deepEqual(await d.listDevices(), { is: "signed-out" });
+    assert.equal((await session(d)).email, ADA);
+    assert.deepEqual(await d.deleteAccount(), ok);
+    assert.equal((await d.readStore()).session, null);
+    assert.deepEqual(await w.rows("account"), []);
+  }
 });
 
-test("an email to delete with that can't be sent is told", async () => {
+test("deleting on a device that was signed out: it says so, and keeps the keys", async () => {
   const { w, d } = await start();
-  w.env.MAIL = async () => {
-    throw new Error("no");
-  };
-  assert.deepEqual(await d.askToDelete(), { is: "not-sent" });
+  await w.db.prepare("DELETE FROM session").run();
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await d.deleteAccount(), { is: "signed-out" });
+    const { token, email } = await session(d);
+    assert.deepEqual([token, email], [null, ADA]);
+  }
+  assert.equal((await w.rows("account")).length, 1);
+  // The request never arrived: nothing is claimed.
+  d.net = lost;
+  assert.deepEqual(await d.deleteAccount(), { is: "no-answer" });
+  await d.signOut();
+  assert.deepEqual(await d.deleteAccount(), { is: "signed-out" });
 });
 
 test("a device without contact for long is signed out", async () => {

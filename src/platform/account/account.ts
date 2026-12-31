@@ -125,27 +125,27 @@ export async function signOut(): Promise<Done<{ told: boolean }>> {
   return { is: "ok", told: is === "ok" || is === "signed-out" };
 }
 
-/** Asks for the code to delete the account with. The attempt is for
- *  `deleteAccount`, and isn't kept: once the page is closed, it takes a new
- *  code. */
-export async function askToDelete(): Promise<Done<{ attempt: string }>> {
-  const answer = await askSignedIn("POST", "/delete-code", {});
+/**
+ * Deletes the account, once the writer said yes. The writing on this device
+ * stays; the keys go once it is certain that the account is deleted, and not if
+ * another one was signed in meanwhile.
+ *
+ * `ok`: it is deleted, now or before. After `no-answer` or `not-available` it
+ * may be. The same call then finds out, also once this device isn't signed in
+ * any more: the server knows for 31 days which accounts were deleted.
+ * `signed-out`: it doesn't know of a deletion, and from here nothing can be
+ * deleted without signing in again.
+ */
+export async function deleteAccount(): Promise<Done> {
+  const before = await look();
+  if (before.is !== "ok") return before;
+  const { account, token } = before.kept.session ?? {};
+  if (!account) return { is: "signed-out" };
+  const answer = token
+    ? await askSignedIn("POST", "/delete", { account }, token)
+    : await ask("POST", "/delete", { body: { account } });
   if (answer.is !== "ok") return answer;
-  const { attempt } = answer.body;
-  return isHex(attempt, 32) ? { is: "ok", attempt } : notOurs;
-}
-
-/** Deletes the account. The writing on this device stays. After `no-answer` or
- *  `not-available` it may be deleted or not: `signed-out` at the next try can
- *  mean that it is, and an email says so. Keys go only once it is certain, and
- *  not if another account was signed in meanwhile. */
-export async function deleteAccount(
-  attempt: string,
-  code: string,
-): Promise<Done> {
-  const answer = await askSignedIn("POST", "/delete", { attempt, code });
-  if (answer.is !== "ok") return answer;
-  return forgetAll(answer.account).then(
+  return forgetAll(account).then(
     () => ({ is: "ok" }),
     () => ({ is: "not-kept" }),
   );

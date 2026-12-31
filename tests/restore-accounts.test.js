@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cleanUp } from "../cloudflare/sync/clean-up.js";
 import { readArgs, restore } from "../scripts/restore-accounts.mjs";
-import { ADA, codeIn, DAY, HOUR, START } from "./account-site.js";
+import { ADA, DAY, HOUR, START } from "./account-site.js";
 import { id, KEY, site, some } from "./locked-files-site.js";
 
 const equal = assert.deepEqual;
@@ -57,10 +57,8 @@ async function run(w, options = {}) {
 }
 const everything = async (w) => [await saved(w), [...w.files.entries()]];
 async function deleteAccount(w, device) {
-  const by = { token: device.token };
-  const [, { attempt }] = await w.ask("POST", "/delete-code", {}, by);
-  const code = codeIn(w.mails.at(-1).text);
-  equal((await w.ask("POST", "/delete", { attempt, code }, by))[0], 204);
+  const { token, account } = device;
+  equal((await w.ask("POST", "/delete", { account }, { token }))[0], 204);
   await w.sent();
 }
 const bucketSite = (w) => JSON.parse(Buffer.from(w.files.get("site").bytes));

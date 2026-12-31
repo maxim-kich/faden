@@ -39,7 +39,6 @@ CREATE INDEX IF NOT EXISTS session_seen_day ON session (seen_day);
 -- The limits are counted here, so the rows stay for a day.
 CREATE TABLE IF NOT EXISTS attempt (
   id_hash TEXT PRIMARY KEY NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('sign-in', 'delete')),
   address_hash TEXT NOT NULL,
   network_hash TEXT NOT NULL,
   -- The wider network around an IPv6 address; NULL for IPv4.

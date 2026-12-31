@@ -57,8 +57,7 @@ ask: there are no CORS headers, and any other `Origin` is refused.
 | `GET /api/account/pairing/{id}`                                               | `200 { messages }` so far, to its two devices only. `404`: over, stopped or replaced                                                                                        |
 | `PUT /api/account/pairing/{id}/{2, 3 or 4}` `{ message }`, for 2 also `proof` | `204`, also for the same bytes again. `409 changed` (other bytes), `out-of-order`, `taken` (another device answered) or `other-set`; `403 proof` or `wrong-device`          |
 | `DELETE /api/account/pairing/{id}`                                            | `204`: stopped, or finished                                                                                                                                                 |
-| `POST /api/account/delete-code` `{}`                                          | `200 { attempt }`. `502 not-sent`                                                                                                                                           |
-| `POST /api/account/delete` `{ attempt, code }`                                | `204`: the account is deleted. Else as for `sign-in`                                                                                                                        |
+| `POST /api/account/delete` `{ account }`                                      | `204`: the account is deleted, now or before. Else `401 signed-out`                                                                                                         |
 | `POST /api/account/invitations` `{ email }`, operator only                    | `201 { id }`, and an email about it is sent. `502 not-sent`: it was withdrawn                                                                                               |
 | `DELETE /api/account/invitations/{id}`, operator only                         | `204`: the address isn't invited any more                                                                                                                                   |
 
@@ -80,9 +79,16 @@ that a device is signed out.
 - **Adding a device:** who may send which message, and when, is part of each
   statement. The devices don't rely on these checks: they find out by
   themselves if the server changes a message.
-- **Deleting** needs a fresh code, which works only on the device that asked.
-  These codes are counted for each account, apart from those to sign in.
-  With the account go its [locked files](locked-files.md#deleting-an-account).
+- **Deleting** takes one request of a signed-in device; the app asks the writer
+  before. So whoever holds an unlocked device that is signed in can delete the
+  account and what the server has. The writing on the devices stays, and an email
+  tells the owner of the address. With the account go its
+  [locked files](locked-files.md#deleting-an-account).
+- **Deleted, or only signed out?** Both end the sign-in. A device whose answer
+  got lost asks the same again: for 31 days the server knows the ids of accounts
+  that were deleted, and answers `204` to whoever names one, signed in or not.
+  Only the account's devices know its id. After that time it says `signed-out`,
+  and the app never takes that for deleted.
 - **Limits** are counted in the database, by the same statement that adds what
   is counted. They are constants at the top of `cloudflare/account/sign-in.js`
   and `invitations.js`. Before that, Cloudflare's own counter

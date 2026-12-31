@@ -30,23 +30,22 @@ export const dayOf = (now) => Math.floor(now / DAY);
 
 const OPEN_INVITATION = `used_by IS NULL AND withdrawn = 0 AND made_at > ?2 - ${INVITATION_LASTS}`;
 /** This request entered the right code: `won` has its own token's hash. */
-const WON =
-  "EXISTS (SELECT 1 FROM attempt WHERE id_hash = ?1 AND purpose = 'sign-in' AND won = ?2)";
+const WON = "EXISTS (SELECT 1 FROM attempt WHERE id_hash = ?1 AND won = ?2)";
 
 export const SQL = {
   hasAccount: "SELECT 1 AS yes FROM account WHERE email = ?1",
   openInvitation: `SELECT 1 AS yes FROM invite WHERE address_hash = ?1 AND ${OPEN_INVITATION}`,
   // The limits are counted by the statement that adds the attempt, so that
   // two at once can't both be the last one allowed.
-  ask: `INSERT INTO attempt (id_hash, purpose, address_hash, network_hash, wide_hash, code_hash, made_at)
-    SELECT ?1, ?7, ?2, ?3, ?4, ?5, ?6
-    WHERE ((SELECT COUNT(*) FROM attempt WHERE address_hash = ?2 AND purpose = ?7 AND made_at > ?6 - ${DAY}) < ${CODES_AT_ONCE}
-        OR NOT EXISTS (SELECT 1 FROM attempt WHERE address_hash = ?2 AND purpose = ?7 AND made_at > ?6 - ${SLOWER}))
+  ask: `INSERT INTO attempt (id_hash, address_hash, network_hash, wide_hash, code_hash, made_at)
+    SELECT ?1, ?2, ?3, ?4, ?5, ?6
+    WHERE ((SELECT COUNT(*) FROM attempt WHERE address_hash = ?2 AND made_at > ?6 - ${DAY}) < ${CODES_AT_ONCE}
+        OR NOT EXISTS (SELECT 1 FROM attempt WHERE address_hash = ?2 AND made_at > ?6 - ${SLOWER}))
       AND (SELECT COUNT(*) FROM attempt WHERE network_hash = ?3 AND made_at > ?6 - ${60 * MINUTE}) < ${CODES_PER_NETWORK}
       AND (SELECT COUNT(*) FROM attempt WHERE wide_hash = ?4 AND made_at > ?6 - ${60 * MINUTE}) < ${CODES_PER_WIDE_NETWORK}`,
   // Counts the try and checks it, in one statement.
   enter: `UPDATE attempt SET tries = tries + 1, won = CASE WHEN code_hash = ?2 THEN ?3 END
-    WHERE id_hash = ?1 AND purpose = ?5 AND won IS NULL AND tries < ${TRIES} AND made_at > ?4 - ${CODE_LASTS}
+    WHERE id_hash = ?1 AND won IS NULL AND tries < ${TRIES} AND made_at > ?4 - ${CODE_LASTS}
     RETURNING won IS NOT NULL AS won, ${TRIES} - tries AS left`,
   // The three below run in one transaction with `enter`. A statement that
   // changes nothing is no error and the next one still runs, so each checks
@@ -96,15 +95,7 @@ export async function askForCode({ env, request, body, now, later }) {
   const sends = known.some(({ results }) => results.length > 0);
   const added = await db
     .prepare(SQL.ask)
-    .bind(
-      attemptHash,
-      address,
-      near,
-      wide,
-      sends ? codeHash : null,
-      now,
-      "sign-in",
-    )
+    .bind(attemptHash, address, near, wide, sends ? codeHash : null, now)
     .run();
   if (!added.meta.changes) refuse(429, "too-many");
   if (sends)
@@ -113,7 +104,7 @@ export async function askForCode({ env, request, body, now, later }) {
 }
 
 /** What entering a code gave, if it was right. */
-export function entered([result]) {
+function entered([result]) {
   // Used, too old, out of tries or never there: which one isn't said.
   if (!result) refuse(410, "code-over");
   if (!result.won) refuse(401, "wrong-code", { left: result.left });
@@ -140,9 +131,7 @@ export async function signIn({ env, request, body, now, later }) {
   ]);
   const db = env.ACCOUNTS;
   const [tried, , , signedIn] = await db.batch([
-    db
-      .prepare(SQL.enter)
-      .bind(attemptHash, codeHash, tokenHash, now, "sign-in"),
+    db.prepare(SQL.enter).bind(attemptHash, codeHash, tokenHash, now),
     db
       .prepare(SQL.useInvitation)
       .bind(attemptHash, tokenHash, newAccount, now, email, invited),

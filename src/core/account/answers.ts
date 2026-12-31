@@ -20,7 +20,6 @@ const WORDS = {
   "409 out-of-order": "refused",
   "410 code-over": "code-over",
   "429 too-many": "wait",
-  "502 not-sent": "not-sent",
 } as const;
 
 export type Problem = {

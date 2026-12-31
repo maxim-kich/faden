@@ -5,7 +5,7 @@ import test from "node:test";
 import { cleanUp, MUCH } from "../cloudflare/sync/clean-up.js";
 import { erase, SQL as ERASE } from "../cloudflare/sync/erase.js";
 import { SQL } from "../cloudflare/sync/statements.js";
-import { ADA, codeIn, DAY, HOUR } from "./account-site.js";
+import { ADA, DAY, HOUR } from "./account-site.js";
 import { id, KEY, LOCKED, site, some } from "./locked-files-site.js";
 
 const FILE = id(1);
@@ -463,12 +463,8 @@ test("the run does nothing while closed, or if database and bucket don't belong 
 
 // ---- Deleting an account ----
 
-async function deleteAccount(w, device) {
-  const by = { token: device.token };
-  const [, { attempt }] = await w.ask("POST", "/delete-code", {}, by);
-  const code = codeIn(w.mails.at(-1).text);
-  return w.ask("POST", "/delete", { attempt, code }, by);
-}
+const deleteAccount = (w, { token, account }) =>
+  w.ask("POST", "/delete", { account }, { token });
 const markOf = (w, { account }) => {
   const mark = w.files.get(`deleted/${account}`);
   return mark && JSON.parse(Buffer.from(mark.bytes));
@@ -508,6 +504,27 @@ test("deleting an account takes all its files, and its mark stays for a month", 
   await run(w);
   equal([markOf(w, mac), await w.rows("gone")], [undefined, []]);
   await w.holds();
+});
+
+test("two deletions at once: the second one's mark doesn't stay as not done", async () => {
+  const { w, mac } = await start(1);
+  const phone = await w.add(mac);
+  const { FILES } = w.env;
+  let late;
+  w.env.FILES = {
+    ...FILES,
+    async put(name, text) {
+      if (!name.startsWith("deleted/") || late) return FILES.put(name, text);
+      // All of the other deletion comes before this mark.
+      late = true;
+      equal((await deleteAccount(w, phone))[0], 204);
+      await w.sent();
+      return FILES.put(name, text);
+    },
+  };
+  equal((await deleteAccount(w, mac))[0], 204);
+  await w.sent();
+  equal(markOf(w, mac), { at: w.now, done: true });
 });
 
 test("a note without a mark gets one again, and goes with it after a month", async () => {
@@ -663,14 +680,14 @@ test("only an account that is gone and not there is erased", async () => {
   equal({ ...(await w.kept()), gone: [] }, before);
 });
 
-test("a device that is signed out right after its code was checked deletes nothing", async () => {
+test("a device that is signed out right after it was checked deletes nothing", async () => {
   const { w, mac } = await start(1);
   const { db } = w;
   let before;
   w.env.ACCOUNTS = {
     ...db,
     async batch(statements) {
-      if (statements[0].sql.includes("'deleting'")) {
+      if (statements[0].sql.includes("INTO gone")) {
         await w.sql("DELETE FROM session");
         before = await w.kept();
       }
@@ -695,7 +712,7 @@ test("a deletion that stopped halfway: the run finds out what happened", async (
     w.env.ACCOUNTS = {
       ...db,
       async batch(statements) {
-        if (!statements[0].sql.includes("'deleting'"))
+        if (!statements[0].sql.includes("INTO gone"))
           return db.batch(statements);
         if (taken) await db.batch(statements);
         throw new Error("The connection was lost.");

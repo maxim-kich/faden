@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   codeEmail,
-  deleteCodeEmail,
   deletedEmail,
   invitationEmail,
   signedInEmail,
@@ -231,10 +230,8 @@ test("an invitation makes one account, for its address alone, also with two devi
 
 test("a used invitation doesn't make a second account once the first is deleted", async () => {
   const w = site();
-  const { token } = await w.join(ADA);
-  const [, { attempt }] = await w.ask("POST", "/delete-code", {}, { token });
-  const code = codeIn(w.mails.at(-1).text);
-  await w.ask("POST", "/delete", { attempt, code }, { token });
+  const { token, account } = await w.join(ADA);
+  await w.ask("POST", "/delete", { account }, { token });
   await w.sent();
   assert.deepEqual(await w.rows("account"), []);
   w.mails.length = 0;
@@ -849,13 +846,6 @@ test("the account's emails say what was agreed, as text and in Faden's look", ()
       "Was this you?",
       "A device signed in to your account on 4 January 2027 at 14:20 UTC.",
       "If it was, you can delete this email. If not, sign the device out in Faden under Devices, and change the password of your email.",
-    ],
-    "Delete your Faden account?": [
-      deleteCodeEmail("59301184", SITE),
-      "Delete your account?",
-      "5930 1184",
-      "Type this code in Faden to delete your account. It can’t be undone. The writing on your devices stays.",
-      "It works for 10 minutes. Didn’t ask for it? Give it to nobody, and sign out devices you don’t know in Faden, under Devices.",
     ],
     "Your Faden account is deleted": [
       deletedEmail(SITE),

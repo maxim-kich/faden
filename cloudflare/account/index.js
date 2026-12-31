@@ -23,7 +23,7 @@
 // Without the database, the secret or a way to send emails, everything
 // answers 503. That is never to be taken for being signed out.
 import { bodyOf } from "../waitlist.js";
-import { askToDelete, deleteWithCode } from "./delete.js";
+import { deleteAccount } from "./delete.js";
 import { listDevices, renameDevice, signOutDevice } from "./devices.js";
 import { answer, done, Refused, refuse } from "./answers.js";
 import { networkOf } from "./input.js";
@@ -65,8 +65,7 @@ const ROUTES = {
   "/pairing": { GET: waitingPairing, POST: startPairing },
   "/pairing/:id": { GET: readPairing, DELETE: stopPairing },
   "/pairing/:id/:message": { PUT: passMessage },
-  "/delete-code": { POST: askToDelete },
-  "/delete": { POST: deleteWithCode },
+  "/delete": { POST: deleteAccount },
   "/invitations": { POST: invite },
   "/invitations/:id": { DELETE: withdraw },
 };

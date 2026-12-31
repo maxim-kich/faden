@@ -9,7 +9,7 @@ const PAGE = 1000;
 const PAGES = 20;
 
 /** Deleted, and really not there: both are asked each time. */
-const GONE = `EXISTS (SELECT 1 FROM gone WHERE account_id = ?1)
+export const GONE = `EXISTS (SELECT 1 FROM gone WHERE account_id = ?1)
   AND NOT EXISTS (SELECT 1 FROM account WHERE id = ?1)`;
 const ofGone = (table, key) =>
   `DELETE FROM ${table} WHERE account_id = ?1 AND (${key}) IN

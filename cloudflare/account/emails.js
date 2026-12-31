@@ -46,23 +46,15 @@ const strong = paragraph(
   `22px;font-family:${SANS};font-size:16px;line-height:25px;font-weight:600;overflow-wrap:anywhere;color:#292c28`,
 );
 /** A code, in a table because Outlook gives only cells a colour and room. */
-const code = (text, look = "background:#efece5;color:#292c28", kind = "") => [
-  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr><td class="code${kind}" align="center" style="padding:16px 20px;border-radius:8px;${look};font-family:${MONO};font-size:28px;line-height:36px;font-weight:600;letter-spacing:0.04em;white-space:nowrap">${escape(text)}</td></tr></table>`,
+const code = (text) => [
+  `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 22px"><tr><td class="code" align="center" style="padding:16px 20px;border-radius:8px;background:#efece5;color:#292c28;font-family:${MONO};font-size:28px;line-height:36px;font-weight:600;letter-spacing:0.04em;white-space:nowrap">${escape(text)}</td></tr></table>`,
   text,
 ];
-/** One that can't be taken back. */
-const warning = (text) =>
-  code(
-    text,
-    "background:#ffffff;border:2px solid #a8412f;color:#8c3123",
-    " warning",
-  );
 const opens = (link, label, width) => [
   `<div style="margin:0 0 22px">${button(link, label, width)}</div>`,
   `${label}:\n${link}`,
 ];
-const DARK = `.code { background: #33312e !important; color: #eceae5 !important; }
-.warning { background: #272624 !important; border-color: #d0705f !important; color: #f0a598 !important; }`;
+const DARK = `.code { background: #33312e !important; color: #eceae5 !important; }`;
 
 function email(site, subject, ...parts) {
   const card = `<tr><td class="inner" style="padding:36px 44px 28px;text-align:left">
@@ -134,22 +126,6 @@ export const signedInEmail = (now, site) =>
       "If it was, you can delete this email. If not, sign the device out in Faden under Devices, and change the password of your email.",
     ),
     opens(site, "Open Faden", 140),
-  );
-
-/** Has to look different from the one to sign in, so that nobody types or
- *  passes on this code in place of the other. */
-export const deleteCodeEmail = (digits, site) =>
-  email(
-    site,
-    "Delete your Faden account?",
-    heading("Delete your account?"),
-    warning(inTwo(digits)),
-    lead(
-      "Type this code in Faden to delete your account. It can’t be undone. The writing on your devices stays.",
-    ),
-    small(
-      "It works for 10 minutes. Didn’t ask for it? Give it to nobody, and sign out devices you don’t know in Faden, under Devices.",
-    ),
   );
 
 export const deletedEmail = (site) =>
