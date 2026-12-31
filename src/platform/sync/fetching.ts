@@ -21,8 +21,8 @@ import type { Connection } from "../account/connection";
 import { endOf, whyNot } from "./ends";
 import { askChanges, fetchItem } from "./requests";
 
-/** How many items are fetched for one batch, and about how many bytes: all of
- *  it is in memory at once. A larger one comes alone. */
+/** The most items that are fetched for one batch, and about how many bytes: all
+ *  of it is in memory at once. A larger one comes alone. */
 const ITEMS = 50;
 const BYTES = 10_000_000;
 /** How many at the same time. */
@@ -41,8 +41,10 @@ export type Arrived = {
   /** The items' own keys, locked, by the server's ids: to be stored with the
    *  notes of the batch. */
   keys: ReadonlyMap<string, string>;
-  /** The server's ids of what nobody can read here. It is passed over, and
-   *  comes again only once it was changed. */
+  /** The server's ids of all that was asked for. */
+  asked: string[];
+  /** Those of what can't be read here. It is passed over, and comes again only
+   *  once it was changed. */
   unread: string[];
 };
 /** Fetched and opened, with its version number. */
@@ -65,7 +67,7 @@ function unitFor(key: string) {
     : { kind: "cleared" as const, file, version, deletion };
 }
 
-export function fetching(by: Connection, ids: Ids) {
+export function fetching(by: Connection, ids: Ids, most = ITEMS) {
   /** The page being taken in. */
   let page: Page | null = null;
   /** What was fetched of it already, if a batch is worked out again. */
@@ -134,17 +136,17 @@ export function fetching(by: Connection, ids: Ids) {
   const arrived = (
     incoming: Incoming[],
     known: ReadonlyMap<string, string>,
-    ids: readonly string[],
+    asked: string[],
   ): Arrived => {
     const keys = new Map<string, string>();
     const unread: string[] = [];
-    for (const id of ids) {
+    for (const id of asked) {
       const one = got.get(id);
       if (one === "unread") unread.push(id);
       else if (typeof one === "object" && one.key) keys.set(id, one.key);
     }
     const keyOf = (id: string) => known.get(id);
-    return { is: "arrived", incoming, keyOf, keys, unread };
+    return { is: "arrived", incoming, keyOf, keys, asked, unread };
   };
 
   /** The keys of all that this device knows, by the server's ids. */
@@ -203,7 +205,7 @@ export function fetching(by: Connection, ids: Ids) {
         if (!one) {
           items++;
           bytes += entry.size;
-          if (items > ITEMS || (items > 1 && bytes > BYTES)) break;
+          if (items > most || (items > 1 && bytes > BYTES)) break;
         }
         batch.push({ entry, one });
       }
@@ -234,30 +236,33 @@ export function fetching(by: Connection, ids: Ids) {
       return incoming.length ? arrived(incoming, known, taken) : end!;
     },
 
-    /** What the rules ask for by its key (`missing`), as many as one batch may
-     *  have. `none`: those that nothing came for. */
+    /** What the rules ask for by its key (`missing`), and before that what has
+     *  the server's ids `first`: as many as one batch may have. `none`: the
+     *  keys that nothing came for. */
     async named(
       wanted: readonly string[],
       p: Progress,
       docs: readonly WritingDoc[],
+      first: readonly string[] = [],
     ): Promise<(Arrived & { none: string[] }) | End> {
       got.clear();
-      const some = await Promise.all(
-        wanted
-          .slice(0, ITEMS)
-          .map(async (key) => ({ key, id: await idOf(key), least: 0 })),
-      );
+      const ids = first.slice(0, most).map((id) => ({ key: "", id, least: 0 }));
+      const keys = wanted
+        .slice(0, most - ids.length)
+        .map(async (key) => ({ key, id: await idOf(key), least: 0 }));
+      const some = [...ids, ...(await Promise.all(keys))];
       const { count, end } = await fetchAll(some, p.restored);
       if (!count && end) return end;
       const incoming: Incoming[] = [];
       const none: string[] = [];
       for (const { key, id } of some.slice(0, count)) {
         const one = got.get(id)!;
-        if (typeof one === "string") none.push(key);
-        else incoming.push({ unit: one.unit, rev: one.rev });
+        if (typeof one !== "string")
+          incoming.push({ unit: one.unit, rev: one.rev });
+        else if (key) none.push(key);
       }
-      const ids = some.slice(0, count).map(({ id }) => id);
-      return { ...arrived(incoming, await knownBy(p, docs), ids), none };
+      const asked = some.slice(0, count).map(({ id }) => id);
+      return { ...arrived(incoming, await knownBy(p, docs), asked), none };
     },
   };
 }

@@ -89,12 +89,16 @@ test("each other end has a time after which it goes on", () => {
   const next = (end) => whenToSend().ended(end, 0);
   assert.equal(next({ is: "again" }), 0);
   assert.equal(next({ is: "full", used: 1, limit: 1 }), 10 * MINUTE);
-  for (const is of ["elsewhere", "behind", "changed"])
+  for (const is of ["elsewhere", "behind", "busy", "changed"])
     assert.equal(next({ is }), MINUTE, is);
   for (const is of ["no-room", "not-kept"])
     assert.equal(next({ is }), 15 * MINUTE, is);
   for (const is of ["not-available", "other-keys", "unconfirmed"])
     assert.equal(next({ is }), MINUTE, is);
+  // Only what came in has no room: what is written goes on being sent.
+  const when = whenToSend();
+  assert.equal(when.ended({ is: "no-room", toTake: true }, 0), 15 * MINUTE);
+  assert.equal(when.saved(MINUTE), MINUTE);
 });
 
 // ---- The driver ----

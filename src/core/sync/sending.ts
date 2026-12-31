@@ -35,8 +35,12 @@ export type End =
   | { is: "no-answer" | "not-available" }
   | { is: "wait"; seconds: number }
   | Full
-  /** This device has no room for the notes. */
-  | { is: "no-room" }
+  /** This device has no room for the notes. `toTake`: only what came in finds
+   *  none, and sending goes on. */
+  | { is: "no-room"; toTake?: true }
+  /** Something came in and has to wait a moment: the writer is in the middle of
+   *  something, or Trash can't be read. */
+  | { is: "busy" }
   /** Something is from a newer Faden. */
   | { is: "newer" }
   /** Notes, keys or an item can't be read. */

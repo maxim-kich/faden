@@ -1,0 +1,167 @@
+// Takes in what other devices sent, a batch at a time (fetching.ts), by the
+// rules (`planBatch`, src/sync/round.ts). Each step is stored before the next,
+// and stopping between any two is harmless:
+//   1. The notes say what is expected, beside what was so far.
+//   2. The writing is changed on the page and saved by the app's own save, in
+//      one step that goes ahead only if nothing was typed meanwhile.
+//   3. The notes say that it is in common.
+// After a stop, `settle` finds out by the writing whether 2 was stored.
+//
+// A deletion of another device isn't taken in yet: it stops the round.
+import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
+import type { Notes } from "../../core/sync/notes";
+import type { KeptText } from "../../sync/files";
+import {
+  finish,
+  settle,
+  sparedVersions,
+  type Progress,
+} from "../../sync/progress";
+import { missing, planBatch } from "../../sync/round";
+import type { Workspace, WritingDoc } from "../../types";
+import type { Connection } from "../account/connection";
+import { fetching, type Ids } from "./fetching";
+
+/** How a change of the writing went. "stored": it is on the disk. Of all others
+ *  the writing on the page is what it was, or the writer's own went on. */
+export type Written = "stored" | "busy" | "behind" | "no-room";
+/** What taking in needs of the app. */
+export type Taking = {
+  /** Puts `after` in the place of `before`, the writing it was worked out
+   *  from, and saves it, if nothing was typed meanwhile. */
+  write(before: Workspace, after: Workspace): Promise<Written>;
+  nameOf(kept: KeptText): string;
+  isKept(markdown: string): boolean;
+  /** An empty file, for when the last one goes. */
+  blank(): WritingDoc;
+  /** Which Faden this is. */
+  version: string;
+};
+/** What a tab remembers of it from one round to the next. */
+export type Taken = {
+  ids: Ids;
+  /** What the server refused to replace, by the version it has. */
+  refused: Map<string, number>;
+  /** The keys of what was asked for and isn't there. */
+  none: Set<string>;
+  /** Without room, nothing is taken in before then. */
+  until: number;
+};
+export const nothingTaken = (): Taken => ({
+  ids: new Map(),
+  refused: new Map(),
+  none: new Set(),
+  until: 0,
+});
+/** For how long it waits then, in ms. */
+const NO_ROOM_LASTS = 15 * 60_000;
+/** Only what comes in finds no room. */
+export const noRoom = (taken: Taken, now: number): End => {
+  taken.until = now + NO_ROOM_LASTS;
+  return { is: "no-room", toTake: true };
+};
+
+type Round = {
+  by: Connection;
+  stored(): Workspace | null;
+  trash(): Promise<readonly InTrash[]>;
+  spare(ids: readonly string[]): void;
+  device: string;
+  now(): number;
+  notes(): Notes;
+  /** Stores what becomes of the notes, before anything else is done. */
+  store(
+    next: (p: Progress) => Progress,
+    also?: Partial<Pick<Notes, "keys" | "unread">>,
+  ): Promise<void>;
+  /** How many files may come at once beside this writing; 0 without room. */
+  room(docs: readonly WritingDoc[]): Promise<number>;
+};
+
+/** Takes in all there is. Null if it did, else why not. */
+export async function takeIn(
+  round: Round,
+  { write, nameOf, isKept, blank, version }: Taking,
+  taken: Taken,
+): Promise<End | null> {
+  const { by, stored, spare, device, now, notes, store } = round;
+  const left = taken.until - now();
+  if (left > 0 && left <= NO_ROOM_LASTS) return { is: "no-room", toTake: true };
+  const most = await round.room(stored()?.docs ?? []);
+  const from = fetching(by, taken.ids, most || 1);
+  /** How often in a row the writer was faster. */
+  let missed = 0;
+  for (;;) {
+    const writing = stored();
+    if (!writing) return { is: "behind" };
+    const { docs } = writing;
+    const trash = await round.trash().catch(() => null);
+    // A file that comes back would lack what was written before it was deleted.
+    if (!trash) return { is: "busy" };
+    // What the writer deleted here is noted before anything comes.
+    const p = withDeletions(settle(notes().progress, docs), docs, trash);
+    let got = await from.next(p, docs);
+    if (!got) {
+      const keys = missing(docs, p, taken.refused);
+      const asked = keys.filter((key) => !taken.none.has(key));
+      const again = [...(notes().unread ?? [])].flatMap(([id, by]) =>
+        by === version ? [] : [id],
+      );
+      if (!asked.length && !again.length) return null;
+      const named = await from.named(asked, p, docs, again);
+      if (named.is === "arrived")
+        for (const key of named.none) taken.none.add(key);
+      got = named;
+    }
+    if (got.is !== "arrived") return got;
+
+    const { incoming, keyOf, asked } = got;
+    const unread = new Map(notes().unread);
+    const had = unread.size;
+    for (const id of asked) unread.delete(id);
+    for (const id of got.unread) unread.set(id, version);
+    const also = {
+      keys: got.keys,
+      ...((got.unread.length || unread.size < had) && { unread }),
+    };
+    if (!incoming.length) {
+      await store((p) => p, also);
+      continue;
+    }
+    if (stored() !== writing) {
+      if (++missed > 2) return { is: "busy" };
+      continue;
+    }
+    const batch = planBatch({
+      workspace: writing,
+      progress: p,
+      incoming,
+      keyOf,
+      trashed: (file) =>
+        trash
+          .flatMap((one) => (one.trace === undefined ? [one] : []))
+          .filter(({ doc }) => doc.id === file)
+          .sort((a, b) => b.deletedAt - a.deletedAt)[0]?.doc,
+      device,
+      now: new Date(now()).toISOString(),
+      nameOf,
+      isKept,
+      blank,
+    });
+    if (batch.trash.length) return { is: "another-device" };
+    const isChange = batch.workspace !== writing;
+    // Without room for what comes in, the writer's next sentence has none.
+    if (isChange && !(await round.room(batch.workspace.docs)))
+      return noRoom(taken, now());
+    await store(() => batch.progress, also);
+    if (isChange) {
+      spare(sparedVersions(batch.progress, now(), 0));
+      const how = await write(writing, batch.workspace);
+      if (how !== "stored") {
+        return how === "no-room" ? noRoom(taken, now()) : { is: how };
+      }
+    }
+    await store((p) => finish(p, batch.workspace.docs));
+    missed = 0;
+  }
+}

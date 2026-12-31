@@ -96,7 +96,7 @@ export async function switchSending(set: string, account: string, on: boolean) {
  *  sent. Throws if it can't be stored: that goes for this too. */
 export function saveNotes(
   from: Notes,
-  next: Pick<Notes, "progress" | "keys">,
+  next: Pick<Notes, "progress" | "keys"> & Partial<Notes>,
 ): Promise<Notes | "changed"> {
   const about = {
     ...from.about,

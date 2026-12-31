@@ -1,9 +1,36 @@
 // Loads a TypeScript module from src/ for the Node test runner: relative
 // imports are transpiled the same way, packages resolve from node_modules.
 import { existsSync, readFileSync } from "node:fs";
+import module from "node:module";
 import ts from "typescript";
 const plain = new Map();
 const transpiled = new Map();
+/** The modules by the short addresses they are imported by. An address with all
+ *  of a module in it holds those of its imports too, and gets very long. Before
+ *  Node 22.15 there is only that one. */
+const sources = new Map();
+const PREFIX = "faden-test:";
+module.registerHooks?.({
+  resolve: (name, context, next) =>
+    name.startsWith(PREFIX)
+      ? { url: name, format: "module", shortCircuit: true }
+      : next(name, context),
+  load: (url, context, next) =>
+    url.startsWith(PREFIX)
+      ? {
+          format: "module",
+          source: sources.get(url.split("#")[0]),
+          shortCircuit: true,
+        }
+      : next(url, context),
+});
+function addressOf(source) {
+  if (!module.registerHooks)
+    return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const url = `${PREFIX}${sources.size}`;
+  sources.set(url, source);
+  return url;
+}
 function transpile(code) {
   if (!transpiled.has(code))
     transpiled.set(
@@ -42,7 +69,7 @@ function url(file, changes = [], cache = plain) {
         ? `import(${JSON.stringify(url(target, changes, cache))})`
         : call;
     });
-  const result = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const result = addressOf(source);
   cache.set(file.href, result);
   return result;
 }

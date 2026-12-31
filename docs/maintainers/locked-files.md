@@ -134,6 +134,29 @@ it knows which versions stay whole, or thins out none until it does.
   minutes once the account is full. An item on the server that can't be read is
   left as it is. The folder list always goes.
 
+## Taking in
+
+`src/platform/sync/taking.ts` changes the writing here by what other devices
+sent, before the round sends anything. Nothing uses it yet: `src/syncWriting.ts`
+doesn't hand in what it needs (`Here.taking`), and without that a round only
+sends.
+
+- **In this order,** for each batch, and each stored before the next: the notes
+  with what is expected; the writing, by the app's own save; the notes that it is
+  in common. After a stop in between, the next round tells by the writing whether
+  it was saved.
+- **Never over the writer's typing.** The writing changes in one step, only if it
+  is still what the batch was worked out from. Else the batch is worked out
+  again, or a minute later.
+- **What the writer deleted here** is noted first, also where a send had no
+  answer.
+- **Room is looked for first.** Without it nothing changes, and it is tried again
+  after 15 minutes. Sending goes on.
+- **What can't be read here** is noted by the server's id with the version of
+  Faden that couldn't. The next version asks for it once more.
+- **The first time,** only into a Faden nobody has written in.
+- **Not yet:** a deletion from another device stops the round.
+
 ## Numbers
 
 - **`version`** belongs to an item. The device chooses it: one more than the

@@ -39,6 +39,9 @@ export type Notes = {
   progress: Progress;
   /** Each item's own key, locked, by the server's id of the item. */
   keys: ReadonlyMap<string, string>;
+  /** What couldn't be read here, by the server's ids, and by which version of
+   *  Faden: the next one asks for it again. */
+  unread?: ReadonlyMap<string, string>;
 };
 
 // ---- As stored ----
@@ -129,6 +132,8 @@ export function changesOf(from: Notes | null, to: Notes) {
   entries(from?.keys, to.keys, (id, key) =>
     note(`key.${id}`, key ? { key } : null),
   );
+  if (from ? from.unread !== to.unread : to.unread?.size)
+    note("unread", to.unread?.size ? { ids: to.unread } : null);
   if (p?.list !== q.list || p?.sentLists !== q.sentLists)
     note("list", { common: q.list, sent: q.sentLists });
   if (p?.settings !== q.settings || p?.sentSettings !== q.sentSettings)
@@ -291,6 +296,7 @@ export function readNotes(
   let progress: Progress = noProgress();
   const keys = new Map<string, string>();
   const texts = new Map<string, Stored>();
+  let unread: Notes["unread"] = new Map();
   for (const [name, value] of all) {
     const { format, ...record } = (isObject(value) ? value : {}) as Stored;
     if (format !== FORMAT) return "damaged";
@@ -308,6 +314,8 @@ export function readNotes(
       texts.set(id, record);
     else if (kind === "key" && isText(record.key))
       keys.set(id, record.key as string);
+    else if (kind === "unread" && isMap(record.ids))
+      unread = record.ids as Map<string, string>;
     else if (kind === "list" && isBoth(isList)(record))
       progress = {
         ...progress,
@@ -332,7 +340,8 @@ export function readNotes(
     const last = progress.sent.get(id)?.at(-1);
     if (last?.print === print) last!.markdown = markdown as string;
   }
-  return { set, about, progress, keys };
+  const more = unread?.size ? { unread } : {};
+  return { set, about, progress, keys, ...more };
 }
 
 // ---- What may change ----

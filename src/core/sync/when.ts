@@ -49,11 +49,14 @@ export function whenToSend() {
           return now + 10 * MINUTE;
         case "elsewhere":
         case "behind":
+        case "busy":
         case "changed":
           return now + MINUTE;
         case "wait":
           return wait(now, end.seconds * 1000);
         case "no-room":
+          if (end.toTake) return now + LONG;
+          return wait(now, LONG);
         case "not-kept":
           return wait(now, LONG);
         case "no-answer":
