@@ -31,6 +31,8 @@ async function lookFor(mine: number) {
   const found = await whoIsHere();
   if (mine !== turn) return looking;
   const before = who?.device;
+  if (found.is === "ok" && found.who && found.who.device === ended)
+    found.who.signedOut = true;
   who =
     found.is === "ok"
       ? found.who
@@ -40,6 +42,14 @@ async function lookFor(mine: number) {
   if (who?.device !== before) standing = null;
   listeners.forEach((tell) => tell());
   return who;
+}
+
+/** The sign-in of an account that is deleted, if it couldn't be removed here:
+ *  it counts as signed out, so that the menu offers to forget it. */
+let ended: string | undefined;
+export function countAsSignedOut() {
+  ended = who?.device;
+  void lookAgain();
 }
 
 /** Looks only once somebody wants to know. */

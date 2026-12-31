@@ -180,6 +180,7 @@ export function AccountStep({
   quietRef,
   main,
   answers,
+  danger,
   busy,
   first,
   unasked,
@@ -195,6 +196,8 @@ export function AccountStep({
   main?: [name: string, does: () => void];
   /** Buttons that are alike, in place of the others. None is for Enter. */
   answers?: [name: string, does: () => void][];
+  /** The main button deletes something. */
+  danger?: boolean;
   busy?: boolean;
   /** What has the focus, if not the main button. The title without one. */
   first?: RefObject<HTMLElement | null>;
@@ -249,6 +252,7 @@ export function AccountStep({
             <Button
               ref={button}
               type="submit"
+              variant={danger ? "destructive" : undefined}
               size="sm"
               disabled={busy}
               aria-describedby={about}

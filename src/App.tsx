@@ -3063,9 +3063,12 @@ export default function App() {
       return (await finishSaves()) === true;
     },
   };
+  const saveBackup = (settings = latest.current?.settings) =>
+    downloadBackup(JSON.stringify({ ...latest.current, settings }, null, 2));
   flagged.accounts?.ofTheApp({
     openSettings: () => openSettings("account"),
     prepare: updateProps.prepare,
+    saveBackup,
   });
   /** Opens the file list from its strip, and focuses what `target` finds
    *  there. */
@@ -4212,11 +4215,7 @@ export default function App() {
           onKeepVersions={keepVersionsFor}
           onRemoveOldVersions={removeOldVersions}
           desktop={!!desktop}
-          onBackup={(settings) =>
-            downloadBackup(
-              JSON.stringify({ ...latest.current, settings }, null, 2),
-            )
-          }
+          onBackup={saveBackup}
           onRestore={() => {
             // Close first so the result or an error shows in the app.
             setSettingsOpen(false);

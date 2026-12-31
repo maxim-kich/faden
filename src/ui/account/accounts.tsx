@@ -93,6 +93,9 @@ const Devices = lazyPart(() => import("./Devices"), {
 const Adding = lazyPart(() => import("./Adding"), {
   name: "The account window",
 });
+const DeleteAccount = lazyPart(() => import("./DeleteAccount"), {
+  name: "The account window",
+});
 /** The section in Settings. */
 export const AccountSettings = lazyPart(() => import("./AccountSettings"), {
   idle: true,
@@ -108,7 +111,7 @@ type Opened =
       /** The address of the sign-in that is over. */
       email?: string;
     }
-  | { is: "recovery-key" | "new-key" | "devices" | "sign-out" }
+  | { is: "recovery-key" | "new-key" | "devices" | "sign-out" | "delete" }
   | { is: "add-this" | "add-another" }
   | {
       is: "forget";
@@ -134,6 +137,7 @@ export const openDevices = () => set({ is: "devices" });
 export const openAddThisDevice = () => set({ is: "add-this" });
 export const openAddAnotherDevice = () => set({ is: "add-another" });
 export const openSignOut = () => set({ is: "sign-out" });
+export const openDelete = () => set({ is: "delete" });
 export const openForget = (email?: string) =>
   set({ is: "forget", damaged: email !== undefined, email });
 export const useWindowOpen = () =>
@@ -144,9 +148,11 @@ let app: {
   openSettings: () => void;
   /** Saves the writing before an update. */
   prepare: () => Promise<boolean>;
+  saveBackup: () => void;
 };
 export const ofTheApp = (its: typeof app) => void (app = its);
 export const openAccountSettings = () => app.openSettings();
+export const saveBackup = () => app.saveBackup();
 /** What helps in a state, from the menu and from Settings. */
 export function act(
   { does }: NonNullable<AccountState["action"]>,
@@ -212,6 +218,9 @@ export function AccountWindow() {
           close={close}
           onMissing={close}
         />
+      )}
+      {window?.is === "delete" && (
+        <DeleteAccount close={close} onMissing={close} />
       )}
       {(window?.is === "devices" ||
         window?.is === "sign-out" ||

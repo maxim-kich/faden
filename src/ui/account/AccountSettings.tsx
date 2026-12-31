@@ -7,6 +7,7 @@ import { checkNow } from "../../platform/account/watch";
 import { SettingsRow, SettingsSection } from "../../settings/SettingsLayout";
 import {
   act,
+  openDelete,
   openDevices,
   openForget,
   openNewKey,
@@ -86,6 +87,11 @@ export default function AccountSettings() {
             title="Sign out"
             description="Your writing stays on this device."
             control={button("Sign out", openSignOut)}
+          />
+          <SettingsRow
+            title="Delete account"
+            description="Deletes the copy on our server too. Your writing stays on your devices."
+            control={button("Delete account", openDelete)}
           />
         </>
       ) : (

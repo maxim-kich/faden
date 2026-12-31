@@ -10,8 +10,9 @@ import {
   openWithRecoveryKey,
   toldNotice,
 } from "../../platform/account/keys";
-import { AccountStep, useStillSo } from "./AccountFrame";
+import { AccountStep, Quiet, useStillSo } from "./AccountFrame";
 import { openRecoveryKey } from "./accounts";
+import { DeleteAccount } from "./DeleteAccount";
 import { KeysUnsure, NewerKey, OwnNewerKey } from "./notices";
 import { lookAgain, saidEnough, setStanding } from "./who";
 import { keyWords } from "./words";
@@ -20,7 +21,14 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
   const ids = useId();
   const field = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<
-    "type" | "opened" | "cannot-open" | "newer-key" | "own-newer" | "unsure"
+    | "type"
+    | "opened"
+    | "cannot-open"
+    | "newer-key"
+    | "own-newer"
+    | "unsure"
+    | "no-key"
+    | "neither"
   >("type");
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -121,6 +129,11 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
               </p>
             )}
           </div>
+          <p>
+            <Quiet onClick={() => busy || setStep("no-key")}>
+              I don’t have my key
+            </Quiet>
+          </p>
         </AccountStep>
       );
     case "opened":
@@ -154,6 +167,27 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
           </p>
         </AccountStep>
       );
+    case "no-key":
+      return (
+        <AccountStep
+          title="Without your key"
+          close={leave}
+          quiet={["I have neither", () => setStep("neither")]}
+          main={["Back", () => setStep("type")]}
+          plain
+        >
+          <p>
+            Look for another device that still opens your writing, even an old
+            one. It can add this one.
+          </p>
+          <p>
+            If you have neither, nobody can open the copy on our server. We
+            can’t either.
+          </p>
+        </AccountStep>
+      );
+    case "neither":
+      return <DeleteAccount lost leave={leave} />;
     case "newer-key":
       return (
         <NewerKey

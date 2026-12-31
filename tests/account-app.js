@@ -67,7 +67,10 @@ globalThis.indexedDB = {
               if (typeof which === "string") copy.delete(which);
               else for (const n of namesIn(copy, which)) copy.delete(n);
             }),
-          clear: () => request(() => copy.clear()),
+          clear() {
+            if (d.refused) throw new DOMException("Refused.", "UnknownError");
+            return request(() => copy.clear());
+          },
         };
         let aborted = false;
         const tx = { db, objectStore: () => store };

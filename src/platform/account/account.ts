@@ -13,6 +13,7 @@ import {
   isHex,
   signedIn,
   type Asked,
+  type Kept,
   type Rule,
 } from "../../core/account/kept";
 import { toHex } from "../../keys/index";
@@ -164,8 +165,15 @@ export async function signOut(
  * any more: the server knows for 31 days which accounts were deleted.
  * `signed-out`: it doesn't know of a deletion, and from here nothing can be
  * deleted without signing in again.
+ * `not-removed`: it is deleted, but the keys can't be removed here. `remove`
+ * tries only that again.
+ *
+ * `first` goes before the keys: what else lies here of the account, sync's
+ * notes. They hold words of the writer, and only the keys say whose they are.
  */
-export async function deleteAccount(): Promise<Done> {
+export async function deleteAccount(
+  first: (account: string, keys: Kept["keys"]) => Promise<void>,
+): Promise<Done | { is: "not-removed"; remove: () => Promise<boolean> }> {
   const before = await look();
   if (before.is !== "ok") return before;
   const { account, token } = before.kept.session ?? {};
@@ -178,10 +186,18 @@ export async function deleteAccount(): Promise<Done> {
   // that this device isn't signed in.
   if (answer.is !== "ok") {
     const now = token ? await answerFor(token, answer) : answer;
-    return now.is === "ok" ? notOurs : now;
+    // Not `not-kept`: that means that nothing was asked.
+    return now.is === "changed" ? now : answer;
   }
-  return forgetAll(account).then(
-    () => ({ is: "ok" }),
-    () => ({ is: "not-kept" }),
-  );
+  const remove = async () => {
+    try {
+      const now = await look();
+      await first(account, now.is === "ok" ? now.kept.keys : new Map());
+      await forgetAll(account);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  return (await remove()) ? { is: "ok" } : { is: "not-removed", remove };
 }
