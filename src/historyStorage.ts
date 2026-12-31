@@ -251,11 +251,11 @@ export function createStorage(
 }
 
 // The same database and store idb-keyval uses by default, opened on first
-// use, and again if the browser closes it.
-const STORE = "keyval";
+// use, and again if the browser closes it or it can't be used any more: the
+// next save or read works then, without a reload.
 let opened: Promise<IDBDatabase> | undefined;
 function open() {
-  const opening = createStore("keyval-store", STORE)("readonly", (s) => {
+  const opening = createStore("keyval-store", "keyval")("readonly", (s) => {
     const { db } = s.transaction;
     db.addEventListener("close", forget);
     return db;
@@ -283,12 +283,20 @@ export const transaction = <T>(
     done: (value: T) => void,
     all: (requests: IDBRequest[], then: (results: unknown[]) => void) => void,
   ) => void,
-) =>
-  (opened ?? open()).then(
+) => {
+  const using = opened ?? open();
+  return using.then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(STORE, mode, { durability: "strict" });
-        const s = tx.objectStore(STORE);
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction("keyval", mode, { durability: "strict" });
+        } catch (error) {
+          // Safari may close a database without saying so.
+          if (opened === using) opened = undefined;
+          throw error;
+        }
+        const s = tx.objectStore("keyval");
         let value: T;
         let thrown: unknown;
         tx.oncomplete = () => resolve(value);
@@ -325,6 +333,7 @@ export const transaction = <T>(
         guarded(() => body(s, (v) => (value = v), all))();
       }),
   );
+};
 
 /**
  * Copies of the workspace a restore replaced, kept in the app itself
