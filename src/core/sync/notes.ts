@@ -163,16 +163,26 @@ const isList = (v: unknown) =>
   Array.isArray(v.places) &&
   isTexts(v.sends);
 const isSettings = (v: unknown) => isObject(v) && isObject(v.entries);
+const isIn = (is: (unit: unknown) => boolean) =>
+  maybe((v) => isObject(v) && isNumber(v.rev) && is(v.unit));
 const isBoth = (is: (unit: unknown) => boolean) => (v: Stored) =>
-  maybe((c) => isObject(c) && isNumber(c.rev) && is(c.unit))(v.common) &&
-  listOf(is)(v.sent);
+  isIn(is)(v.common) && listOf(is)(v.sent);
+const isExpecting = (v: unknown) =>
+  isObject(v) &&
+  isText(v.at) &&
+  isNumber(v.cursor) &&
+  [v.files, v.versions, v.added, v.clashes, v.keptAt].every(isMap) &&
+  [v.anew, v.cleared, v.unplaced, v.namedThere].every(isSet) &&
+  [v.proof, v.titles].every(Array.isArray) &&
+  isIn(isList)(v.list) &&
+  isIn(isSettings)(v.settings);
 const isRest = (v: Stored) =>
   isNumber(v.cursor) &&
   isNumber(v.restored) &&
-  [v.deleting, v.clearing, v.clashes, v.keptAt].every(isMap) &&
+  [v.deleting, v.clearing, v.cleared, v.clashes, v.keptAt].every(isMap) &&
   [v.unplaced, v.namedHere].every(isSet) &&
   Array.isArray(v.titles) &&
-  maybe(isObject)(v.expecting);
+  maybe(isExpecting)(v.expecting);
 const isAbout = (v: Stored) =>
   isHex(v.account, 16) &&
   typeof v.on === "boolean" &&

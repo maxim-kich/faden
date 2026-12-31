@@ -53,6 +53,10 @@ const full = () => ({
   sentVersions: new Map([['["a","w"]', ["p1", "p2"]]]),
   deleting: new Map([["c", TIME]]),
   clearing: new Map([['["a","u"]', TIME]]),
+  cleared: new Map([
+    ['["a","u"]', TIME],
+    ['["a","t.1"]', TIME],
+  ]),
   list: folders,
   sentLists: [list("two")],
   settings: { rev: 1, unit: { entries: { dailyGoal: 500, later: ["x"] } } },
@@ -62,6 +66,24 @@ const full = () => ({
   titles: [{ file: "a", gaveWay: "One", stands: "Two" }],
   clashes: new Map([["a", [{ stands: {}, other: {}, choices: [] }]]]),
   keptAt: new Map([["a", TIME]]),
+});
+/** What waits for its writing to be stored. */
+const waiting = () => ({
+  at: TIME,
+  cursor: 9,
+  files: new Map([["e", common(1, "New", { markdown: "It snowed." })]]),
+  versions: new Map([['["e","v"]', { rev: 1, print: "q", named: false }]]),
+  proof: [{ file: "e", version: "v" }],
+  anew: new Set(['["a","u"]']),
+  cleared: new Set(['["a","s"]']),
+  added: new Map([["e", "It snowed."]]),
+  titles: [],
+  clashes: new Map(),
+  keptAt: new Map([["e", TIME]]),
+  list: folders,
+  settings: { rev: 2, unit: { entries: {} } },
+  unplaced: new Set(["e"]),
+  namedThere: new Set(["a"]),
 });
 const keys = new Map([["f1".repeat(16), "01ab"]]);
 
@@ -113,6 +135,36 @@ test("all that is noted comes back as it was", async () => {
   assert.deepEqual(notes.progress, full());
   assert.deepEqual(notes.keys, keys);
   assert.deepEqual(await d.openAbout(SET), notes.about);
+});
+
+test("a batch that waits for its writing comes back as it was", async () => {
+  const { d, notes } = await start();
+  const progress = { ...full(), expecting: waiting() };
+  const saved = await d.saveNotes(notes, { progress, keys });
+  assert.deepEqual((await d.openNotes(SET)).progress, progress);
+  // The same without the parts that it needn't have.
+  const { list: _, settings: _1, ...less } = waiting();
+  const without = { ...full(), expecting: less };
+  await d.saveNotes(saved, { progress: without, keys });
+  assert.deepEqual((await d.openNotes(SET)).progress, without);
+});
+
+test("signing out keeps the notes, and with them the versions to spare", async () => {
+  const { d, notes } = await start();
+  await inUse(d, SET);
+  const progress = { ...full(), expecting: waiting() };
+  await d.saveNotes(notes, { progress, keys });
+  const before = stored(d);
+  assert.equal((await d.signOut()).is, "ok");
+  assert.deepEqual(stored(d), before);
+  const spared = (days) =>
+    N.sparedVersions(
+      N.readNotes(SET, before).progress,
+      Date.parse(TIME) + days * 86_400_000,
+      7,
+    );
+  assert.deepEqual(spared(29), ["u", "t.1", "s"]);
+  assert.deepEqual(spared(31), ["s"], "its writing isn't stored yet");
 });
 
 test("before anything was sent there are no notes, or empty ones", async () => {
@@ -251,11 +303,10 @@ test("new keys: old notes with words that the writing hasn't stay", async () => 
     assert.deepEqual(await d.openNotes(SET), old);
   }
   // What came in and isn't in the writing yet.
-  const expecting = { files: new Map() };
-  const progress = { ...N.noProgress(), expecting };
-  const waiting = await d.saveNotes(old, { ...old, progress });
+  const progress = { ...N.noProgress(), expecting: waiting() };
+  const batch = await d.saveNotes(old, { ...old, progress });
   await d.forgetEarlier([file("a", "It was day.")]);
-  assert.deepEqual(await d.openNotes(SET), waiting);
+  assert.deepEqual(await d.openNotes(SET), batch);
   // Nor what this Faden can't read.
   d.syncDb().stored.set(`${SET}.other`, { format: 2 });
   await d.forgetEarlier([]);
@@ -539,6 +590,24 @@ test("a newer Faden's notes and damaged ones are told apart, and left alone", as
   for (const [what, [at, value]] of Object.entries(damaged)) {
     d.syncDb().stored = new Map(good).set(at, value);
     assert.equal(await d.openNotes(SET), "damaged", what);
+  }
+  // Each part of what waits, and which versions had their names cleared.
+  const rest = good.get(name("rest"));
+  const wrong = [
+    { ...rest, cleared: undefined },
+    { ...rest, cleared: new Set() },
+    ...Object.keys(waiting()).flatMap((part) =>
+      [...(["list", "settings"].includes(part) ? [] : [undefined]), "x"]
+        .filter((value) => part !== "at" || value !== "x")
+        .map((value) => ({
+          ...rest,
+          expecting: { ...waiting(), [part]: value },
+        })),
+    ),
+  ];
+  for (const value of wrong) {
+    d.syncDb().stored = new Map(good).set(name("rest"), value);
+    assert.equal(await d.openNotes(SET), "damaged");
   }
   for (const gone of ["rest", "about"]) {
     d.syncDb().stored = new Map(good);
