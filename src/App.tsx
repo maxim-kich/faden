@@ -39,7 +39,8 @@ import {
   setShowsScrollSource,
   showsScrollSource,
 } from "./platform/scrollSourceViews";
-import FindBar, { type ReplaceOptions } from "./FindBar";
+import { Find } from "./find";
+import type { ReplaceOptions } from "./FindBar";
 import SectionNav from "./SectionNav";
 import {
   folderInScroll,
@@ -3581,7 +3582,7 @@ export default function App() {
           />
         )}
         {(findVisible || findLeaving) && (
-          <FindBar
+          <Find
             key={scroll ? `scroll-${scroll}` : doc.id}
             leaving={!findVisible}
             editor={writing}
@@ -3591,6 +3592,9 @@ export default function App() {
             inScroll={!!scroll}
             request={findRequest}
             onClose={closeFind}
+            // What is typed for it stays there, and never goes into the
+            // writing.
+            onMissing={findVisible ? () => {} : undefined}
             paused={findPaused}
             onReplaceInFiles={(options) => {
               // Find stays open behind the dialog.

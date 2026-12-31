@@ -100,6 +100,258 @@ test("quick open works straight after starting, before it has loaded", async ({
   ).toBeVisible();
 });
 
+// Find too: while it loads, a field of its own takes the letters, so none goes
+// into the writing.
+for (const { keys, selected, find, replacement } of [
+  {
+    keys: "ControlOrMeta+f",
+    selected: false,
+    find: "harbour",
+    replacement: "",
+  },
+  { keys: "ControlOrMeta+f", selected: true, find: "harbour", replacement: "" },
+  {
+    keys: "ControlOrMeta+h",
+    selected: true,
+    find: "boats",
+    replacement: "harbour",
+  },
+])
+  test(`${keys} before Find has loaded keeps the first letters typed${selected ? ", with a word selected" : ""}`, async ({
+    page,
+  }) => {
+    let load = () => {};
+    const held = new Promise<void>((done) => (load = done));
+    let asked = 0;
+    await page.route(/\/FindBar\b/, async (route) => {
+      asked++;
+      await held;
+      await route.continue();
+    });
+    await page.goto("/");
+    await text(page).click();
+    await page.keyboard.insertText("The harbour and its harbour boats");
+    if (selected) {
+      for (let i = 0; i < "boats".length; i++)
+        await page.keyboard.press("Shift+ArrowLeft");
+      // The editor hears of a selection a moment after the page has it.
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done)),
+          ),
+      );
+    }
+    await page.keyboard.press(keys);
+    const field = page.getByRole("textbox", { name: "Find in document" });
+    await expect(field).toBeFocused();
+    await expect.poll(() => asked).toBe(1);
+    await page.keyboard.type("harb");
+    load();
+    const status = page.locator(".find-status");
+    await expect(status).toBeAttached();
+    await page.keyboard.type("our");
+    await expect(field).toHaveValue(find);
+    if (replacement)
+      await expect(
+        page.getByRole("textbox", { name: "Replace with" }),
+      ).toHaveValue(replacement);
+    else await expect(status).toHaveText(/ of 2$/);
+    await expect(text(page)).toHaveText("The harbour and its harbour boats");
+  });
+
+for (const phone of [false, true])
+  for (const keys of ["ControlOrMeta+f", "ControlOrMeta+h"])
+    test(`${keys} before Find has loaded: nothing moves once it is there${phone ? ", on a phone" : ""}`, async ({
+      page,
+    }) => {
+      if (phone) await page.setViewportSize({ width: 390, height: 844 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      let load = () => {};
+      const held = new Promise<void>((done) => (load = done));
+      await page.route(/\/FindBar\b/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto("/");
+      await text(page).click();
+      await page.keyboard.press(keys);
+      const field = page.getByRole("textbox", { name: "Find in document" });
+      await expect(field).toBeFocused();
+      const boxes = async () => [
+        await page.locator(".document-find").boundingBox(),
+        (await field.boundingBox())!.y,
+        await text(page).boundingBox(),
+      ];
+      await expect.poll(boxes).toEqual(await boxes());
+      const before = await boxes();
+      load();
+      await expect(page.locator(".find-status")).toBeAttached();
+      await expect.poll(boxes).toEqual(before);
+    });
+
+/** Holds Find back until `load`. */
+async function holdFind(page: Page) {
+  let load = () => {};
+  const held = new Promise<void>((done) => (load = done));
+  await page.route(/\/FindBar\b/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/");
+  await text(page).click();
+  return load;
+}
+const findIn = (page: Page) =>
+  page.getByRole("textbox", { name: "Find in document" });
+const selectWord = async (page: Page, letters: number) => {
+  for (let i = 0; i < letters; i++)
+    await page.keyboard.press("Shift+ArrowLeft");
+  // The editor hears of a selection a moment after the page has it.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+};
+
+test("find takes over the caret and the selection as they are", async ({
+  page,
+}) => {
+  const load = await holdFind(page);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("harXXbour");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+  await page.keyboard.press("Shift+ArrowLeft");
+  load();
+  await expect(page.locator(".find-status")).toHaveText("0 of 0");
+  await page.keyboard.press("Backspace");
+  await page.keyboard.type("-");
+  await expect(findIn(page)).toHaveValue("har-bour");
+});
+
+test("what was typed for Find and taken away again stays away", async ({
+  page,
+}) => {
+  const load = await holdFind(page);
+  await page.keyboard.insertText("The harbour");
+  await selectWord(page, "harbour".length);
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("a");
+  await page.keyboard.press("Backspace");
+  load();
+  await expect(page.locator(".find-status")).toBeAttached();
+  await expect(findIn(page)).toHaveValue("");
+  await expect(findIn(page)).toBeFocused();
+});
+
+test("while Find loads no key changes the writing, and neither does another view or file", async ({
+  page,
+}) => {
+  const load = await holdFind(page);
+  await page.keyboard.insertText("The harbour");
+  await waitForSave(page);
+  const same = () => expect(text(page)).toHaveText("The harbour");
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("harb");
+  for (const keys of ["Enter", "ControlOrMeta+g", "ControlOrMeta+z"]) {
+    await page.keyboard.press(keys);
+    await expect(findIn(page)).toBeFocused();
+    await same();
+  }
+  await findIn(page).evaluate((field: HTMLInputElement) => {
+    field.focus();
+    document.execCommand("insertText", false, "pasted");
+  });
+  await expect(findIn(page)).toHaveValue(/pasted/);
+  await page.keyboard.press("Tab");
+  await same();
+
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(findIn(page)).toBeFocused();
+  await markdownButton(page).click();
+  await expect(
+    page.getByRole("textbox", { name: "Markdown source editor" }),
+  ).toHaveText("The harbour");
+  await markdownButton(page).click();
+  await expect(text(page)).toBeVisible();
+  await same();
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("harb");
+  await page.getByRole("button", { name: "New file", exact: true }).click();
+  await page.getByRole("textbox", { name: "File name" }).fill("Second");
+  await page.keyboard.press("Enter");
+  await expect(text(page)).toHaveText("");
+  load();
+  await expect(page.locator(".find-status")).toBeAttached();
+  await expect(text(page)).toHaveText("");
+  await waitForSave(page);
+  const { docs } = await savedWorkspace(page);
+  expect(docs.map(({ markdown }) => markdown).sort()).toEqual([
+    "",
+    "The harbour",
+  ]);
+});
+
+test("Find can't be loaded: that is said, and what is typed for it stays out of the writing", async ({
+  page,
+}) => {
+  await page.route(/\/FindBar\b/, (route) => route.abort());
+  await page.goto("/");
+  await text(page).click();
+  await page.keyboard.insertText("The harbour");
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("harb");
+  await expect(
+    page.getByText(
+      "Find couldn’t be opened. Check your connection and try again.",
+    ),
+  ).toBeVisible();
+  await page.keyboard.type("our");
+  await expect(findIn(page)).toBeFocused();
+  await expect(findIn(page)).toHaveValue("harbour");
+  await expect(text(page)).toHaveText("The harbour");
+  // It comes with the connection, and goes on where the writer is.
+  await page.unroute(/\/FindBar\b/);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".find-status")).toHaveText(/ of 1$/);
+  await page.keyboard.type("s");
+  await expect(findIn(page)).toHaveValue("harbours");
+  await page.keyboard.press("Escape");
+  await expect(findIn(page)).toHaveCount(0);
+  await expect(text(page)).toBeFocused();
+  await expect(text(page)).toHaveText("The harbour");
+});
+
+test("find loads by itself once the page is idle, and Escape closes it before that", async ({
+  page,
+}) => {
+  let load = () => {};
+  const held = new Promise<void>((done) => (load = done));
+  let done = 0;
+  await page.route(/\/FindBar\b/, async (route) => {
+    await held;
+    await route.continue();
+    done++;
+  });
+  await page.goto("/");
+  await text(page).click();
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.keyboard.type("lost");
+  await page.keyboard.press("Escape");
+  const field = page.getByRole("textbox", { name: "Find in document" });
+  await expect(field).toHaveCount(0);
+  await expect(text(page)).toBeFocused();
+  load();
+  await expect.poll(() => done).toBe(1);
+  await expect(field).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.locator(".find-status")).toBeAttached();
+  await expect(field).toHaveValue("");
+});
+
 // Offline before it was fetched, or gone with a newer release.
 for (const again of ["the device comes online", "a Scroll opens again"])
   test(`a part that can't be loaded leaves the page as it is, and comes when ${again}`, async ({

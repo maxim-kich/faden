@@ -231,7 +231,7 @@ export default [
     /^src\/(appearance|applyAppearance|color|confirmGuard|desktop|documentLinks)\.ts$/,
     ALL,
   ],
-  [/^src\/(Editor|FindBar|Panel|SourceEditor)\.tsx$/, ALL],
+  [/^src\/(Editor|find|FindBar|Panel|SourceEditor)\.tsx$/, ALL],
   // Read by the visual editor at Enter, Backspace and Delete.
   [/^src\/ui\/visibleCaret\.ts$/, ALL],
   [/^src\/ExportDialog\.tsx$|^src\/export\//, EXPORT],

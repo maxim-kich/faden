@@ -30,6 +30,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { findField, standIn } from "./find";
 import { onPhone } from "./phoneBars";
 import { cn } from "@/lib/utils";
 import type { SourceHandle } from "./SourceEditor";
@@ -304,7 +305,9 @@ export default function FindBar({
       : null;
   const targetRef = useRef(target);
   targetRef.current = target;
-  const [options, setOptions] = useState<ReplaceOptions>(() => {
+  // Opened before this was loaded (find.tsx): what stands in its field since
+  // then, and where the caret is, if the writer is still there.
+  const [early] = useState(() => {
     const selected = target?.selection().text ?? "";
     // A short selection on one line is what the writer wants to find.
     if (selected && selected.length <= 100 && !/[\r\n]/.test(selected))
@@ -314,8 +317,30 @@ export default function FindBar({
           ? selected.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&")
           : selected,
       };
-    return remembered;
+    const { field, touched } = standIn;
+    return {
+      waited: !!field,
+      n: request.n,
+      typed: field && touched ? field.value : null,
+      // The field that has the focus when it opens.
+      toReplace: request.replace && !!remembered.query,
+      caret: field &&
+        field === document.activeElement && {
+          start: field.selectionStart,
+          end: field.selectionEnd,
+          direction: field.selectionDirection ?? undefined,
+        },
+    };
   });
+  const { waited } = early;
+  const [options, setOptions] = useState<ReplaceOptions>(() =>
+    early.typed === null
+      ? remembered
+      : {
+          ...remembered,
+          [early.toReplace ? "replacement" : "query"]: early.typed,
+        },
+  );
   const [showReplace, setShowReplace] = useState(request.replace);
   const replaceKeys = useShortcutLabel("replace");
   const [count, setCount] = useState(0);
@@ -349,11 +374,20 @@ export default function FindBar({
   useEffect(() => {
     remembered = options;
   }, [options]);
+  // The field it waited with is gone: no letter may fall in between.
+  useLayoutEffect(() => {
+    const { caret, typed, toReplace } = early;
+    if (!caret) return;
+    const input = toReplace ? replaceInput.current : findInput.current;
+    input?.focus();
+    if (typed === null) input?.select();
+    else input?.setSelectionRange(caret.start, caret.end, caret.direction);
+  }, []);
   useEffect(() => {
     // Find is only Find, even when Replace was showing; what was typed in
     // it is kept.
     setShowReplace(request.replace);
-    if (request.quiet) return;
+    if (request.quiet || (waited && request.n === early.n)) return;
     // After the bar renders: Replace when asked for, else Find.
     const timer = setTimeout(() => {
       const input =
@@ -501,6 +535,8 @@ export default function FindBar({
         leaving && "leaving",
         paused && "paused",
       )}
+      // It slid in already, with the field it waited with.
+      style={waited && !leaving ? { animation: "none" } : undefined}
       inert={leaving || paused || undefined}
       aria-label="Find and replace"
       // On phones pressing a button leaves the focus in the field, so the
@@ -514,12 +550,9 @@ export default function FindBar({
       <div className="find-row">
         <Input
           ref={findInput}
-          className="h-7 rounded-none border-0 bg-transparent px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
-          aria-label="Find in document"
+          {...findField(inScroll)}
           aria-invalid={!!invalid || undefined}
-          placeholder={inScroll ? "Find in this Scroll…" : "Find in this file…"}
           value={options.query}
-          spellCheck={false}
           onChange={(e) => update({ query: e.target.value })}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
