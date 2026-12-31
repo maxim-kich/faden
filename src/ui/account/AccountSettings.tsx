@@ -8,6 +8,7 @@ import {
   act,
   openDevices,
   openForget,
+  openNewKey,
   openSignOut,
   useWindowOpen,
 } from "./accounts";
@@ -69,6 +70,13 @@ export default function AccountSettings() {
             description={names || "\u00a0"}
             control={button("Show devices", openDevices)}
           />
+          {who.number && (
+            <SettingsRow
+              title="Recovery key"
+              description={`Number ${who.number}`}
+              control={button("Make a new one", openNewKey)}
+            />
+          )}
           <SettingsRow
             title="Sign out"
             description="Your writing stays on this device."

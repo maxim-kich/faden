@@ -1,5 +1,5 @@
-// The account's first recovery key: why, the key, and its last group typed from
-// the copy the writer saved. Loads on demand. The key is only in this window's
+// The account's first recovery key, or a new one: for the first one why, then
+// the key, and its last group typed from the copy the writer saved. Loads on demand. The key is only in this window's
 // memory: nothing is stored or sent before the last step.
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { download } from "../../platform/download";
 import { printInBrowser } from "../../platform/print";
 import { AccountStep } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
-import { AlreadySetUp, KeysUnsure } from "./notices";
+import { AlreadySetUp, KeysUnsure, NewerKey, NewKeyWorks } from "./notices";
 import { setStanding, waitingWasTold } from "./who";
 import { KEY_NOT_KEPT, problemWords } from "./words";
 
@@ -31,11 +31,29 @@ type Made = Extract<
 /** The server may take longer: what is saved here is said by then. */
 const LONG = 8_000;
 
-export default function RecoveryKey({ close }: { close: () => void }) {
+/** How long the window waits for a new key before it opens without. */
+const SOON = 800;
+
+export default function RecoveryKey({
+  renew,
+  close,
+}: {
+  /** Another one for the account's keys, which are here. */
+  renew: boolean;
+  close: () => void;
+}) {
   const ids = useId();
   const [step, setStep] = useState<
-    "why" | "key" | "type" | "waiting" | "refused" | "unsure" | "over"
-  >("why");
+    | "opening"
+    | "why"
+    | "key"
+    | "type"
+    | "waiting"
+    | "works"
+    | "refused"
+    | "unsure"
+    | "over"
+  >(renew ? "opening" : "why");
   const [stopping, setStopping] = useState(false);
   const [made, setMade] = useState<Made | null>(null);
   const [typed, setTyped] = useState("");
@@ -71,17 +89,41 @@ export default function RecoveryKey({ close }: { close: () => void }) {
   async function make() {
     setProblem(null);
     setBusy(true);
-    const answer = await newRecoveryKey("first");
+    const answer = await newRecoveryKey(renew ? "new" : "first");
     // From another device or tab there are keys by now, or another sign-in: the
     // menu says how things stand. No key was seen here yet.
     const changed = answer.is === "changed";
-    if (changed) await checkNow();
+    const stands = changed ? await checkNow() : null;
     setBusy(false);
     if (!open.current) return;
-    if (changed) return leave();
+    if (renew && stands?.is === "ok") {
+      // The one made before isn't confirmed yet: no other until then.
+      if (stands.keys === "waiting") return waits();
+      if (stands.keys === "unsure") return setStep("unsure");
+    }
+    if (changed || answer.is === "signed-out") return leave();
     if (answer.is !== "ok") return setProblem(problemWords(answer));
     setMade({ ...answer, at: new Date() });
     setStep("key");
+  }
+  const latest = useRef(make);
+  latest.current = make;
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!renew) return;
+    const once = setTimeout(() => void latest.current());
+    const soon = setTimeout(() => setLate(true), SOON);
+    return () => {
+      clearTimeout(once);
+      clearTimeout(soon);
+    };
+  }, [renew]);
+  /** It is stored here, and the server hasn't confirmed it. */
+  function waits() {
+    if (!open.current) return;
+    waitingWasTold();
+    setBusy(false);
+    setStep((now) => (now === "type" || now === "opening" ? "waiting" : now));
   }
   async function finish(key: Made) {
     if (!isLastGroup(typed, key.code)) {
@@ -92,18 +134,12 @@ export default function RecoveryKey({ close }: { close: () => void }) {
     }
     setProblem(null);
     setBusy(true);
-    const late = setTimeout(async () => {
+    const slow = setTimeout(async () => {
       const now = await whoIsHere();
       if (now.is === "ok" && now.who?.waiting) waits();
     }, LONG);
-    const waits = () => {
-      if (!open.current) return;
-      waitingWasTold();
-      setBusy(false);
-      setStep((now) => (now === "type" ? "waiting" : now));
-    };
     const answer = await key.save();
-    clearTimeout(late);
+    clearTimeout(slow);
     if (!open.current) return;
     setBusy(false);
     if (["changed", "newer", "damaged"].includes(answer.is))
@@ -114,6 +150,7 @@ export default function RecoveryKey({ close }: { close: () => void }) {
       );
     setStanding(answer);
     if (answer.notice) setStep("refused");
+    else if (answer.keys === "ready" && renew) setStep("works");
     else if (answer.keys === "ready") leave();
     else if (answer.keys === "unsure") setStep("unsure");
     else waits();
@@ -127,13 +164,35 @@ export default function RecoveryKey({ close }: { close: () => void }) {
         quiet={["Stop", leave]}
         main={["Go on", () => setStopping(false)]}
       >
-        <p>
-          Nothing has been sent. Your writing stays on this device, as before.
-        </p>
-        <p>The key you saved won’t work. Next time you get a new one.</p>
+        {renew ? (
+          <>
+            <p>Your old recovery key stays as it is. Keep it.</p>
+            <p>The new key you saved won’t work.</p>
+          </>
+        ) : (
+          <>
+            <p>
+              Nothing has been sent. Your writing stays on this device, as
+              before.
+            </p>
+            <p>The key you saved won’t work. Next time you get a new one.</p>
+          </>
+        )}
       </AccountStep>
     );
-  if (step === "why" || !made)
+  if (step === "opening")
+    return problem || late ? (
+      <AccountStep
+        title="Your new recovery key"
+        close={leave}
+        quiet={["Close", leave]}
+        main={["Try again", () => void make()]}
+        busy={busy}
+      >
+        {said}
+      </AccountStep>
+    ) : null;
+  if (step === "why")
     return (
       <AccountStep
         title="Locked before it leaves"
@@ -156,21 +215,23 @@ export default function RecoveryKey({ close }: { close: () => void }) {
         {said}
       </AccountStep>
     );
-  if (step === "key")
+  if (step === "key" && made)
     return (
       <AccountStep
-        title="Your recovery key"
+        title={renew ? "Your new recovery key" : "Your recovery key"}
         close={stop}
         quiet={["Not now", stop]}
         main={["I’ve saved it", () => setStep("type")]}
       >
         <Key {...made} printing={printing} />
         <p>
-          If you lose this key and your devices, nobody can open your writing.
+          {renew
+            ? "Keep your old key until Faden says that the new one works."
+            : "If you lose this key and your devices, nobody can open your writing."}
         </p>
       </AccountStep>
     );
-  if (step === "type")
+  if (step === "type" && made)
     return (
       <AccountStep
         title="Type the last group"
@@ -218,13 +279,27 @@ export default function RecoveryKey({ close }: { close: () => void }) {
         close={leave}
         main={["OK", leave]}
       >
-        <p>
-          Keep the key you saved. It works once our server has confirmed it.
-        </p>
-        <p>
-          Faden tries again by itself and tells you when it works. Until then
-          nothing is sent.
-        </p>
+        {renew ? (
+          <>
+            <p>
+              Keep both keys, the new one and the one before, until our server
+              has confirmed the new one.
+            </p>
+            <p>
+              Faden tries again by itself and tells you when the new one works.
+            </p>
+          </>
+        ) : (
+          <>
+            <p>
+              Keep the key you saved. It works once our server has confirmed it.
+            </p>
+            <p>
+              Faden tries again by itself and tells you when it works. Until
+              then nothing is sent.
+            </p>
+          </>
+        )}
       </AccountStep>
     );
   if (step === "over")
@@ -240,15 +315,18 @@ export default function RecoveryKey({ close }: { close: () => void }) {
         </p>
       </AccountStep>
     );
-  if (step === "refused")
+  if (step === "works") return <NewKeyWorks close={leave} />;
+  if (step === "refused") {
+    const Refused = renew ? NewerKey : AlreadySetUp;
     return (
-      <AlreadySetUp
+      <Refused
         close={() => {
           void toldNotice("refused");
           leave();
         }}
       />
     );
+  }
   return <KeysUnsure close={leave} />;
 }
 

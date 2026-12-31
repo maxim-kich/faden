@@ -161,3 +161,53 @@ export const keysCall = (
     },
     [what, code],
   );
+/** The groups of the key as it stands there; `make`: from "Why" on. */
+export async function showKey(
+  page: Page,
+  make = true,
+  window = "Your recovery key",
+) {
+  if (make) await press(page, "Locked before it leaves", "Show my key");
+  const key = dialog(page, window).getByRole("group", {
+    name: "Recovery key",
+  });
+  await expect(key).toHaveText(/^([0-9A-Z]{4} ?){7}$/);
+  // Not `allTextContents` of its parts: that crashes Playwright's Firefox.
+  return (await key.textContent())!.trim().split(" ");
+}
+export async function typeLast(page: Page, group: string) {
+  await dialog(page, "Type the last group")
+    .getByLabel("Last group")
+    .fill(group);
+  await page.keyboard.press("Enter");
+}
+/** A tab that can stop hearing of the others for a while, as if it slept. To be
+ *  called before the page opens. */
+export async function sleeper(page: Page) {
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(
+      BroadcastChannel.prototype,
+      "onmessage",
+    )!;
+    Object.defineProperty(BroadcastChannel.prototype, "onmessage", {
+      set(hear: (event: MessageEvent) => void) {
+        own.set!.call(this, (event: MessageEvent) => {
+          const { missed } = window as { missed?: (() => void)[] };
+          if (missed) missed.push(() => hear(event));
+          else hear(event);
+        });
+      },
+    });
+  });
+  return {
+    sleep: () =>
+      page.evaluate(() => void ((window as { missed?: unknown }).missed = [])),
+    wake: () =>
+      page.evaluate(() => {
+        const its = window as { missed?: (() => void)[] };
+        const { missed } = its;
+        delete its.missed;
+        missed!.forEach((hear) => hear());
+      }),
+  };
+}

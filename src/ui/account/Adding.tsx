@@ -124,7 +124,7 @@ function NewDevice({ leave, email, device }: Side) {
       const here = await whoIsHere();
       if (side.current !== mine) return;
       const same = here.is === "ok" && here.who?.device === begun.current;
-      if (same && here.who?.taken) {
+      if (same && here.who?.counts) {
         const stands = await Promise.race([
           checkNow(),
           new Promise<null>((late) => setTimeout(late, SOON, null)),

@@ -11,7 +11,10 @@ import {
   pressRead,
   reach,
   signIn,
+  showKey,
   signInLater,
+  sleeper,
+  typeLast,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { test, expect, type Page } from "./test";
@@ -19,22 +22,6 @@ import { test, expect, type Page } from "./test";
 // The account's first recovery key, with the server's own code answering.
 test.use({ flags: "accounts" });
 
-/** The groups of the key as it stands there; `make`: from "Why" on. */
-async function showKey(page: Page, make = true) {
-  if (make) await press(page, "Locked before it leaves", "Show my key");
-  const key = dialog(page, "Your recovery key").getByRole("group", {
-    name: "Recovery key",
-  });
-  await expect(key).toHaveText(/^([0-9A-Z]{4} ?){7}$/);
-  // Not `allTextContents` of its parts: that crashes Playwright's Firefox.
-  return (await key.textContent())!.trim().split(" ");
-}
-async function typeLast(page: Page, group: string) {
-  await dialog(page, "Type the last group")
-    .getByLabel("Last group")
-    .fill(group);
-  await page.keyboard.press("Enter");
-}
 /** What the app's own code does, as another device or a later screen would. */
 const run = (page: Page, what: "new" | "open", code = "") =>
   page.evaluate(
@@ -348,22 +335,7 @@ test("another device was first, and another tab has told it: the key saved here 
   browser,
 }) => {
   const { w } = await invited(page);
-  // Later this tab hears nothing of the others for a while, as if it slept.
-  await page.addInitScript(() => {
-    const own = Object.getOwnPropertyDescriptor(
-      BroadcastChannel.prototype,
-      "onmessage",
-    )!;
-    Object.defineProperty(BroadcastChannel.prototype, "onmessage", {
-      set(hear: (event: MessageEvent) => void) {
-        own.set!.call(this, (event: MessageEvent) => {
-          const { missed } = window as { missed?: (() => void)[] };
-          if (missed) missed.push(() => hear(event));
-          else hear(event);
-        });
-      },
-    });
-  });
+  const sleeping = await sleeper(page);
   await signIn(page, w);
   await press(page, "Locked before it leaves", "Show my key");
   const last = (await showKey(page, false))[6];
@@ -376,7 +348,7 @@ test("another device was first, and another tab has told it: the key saved here 
   expect(await run(other, "new")).toEqual(READY);
   await other.context().close();
 
-  await page.evaluate(() => ((window as { missed?: unknown }).missed = []));
+  await sleeping.sleep();
   const tab = await page.context().newPage();
   await tab.addInitScript(
     ([key]) => localStorage.setItem(key, "accounts"),
@@ -387,12 +359,7 @@ test("another device was first, and another tab has told it: the key saved here 
   await press(tab, "Already set up", "Not now");
   await expect(tab.getByRole("dialog")).toHaveCount(0);
   await expect(account(tab)).toHaveText("AadaNot added yet");
-  await page.evaluate(() => {
-    const its = window as { missed?: (() => void)[] };
-    const { missed } = its;
-    delete its.missed;
-    missed!.forEach((hear) => hear());
-  });
+  await sleeping.wake();
   await expect(account(page)).toHaveText("AadaNot added yet");
   // Longer than a window waits that opens by itself.
   await page.waitForTimeout(5000);

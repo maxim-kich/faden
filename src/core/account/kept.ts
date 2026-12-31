@@ -151,7 +151,7 @@ export type Rule<No extends string = never> = (kept: Kept) => Kept | No;
 export const same = (a: Uint8Array | null, b: Uint8Array | null) =>
   a === b || (!!a && a.length === b?.length && a.every((x, i) => x === b[i]));
 /** The number of a locked account key: four bytes after its format. */
-const numberOf = (recovery: Uint8Array | null) =>
+export const numberOf = (recovery: Uint8Array | null) =>
   recovery
     ? new DataView(recovery.buffer, recovery.byteOffset).getUint32(1)
     : 0;

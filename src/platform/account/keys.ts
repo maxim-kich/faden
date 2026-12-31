@@ -196,6 +196,7 @@ async function settle(
  * nothing is stored or sent, and closing the page changes nothing. A notice
  * isn't passed on here: a screen calls `checkKeys` first and shows it. With
  * `first`, only the account's first keys are made: `changed` if it has some.
+ * With `new`, only another recovery key for those here.
  *
  * `save`: the writer says that they have saved the code. It answers for this
  * code alone, whatever other tabs and devices do:
@@ -206,7 +207,7 @@ async function settle(
  * - `notice: "refused"`, or anything that isn't `ok`: it isn't valid and never
  *   will be. The writer has to be told. After `not-kept` it may be saved again.
  */
-export const newRecoveryKey = (only?: "first") =>
+export const newRecoveryKey = (only?: "first" | "new") =>
   withCrypto(
     async (): Promise<
       | {
@@ -224,7 +225,7 @@ export const newRecoveryKey = (only?: "first") =>
       const { token } = stands;
       const { session } = now.kept;
       const own = inUse(now.kept);
-      if (own && only) return { is: "changed" };
+      if (only && (only === "new") !== !!own) return { is: "changed" };
       // Not while another waits, nor where another tab was first.
       if (session?.token !== token || stands.keys !== (own ? "ready" : "first"))
         return { is: "changed" };

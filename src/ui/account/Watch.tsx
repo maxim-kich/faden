@@ -1,16 +1,17 @@
 // While somebody is signed in: asks how the account's keys stand, and tells the
 // writer what became of a recovery key they saved. Loads on demand.
 import { useEffect, useRef, useState } from "react";
+import type { Notice } from "../../core/account/kept";
 import { toldNotice } from "../../platform/account/keys";
 import { watchKeys } from "../../platform/account/watch";
 import { focusAccountButton } from "./focus";
-import { AlreadySetUp, FirstKeyWorks } from "./notices";
+import { AlreadySetUp, FirstKeyWorks, NewerKey, NewKeyWorks } from "./notices";
 import { setStanding, useWho, wasToldOfWaiting } from "./who";
 
 export default function Watch() {
   useEffect(() => watchKeys(setStanding), []);
   const who = useWho();
-  const [works, setWorks] = useState(false);
+  const [works, setWorks] = useState<"first" | "new" | null>(null);
   const before = useRef<typeof who>(undefined);
   useEffect(() => {
     const was = before.current;
@@ -18,37 +19,41 @@ export default function Watch() {
     if (!who) return;
     // It waited before this page was opened: that was told then.
     if (!was && who.waiting) wasToldOfWaiting.current = true;
-    if (was?.waiting !== "first" || who.waiting) return;
-    // It may also be gone, because another device made the keys.
-    const taken = who.taken && who.keys === was.keys;
-    if (who.device === was.device && taken && wasToldOfWaiting.current)
-      setWorks(true);
+    if (!was?.waiting || who.waiting) return;
+    // It may also be gone because another device was first.
+    if (who.counts === was.waits && wasToldOfWaiting.current)
+      setWorks(was.waiting);
     wasToldOfWaiting.current = false;
   }, [who]);
 
-  const [read, setRead] = useState(false);
-  const refused = who?.notice === "refused" && !read;
+  const [read, setRead] = useState<Notice | null>(null);
+  const notice = who?.notice ?? null;
   useEffect(() => {
-    if (who?.notice !== "refused") setRead(false);
-  }, [who?.notice]);
-  const calm = useCalm(works || refused);
+    if (!notice) setRead(null);
+  }, [notice]);
+  const news = notice !== read && notice;
+  const calm = useCalm(!!(works || news));
   if (!calm) return null;
-  if (refused)
+  if (news) {
+    // Without keys here it was the account's first one that was refused.
+    const News = who?.counts ? NewerKey : AlreadySetUp;
     return (
-      <AlreadySetUp
+      <News
         unasked
         close={() => {
-          setRead(true);
-          void toldNotice("refused");
+          setRead(news);
+          void toldNotice(news);
           focusAccountButton();
         }}
       />
     );
+  }
+  const Works = works === "new" ? NewKeyWorks : FirstKeyWorks;
   return (
-    <FirstKeyWorks
+    <Works
       unasked
       close={() => {
-        setWorks(false);
+        setWorks(null);
         focusAccountButton();
       }}
     />

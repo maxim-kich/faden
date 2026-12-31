@@ -108,7 +108,7 @@ type Opened =
       /** The address of the sign-in that is over. */
       email?: string;
     }
-  | { is: "recovery-key" | "devices" | "sign-out" }
+  | { is: "recovery-key" | "new-key" | "devices" | "sign-out" }
   | { is: "add-this" | "add-another" }
   | {
       is: "forget";
@@ -129,6 +129,7 @@ const subscribe = (listener: () => void) => {
 export const openSignIn = () => set({ is: "sign-in" });
 export const openSignInAgain = (email: string) => set({ is: "sign-in", email });
 export const openRecoveryKey = () => set({ is: "recovery-key" });
+export const openNewKey = () => set({ is: "new-key" });
 export const openDevices = () => set({ is: "devices" });
 export const openAddThisDevice = () => set({ is: "add-this" });
 export const openAddAnotherDevice = () => set({ is: "add-another" });
@@ -196,8 +197,13 @@ export function AccountWindow() {
           onMissing={close}
         />
       )}
-      {window?.is === "recovery-key" && (
-        <RecoveryKey close={close} onMissing={close} />
+      {(window?.is === "recovery-key" || window?.is === "new-key") && (
+        <RecoveryKey
+          key={window.is}
+          renew={window.is === "new-key"}
+          close={close}
+          onMissing={close}
+        />
       )}
       {(window?.is === "add-this" || window?.is === "add-another") && (
         <Adding

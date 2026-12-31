@@ -379,6 +379,7 @@ export default [
       "sync-notes-full",
       "account-devices",
       "account-adding",
+      "account-new-key",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -443,6 +444,7 @@ export default [
       "account-recovery-key",
       "account-devices",
       "account-adding",
+      "account-new-key",
     ],
   ],
   [
@@ -453,6 +455,7 @@ export default [
       "account-recovery-key",
       "account-devices",
       "account-adding",
+      "account-new-key",
     ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.

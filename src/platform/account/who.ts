@@ -4,6 +4,7 @@ import type { Problem } from "../../core/account/answers";
 import {
   awaited,
   inUse,
+  numberOf,
   type Asked,
   type Notice,
 } from "../../core/account/kept";
@@ -19,9 +20,12 @@ export type Who = {
   /** A recovery key whose code the writer has saved, and the server hasn't
    *  confirmed: the account's first, or a new one. */
   waiting: "first" | "new" | null;
-  /** The name of the keys in use here, and whether the server has them. */
-  keys?: string;
-  taken?: boolean;
+  /** Which recovery key waits, and which one counts as far as this device
+   *  knows. Only to be compared. */
+  waits?: string;
+  counts?: string;
+  /** The number of the one that counts. */
+  number?: number;
   /** What the writer has to be told about the recovery key. */
   notice: Notice | null;
   /** Changes with the sign-in and its keys, and with nothing else. */
@@ -43,6 +47,7 @@ export async function whoIsHere(
   const { session } = found.kept;
   const [set, keys] = inUse(found.kept) ?? [];
   const waiting = keys?.toSend ? (keys.taken ? "new" : "first") : null;
+  const counts = (keys?.taken && keys.recovery) || undefined;
   return {
     is: "ok",
     who: session && {
@@ -50,8 +55,9 @@ export async function whoIsHere(
       device: session.device,
       signedOut: !session.token,
       waiting,
-      keys: set,
-      taken: keys?.taken,
+      waits: keys?.toSend?.join(),
+      counts: counts?.join(),
+      number: counts && numberOf(counts),
       notice: session.notice,
       state: [
         session.device,

@@ -20,6 +20,30 @@ export const FirstKeyWorks = ({ close, unasked }: Notice) => (
   </AccountStep>
 );
 
+export const NewKeyWorks = ({ close, unasked }: Notice) => (
+  <AccountStep
+    title="Your new recovery key works"
+    close={close}
+    main={["OK", close]}
+    unasked={unasked}
+  >
+    <p>The one before no longer works in Faden. Destroy it.</p>
+  </AccountStep>
+);
+
+/** Another device made one meanwhile. */
+export const NewerKey = ({ close, unasked }: Notice) => (
+  <AccountStep
+    title="There is a newer key"
+    close={close}
+    main={["OK", close]}
+    unasked={unasked}
+  >
+    <p>Another device made a new recovery key in the meantime. Use that one.</p>
+    <p>The key you saved on this device isn’t valid. Destroy it.</p>
+  </AccountStep>
+);
+
 /** Another device made the first keys meanwhile. */
 export const AlreadySetUp = ({ close, unasked }: Notice) => (
   <AccountStep
