@@ -13,10 +13,15 @@ import {
   plain,
 } from "./sync-devices.js";
 
+const { setDailyGoal } = await loadTs("goals.ts");
+
 let n = 0;
 const newId = () => `s${++n}`;
 const plan = (d, options) => {
-  const planned = plain.planSends(d.w, d.s, "Mac", newId, options);
+  const planned = plain.planSends(d.w, d.s, "Mac", newId, {
+    hasSettings: true,
+    ...options,
+  });
   d.s = planned.progress;
   return planned;
 };
@@ -70,6 +75,18 @@ test("what was sent without an answer and then taken back is sent again", () => 
     d.sync();
     assert.deepEqual(plan(d).sends, []);
   }
+  // A setting: chosen, and then as it was.
+  const goal = started(docs());
+  const { goals } = goal.w;
+  goal.w = { ...goal.w, goals: setDailyGoal({}, 500, new Date(at(0))) };
+  assert.deepEqual(kinds(plan(goal)), ["settings"]);
+  goal.w = { ...goal.w, goals };
+  const again = plan(goal);
+  assert.deepEqual(kinds(again), ["settings"]);
+  assert.deepEqual(plan(goal).sends, again.sends);
+  assert.deepEqual(plan(goal, { hasSettings: false }).sends, []);
+  goal.sync();
+  assert.deepEqual(plan(goal).sends, []);
   // A new file that is empty again: the server may have its words.
   const d = started(docs());
   d.make(file("b", "Words.", { title: "Untitled" }));

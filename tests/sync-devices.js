@@ -109,6 +109,8 @@ export function makeDevice(name, server, docs, rules = plain) {
     /** How many files it plans to send at once. */
     limit: Infinity,
     leaveOut: undefined,
+    /** Whether settings travel: not in the first version. */
+    hasSettings: true,
     get docs() {
       return Object.fromEntries(d.w.docs.map((x) => [x.id, x]));
     },
@@ -212,6 +214,7 @@ export function makeDevice(name, server, docs, rules = plain) {
             kept.why === "original text" ? "Original" : `From ${kept.device}`,
           isKept: d.isKept,
           blank: () => file("blank", "", { title: "Untitled" }),
+          hasSettings: d.hasSettings,
         });
         for (const entry of plan.trash)
           if (!d.t.some((x) => x.id === entry.id)) d.t.push(entry);
@@ -243,7 +246,11 @@ export function makeDevice(name, server, docs, rules = plain) {
           d.s,
           name,
           () => `${name}-${++sends}`,
-          { limit: d.limit, leaveOut: d.leaveOut },
+          {
+            limit: d.limit,
+            leaveOut: d.leaveOut,
+            hasSettings: d.hasSettings,
+          },
         );
         d.s = plan.progress;
         for (const out of plan.sends) {

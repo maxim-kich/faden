@@ -322,3 +322,76 @@ test("after a restore of the server, what only one device has is still there", (
     assert.deepEqual(targetsOf(d), { a: 60 });
   }
 });
+
+/** As the first version: settings stay on each device. */
+const withoutSettings = (...devices) => {
+  for (const d of devices) d.hasSettings = false;
+};
+const settingsKey = plain.unitKey({ kind: "settings" });
+
+test("until settings travel, nothing of them is sent, nor taken in", () => {
+  const server = makeServer(plain);
+  const mac = makeDevice("Mac", server, [file("a", "One")]);
+  const iPhone = makeDevice("iPhone", server, []);
+  withoutSettings(mac, iPhone);
+  daily(mac, 500);
+  target(mac, "a", 1000);
+  shortcut(mac, "focusMode", "mod+shift+y");
+  set(mac, { keepVersionsDays: 90 });
+  mac.sync();
+  daily(iPhone, 700);
+  iPhone.sync();
+  mac.write("a", "One, changed.", 2);
+  mac.sync();
+  iPhone.sync();
+  assert.deepEqual(server.took, ["file Title of a", "list", "file Title of a"]);
+  // Not in anything else that was sent either.
+  assert.doesNotMatch(
+    JSON.stringify([...server.rows]),
+    /settings|goal|target|shortcut|keepVersions|focusMode/i,
+  );
+  assert.equal(iPhone.docs.a.markdown, "One, changed.");
+  assert.deepEqual([goalOf(mac), goalOf(iPhone)], [500, 700]);
+  assert.deepEqual(targetsOf(iPhone), {});
+  for (const d of [mac, iPhone]) {
+    assert.equal(d.s.settings, undefined);
+    assert.deepEqual(d.s.sentSettings, []);
+  }
+});
+
+test("a newer app's settings are passed over, stay on the server, and are there once settings travel", () => {
+  const { server, mac, iPhone } = both([file("a", "One")]);
+  const old = makeDevice("iPad", server, []);
+  withoutSettings(old);
+  const newer = {
+    kind: "settings",
+    format: 1,
+    entries: { dailyGoal: 500, rhythm: [1, { a: null }] },
+  };
+  server.take({ unit: newer, base: server.rows.get(settingsKey).rev });
+  daily(old, 300);
+  target(old, "a", 40);
+  const row = () => JSON.stringify(server.rows.get(settingsKey));
+  const before = row();
+  old.sync();
+  old.write("a", "One, from the iPad.", 2);
+  old.sync();
+  assert.equal(row(), before);
+  assert.equal(goalOf(old), 300);
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, "One, from the iPad.");
+  assert.equal(goalOf(mac), 500);
+  // The app is updated: as on a device that joins.
+  old.hasSettings = true;
+  old.sync();
+  iPhone.sync();
+  mac.sync();
+  for (const d of [old, mac, iPhone]) {
+    assert.equal(goalOf(d), 500);
+    assert.deepEqual(targetsOf(d), { a: 40 });
+  }
+  assert.deepEqual(server.rows.get(settingsKey).unit.entries.rhythm, [
+    1,
+    { a: null },
+  ]);
+});

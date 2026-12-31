@@ -1663,6 +1663,7 @@ function simulate(rules, off, run) {
           kept.why === "original text" ? "Original" : `From ${kept.device}`,
         isKept: () => true,
         blank: () => blankDoc({}),
+        hasSettings: true,
       });
       checkMerges(incoming, plan.workspace.docs);
       if (
@@ -1756,7 +1757,10 @@ function simulate(rules, off, run) {
     /** What the server refused to replace; null if nothing was to be sent. */
     const send = () => {
       const limit = chance(0.5) ? 1 + Math.floor(random() * 3) : undefined;
-      const plan = rules.planSends(d.w, d.s, name, () => fresh("s"), { limit });
+      const plan = rules.planSends(d.w, d.s, name, () => fresh("s"), {
+        limit,
+        hasSettings: true,
+      });
       if (plan.progress !== d.s) {
         d.s = plan.progress;
         save("s");

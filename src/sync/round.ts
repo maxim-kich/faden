@@ -319,6 +319,9 @@ export type BatchInput = {
   isKept: (markdown: string) => boolean;
   /** An empty file, for when the last one goes. */
   blank: () => WritingDoc;
+  /** Whether settings travel (`planSends`). If not, what came in of them is
+   *  passed over: once they do, the server has it still. */
+  hasSettings?: boolean;
 };
 export type Batch = {
   /** To be kept in Trash first. */
@@ -592,7 +595,11 @@ export function planBatch(
     else if (unit.kind === "list" && rev > (p.list?.rev ?? 0)) {
       list = unit;
       e.list = { rev, unit };
-    } else if (unit.kind === "settings" && rev > (p.settings?.rev ?? 0))
+    } else if (
+      unit.kind === "settings" &&
+      input.hasSettings &&
+      rev > (p.settings?.rev ?? 0)
+    )
       e.settings = { rev, unit };
   for (const { unit, rev, listed } of incoming)
     if (
@@ -743,8 +750,9 @@ export const isUntouched = (doc: WritingDoc) =>
  * as another device may be waiting for it. Its named versions go before it, so
  * that a text is safe there before the file that replaces it. The folder list
  * comes after them: a folder whose files were deleted goes only once they have.
- * Settings are sent also if there are none, so that a device that joins later
- * can tell.
+ * Settings are sent only with `hasSettings`: an app that doesn't take them in
+ * has nothing to say about them. Then also if there are none, so that a device
+ * that joins later can tell.
  * `newId` gives each send and each new folder an id. `progress` is stored
  * before anything is sent.
  *
@@ -769,7 +777,12 @@ export function planSends(
   {
     limit = Infinity,
     leaveOut = () => false,
-  }: { limit?: number; leaveOut?: (key: string) => boolean } = {},
+    hasSettings = false,
+  }: {
+    limit?: number;
+    leaveOut?: (key: string) => boolean;
+    hasSettings?: boolean;
+  } = {},
 ): { sends: Outgoing[]; progress: Progress; more: boolean } {
   const { docs } = writing;
   const sends: Outgoing[] = [];
@@ -897,7 +910,11 @@ export function planSends(
   const known = readSettings(p.settings?.unit);
   const settings = settingsHere(writing, known);
   const sentSettings = [...p.sentSettings];
-  if (!more && (!p.settings || !sameSettings(settings, known))) {
+  if (
+    hasSettings &&
+    !more &&
+    (sentSettings.length || !p.settings || !sameSettings(settings, known))
+  ) {
     const unit = settingsUnit(settings);
     sends.push({
       unit: { kind: "settings", ...unit },
