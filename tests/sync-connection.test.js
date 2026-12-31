@@ -14,6 +14,7 @@ const { nextVersion, readPage, readRefusal } = await loadTs(
 const FILE = {
   kind: "file",
   file: {
+    format: 1,
     id: "a",
     title: "Chapter 1",
     markdown: "It was night.",
@@ -33,12 +34,13 @@ const UNITS = [
   { kind: "deleted", file: "a", deletion },
   {
     kind: "version",
+    format: 1,
     file: "a",
     revision: { id: "v", markdown: "Night.", at: deletion.at, name: "Draft" },
   },
   { kind: "cleared", file: "a", version: "v", deletion },
-  { kind: "list", folders: [], places: [["a", ""]], sends: ["two"] },
-  { kind: "settings", entries: { dailyGoal: 500, later: ["kept"] } },
+  { kind: "list", format: 1, folders: [], places: [["a", ""]], sends: ["two"] },
+  { kind: "settings", format: 1, entries: { dailyGoal: 500, later: ["kept"] } },
 ];
 
 async function signIn(d, email = ADA) {
@@ -123,6 +125,23 @@ test("every kind of unit is the same after it was locked", async () => {
     kind: "emptied",
     id: ids[2],
   });
+});
+
+test("a unit of a newer app is told from a damaged one", async () => {
+  const { d } = await start();
+  const by = await connect(d);
+  const id = await d.serverId(by.key, FILE);
+  const key = await d.newItemKey(by.key, id);
+  for (const [more, reason] of [
+    [{ format: 2 }, "newer-format"],
+    [{ colour: "red" }, "newer-format"],
+    [{ title: 5 }, "damaged"],
+  ]) {
+    const unit = { ...FILE, file: { ...FILE.file, ...more } };
+    const locked = await d.lockUnit(by.key, id, key, unit, 1);
+    const given = { version: 1, state: "there", key, locked };
+    await assert.rejects(d.openUnit(by.key, id, given), { reason });
+  }
 });
 
 test("the words of a device are left for a newer app", async () => {

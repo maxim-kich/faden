@@ -1,6 +1,6 @@
 // What a round of sending goes by (platform/sync/round.ts), as plain rules:
 // what the writer deleted, what is left out for now, and what the server says
-// it has already. Not used by the app yet.
+// it has already.
 import {
   isDeleted,
   noteDeletion,
@@ -8,7 +8,7 @@ import {
   versionIn,
   type Progress,
 } from "../../sync/progress";
-import { isOwnSend, type Outgoing, type Unit } from "../../sync/round";
+import { isOwnSend, unitKey, type Outgoing, type Unit } from "../../sync/round";
 import type { WritingDoc } from "../../types";
 
 /** How a round ended. */
@@ -46,14 +46,10 @@ export type End =
 
 /** What a round has to know of a file in Trash. */
 export type InTrash = { doc: WritingDoc; deletedAt: number };
-/** The newest entry of each file in Trash that isn't in the writing. */
+/** The entries of files in Trash that aren't in the writing. */
 function goneToTrash(docs: readonly WritingDoc[], trash: readonly InTrash[]) {
   const here = new Set(docs.map((doc) => doc.id));
-  const gone = new Map<string, number>();
-  for (const { doc, deletedAt } of trash)
-    if (!here.has(doc.id) && deletedAt > (gone.get(doc.id) ?? -Infinity))
-      gone.set(doc.id, deletedAt);
-  return gone;
+  return trash.filter(({ doc }) => !here.has(doc.id));
 }
 /** Files that were sent without an answer and deleted since. Whether the
  *  server has them has to be asked before a deletion can be sent. */
@@ -62,29 +58,30 @@ export const unsureDeleted = (
   docs: readonly WritingDoc[],
   trash: readonly InTrash[],
 ) => {
-  const gone = goneToTrash(docs, trash);
+  const gone = new Set(goneToTrash(docs, trash).map(({ doc }) => doc.id));
   return [...p.sent.keys()].filter((id) => {
     const noted = p.files.get(id);
     return gone.has(id) && (!noted || isDeleted(noted));
   });
 };
 /** `p` with the deletions the writer made. One is known by what is in Trash: a
- *  file that is only missing was not deleted by anybody. An entry from before
- *  the file was last written is an older one. */
+ *  file that is only missing was not deleted by anybody. The entry has to have
+ *  the text that is on the server or a later one: else it is of an earlier
+ *  deletion. When it was made says nothing, as clocks are put back. */
 export function withDeletions(
   p: Progress,
   docs: readonly WritingDoc[],
   trash: readonly InTrash[],
 ): Progress {
-  for (const [id, at] of goneToTrash(docs, trash)) {
-    const noted = p.files.get(id);
+  for (const { doc, deletedAt } of goneToTrash(docs, trash)) {
+    const noted = p.files.get(doc.id);
     if (
       noted &&
       !isDeleted(noted) &&
-      !p.deleting.has(id) &&
-      at >= Date.parse(noted.updated)
+      !p.deleting.has(doc.id) &&
+      Date.parse(doc.updated) >= Date.parse(noted.updated)
     )
-      p = noteDeletion(p, id, new Date(at).toISOString());
+      p = noteDeletion(p, doc.id, new Date(deletedAt).toISOString());
   }
   return p;
 }
@@ -115,11 +112,18 @@ export function ownOf(p: Progress, out: Outgoing["unit"], unit: Unit) {
     const deletion = { sends: [], at: "", device: "" };
     return { kind: "cleared", file, version: revision.id, deletion } as const;
   }
+  // A name that was cleared here, likewise.
+  if (unit.kind === "cleared") {
+    const key = unitKey(unit);
+    const noted = p.versions.get(key);
+    return p.clearing.has(key) || (noted && !noted.print) ? unit : null;
+  }
   return isOwnSend(p, unit) ? unit : null;
 }
 
 // ---- What is left out ----
 
+const LIST_KEY = unitKey({ kind: "list" } as Outgoing["unit"]);
 /** For how long new items wait once the account is full. */
 const FULL_LASTS = 10 * 60_000;
 /** How often the server may fail with something, while other things go. */
@@ -179,7 +183,10 @@ export function leftOut() {
     },
     has(key: string, p: Progress) {
       const [file, version] = readVersionKey(key);
-      const isNew = version ? !p.versions.has(key) : !p.files.has(file);
+      // The folder list may always go: it takes hardly any room.
+      const isNew =
+        key !== LIST_KEY &&
+        (version ? !p.versions.has(key) : !p.files.has(file));
       return left.has(key) || (fullUntil > 0 && isNew);
     },
     /** To be shown. */

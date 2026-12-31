@@ -107,7 +107,7 @@ function copiesChanged() {
 }
 export const OUT_OF_SPACE =
   "This browser has no more room for Faden, so your latest changes aren’t saved. Download a backup now (Settings → Storage and backup), then free up space on this device.";
-const outOfSpace = (e: unknown) =>
+export const outOfSpace = (e: unknown) =>
   !!e &&
   typeof e === "object" &&
   ((e as { name?: string }).name === "QuotaExceededError" ||
@@ -117,9 +117,16 @@ export const trashProblem = (e: unknown, title: string) =>
   outOfSpace(e)
     ? `There is no room for “${title}” in Trash.`
     : `Trash can’t be opened, so “${title}” can’t be kept there.`;
+/** Stores the workspace. */
+let store = (w: Workspace) => storage.save(w);
+/** Where something else is stored that gives way to the writing: `around` adds
+ *  to each save what makes room (`syncWriting.ts`, which loads on demand). */
+export const saveWith = (around: (save: typeof store) => typeof store) => {
+  store = around((w) => storage.save(w));
+};
 /** Saves the workspace; each document's versions only when they changed. */
 export function saveWorkspace(w: Workspace): Promise<void> {
-  return storage.save(w).then(
+  return store(w).then(
     () => noteSaved(w),
     (e) => {
       const error = outOfSpace(e)

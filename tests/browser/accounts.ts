@@ -111,8 +111,7 @@ export async function open(page: Page, address = "/") {
   await expect(page.locator(".tiptap")).toBeVisible();
 }
 /** A site that ADA is invited to, and the page's way to it. */
-export async function invited(page: Page) {
-  const w = site();
+export async function invited(page: Page, w = site()) {
   w.now = Date.now();
   await w.invite(ADA);
   const asked: string[] = [];

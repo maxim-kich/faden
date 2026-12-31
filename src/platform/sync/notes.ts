@@ -1,15 +1,21 @@
 // Where sync keeps its notes (core/sync/notes.ts says what): a database of its
 // own, apart from the writing. It has texts of the writing in it, and like the
-// writing it is in no log. Not used by the app yet.
+// writing it is in no log.
 import {
   aboutName,
+  byTime,
   changesOf,
+  clearedNames,
   firstCounter,
   goesOn,
   isSpare,
   isSpareText,
   namesOf,
   ownerIn,
+  restName,
+  SPARED,
+  sparesIn,
+  stillSpared,
   readAbout,
   readNotes,
   setsIn,
@@ -19,6 +25,7 @@ import {
   type Notes,
   type Unread,
 } from "../../core/sync/notes";
+import { sparedVersions, type Progress } from "../../sync/progress";
 import type { WritingDoc } from "../../types";
 import { forSync } from "../../core/account/kept";
 import { readStore } from "../account/store";
@@ -115,20 +122,29 @@ export function saveNotes(
 /** For deleting the account on this device: all its notes go. What another tab
  *  is in the middle of can't bring them back. `keys`: those that are kept here,
  *  as they say whose a set is where its notes can't be read. If nothing says
- *  that, they go too: no words may stay behind that the writer deleted. */
+ *  that, they go too: no words may stay behind that the writer deleted. Only
+ *  which versions stay whole is kept (`SPARED`), without anything of the
+ *  account. */
 export async function forgetNotes(
   account: string,
   keys: ReadonlyMap<string, { account: string }>,
 ) {
   await transaction(
     "readwrite",
-    (s) => [s.getAllKeys()],
-    ([names], s) => {
+    (s) => [s.getAllKeys(), s.get(SPARED)],
+    ([names, spared], s) => {
+      const gone: Progress[] = [];
       for (const set of setsIn(names)) {
-        const asked = s.get(aboutName(set));
-        asked.onsuccess = () => {
-          const owner = ownerIn(asked.result) ?? keys.get(set)?.account;
-          if ((owner ?? account) === account) s.delete(allOf(set));
+        const [about, rest] = [s.get(aboutName(set)), s.get(restName(set))];
+        rest.onsuccess = () => {
+          const owner = ownerIn(about.result) ?? keys.get(set)?.account;
+          if ((owner ?? account) !== account) return;
+          gone.push(sparesIn(rest.result));
+          s.delete(allOf(set));
+          // The writing stays, and with it the versions they spared.
+          const still = stillSpared(spared, gone, Date.now());
+          if (still) s.put(still, SPARED);
+          else s.delete(SPARED);
         };
       }
     },
@@ -172,6 +188,45 @@ export async function forgetEarlier(docs: readonly WritingDoc[]) {
       }
     },
   );
+}
+
+/** What the notes of each set here say of versions that stay whole, also those
+ *  that can't be read otherwise. The texts in them are not loaded. */
+const allSpares = () =>
+  transaction(
+    "readonly",
+    (s) => [s.getAllKeys()],
+    ([names], s) => {
+      const found: { owner?: string; progress: Progress }[] = [];
+      const before = s.get(SPARED);
+      before.onsuccess = () =>
+        found.push({ progress: sparesIn(before.result) });
+      for (const set of setsIn(names)) {
+        const [about, rest] = [s.get(aboutName(set)), s.get(restName(set))];
+        rest.onsuccess = () =>
+          found.push({
+            owner: ownerIn(about.result),
+            progress: sparesIn(rest.result),
+          });
+      }
+      return found;
+    },
+  );
+/** The ids of the versions that stay whole (`sparedVersions`), by the notes of
+ *  every set: once nobody is signed in, nothing says which was in use. `days`:
+ *  how long this device keeps automatic versions. */
+export const sparedHere = async (now: number, days: number) =>
+  (await allSpares()).flatMap(({ progress }) =>
+    sparedVersions(progress, now, days),
+  );
+/** All cleared names that the notes of an account's sets have. Of two times
+ *  the later one counts. */
+export async function clearedBefore(account: string) {
+  const all = (await allSpares())
+    .filter(({ owner }) => owner === account)
+    .flatMap(({ progress }) => clearedNames(progress))
+    .sort(byTime);
+  return new Map(all);
 }
 
 /** Deletes the texts of what was sent and isn't answered, of every set, for a

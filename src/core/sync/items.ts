@@ -11,10 +11,10 @@ import {
   openItemKey,
   toHex,
   type AccountKey,
-  type Content,
   type Item,
   type State,
 } from "../../keys/index";
+import { readContent, UnitError } from "../../sync/format";
 import type { Outgoing, Unit } from "../../sync/round";
 import type { Fetched } from "./answers";
 
@@ -58,14 +58,15 @@ function unitOf({ item, ...state }: { item: Item } & State): Sent {
   // The rules don't know the words of a device yet, so to this app they come
   // from a newer one.
   if (item.kind === "words") throw new KeysError("newer-format");
-  // Locked by a device of this writer, and its ids were checked.
-  const content: unknown = state.content;
-  return item.kind === "file"
-    ? {
-        kind: "file",
-        file: content as Extract<Sent, { kind: "file" }>["file"],
-      }
-    : ({ ...(content as Content), kind: item.kind } as Sent);
+  // Locked by a device of this writer, perhaps by a newer app.
+  const { kind } = item;
+  try {
+    return kind === "file"
+      ? { kind, file: readContent(kind, state.content) }
+      : ({ ...readContent(kind, state.content), kind } as Sent);
+  } catch (error) {
+    throw error instanceof UnitError ? new KeysError(error.code) : error;
+  }
 }
 
 const bytesOf = (hex: string) =>

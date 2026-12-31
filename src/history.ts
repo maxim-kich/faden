@@ -36,17 +36,18 @@ export function setVersionRetention(days: unknown) {
   keepDays = validKeepDays(days) ?? RETENTION_DAYS;
 }
 export const versionRetention = () => keepDays;
-let spared: ReadonlySet<string> = new Set();
+let spared: ReadonlySet<string> | null = new Set();
 /**
  * The ids of versions that stay whole though they have no name: the writer
  * cleared it a while ago (`sparedVersions`, sync/progress.ts). To be set
- * before the next edit is handled, like the period. None without sync.
+ * before the next edit is handled, like the period. None without sync; "all"
+ * until they are known.
  */
-export function setSparedVersions(ids: Iterable<string>) {
-  spared = new Set(ids);
+export function setSparedVersions(ids: Iterable<string> | "all") {
+  spared = ids === "all" ? null : new Set(ids);
 }
 /** Whether a version is never thinned out nor dropped for lack of room. */
-const staysWhole = (r: Revision) => !!r.name || spared.has(r.id);
+const staysWhole = (r: Revision) => !!r.name || !spared || spared.has(r.id);
 
 /** Reserved for the text a file had when Faden first opened it. */
 export const ORIGINAL_ID = "original";

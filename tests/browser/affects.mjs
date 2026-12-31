@@ -365,8 +365,8 @@ export default [
   [/^src\/settingsPatch\.ts$/, [...SETTINGS, ...APPEARANCE]],
   [/^src\/storage\//, ALL],
   [/^src\/store\//, ALL],
-  // Sync's rules: nothing in the app uses them yet.
-  [/^src\/sync\//, NONE],
+  // Sync's rules: the app only sends yet.
+  [/^src\/(sync\/|core\/followedLinks\.ts$)/, ["sync-driver"]],
   // What a device keeps of an account: each browser has a database of its own.
   [
     /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|list|requests)\.test)|sync-(connection|notes)\.test)\.js$/,
@@ -382,6 +382,7 @@ export default [
       "account-new-key",
       "account-use-key",
       "account-delete",
+      "sync-driver",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -440,7 +441,7 @@ export default [
   ],
   // The account's button and screens, only where accounts are on.
   [
-    /^src\/ui\/account\//,
+    /^src\/ui\/account\/|^src\/syncWriting\.ts$/,
     [
       "account-sign-in",
       "account-recovery-key",
@@ -449,6 +450,7 @@ export default [
       "account-new-key",
       "account-use-key",
       "account-delete",
+      "sync-driver",
     ],
   ],
   [
@@ -462,6 +464,7 @@ export default [
       "account-new-key",
       "account-use-key",
       "account-delete",
+      "sync-driver",
     ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.

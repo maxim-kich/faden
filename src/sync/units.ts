@@ -1,7 +1,7 @@
 // What sync carries between a writer's own devices, and what a device
 // remembers of it. Plain rules, not connected to anything yet: no network,
 // no storage, no clock; times and names are passed in.
-import { onlyLinksFollowed } from "../documentLinks";
+import { onlyLinksFollowed } from "../core/followedLinks";
 import { derivedId } from "../id";
 import type { Comment, Revision, WritingDoc } from "../types";
 import { FORMAT, namedComment } from "./format";

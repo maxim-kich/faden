@@ -152,7 +152,10 @@ changes that would make it seem to disappear:
   only the random key it sent with the join; and, where somebody is signed
   in, the app asks the account server how the account's keys stand, as it
   starts and while something waits (`src/platform/account/watch.ts`), and
-  Settings → Account asks for the names of the account's devices. Never
+  Settings → Account asks for the names of the account's devices; and, where
+  sending is switched on as well (no button does that yet), the app sends the
+  writing itself, locked on the device with keys the server never has
+  (`src/platform/sync/driver.ts`). Never
   send the provider's key anywhere else, or put it in the writing, a backup, an
   export, a log or an error message.
 

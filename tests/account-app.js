@@ -145,6 +145,7 @@ export async function device(w) {
     rounds: async () => ({
       ...(await load("platform/sync/round.ts")),
       ...(await load("core/sync/sending.ts")),
+      ...(await load("platform/sync/driver.ts")),
     }),
     /** What locks the items, by itself. */
     locks: await load("keys/index.ts"),

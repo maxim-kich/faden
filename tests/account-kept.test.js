@@ -298,9 +298,10 @@ test("the writing and what is kept of an account don't know each other", () => {
   // Sync stands between the two: it uses the account, and nothing that keeps
   // the writing. Nothing else uses sync yet.
   const ofSync =
-    /^(\.\/\w+|\.\.\/(account\/\w+|ownDatabase)|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+|types))$/;
-  // The account's screens, and what the start loads of them.
-  const ofScreens = /^(ui[/\\]account[/\\]\w+|flagged)\.tsx?$/;
+    /^(\.\/\w+|\.\.\/(account\/\w+|ownDatabase)|\.\.\/\.\.\/(core\/((account|sync)\/\w+|pause)|keys\/index|sync\/\w+|types))$/;
+  // The account's screens, what the start loads of them, and the one place
+  // where sync is given what it reads of the writing.
+  const ofScreens = /^(ui[/\\]account[/\\]\w+|flagged|syncWriting)\.tsx?$/;
   for (const file of readdirSync(src, { recursive: true })) {
     if (!/\.tsx?$/.test(file) || ofScreens.test(file)) continue;
     const [, part] =

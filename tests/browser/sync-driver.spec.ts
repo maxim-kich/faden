@@ -1,0 +1,307 @@
+import { invited, open, reach, signInLater, type Site } from "./accounts";
+import { site } from "../locked-files-site.js";
+import { savedWorkspace, storedEntries, waitForSave } from "./helpers";
+import { test, expect, type Page } from "./test";
+
+// The app sending by itself (src/platform/sync/driver.ts), with the server's
+// own code answering. No button switches it on yet: the tests call what one
+// will. When it sends is in tests/sync-driver.test.js, and what in
+// tests/sync-sending.test.js.
+test.use({ flags: "accounts" });
+
+/** What the running app has loaded, or would. */
+const part = <T>(
+  page: Page,
+  path: string,
+  run: (part: any, given: any) => T,
+  given?: unknown,
+) =>
+  page.evaluate(
+    async ([path, run, given]) => {
+      const part = await import(/* @vite-ignore */ path as string);
+      return (0, eval)(`(${run})`)(part, given);
+    },
+    [path, String(run), given] as const,
+  ) as Promise<Awaited<T>>;
+const NOTES = "/src/platform/sync/notes.ts";
+/** ADA is signed in, with keys the server has. */
+async function ready(page: Page) {
+  // With a bucket for the locked files.
+  const { w, asked } = await invited(page, await site());
+  await signInLater(page, w);
+  const made = await part(page, "/src/platform/account/keys.ts", async (keys) =>
+    (await keys.newRecoveryKey()).save(),
+  );
+  expect(made.keys).toBe("ready");
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const kept = await part(page, "/src/platform/account/store.ts", (store) =>
+    store.readStore().then((kept: any) => kept.session),
+  );
+  const { set, account } = kept as { set: string; account: string };
+  const switchTo = (on: boolean, tab = page) =>
+    part(
+      tab,
+      NOTES,
+      (n, [set, account, on]) => n.switchSending(set, account, on),
+      [set, account, on],
+    );
+  return { w, asked, switchTo };
+}
+const databases = (page: Page) =>
+  page.evaluate(async () =>
+    (await indexedDB.databases()).map(({ name }) => name),
+  );
+/** How the last round ended. */
+const ended = (page: Page) =>
+  expect.poll(() =>
+    part(page, "/src/platform/sync/driver.ts", (d) => d.sending()?.is.is),
+  );
+/** The texts of the files on the server, opened with the account's key. */
+const there = (page: Page) =>
+  page.evaluate(async () => {
+    const part = (path: string) => import(/* @vite-ignore */ path);
+    const { connection } = await part("/src/platform/account/connection.ts");
+    const { askChanges, fetchItem } = await part(
+      "/src/platform/sync/requests.ts",
+    );
+    const { openUnit } = await part("/src/core/sync/items.ts");
+    const { connection: by } = await connection();
+    const texts = [];
+    const { changes } = await askChanges(by, 0, 0);
+    for (const { id } of changes) {
+      const unit = await openUnit(by.key, id, await fetchItem(by, id, 0));
+      if (unit.kind === "file") texts.push(unit.file.markdown.trim());
+    }
+    by.end();
+    return texts.sort();
+  });
+const requests = (w: Site) => w.rows("item").then((rows: any[]) => rows.length);
+
+test("nobody signed in: nothing of sync loads, is stored or asked", async ({
+  page,
+}) => {
+  const { asked } = await invited(page);
+  const loaded: string[] = [];
+  page.on("request", (r) => loaded.push(new URL(r.url()).pathname));
+  await open(page);
+  await page.locator(".tiptap").fill("Only here.");
+  await waitForSave(page);
+  expect(loaded.filter((path) => /\/sync\/(?!here)/.test(path))).toEqual([]);
+  expect(await databases(page)).not.toContain("faden-sync");
+  expect(asked).toEqual([]);
+});
+
+test("signed in and not switched on: nothing is asked of sync", async ({
+  page,
+}) => {
+  const { w, asked } = await ready(page);
+  await ended(page).toBe("off");
+  await page.locator(".tiptap").fill("Only here.");
+  await waitForSave(page);
+  await page.reload();
+  await ended(page).toBe("off");
+  expect(asked.filter((path) => path.startsWith("/api/sync"))).toEqual([]);
+  expect(await requests(w)).toBe(0);
+});
+
+test("switched on, what is written is sent, and the writing stays as it is", async ({
+  page,
+}) => {
+  const { switchTo } = await ready(page);
+  await page.locator(".tiptap").fill("It was night.");
+  await waitForSave(page);
+  const before = JSON.stringify(await storedEntries(page));
+  await switchTo(true);
+  await ended(page).toBe("done");
+  expect(await there(page)).toContain("It was night.");
+  expect(JSON.stringify(await storedEntries(page))).toBe(before);
+  // Opened again: only what is new goes.
+  await page.locator(".tiptap").fill("It was day.");
+  await waitForSave(page);
+  await page.reload();
+  await ended(page).toBe("done");
+  const now = await there(page);
+  expect(now).toContain("It was day.");
+  expect(now).not.toContain("It was night.");
+});
+
+test("switched off in another tab, this one stops", async ({
+  page,
+  context,
+}) => {
+  const { w, asked, switchTo } = await ready(page);
+  await switchTo(true);
+  await ended(page).toBe("done");
+  const other = await context.newPage();
+  await reach(other, w);
+  await open(other);
+  await switchTo(false, other);
+  await other.close();
+  // Or the other tab was just finding out the same.
+  await ended(page).toMatch(/^(off|elsewhere)$/);
+  const before = asked.length;
+  await page.locator(".tiptap").fill("Not to be sent.");
+  await waitForSave(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(500);
+  const since = asked.slice(before);
+  expect(since.filter((path) => path.includes("/sync"))).toEqual([]);
+  expect(await there(page)).not.toContain("Not to be sent.");
+});
+
+test("two tabs: what is written in either arrives, with no other device found", async ({
+  page,
+  context,
+}) => {
+  const { w, switchTo } = await ready(page);
+  await switchTo(true);
+  await ended(page).toBe("done");
+  const other = await context.newPage();
+  await reach(other, w);
+  await open(other);
+  await other.locator(".tiptap").fill("From the other tab.");
+  await waitForSave(other);
+  await other.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => there(page)).toContain("From the other tab.");
+  await other.close();
+  await expect(page.locator(".tiptap")).toHaveText("From the other tab.");
+  await page.locator(".tiptap").fill("And from this one.");
+  await waitForSave(page);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => there(page)).toContain("And from this one.");
+  await ended(page).toBe("done");
+});
+
+test("signed out, the notes stay, and a save without room frees their texts", async ({
+  page,
+}) => {
+  const { switchTo } = await ready(page);
+  await switchTo(true);
+  await ended(page).toBe("done");
+  await part(page, NOTES, async (n) => {
+    const { connection } = await import(
+      /* @vite-ignore */ "/src/platform/account/connection.ts" as string
+    );
+    const { connection: by } = await connection();
+    const from = await n.openNotes(by.set);
+    by.end();
+    const [file] = from.progress.files.values();
+    from.progress.sent.set("x", [{ ...file, print: "p", markdown: "Sent." }]);
+    await n.saveNotes(from, from);
+  });
+  await part(page, "/src/platform/account/account.ts", (a) => a.signOut());
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  const texts = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const open = indexedDB.open("faden-sync");
+          open.onsuccess = () => {
+            const names = open.result
+              .transaction("notes")
+              .objectStore("notes")
+              .getAllKeys();
+            names.onsuccess = () => {
+              open.result.close();
+              resolve(
+                names.result.filter((n) => /\.text\./.test(String(n))).length,
+              );
+            };
+          };
+        }),
+    );
+  expect(await texts()).toBe(1);
+  // Loaded without a sign-in, as there are notes.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        performance
+          .getEntriesByType("resource")
+          .some(({ name }) => name.includes("/platform/sync/driver.ts")),
+      ),
+    )
+    .toBe(true);
+  await page.waitForTimeout(300);
+  // Two saves fail for lack of room, as in Firefox, where the first one after
+  // a full disk does too.
+  await page.evaluate(() => {
+    let refuses = 2;
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name === "keyval-store" && refuses) {
+        refuses--;
+        throw new DOMException("Full.", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await page.locator(".tiptap").fill("There was room after all.");
+  await expect
+    .poll(async () => JSON.stringify(await savedWorkspace(page)))
+    .toContain("There was room after all.");
+  expect(await texts()).toBe(0);
+});
+
+test("no version is thinned out before the notes have said which stay whole", async ({
+  page,
+}) => {
+  /** Whether a version of last year without a name would stay. */
+  const stays = () =>
+    part(page, "/src/history.ts", (history) => {
+      const old = { id: "old", markdown: "Old.", at: "2020-01-01T10:00:00Z" };
+      return history.pruneRevisions([old]).length === 1;
+    });
+  // Without a sign-in and notes, also not for a moment.
+  await page.addInitScript(() => {
+    const { databases } = indexedDB;
+    indexedDB.databases = async function () {
+      const all = await databases.call(this);
+      (window as any).asked = true;
+      return all;
+    };
+  });
+  await open(page);
+  expect(await page.evaluate(() => (window as any).asked)).toBe(true);
+  expect(await stays()).toBe(false);
+  await ready(page);
+  await ended(page).toBe("off");
+  await expect.poll(stays).toBe(false);
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await page.route(/\/platform\/sync\/driver\.ts/, async (route) => {
+    await held;
+    // The page that asked may be gone by then.
+    await route.continue().catch(() => {});
+  });
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  expect(await stays()).toBe(true);
+  // Signed out, the notes are still there.
+  await page.evaluate(() => localStorage.removeItem("faden.account"));
+  await part(page, NOTES, (n) => n.openAbout("51".repeat(16)));
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  expect(await stays()).toBe(true);
+  go();
+  await expect.poll(stays).toBe(false);
+});
+
+test.describe("without the flag", () => {
+  test.use({ flags: "" });
+  test("nothing of it loads, and versions are thinned out as ever", async ({
+    page,
+  }) => {
+    const loaded: string[] = [];
+    page.on("request", (r) => loaded.push(new URL(r.url()).pathname));
+    await page.addInitScript(() => localStorage.setItem("faden.account", "1"));
+    await open(page);
+    expect(loaded.filter((x) => /\/sync\/|ui\/account\//.test(x))).toEqual([]);
+    const kept = await part(page, "/src/history.ts", (history) => {
+      const old = { id: "old", markdown: "Old.", at: "2020-01-01T10:00:00Z" };
+      return history.pruneRevisions([old]).length;
+    });
+    expect(kept).toBe(0);
+  });
+});

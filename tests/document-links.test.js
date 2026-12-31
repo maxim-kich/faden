@@ -6,12 +6,12 @@ const {
   resolveDocumentLink,
   relativeDocumentLink,
   rewriteDocumentLinks,
-  onlyLinksFollowed,
   incomingLinks,
   isExternalLink,
   allowedLinkScheme,
   webAddress,
 } = await loadTs("documentLinks.ts");
+const { onlyLinksFollowed } = await loadTs("core/followedLinks.ts");
 const doc = (id, title, folder = "", markdown = "") => ({
   id,
   title,

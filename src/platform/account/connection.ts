@@ -2,8 +2,6 @@
 // account's key that belongs to it. Both come from one look at what is kept,
 // so nothing is ever locked with one account's key and sent under another's
 // sign-in. It ends with the sign-in, in whichever tab that happens.
-//
-// Not used by the app yet.
 import type { Problem } from "../../core/account/answers";
 import { forSync, signedOut, type ForSync } from "../../core/account/kept";
 import {

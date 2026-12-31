@@ -202,6 +202,34 @@ test("every workspace the app accepts is saved and loads back as it was; opening
   }
 });
 
+test("a full history of which nothing may go is saved all the same", async () => {
+  const H = await loadTs("history.ts");
+  const mem = memory();
+  const s = tab(mem);
+  await s.load();
+  const w = initialWorkspace(false);
+  const big = "Long. ".repeat(500_000);
+  const doc = makeDoc("Chapter", "", "Now.");
+  doc.revisions = Array.from({ length: 16 }, (_, i) => ({
+    id: `v${i}`,
+    markdown: `${i} ${big}`,
+    at: at(i + 1),
+  }));
+  w.docs.push(doc);
+  assert.ok(H.limitHistory(w).docs.at(-1).revisions.length < 16);
+  H.setSparedVersions("all");
+  try {
+    assert.equal(H.limitHistory(w).docs.at(-1).revisions.length, 16);
+    await s.save(w);
+    await s.save(edit(w, "Typed.", w.docs.length - 1));
+    const { docs } = await tab(mem).load();
+    assert.equal(docs.at(-1).markdown, "Now. Typed.");
+    assert.equal(docs.at(-1).revisions.length, 16);
+  } finally {
+    H.setSparedVersions([]);
+  }
+});
+
 test("a save writes only the records that changed", async () => {
   const mem = memory();
   const s = tab(mem);

@@ -112,6 +112,9 @@ async function sending() {
   return { d, notes: await d.saveNotes(notes, { progress: full(), keys }) };
 }
 const stored = (d) => structuredClone(d.syncDb().stored);
+/** How many records are left but the one that is of no account. */
+const ofAccounts = (d) =>
+  [...stored(d).keys()].filter((name) => name !== "spared").length;
 /** `file` was taken by the server, as the rules note it. */
 const taken = ({ progress: p }) => ({
   ...p,
@@ -165,6 +168,79 @@ test("signing out keeps the notes, and with them the versions to spare", async (
     );
   assert.deepEqual(spared(29), ["u", "t.1", "s"]);
   assert.deepEqual(spared(31), ["s"], "its writing isn't stored yet");
+});
+
+test("which versions stay whole is known from the notes of every set", async () => {
+  const { d, notes } = await start();
+  const later = new Date(Date.parse(TIME) + 86_400_000).toISOString();
+  const cleared = (...all) =>
+    new Map(all.map(([v, at]) => [`["a","${v}"]`, at]));
+  const save = async (from, progress) =>
+    d.saveNotes(from, { progress: { ...N.noProgress(), ...progress }, keys });
+  await save(notes, {
+    cleared: cleared(["u", TIME], ["t", later]),
+    expecting: waiting(),
+  });
+  await d.switchSending(OTHER, ACCOUNT, true);
+  await save(await d.openNotes(OTHER), { cleared: cleared(["u", later]) });
+  const third = "53".repeat(16);
+  await d.switchSending(third, ELSE, true);
+  await save(await d.openNotes(third), { cleared: cleared(["x", TIME]) });
+  await d.forgetAll();
+  const at = (days) => Date.parse(TIME) + days * 86_400_000;
+  const spared = async (now, days) =>
+    [...new Set(await d.sparedHere(now, days))].sort();
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
+  assert.deepEqual(await spared(at(30), 30), ["s", "t", "u"]);
+  assert.deepEqual(await spared(at(30), 90), ["s", "t", "u", "x"]);
+  // For the first notes of new keys: only the account's, the later time.
+  assert.deepEqual(
+    await d.clearedBefore(ACCOUNT),
+    cleared(["u", later], ["s", TIME], ["t", later]),
+  );
+  // Notes that can't be read spare theirs too, and wrong ones harm nothing.
+  const { stored } = d.syncDb();
+  const rest = stored.get(`${third}.rest`);
+  stored.set(`${third}.rest`, { ...rest, format: 2, titles: 5 });
+  stored.set(`${OTHER}.rest`, { cleared: new Map([[1, 2]]), expecting: [] });
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
+});
+
+test("the account is deleted: the versions its notes spared stay whole", async () => {
+  const { d, notes } = await start();
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  const at = (days) => Date.now() + days * 86_400_000;
+  const cleared = new Map([
+    ['["a","u"]', ago(20)],
+    ['["b","old"]', ago(366)],
+  ]);
+  const progress = { ...N.noProgress(), cleared };
+  await d.saveNotes(notes, { progress, keys });
+  await d.forgetNotes(ACCOUNT, new Map());
+  assert.equal(await d.openNotes(SET), "nothing");
+  // As Faden starts again. Nothing is left of the account, nor of its files.
+  const [[name, record], ...more] = stored(d);
+  assert.deepEqual([name, more], ["spared", []]);
+  assert.deepEqual([...record.cleared.keys()], ['["","u"]']);
+  assert.deepEqual(Object.keys(record).sort(), ["cleared", "format"]);
+  assert.deepEqual(await d.sparedHere(at(9), 30), ["u"]);
+  assert.deepEqual(await d.sparedHere(at(11), 30), []);
+  assert.deepEqual(await d.sparedHere(at(11), 90), ["u"]);
+  // Another account later: both are known, and deleting that one too.
+  await d.switchSending(OTHER, ELSE, true);
+  const later = new Map([['["c","x"]', ago(1)]]);
+  await d.saveNotes(await d.openNotes(OTHER), {
+    progress: { ...N.noProgress(), cleared: later },
+    keys,
+  });
+  assert.deepEqual(await d.clearedBefore(ELSE), later);
+  await d.forgetNotes(ELSE, new Map());
+  assert.deepEqual((await d.sparedHere(at(0), 30)).sort(), ["u", "x"]);
+  // Nothing to spare: nothing stays.
+  d.syncDb().stored.clear();
+  await d.switchSending(OTHER, ELSE, true);
+  await d.forgetNotes(ELSE, new Map());
+  assert.equal(stored(d).size, 0);
 });
 
 test("before anything was sent there are no notes, or empty ones", async () => {
@@ -239,7 +315,7 @@ test("the account was deleted meanwhile: its notes don't come back", async () =>
   const { d, notes } = await sending();
   await d.forgetNotes(ACCOUNT, new Map());
   assert.equal(await d.saveNotes(notes, notes), "changed");
-  assert.equal(stored(d).size, 0);
+  assert.equal(ofAccounts(d), 0);
   // Nor beside those of a new start with the same keys, however far it is.
   await d.switchSending(SET, ACCOUNT, true);
   let next = await d.openNotes(SET);
@@ -313,7 +389,7 @@ test("new keys: old notes with words that the writing hasn't stay", async () => 
   assert.equal(await d.openNotes(SET), "newer");
   // With the account all go.
   await d.forgetNotes(ACCOUNT, new Map());
-  assert.equal(stored(d).size, 0);
+  assert.equal(ofAccounts(d), 0);
 });
 
 test("new keys: a tab that still has the old ones takes nothing away", async () => {
@@ -385,7 +461,7 @@ test("the account is deleted: also notes go whose owner can't be read", async ()
     if (about) d.syncDb().stored.set(at, about);
     else d.syncDb().stored.delete(at);
     await d.forgetNotes(ACCOUNT, keys);
-    return stored(d).size > 0;
+    return ofAccounts(d) > 0;
   };
   const of = (account) => new Map([[SET, { account }]]);
   for (const about of [undefined, { format: 2 }, { format: 1, on: 7 }]) {

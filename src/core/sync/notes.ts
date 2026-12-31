@@ -1,12 +1,14 @@
 // What sync notes on this device (src/sync/progress.ts), as records of a
 // database of its own: only what changed is written, and the notes of one set
 // of keys never mix with those of another. platform/sync/notes.ts stores them.
-// Not used by the app yet.
 import {
   isDeleted,
   noProgress,
   openClashes,
+  readVersionKey,
+  versionKey,
   type DeletedFile,
+  type Expecting,
   type Progress,
   type VersionProgress,
 } from "../../sync/progress";
@@ -16,6 +18,9 @@ import { isHex } from "../account/kept";
 
 /** Of every record here. A higher number is from a newer Faden. */
 const FORMAT = 1;
+
+/** Automatic versions are kept for a year at most, in ms. */
+const LONGEST = 365 * 86_400_000;
 
 /** Whose notes they are, and whether anything may be sent. */
 export type About = {
@@ -46,8 +51,14 @@ export const namesOf = (set: string) =>
 export const aboutName = (set: string) => nameIn(set, "about");
 /** The sets that have notes, by the names of all records. */
 export const setsIn = (names: readonly string[]) => [
-  ...new Set(names.map((name) => name.slice(0, 32))),
+  ...new Set(
+    names.filter((name) => name !== SPARED).map((name) => name.slice(0, 32)),
+  ),
 ];
+/** Of no set: which versions stay whole after their account was deleted. Only
+ *  their ids and times, and nothing of the account. */
+export const SPARED = "spared";
+export const restName = (set: string) => nameIn(set, "rest");
 /** Whether a record is only the text of something sent, of any set. */
 export const isSpareText = (name: string) => name.slice(33, 38) === "text.";
 
@@ -122,7 +133,8 @@ export function changesOf(from: Notes | null, to: Notes) {
     note("list", { common: q.list, sent: q.sentLists });
   if (p?.settings !== q.settings || p?.sentSettings !== q.sentSettings)
     note("settings", { common: q.settings, sent: q.sentSettings });
-  if (!p || said(restOf(p)) !== said(restOf(q))) note("rest", restOf(q));
+  if (!p || said(restOf(p)) !== said(restOf(q)))
+    changes.set(restName(to.set), stored(restOf(q)));
   return changes;
 }
 
@@ -206,6 +218,48 @@ export function readAbout(value: unknown): About | Unread | "nothing" {
 export const ownerIn = (about: unknown) =>
   isObject(about) && isHex(about.account, 16) ? about.account : undefined;
 
+/** What says which versions stay whole (`sparedVersions`), in the record
+ *  `restName`. Also if other parts of it can't be read: sparing a version too
+ *  many harms nothing. */
+export function sparesIn(rest: unknown): Progress {
+  const { cleared, expecting } = (isObject(rest) ? rest : {}) as Stored;
+  const names = [...(cleared instanceof Map ? cleared : [])];
+  return {
+    ...noProgress(),
+    cleared: new Map(
+      names.filter((one): one is [string, string] => isTexts(one)),
+    ),
+    ...(isExpecting(expecting) && { expecting: expecting as Expecting }),
+  };
+}
+
+/** The record `SPARED` once `gone` go as well, or null if nothing is left to
+ *  spare. `before` is the one from before. */
+export function stillSpared(
+  before: unknown,
+  gone: readonly Progress[],
+  now: number,
+) {
+  const cleared = [sparesIn(before), ...gone]
+    .flatMap(clearedNames)
+    .map(([key, at]) => [versionKey("", readVersionKey(key)[1]), at] as const)
+    .filter(([, at]) => now - Date.parse(at) < LONGEST)
+    .sort(byTime);
+  return cleared.length ? stored({ cleared: new Map(cleared) }) : null;
+}
+/** All versions of which the notes say that their name was cleared, and when
+ *  this device learned of it. */
+export const clearedNames = ({ cleared, expecting: e }: Progress) => [
+  ...cleared,
+  // Their writing may be stored already.
+  ...[...(e?.cleared ?? [])].map((key) => [key, e!.at] as const),
+];
+/** So that of two times for one the later counts. */
+export const byTime = (
+  [, a]: readonly [string, string],
+  [, b]: readonly [string, string],
+) => Date.parse(a) - Date.parse(b);
+
 /** Reads all records of a set. */
 export function readNotes(
   set: string,
@@ -255,7 +309,7 @@ export function readNotes(
     else if (kind !== "about") return "damaged";
   }
   // Once something was sent, notes that lack a part would send all anew.
-  if (about.started && !all.has(nameIn(set, "rest"))) return "damaged";
+  if (about.started && !all.has(restName(set))) return "damaged";
   for (const [id, { print, markdown }] of texts) {
     const last = progress.sent.get(id)?.at(-1);
     if (last?.print === print) last!.markdown = markdown as string;

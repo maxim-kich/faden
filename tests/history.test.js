@@ -57,6 +57,9 @@ test("a spared version stays whole like a named one, and without any nothing cha
     ["month", "named", "day", "later", "recent"],
     ["month", "named", "day"],
   ]);
+  // Until it is known which.
+  setSparedVersions("all");
+  assert.equal(both().flat().length, 2 * list.length);
   setSparedVersions([]);
   assert.deepEqual(both(), usual);
 });

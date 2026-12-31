@@ -6,9 +6,12 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import type { Session } from "../../core/session";
+import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
 import { startUpdate } from "../../offline/offline";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
+import { hasNotes } from "../../platform/sync/here";
 import {
   AccountTrigger,
   WaitlistButton,
@@ -235,4 +238,39 @@ export function AccountWindow() {
       )}
     </>
   );
+}
+
+/** Before the first render: which versions stay whole is in the notes, and they
+ *  take a moment to read. Until then an edit thins out none. Not where there
+ *  are none, and a browser that doesn't answer isn't waited for. */
+export async function spareFirst() {
+  const slow = new Promise<true>((resolve) => setTimeout(resolve, 1000, true));
+  if (signedInHere() || (await Promise.race([hasNotes(false), slow])))
+    setSparedVersions("all");
+}
+/** Loads sync once somebody signed in here, or if there are notes from
+ *  before. */
+export function startSync(session: Session) {
+  let stop: (() => void) | null = () => {};
+  let loading = false;
+  const start = async () => {
+    if (loading) return;
+    if (!signedInHere() && !(await hasNotes(false))) {
+      // It was too slow to say so before.
+      if (!loading) setSparedVersions([]);
+      return;
+    }
+    if (loading) return;
+    loading = true;
+    // Without its code nothing is sent. The next start tries again.
+    const part = await import("../../syncWriting").catch(() => null);
+    if (part) stop &&= part.syncWriting(session);
+  };
+  const forget = onSignedInHere(() => void start());
+  void start();
+  return () => {
+    forget();
+    stop?.();
+    stop = null;
+  };
 }

@@ -841,6 +841,8 @@ export default function App() {
   const loaded = !!workspace;
   useEffect(() => {
     if (loaded) void emptyExpired();
+    // Sync, only where the flag for accounts is on.
+    return loaded ? flagged.accounts?.startSync(session) : undefined;
   }, [loaded]);
   /** Saves the newest writing after the saves before it (see the session). */
   function save(): Promise<boolean> {

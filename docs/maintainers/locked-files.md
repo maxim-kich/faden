@@ -96,8 +96,14 @@ writing on the device, and it is in no backup.
 ## A round of sending
 
 `src/platform/sync/round.ts` sends once what the server lacks: files, folders,
-named versions and deletions. The settings don't go yet, and nothing starts a
-round. It reads the writing as it was last saved and never writes it.
+named versions and deletions. The settings don't go yet. It reads the writing as
+it was last saved and never writes it.
+
+`src/platform/sync/driver.ts` starts the rounds, only where somebody is signed
+in and sending is switched on; no button does that yet. A round comes as Faden
+opens and once the saves stop for 10 seconds, at most one a minute and only while
+the tab is seen (`src/core/sync/when.ts`). Before the app handles its first edit
+it knows which versions stay whole, or thins out none until it does.
 
 - **One tab at a time,** with a lock of the browser, and only if no other tab
   saved newer writing.
@@ -108,11 +114,11 @@ round. It reads the writing as it was last saved and never writes it.
 - **`409 newer`:** the item is fetched. If it came from here and only the answer
   got lost, it is noted. If not, sending stops: this app can't take in yet what
   another device sent.
-- **A deletion** is known by what is in Trash. A file that is only missing isn't
-  deleted on the server.
+- **A deletion** is known by what is in Trash, if that is no older than what the
+  server has. A file that is only missing isn't deleted on the server.
 - **What can't go** waits, and the rest goes on: what is too large, what the
   server failed with three times while it took other things, and new items for 10
-  minutes once the account is full.
+  minutes once the account is full. The folder list always goes.
 
 ## Numbers
 

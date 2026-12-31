@@ -1,0 +1,44 @@
+// What sync is given of the writing: it reads it here, and nowhere else.
+import type { Session } from "./core/session";
+import { setSparedVersions, versionRetention } from "./history";
+import { uid } from "./id";
+import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
+import { keepSending } from "./platform/sync/driver";
+import { hasNotes } from "./platform/sync/here";
+import { freeTexts } from "./platform/sync/notes";
+import { storedInTrash } from "./platform/trash";
+import { isTrashEntry } from "./core/trash";
+
+/** Sync's texts give way to the writing. Whether there were any. */
+const makeRoom = async () => {
+  try {
+    return (await hasNotes(true)) && (await freeTexts());
+  } catch {
+    return false;
+  }
+};
+
+export function syncWriting(session: Session) {
+  saveWith((save) => async (workspace) => {
+    try {
+      await save(workspace);
+    } catch (error) {
+      if (!outOfSpace(error) || !(await makeRoom())) throw error;
+      // After a save that failed, Firefox may refuse the next one too.
+      await save(workspace).catch(() => save(workspace));
+    }
+  });
+  return keepSending({
+    isBehind: async () => !!(await newerSaved()),
+    stored: session.stored,
+    trash: async () => (await storedInTrash()).filter(isTrashEntry),
+    newId: uid,
+    now: Date.now,
+    onSaved: (tell) =>
+      session.onSave(({ kind }) => {
+        if (kind === "saved") tell();
+      }),
+    days: versionRetention,
+    spare: setSparedVersions,
+  });
+}

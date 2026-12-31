@@ -1,0 +1,81 @@
+// When a round of sending comes (platform/sync/driver.ts), as plain rules:
+// after a save, on coming back to Faden, and how long to wait after a round
+// that got no further. Times are in ms, by any clock.
+import type { End } from "./sending";
+
+const MINUTE = 60_000;
+/** After a save: once the saves stop for a moment, and at least every so
+ *  often while they don't. */
+export const AFTER_SAVE = { pause: 10_000, longest: 5 * MINUTE };
+/** Without an answer: the first times, then always the last. */
+const AGAIN = [1, 2, 5, 15];
+/** Where only the writer or another app can help, or waiting for long does. */
+const LONG = 15 * MINUTE;
+
+/** Each gives the time of the next round, or null: none by itself. */
+export function whenToSend() {
+  let last = -Infinity;
+  /** Rounds without an answer, one after the other. */
+  let misses = 0;
+  /** No round before that. */
+  let until = 0;
+  let stopped = false;
+  const wait = (now: number, ms: number) => (until = now + ms);
+  return {
+    began(now: number) {
+      last = now;
+      until = 0;
+    },
+    ended(end: End, now: number): number | null {
+      const missed = misses;
+      misses = 0;
+      switch (end.is) {
+        case "again":
+          return now;
+        case "done":
+          return null;
+        // What is new waits, and changes to the rest go on.
+        case "full":
+          return now + 10 * MINUTE;
+        case "elsewhere":
+        case "behind":
+        case "changed":
+          return now + MINUTE;
+        case "wait":
+          return wait(now, end.seconds * 1000);
+        case "no-room":
+        case "not-kept":
+          return wait(now, LONG);
+        case "no-answer":
+        case "not-available":
+        // The keys are looked at meanwhile.
+        case "other-keys":
+        case "unconfirmed":
+          misses = missed + 1;
+          return wait(now, (AGAIN[missed] ?? AGAIN.at(-1)!) * MINUTE);
+        default:
+          // The rest stays as it is until something else changes than the
+          // writing.
+          stopped = true;
+          return null;
+      }
+    },
+    /** The writing was saved. */
+    saved: (now: number) =>
+      stopped ? null : Math.max(now, until, last + MINUTE),
+    /** Faden is in front again, or online. Only what the server said to wait
+     *  for has to be waited for then. */
+    back(now: number, online: boolean) {
+      if (stopped) return null;
+      if (misses) until = 0;
+      return Math.max(now, until, online ? 0 : last + MINUTE);
+    },
+    /** Sending was switched on or off, or the sign-in or its keys changed. */
+    changed(now: number, switched: boolean) {
+      stopped = false;
+      if (misses || switched) until = 0;
+      if (switched) misses = 0;
+      return Math.max(now, until, switched ? 0 : last + MINUTE);
+    },
+  };
+}

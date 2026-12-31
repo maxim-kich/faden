@@ -1,0 +1,165 @@
+// Keeps sending while Faden is open: starts the rounds (round.ts) when there is
+// something new, one at a time and only while this tab is seen, and says how
+// it stands. What it needs of the writing it is given, and it writes none.
+//
+// It loads only once somebody signed in here (src/syncWriting.ts). Without
+// sending switched on, a round ends before anything is asked or stored.
+import { afterPause, type Clock } from "../../core/pause";
+import type { End, Why } from "../../core/sync/sending";
+import { AFTER_SAVE, whenToSend } from "../../core/sync/when";
+import { deviceName } from "../../core/account/answers";
+import type { Workspace } from "../../types";
+import { onKeptChange } from "../account/store";
+import { checkNow } from "../account/watch";
+import { forgetEarlier, onNotesChange, sparedHere } from "./notes";
+import { alone, begin, sendRound, type Here } from "./round";
+
+export type Sending = {
+  /** How the last round ended, or that one is under way. */
+  is: End | { is: "sending" };
+  /** When the server had all there was, by this device's clock. */
+  checked?: number;
+  /** Files and versions that don't go for now, by the keys of the rules. */
+  left: ReadonlyMap<string, Why>;
+};
+let shown: Sending | null = null;
+const listeners = new Set<() => void>();
+/** Null before the first round. */
+export const sending = () => shown;
+export function onSending(tell: () => void) {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
+}
+
+export type Around = Omit<Here, "device"> & {
+  /** Calls `tell` after each save of the writing here. */
+  onSaved(tell: () => void): () => void;
+  /** How many days this device keeps automatic versions. */
+  days(): number;
+  /** The ids of versions that stay whole (`setSparedVersions`). */
+  spare(ids: string[]): void;
+};
+const timers: Omit<Clock, "now"> = {
+  set: (run, ms) => setTimeout(run, ms),
+  clear: (timer) => clearTimeout(timer as number),
+};
+
+/** Sends until it is stopped. */
+export function keepSending(around: Around, { set, clear } = timers) {
+  const { now, stored } = around;
+  const here: Here = {
+    ...around,
+    device: deviceName(navigator.userAgent, navigator.maxTouchPoints),
+  };
+  const when = whenToSend();
+  let memory = begin();
+  let running = false;
+  let over = false;
+  let timer: unknown = null;
+  let due: number | null = null;
+  /** The writing the server has all of. */
+  let sent: Workspace | null = null;
+  let lookedBack = false;
+  /** What changed during a round besides the writing: see `other`. */
+  let switched: boolean | null = null;
+
+  /** A round at `at`, or before if one is due before. */
+  const plan = (at: number | null) => {
+    if (at !== null) due = Math.min(due ?? Infinity, at);
+    if (timer !== null) clear(timer);
+    timer = null;
+    // Hidden, it waits: the next opening sends the same.
+    if (
+      over ||
+      running ||
+      due === null ||
+      document.visibilityState !== "visible"
+    )
+      return;
+    timer = set(() => void round(), Math.max(0, due - now()));
+  };
+  const tell = (is: Sending["is"]) => {
+    const checked = is.is === "done" ? now() : shown?.checked;
+    shown = { is, left: memory.left.all(), ...(checked && { checked }) };
+    for (const listener of [...listeners]) listener();
+  };
+
+  async function round() {
+    due = timer = null;
+    const writing = stored();
+    if (!writing || writing === sent) return;
+    running = true;
+    when.began(now());
+    tell({ is: "sending" });
+    // What a round doesn't expect is no reason to hammer at it.
+    const end: End = await sendRound(here, memory).catch(
+      () => ({ is: "not-available" }) as const,
+    );
+    if (over) return;
+    if (end.is === "done") {
+      sent = writing;
+      // Before the next round, which would find the lock held.
+      if (!lookedBack) await forget(writing).catch(() => {});
+      lookedBack = true;
+    }
+    running = false;
+    if (over) return;
+    // Which keys are right is found out there; it tells if any changed.
+    if (end.is === "other-keys" || end.is === "unconfirmed") void checkNow();
+    const next = when.ended(end, now());
+    // What came during the round waits as long as the round says.
+    if (due !== null) due = when.saved(now());
+    tell(end);
+    plan(next);
+    if (switched !== null) other(switched);
+    switched = null;
+  }
+  /** The notes of earlier keys. What is in Trash counts as here. */
+  const forget = async ({ docs }: Workspace) => {
+    const trash = await around.trash();
+    const ids = new Set(docs.map((doc) => doc.id));
+    const gone = trash.map(({ doc }) => doc).filter(({ id }) => !ids.has(id));
+    await alone(() => forgetEarlier([...gone, ...docs]));
+  };
+
+  const saves = afterPause(
+    () => plan(when.saved(now())),
+    { now, set, clear },
+    AFTER_SAVE,
+  );
+  const front = () => {
+    if (document.visibilityState === "visible") plan(when.back(now(), false));
+    else plan(null);
+  };
+  const online = () => plan(when.back(now(), true));
+  /** Sending was switched on or off, or the sign-in or its keys changed. */
+  const other = (isSwitch: boolean) => {
+    // Another account has room of its own.
+    if (!isSwitch) memory = begin();
+    if (running) return void (switched = isSwitch || !!switched);
+    sent = null;
+    plan(when.changed(now(), isSwitch));
+  };
+  const stops = [
+    around.onSaved(saves.changed),
+    onKeptChange(() => other(false)),
+    onNotesChange(() => other(true)),
+  ];
+  document.addEventListener("visibilitychange", front);
+  window.addEventListener("online", online);
+
+  // Also where nobody is signed in any more: the notes stay. Until then, and
+  // if they can't be read, all versions stay whole. A round that only sends
+  // changes nothing in it; one that takes something in has to do this again
+  // between storing its notes and saving the writing.
+  void sparedHere(now(), around.days()).then(around.spare, () => {});
+  plan(now());
+  return () => {
+    over = true;
+    saves.cancel();
+    plan(null);
+    stops.forEach((stop) => stop());
+    document.removeEventListener("visibilitychange", front);
+    window.removeEventListener("online", online);
+  };
+}

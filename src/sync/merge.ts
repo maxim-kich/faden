@@ -4,7 +4,7 @@
 // calls them keeps both whole texts as versions of the file.
 import { diffArrays } from "diff";
 import { marked, type Tokens } from "marked";
-import { followToo, onlyLinksFollowed } from "../documentLinks";
+import { followToo, onlyLinksFollowed } from "../core/followedLinks";
 import { sourceOnlyReason } from "../markdownPolicy";
 
 /** A passage both changed, each in its way. */

@@ -60,6 +60,7 @@ export function loadFlagged(): Promise<void> | null {
     accountsOn &&
       import("./ui/account/accounts").then((part) => {
         flagged.accounts = part;
+        return part.spareFirst();
       }),
     flagOn("dictation") && followSwitch(),
   ].filter((part) => !!part);

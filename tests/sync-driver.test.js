@@ -1,0 +1,319 @@
+// When Faden sends (src/core/sync/when.ts), and what keeps it going while it is
+// open (src/platform/sync/driver.ts), against the server's own code.
+// tests/browser/sync-driver.spec.ts has the app and real tabs.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { ADA, codeIn } from "./account-site.js";
+import { device, unanswered } from "./account-app.js";
+import { loadTs } from "./load-ts.js";
+import { site } from "./locked-files-site.js";
+import { file } from "./sync-devices.js";
+
+const { whenToSend } = await loadTs("core/sync/when.ts");
+const { fingerprint } = await loadTs("sync/units.ts");
+const SECOND = 1000;
+const MINUTE = 60_000;
+
+test("a round that got no further waits longer each time, and an answer begins anew", () => {
+  const when = whenToSend();
+  const miss = () => when.ended({ is: "no-answer" }, 0) / MINUTE;
+  assert.deepEqual([miss(), miss(), miss(), miss(), miss()], [1, 2, 5, 15, 15]);
+  assert.equal(when.ended({ is: "done" }, 0), null);
+  assert.equal(miss(), 1);
+});
+
+test("a save sends once a minute at most, and never before the server said", () => {
+  const when = whenToSend();
+  assert.equal(when.saved(5), 5);
+  when.began(5);
+  when.ended({ is: "done" }, 10);
+  assert.equal(when.saved(20), 5 + MINUTE);
+  assert.equal(when.saved(2 * MINUTE), 2 * MINUTE);
+  const until = when.ended({ is: "wait", seconds: 3600 }, 0);
+  assert.equal(until, 60 * MINUTE);
+  for (const next of [
+    when.saved(20),
+    when.back(20, true),
+    when.back(20, false),
+    when.changed(20, false),
+  ])
+    assert.equal(next, until);
+  // Switched off and on by the writer: once more.
+  assert.equal(when.changed(20, true), 20);
+});
+
+test("online again, or in front again: no more waiting for a server that was away", () => {
+  const when = whenToSend();
+  when.began(0);
+  for (let i = 0; i < 4; i++) when.ended({ is: "no-answer" }, 0);
+  assert.equal(when.saved(10), 15 * MINUTE);
+  assert.equal(when.back(10, false), MINUTE);
+  assert.equal(when.back(10, true), 10);
+});
+
+test("what only the writer can change stops it, whatever is saved", () => {
+  for (const is of [
+    "off",
+    "nobody",
+    "signed-out",
+    "needed",
+    "no-crypto",
+  ].concat(["newer", "damaged", "not-empty", "another-device", "restored"])) {
+    const when = whenToSend();
+    when.began(0);
+    assert.equal(when.ended({ is }, 0), null, is);
+    assert.equal(when.saved(MINUTE), null, is);
+    assert.equal(when.back(MINUTE, true), null, is);
+    assert.equal(when.changed(10, true), 10, is);
+    assert.equal(when.saved(MINUTE), MINUTE, is);
+  }
+});
+
+test("each other end has a time after which it goes on", () => {
+  const next = (end) => whenToSend().ended(end, 0);
+  assert.equal(next({ is: "again" }), 0);
+  assert.equal(next({ is: "full", used: 1, limit: 1 }), 10 * MINUTE);
+  for (const is of ["elsewhere", "behind", "changed"])
+    assert.equal(next({ is }), MINUTE, is);
+  for (const is of ["no-room", "not-kept"])
+    assert.equal(next({ is }), 15 * MINUTE, is);
+  for (const is of ["not-available", "other-keys", "unconfirmed"])
+    assert.equal(next({ is }), MINUTE, is);
+});
+
+// ---- The driver ----
+
+globalThis.navigator.userAgent ??= "";
+Object.defineProperty(globalThis.navigator, "locks", {
+  configurable: true,
+  value: { request: async (_name, _how, run) => run({}) },
+});
+Object.defineProperty(globalThis.navigator, "storage", {
+  configurable: true,
+  value: { estimate: async () => ({ quota: 1e12, usage: 0 }) },
+});
+globalThis.document = new EventTarget();
+document.visibilityState = "visible";
+globalThis.window = new EventTarget();
+
+/** One device for all of these: each takes a second and much memory. */
+let shared;
+async function make() {
+  const w = await site();
+  const d = await device(w);
+  await w.invite(ADA);
+  await d.askForCode(ADA, w.now);
+  await d.enterCode(codeIn((await w.sent()).at(-1).text), w.now);
+  assert.equal((await (await d.newRecoveryKey()).save()).keys, "ready");
+  const { connection: by } = await d.connection();
+  by.end();
+  return { w, d, by, driver: await d.rounds() };
+}
+/** Faden is open, with a clock that `pass` moves. */
+async function open(docs, { on = true, notes = new Map() } = {}) {
+  const { w, d, by, driver } = await (shared ??= make());
+  await d.openAbout(by.set);
+  d.syncDb().stored = notes;
+  if (on) await d.switchSending(by.set, by.account, true);
+  await w.db.prepare("DELETE FROM item").run();
+  const none = "used = 0, rows_until = 0, bytes_until = 0";
+  await w.db.prepare(`UPDATE account SET ${none}`).run();
+  d.net = (_asked, go) => go();
+  d.asked.length = 0;
+  document.visibilityState = "visible";
+  const timers = new Set();
+  const saved = new Set();
+  let ids = 0;
+  const s = {
+    w,
+    d,
+    by,
+    driver,
+    trash: [],
+    spared: null,
+    writing: { version: 1, docs, folders: [], settings: {}, sources: [] },
+    write(id, markdown) {
+      const updated = new Date(w.now).toISOString();
+      const docs = s.writing.docs.map((x) =>
+        x.id === id ? { ...x, markdown, updated } : x,
+      );
+      s.writing = { ...s.writing, docs };
+      saved.forEach((tell) => tell());
+    },
+    /** Lets what is under way end: the next timer, or nothing at all. */
+    async settle() {
+      for (let quiet = 0; quiet < 10;) {
+        await new Promise((done) => setTimeout(done, 2));
+        quiet = driver.sending()?.is.is === "sending" ? 0 : quiet + 1;
+      }
+    },
+    async pass(ms) {
+      const end = w.now + ms;
+      for (;;) {
+        await s.settle();
+        const next = [...timers].sort((a, b) => a.at - b.at)[0];
+        if (!next || next.at > end) break;
+        w.now = Math.max(w.now, next.at);
+        timers.delete(next);
+        next.run();
+      }
+      w.now = end;
+    },
+    see(visible) {
+      document.visibilityState = visible ? "visible" : "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    is: () => driver.sending()?.is.is,
+    files: async () => {
+      const rows = await w.rows("item");
+      return rows.length;
+    },
+  };
+  s.stop = driver.keepSending(
+    {
+      isBehind: async () => false,
+      stored: () => s.writing,
+      trash: async () => s.trash,
+      newId: () => `send-${++ids}`,
+      now: () => w.now,
+      onSaved(tell) {
+        saved.add(tell);
+        return () => saved.delete(tell);
+      },
+      days: () => 30,
+      spare: (ids) => (s.spared = ids),
+    },
+    {
+      set(run, ms) {
+        const timer = { run, at: w.now + ms };
+        timers.add(timer);
+        return timer;
+      },
+      clear: (timer) => timers.delete(timer),
+    },
+  );
+  await s.pass(0);
+  return s;
+}
+
+test("it sends as Faden opens, after a pause in saving, and nothing without need", async () => {
+  const s = await open([file("a", "It was night."), file("b", "It rained.")]);
+  assert.equal(s.is(), "done");
+  assert.equal(await s.files(), 3, "two files and the list");
+  s.d.asked.length = 0;
+  s.see(false);
+  s.see(true);
+  window.dispatchEvent(new Event("online"));
+  await s.pass(60 * MINUTE);
+  assert.deepEqual(s.d.asked, []);
+  // Typing: the saves come one after the other.
+  for (let i = 0; i < 5; i++) {
+    s.write("a", `It was day ${i}.`);
+    await s.pass(2 * SECOND);
+  }
+  assert.equal(s.d.asked.length, 0);
+  await s.pass(10 * SECOND);
+  assert.equal(s.d.asked.length, 1);
+  assert.equal(s.driver.sending().is.is, "done");
+  assert.ok(s.driver.sending().checked);
+  s.stop();
+  s.write("a", "After the end.");
+  await s.pass(60 * MINUTE);
+  assert.equal(s.d.asked.length, 1);
+});
+
+test("hidden, it starts nothing; seen again, it sends", async () => {
+  const s = await open([file("a", "It was night.")]);
+  s.d.asked.length = 0;
+  s.write("a", "It was day.");
+  s.see(false);
+  await s.pass(60 * MINUTE);
+  assert.deepEqual(s.d.asked, []);
+  s.see(true);
+  await s.pass(0);
+  assert.equal(s.d.asked.length, 1);
+  s.stop();
+});
+
+test("switched off it asks nothing, and switched on it sends at once", async () => {
+  const s = await open([file("a", "It was night.")], { on: false });
+  assert.equal(s.is(), "off");
+  s.write("a", "It was day.");
+  await s.pass(60 * MINUTE);
+  assert.deepEqual(s.d.asked, []);
+  await s.d.switchSending(s.by.set, s.by.account, true);
+  await s.pass(0);
+  assert.equal(s.is(), "done");
+  await s.d.switchSending(s.by.set, s.by.account, false);
+  await s.pass(0);
+  s.d.asked.length = 0;
+  s.write("a", "Not to be sent.");
+  await s.pass(60 * MINUTE);
+  assert.deepEqual(s.d.asked, []);
+  s.stop();
+});
+
+test("switched on in the middle of a round that found it off", async () => {
+  const s = await open([file("a", "It was night.")]);
+  // Off, and on again before the round that is under way has ended.
+  s.d.net = async (_asked, go) => {
+    s.d.net = (_asked, go) => go();
+    await s.d.switchSending(s.by.set, s.by.account, false);
+    const answer = await go();
+    await s.d.switchSending(s.by.set, s.by.account, true);
+    return answer;
+  };
+  s.write("a", "It was day.");
+  await s.pass(3 * MINUTE);
+  assert.equal(s.is(), "done");
+  assert.equal(s.d.net.length, 2);
+  s.stop();
+});
+
+test("a server that is away is asked less and less, and at once when online again", async () => {
+  const s = await open([file("a", "It was night.")]);
+  s.d.net = unanswered;
+  s.d.asked.length = 0;
+  s.write("a", "It was day.");
+  await s.pass(60 * MINUTE);
+  assert.equal(s.is(), "no-answer");
+  const asked = s.d.asked.length;
+  assert.ok(asked >= 4 && asked <= 10, `${asked} requests in an hour`);
+  s.d.net = (_asked, go) => go();
+  window.dispatchEvent(new Event("online"));
+  await s.pass(0);
+  assert.equal(s.is(), "done");
+  s.stop();
+});
+
+test("the notes of earlier keys go after a round, once: what is in Trash counts as here", async () => {
+  const { d, by } = await (shared ??= make());
+  const docs = [file("a", "It was night.")];
+  const old = "52".repeat(16);
+  const s = await open(docs, { on: false });
+  await d.switchSending(old, by.account, true);
+  const from = await d.openNotes(old);
+  const gone = file("x", "In Trash.");
+  const sent = { ...common(gone), print: fingerprint(gone.markdown) };
+  const progress = {
+    ...from.progress,
+    sent: new Map([["x", [{ ...sent, markdown: gone.markdown }]]]),
+    cleared: new Map([['["x","v9"]', new Date(s.w.now).toISOString()]]),
+  };
+  await d.saveNotes(from, { progress, keys: new Map() });
+  s.trash = [{ version: 1, id: "t", deletedAt: s.w.now, doc: gone }];
+  await d.switchSending(by.set, by.account, true);
+  await s.pass(0);
+  assert.equal(s.is(), "done");
+  await s.settle();
+  assert.equal(await d.openNotes(old), "nothing");
+  s.stop();
+  // What they said to spare is in the new ones, and known as Faden opens.
+  const { stored } = d.syncDb();
+  const again = await open(docs, { on: false, notes: stored });
+  assert.deepEqual(again.spared, ["v9"]);
+  again.stop();
+});
+const common = ({ title, updated }) => ({
+  ...{ rev: 0, title, updated, editedOn: "", comments: [], sends: ["x"] },
+});

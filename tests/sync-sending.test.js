@@ -64,7 +64,7 @@ async function make() {
     writing: null,
     trash: [],
     behind: false,
-    memory: { left: rounds.leftOut() },
+    memory: rounds.begin(),
     here: {
       isBehind: async () => s.behind,
       stored: () => s.writing,
@@ -93,7 +93,7 @@ async function make() {
     },
     /** The page was closed and is opened again. */
     reload() {
-      s.memory = { left: rounds.leftOut() };
+      s.memory = rounds.begin();
     },
     once: () => rounds.sendRound(s.here, s.memory),
     /** Until there is no more to send at once. */
@@ -221,7 +221,8 @@ test("a file that is only missing isn't deleted there", async () => {
   // An entry from before it was last written.
   const doc = was.docs[0];
   const deletedAt = Date.parse(doc.updated) - 1;
-  s.trash.push({ version: 1, id: "t", deletedAt, doc });
+  const updated = new Date(deletedAt - 1).toISOString();
+  s.trash.push({ version: 1, id: "t", deletedAt, doc: { ...doc, updated } });
   assert.equal((await s.send()).is, "done");
   assert.ok((await s.there()).files.a);
 });
@@ -283,14 +284,24 @@ for (const [what, meanwhile] of Object.entries(MEANWHILE))
         assert.equal((await s.send()).is, "done");
         await s.same();
       };
-      for (const net of [lost, unanswered])
+      // One answer is lost and the rest goes on, or nobody answers any more.
+      for (const [net, isAll] of [
+        [lost, true],
+        [unanswered, true],
+        [unanswered, false],
+      ])
         for (let n = 0; ; n++) {
           await begin();
           let i = 0;
-          s.d.net = (asked, go) => (i++ === n ? net(asked, go) : go());
+          s.d.net = (asked, go) =>
+            (isAll ? i++ >= n : i++ === n) ? net(asked, go) : go();
           const end = await s.send();
           if (i <= n) break;
-          assert.equal(end.is, "no-answer", `request ${n}`);
+          assert.match(
+            end.is,
+            isAll ? /^no-answer$/ : /^(no-answer|not-available)$/,
+            `request ${n}`,
+          );
           if (n % 2) s.reload();
           await settled();
         }
@@ -319,7 +330,7 @@ test("a deletion whose answer is lost, and the file is brought back", async () =
       await s.send();
       s.delete("a");
       s.d.net = once("POST", net);
-      assert.equal((await s.send()).is, "no-answer");
+      assert.equal((await s.send()).is, "not-available");
       if (closes) s.reload();
       s.bringBack("a");
       assert.equal((await s.send()).is, "done");
@@ -451,6 +462,293 @@ test("a server that is away gets few requests", async () => {
   assert.equal(s.memory.left.all().size, 0);
 });
 
+/** The server's id of an item. */
+async function idOf(s, unit) {
+  const { connection: by } = await s.d.connection();
+  const id = await s.d.serverId(by.key, unit);
+  by.end();
+  return id;
+}
+const aFile = (id) => ({ kind: "file", file: { id } });
+const aVersion = (file, id) => ({ kind: "version", file, revision: { id } });
+const says = (status, error, more) => () =>
+  Response.json({ error, ...more }, { status });
+const away = says(503, "not-available");
+const DAY = "2027-01-04T10:00:00.000Z";
+/** What another device of the writer sends. */
+async function sentElsewhere(s, unit, base = 1) {
+  const { connection: by } = await s.d.connection();
+  const id = await s.d.serverId(by.key, unit);
+  const { key = await s.d.newItemKey(by.key, id) } = await s.d.fetchItem(
+    by,
+    id,
+    0,
+  );
+  const said = await s.d.saveUnit(by, unit, { base, restored: 0, key });
+  assert.equal(said.is, "ok");
+  by.end();
+}
+
+test("one item that can't be asked for, or never gets an answer, holds up nothing else", async () => {
+  for (const [method, fails] of [
+    ["GET", away],
+    ["GET", lost],
+    ["PUT", away],
+    ["PUT", lost],
+  ]) {
+    const s = await start(chapters(), ["Part 1"]);
+    await s.send();
+    const id = await idOf(s, aFile("a"));
+    if (method === "GET") {
+      s.write("a", "Whose answer is lost.");
+      s.d.net = once(`PUT /api/sync/items/${id}`, unanswered);
+      await s.send();
+    }
+    s.d.net = (asked, go) =>
+      asked === `${method} /api/sync/items/${id}` ? fails() : go();
+    s.write("a", "Not to be had.");
+    s.write("b", "Long.");
+    s.change("b", (x) => ({ ...x, folder: "" }));
+    s.delete("c");
+    assert.equal((await s.send()).is, "not-available");
+    const { files, deleted, list } = await s.there().catch(() => ({}));
+    if (method === "PUT") {
+      assert.equal(files.b.markdown, "Long.");
+      assert.deepEqual(deleted, ["c"]);
+      assert.ok(!list.places.some(([file, at]) => file === "b" && at));
+    }
+    // It is tried a few times, and once more when it changed.
+    for (const text of ["1", "2", "3"]) {
+      s.write("b", text);
+      await s.send();
+    }
+    assert.equal((await s.send()).is, "done");
+    s.d.net = (_asked, go) => go();
+    assert.equal((await s.there()).files.b.markdown, "3");
+    s.write("a", "At last.");
+    assert.equal((await s.send()).is, "done");
+    await s.same();
+  }
+});
+
+test("a deleted file that can't be asked for holds up nothing", async () => {
+  const s = await start(chapters());
+  await s.send();
+  s.writing = { ...s.writing, docs: [...s.writing.docs, file("n", "New.")] };
+  const id = await idOf(s, aFile("n"));
+  s.d.net = once(`PUT /api/sync/items/${id}`, unanswered);
+  await s.send();
+  s.delete("n");
+  s.d.net = (asked, go) =>
+    asked === `GET /api/sync/items/${id}` ? away() : go();
+  for (const text of ["Goes on, too.", "And on.", "Goes on."]) {
+    s.write("a", text);
+    assert.equal((await s.send()).is, "not-available");
+  }
+  // After a few times it is left out.
+  assert.equal((await s.send()).is, "done");
+  s.d.net = (_asked, go) => go();
+  assert.equal((await s.there()).files.a.markdown, "Goes on.");
+  s.reload();
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted, ["n"]);
+});
+
+test("a file doesn't go before its versions have", async () => {
+  const s = await start(chapters());
+  const id = await idOf(s, aVersion("a", "v1"));
+  s.d.net = (asked, go) =>
+    asked === `PUT /api/sync/items/${id}` ? away() : go();
+  assert.equal((await s.once()).is, "not-available");
+  s.d.net = (_asked, go) => go();
+  assert.deepEqual(Object.keys((await s.there()).files).sort(), ["b", "c"]);
+  assert.equal((await s.send()).is, "done");
+  await s.same();
+});
+
+test("a deletion goes after the clock was put back, and an old entry deletes nothing", async () => {
+  const s = await start(chapters());
+  await s.send();
+  s.w.now += 60 * MINUTE;
+  s.write("a", "By a clock that is ahead.");
+  await s.send();
+  s.w.now -= 60 * MINUTE;
+  s.delete("a");
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted, ["a"]);
+  // Deleted and brought back, with its entry left over and its time moved.
+  const [entry] = s.trash;
+  s.bringBack("a");
+  await s.send();
+  s.w.now += 90 * MINUTE;
+  s.write("a", "Written later.");
+  await s.send();
+  s.trash = [{ ...entry, deletedAt: s.w.now + 60 * MINUTE }];
+  const docs = s.writing.docs.filter((x) => x.id !== "a");
+  s.writing = { ...s.writing, docs };
+  assert.equal((await s.send()).is, "done");
+  assert.equal((await s.there()).files.a.markdown, "Written later.");
+});
+
+test("a cleared name whose answer is lost is this device's own", async () => {
+  const s = await start(chapters());
+  await s.send();
+  const notes = await s.d.openNotes(s.by.set);
+  const clearing = new Map([['["a","v1"]', DAY]]);
+  const progress = { ...notes.progress, clearing };
+  await s.d.saveNotes(notes, { progress, keys: notes.keys });
+  s.change("a", (x) => ({ ...x, revisions: [] }));
+  s.d.net = once("POST", unanswered);
+  assert.equal((await s.send()).is, "not-available");
+  assert.equal((await s.send()).is, "done");
+  // One that another device cleared isn't.
+  const t = await start(chapters());
+  await t.send();
+  const deletion = { sends: [], at: DAY, device: "iPhone" };
+  await sentElsewhere(t, {
+    ...{ kind: "cleared", file: "a", version: "v1", deletion },
+  });
+  t.change("a", (x) => ({
+    ...x,
+    revisions: x.revisions.map((v) => ({ ...v, name: "Anew" })),
+  }));
+  assert.equal((await t.send()).is, "another-device");
+});
+
+/** What stops a round, and with it all that comes after. */
+const STOPS = {
+  "the look at other tabs fails": {
+    is: "behind",
+    before: (s) => (s.here.isBehind = () => Promise.reject(Error("no"))),
+  },
+  "the notes are of another account": {
+    is: "damaged",
+    async before(s) {
+      const { stored } = s.d.syncDb();
+      const name = `${s.by.set}.about`;
+      stored.set(name, { ...stored.get(name), account: "b2".repeat(16) });
+    },
+  },
+  "a deletion this device didn't make": {
+    is: "another-device",
+    async before(s) {
+      const { sends } = (await s.there()).files.a;
+      const deletion = { sends, at: DAY, device: "iPhone" };
+      await sentElsewhere(s, { kind: "deleted", file: "a", deletion });
+    },
+  },
+  "a version from a newer app": {
+    is: "newer",
+    async before(s) {
+      const { a } = (await s.there()).files;
+      await sentElsewhere(s, { kind: "file", file: { ...a, format: 2 } });
+    },
+  },
+  "an older version than the server said": {
+    is: "damaged",
+    async before(s) {
+      const { connection: by } = await s.d.connection();
+      const id = await s.d.serverId(by.key, aFile("a"));
+      let old;
+      s.d.net = async (_asked, go) => {
+        const answer = await go();
+        const bytes = await answer.clone().arrayBuffer();
+        const { status, headers } = answer;
+        old = () => new Response(bytes, { status, headers });
+        return answer;
+      };
+      await s.d.fetchItem(by, id, 0);
+      by.end();
+      s.d.net = once("PUT", unanswered);
+      s.write("a", "Whose answer is lost.");
+      await s.send();
+      s.d.net = (asked, go) => (asked.startsWith("GET") ? old() : go());
+    },
+  },
+  "too many requests": {
+    ...{ is: "wait", seconds: 60 },
+    put: says(429, "too-many"),
+  },
+  "too much in an hour": {
+    ...{ is: "wait", seconds: 700 },
+    put: says(429, "later", { seconds: 700 }),
+  },
+  "too much in a day": {
+    ...{ is: "wait", seconds: 7000 },
+    put: says(429, "today", { seconds: 7000 }),
+  },
+};
+for (const [what, { before, put, ...end }] of Object.entries(STOPS))
+  test(`it stops: ${what}`, async () => {
+    const s = await start(chapters());
+    const { isBehind } = s.here;
+    assert.equal((await s.send()).is, "done");
+    await before?.(s);
+    if (put) s.d.net = (asked, go) => (asked.startsWith("PUT") ? put() : go());
+    s.write("a", "Not to be sent.");
+    assert.deepEqual(await s.send(), end);
+    s.here.isBehind = isBehind;
+    s.d.net = (_asked, go) => go();
+    const rows = await s.there().catch(() => null);
+    assert.notEqual(rows?.files.a?.markdown, "Not to be sent.");
+  });
+
+test("only a part of what was there before is told: that is something, too", async () => {
+  const s = await start(chapters());
+  s.d.net = async (_asked, go) => {
+    const page = await (await go()).json();
+    return Response.json({ ...page, more: true, next: 1 });
+  };
+  assert.equal((await s.send()).is, "not-empty");
+});
+
+test("Trash can't be read: nothing is taken for deleted, and the rest goes", async () => {
+  const s = await start(chapters());
+  await s.send();
+  s.delete("a");
+  s.write("b", "Goes on.");
+  const { trash } = s.here;
+  s.here.trash = () => Promise.reject(Error("no"));
+  assert.equal((await s.send()).is, "done");
+  s.here.trash = trash;
+  const { files, deleted } = await s.there();
+  assert.equal(files.b.markdown, "Goes on.");
+  assert.deepEqual(deleted, []);
+});
+
+test("a text the server lost, in a version that isn't newer: no endless tries", async () => {
+  const s = await start(chapters());
+  await s.send();
+  s.write("a", "Whose answer is lost.");
+  s.d.net = once("PUT", unanswered);
+  await s.send();
+  s.d.asked.length = 0;
+  s.d.net = (asked, go) =>
+    asked.startsWith("GET") ? says(404, "lost", { version: 1 })() : go();
+  assert.equal((await s.once()).is, "not-available");
+  assert.ok(s.d.asked.length < 5);
+});
+
+test("a full account: folders still go, and new files are tried again after a while", async () => {
+  const s = await start(chapters(), ["Part 1"]);
+  await s.send();
+  await s.w.db.prepare("UPDATE account SET used = 100000000").run();
+  const long = file("d", "New. ".repeat(2000));
+  s.writing = { ...s.writing, docs: [...s.writing.docs, long] };
+  assert.equal((await s.send()).is, "full");
+  s.change("a", (x) => ({ ...x, folder: "Part 1" }));
+  await s.send();
+  const { places } = (await s.there()).list;
+  assert.ok(places.find(([id]) => id === "a")[1]);
+  await s.w.db.prepare("UPDATE account SET used = 1000").run();
+  assert.equal((await s.there()).files.d, undefined);
+  await s.send();
+  assert.equal((await s.there()).files.d, undefined);
+  s.w.now += 10 * MINUTE;
+  assert.equal((await s.send()).is, "done");
+  assert.ok((await s.there()).files.d);
+});
+
 test("a full account: what is there is changed, what is new waits", async () => {
   const s = await start([...chapters(), file("long", "Night. ".repeat(9000))]);
   await s.send();
@@ -466,7 +764,10 @@ test("a full account: what is there is changed, what is new waits", async () => 
   s.d.asked.length = 0;
   s.writing = { ...s.writing, docs: [...s.writing.docs, file("e", "Newer.")] };
   await s.send();
-  assert.ok(!s.d.asked.some((asked) => asked.startsWith("PUT")), s.d.asked);
+  // The list takes hardly any room.
+  const list = `PUT /api/sync/items/${await idOf(s, { kind: "list" })}`;
+  const others = s.d.asked.filter((x) => x.startsWith("PUT") && x !== list);
+  assert.deepEqual(others, []);
   // Something is deleted there: at once.
   s.delete("long");
   await s.w.db.prepare("UPDATE account SET used = 90000000").run();
@@ -552,7 +853,7 @@ test("a text the server lost is sent again", async () => {
   s.write("a", "It was dark.");
   const id = await spoil(s, A);
   s.d.net = once("PUT", unanswered);
-  assert.equal((await s.send()).is, "no-answer");
+  assert.equal((await s.send()).is, "not-available");
   for (const name of [...s.w.files.keys()])
     if (name.includes(id)) s.w.files.delete(name);
   assert.equal((await s.send()).is, "done");
@@ -632,11 +933,24 @@ test("while nobody answers, the notes don't pile up", async () => {
   assert.equal(progress.sent.get("a").length, 1);
 });
 
+test("the first notes of new keys spare what those of the earlier ones did", async () => {
+  const s = await start(chapters());
+  const old = "52".repeat(16);
+  await s.d.switchSending(old, s.by.account, true);
+  const cleared = new Map([['["a","v9"]', "2027-01-04T10:00:00.000Z"]]);
+  const from = await s.d.openNotes(old);
+  const progress = { ...from.progress, cleared };
+  await s.d.saveNotes(from, { progress, keys: new Map() });
+  assert.deepEqual(await s.send(), { is: "done" });
+  const { progress: now } = await s.d.openNotes(s.by.set);
+  assert.deepEqual(now.cleared, cleared);
+});
+
 test("an item keeps the key it was first sent with", async () => {
   const s = await start(chapters());
   const id = await spoil(s, A);
   s.d.net = once(`PUT /api/sync/items/${id}`, unanswered);
-  assert.equal((await s.send()).is, "no-answer");
+  assert.equal((await s.send()).is, "not-available");
   const keyOf = async () =>
     (await s.w.rows("item")).find((row) => row.id === id).key;
   const key = await keyOf();

@@ -5,9 +5,12 @@
 // anywhere is harmless: the next round finds out what arrived.
 //
 // Files, folders, named versions and deletions go. The settings don't yet.
-//
-// Not used by the app yet.
-import { ownOf, unsureDeleted, withDeletions } from "../../core/sync/sending";
+import {
+  leftOut,
+  ownOf,
+  unsureDeleted,
+  withDeletions,
+} from "../../core/sync/sending";
 import type { End, InTrash, LeftOut } from "../../core/sync/sending";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import type { Refusal } from "../../core/sync/answers";
@@ -18,16 +21,24 @@ import {
   filed,
   readVersionKey,
   settle,
+  versionKey,
   type Progress,
 } from "../../sync/progress";
 import { accepted, planSends, unitKey, type Outgoing } from "../../sync/round";
-import type { Workspace } from "../../types";
+import { versionFingerprint } from "../../sync/files";
+import type { Revision, Workspace } from "../../types";
 import {
   connection,
   type Connection,
   type Unsaid,
 } from "../account/connection";
-import { openAbout, openNotes, roomForFiles, saveNotes } from "./notes";
+import {
+  clearedBefore,
+  openAbout,
+  openNotes,
+  roomForFiles,
+  saveNotes,
+} from "./notes";
 import {
   askChanges,
   fetchItem,
@@ -38,8 +49,15 @@ import {
 
 /** Held by the tab that sends, for one round. */
 const LOCK = "faden-sync";
+/** Runs `run` while no tab sends, or gives null at once. */
+export const alone = async <T>(run: () => Promise<T>): Promise<T | null> =>
+  navigator.locks.request(LOCK, { ifAvailable: true }, (lock) =>
+    lock ? run() : null,
+  );
 /** How many files are sent at the same time. */
 const AT_ONCE = 4;
+/** For how many ms the page's own thread is kept at once. */
+const AT_A_TIME = 10;
 /** Behind the end of every list of changes: asks only whether the server
  *  answers. */
 const NOTHING_NEW = Number.MAX_SAFE_INTEGER;
@@ -60,10 +78,13 @@ export type Here = {
 /** What a tab remembers from one round to the next. */
 export type Memory = {
   left: LeftOut;
+  /** The fingerprints of versions, which take long to work out. */
+  prints: WeakMap<Revision, string>;
   notes?: Notes;
   /** The last round had no answer: what it sent may have arrived. */
   unanswered?: boolean;
 };
+export const begin = (): Memory => ({ left: leftOut(), prints: new WeakMap() });
 
 /** Ends the round. */
 class Over {
@@ -81,9 +102,7 @@ export async function sendRound(here: Here, memory: Memory): Promise<End> {
   const by = got.connection;
   try {
     // Two that send at once would each take the other for another device.
-    return await navigator.locks.request(LOCK, { ifAvailable: true }, (lock) =>
-      lock ? round(by, here, memory) : { is: "elsewhere" as const },
-    );
+    return (await alone(() => round(by, here, memory))) ?? { is: "elsewhere" };
   } catch (error) {
     if (error instanceof Over) return error.end;
     throw error;
@@ -132,11 +151,32 @@ function endOf(said: Refusal | Unsaid): End {
   }
 }
 
+/** Works out what the versions here are, a few at a time: they are most of the
+ *  writing, and typing goes on meanwhile. The plan then leaves out those that
+ *  the server has as they are here. */
+async function lookAtVersions(
+  writing: Workspace | null,
+  { versions }: Progress,
+  prints: Memory["prints"],
+) {
+  let since = performance.now();
+  for (const doc of writing?.docs ?? [])
+    for (const revision of doc.revisions ?? []) {
+      const print = versions.get(versionKey(doc.id, revision.id))?.print;
+      if (!print || prints.has(revision)) continue;
+      prints.set(revision, versionFingerprint(revision));
+      if (performance.now() - since < AT_A_TIME) continue;
+      await new Promise((resolve) => setTimeout(resolve));
+      since = performance.now();
+    }
+}
+
 async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   const { left } = memory;
   let notes = await notesNow(by, memory.notes).catch((error) =>
     error instanceof Over ? over(error.end) : over({ is: "not-kept" }),
   );
+  await lookAtVersions(here.stored(), notes.progress, memory.prints);
   if (await here.isBehind().catch(() => true)) return { is: "behind" };
   const writing = here.stored();
   if (!writing) return { is: "behind" };
@@ -173,7 +213,9 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     const page = await askChanges(by, 0, null);
     if (page.is !== "ok") return endOf(page);
     if (page.changes.length || page.more) return { is: "not-empty" };
-    p = { ...p, restored: page.restored };
+    // The first notes of new keys go on sparing what the earlier ones did.
+    const cleared = await clearedBefore(by.account).catch(() => p.cleared);
+    p = { ...p, restored: page.restored, cleared };
   } else if (memory.unanswered) {
     // Each plan may note another send of a file that was changed: none is made
     // while nobody answers.
@@ -184,16 +226,30 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   // ---- What the server has already ----
 
-  /** Fetches what the server has for `out`, in place of version `than`, and
-   *  notes it if it came from here. Else the round is over, as another device
-   *  is sending. The number of a version whose text the server lost. */
+  let went = 0;
+  /** What didn't go or come though the server is there. The rest goes on. */
+  const failed: string[] = [];
+  /** After no answer for one item: whether there is one for anything. */
+  const isAnswering = async () => {
+    const page = await askChanges(by, NOTHING_NEW, p.restored);
+    return page.is === "ok";
+  };
+
+  /** Fetches what the server has for `out`, and notes it if it came from here.
+   *  Else the round is over, as another device is sending. `lost`: the number
+   *  of a version whose text the server lost; `failed`: not now. */
   async function takeOwn(
     out: Outgoing["unit"],
     { least = 0, size }: { least?: number; size?: number } = {},
-  ): Promise<{ is: "taken" | "gone" } | { is: "lost"; version: number }> {
+  ): Promise<
+    { is: "taken" | "gone" | "failed" } | { is: "lost"; version: number }
+  > {
     const id = await serverId(by.key, out);
     const got = await fetchItem(by, id, p.restored, size);
     if (got.is === "gone" || got.is === "lost") return got;
+    if (got.is === "not-available") return { is: "failed" };
+    if (got.is === "no-answer" && (await isAnswering()))
+      return { is: "failed" };
     if (got.is !== "ok") return over(endOf(got));
     if (got.version < least) return over({ is: "damaged" });
     const unit = await openUnit(by.key, id, got).catch((error) =>
@@ -209,8 +265,11 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   const trash = await here.trash().catch(() => []);
   for (const file of unsureDeleted(p, docs, trash)) {
+    const key = fileKey(file);
+    if (left.has(key, p)) continue;
     const deletion = { sends: [], at: "", device: "" };
-    await takeOwn({ kind: "deleted", file, deletion });
+    const found = await takeOwn({ kind: "deleted", file, deletion });
+    if (found.is === "failed") failed.push(key);
   }
 
   // ---- The plan ----
@@ -219,15 +278,23 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   const texts = docs.flatMap((doc) => [doc, ...(doc.revisions ?? [])]);
   const size = texts.reduce((sum, { markdown }) => sum + markdown.length, 0);
   const limit = await roomForFiles(2 * size);
+  const isThere = new Set<string>();
+  for (const doc of docs)
+    for (const revision of doc.revisions ?? []) {
+      const key = versionKey(doc.id, revision.id);
+      const print = noted.versions.get(key)?.print;
+      if (!print || !revision.name || noted.sentVersions.has(key)) continue;
+      if (memory.prints.get(revision) === print) isThere.add(key);
+    }
   const plan = planSends(writing, noted, here.device, here.newId, {
     limit,
-    leaveOut: (key) => left.has(key, noted),
+    leaveOut: (key) => left.has(key, noted) || isThere.has(key),
   });
   const sends = plan.sends.filter(({ unit }) => unit.kind !== "settings");
   if (!sends.length) {
     // Nothing to rely on: the next round works it out again.
     if (plan.more) return { is: "no-room" };
-    return { is: "done" };
+    return { is: failed.length ? "not-available" : "done" };
   }
   const ids = new Map<Outgoing, string>();
   try {
@@ -245,9 +312,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   let end: End | null = null;
   let again = plan.more;
-  let went = 0;
   let space: End | null = null;
-  const failed: string[] = [];
 
   /** Whether what comes after it, of the same file, may go. */
   async function send(out: Outgoing): Promise<boolean> {
@@ -298,8 +363,8 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
           left.add(key, "too-large");
           return true;
         case "no-answer":
+          if (await isAnswering()) return missed(key);
           memory.unanswered = true;
-          missed(key);
           return over({ is: "no-answer" });
         case "not-available":
         case "gone":
