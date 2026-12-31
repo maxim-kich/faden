@@ -598,12 +598,13 @@ export function planBatch(
       }
       return;
     }
-    // One whose file isn't here is only noted. Once the file is, maybe with an
-    // earlier state of the version from Trash, it is asked for.
     const said = versionFingerprint(unit.revision);
-    const print = doc ? said : "";
     // One this device sent is no change of another one.
     const common = wasSent(p, key, said) ? said : noted?.print;
+    // One whose file isn't here is only noted. Once the file is, maybe with an
+    // earlier state of the version from Trash, it is asked for. If it is as it
+    // was here, nobody contradicts that the file was deleted.
+    const print = doc || said === common ? said : "";
     e.versions.set(key, {
       rev,
       print,

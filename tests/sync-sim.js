@@ -297,6 +297,12 @@ export const RULES = {
     from: "cursor < answered.upTo && { answered }",
     to: "false && { answered }",
   },
+  "a file the writer deleted doesn't come back for its own versions": {
+    seenIn: 1039,
+    path: "sync/round.ts",
+    from: "doc || said === common ? said",
+    to: "doc ? said",
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
@@ -1861,6 +1867,53 @@ function simulate(rules, off, run) {
           lost.push(`${doc.id} came back, though all of it was known`);
       }
     };
+    /** Files with a version that another device sent, and this one learned of
+     *  once the file was gone here. */
+    const news = new Set();
+    /** What the writer deleted here stays deleted, unless another device sent
+     *  or brought it back since, or a version of it. */
+    const checkDeleted = (incoming, next) => {
+      for (const { unit } of incoming) {
+        if (!/^(version|cleared)$/.test(unit.kind)) continue;
+        const key = rules.unitKey(unit);
+        const known = d.s.versions.get(key);
+        const isAsKnown =
+          unit.revision &&
+          known?.print === rules.versionFingerprint(unit.revision);
+        if (
+          known
+            ? !isAsKnown && madeBy.get(unit) !== name
+            : !d.s.sentVersions.has(key)
+        )
+          news.add(unit.file);
+      }
+      for (const { unit } of isTwisted ? [] : incoming) {
+        if (unit.kind !== "file") continue;
+        const { id } = unit.file;
+        const noted = d.s.files.get(id);
+        const isHere = (docs) => docs.some((x) => x.id === id);
+        if (!d.s.deleting.has(id) || !noted || noted.deleted) continue;
+        if (isHere(d.w.docs) || !isHere(next)) continue;
+        const { revisions = [] } = trashed(id) ?? {};
+        const prints = new Map(
+          revisions.map((v) => [v.id, rules.versionFingerprint(v)]),
+        );
+        const isAsHere = [...rows.values()].every(
+          ({ unit: { kind, file, revision: v } }) =>
+            kind !== "version" ||
+            file !== id ||
+            !v.name ||
+            prints.get(v.id) === rules.versionFingerprint(v),
+        );
+        const own = [noted, ...(d.s.sent.get(id) ?? [])];
+        const isSentThere =
+          news.has(id) ||
+          unit.file.back !== noted.back ||
+          !own.some((x) => x.sends.includes(unit.file.sends.at(-1)));
+        if (isAsHere && !isSentThere && rules.unwritten(unit.file, noted))
+          lost.push(`${id} was deleted on ${name}, and came back`);
+      }
+    };
     const trashed = (id) =>
       [...d.t.values()].filter((x) => x.doc.id === id).at(-1)?.doc;
     /** The writer is asked: the notes have the choices of `list`. */
@@ -1925,6 +1978,7 @@ function simulate(rules, off, run) {
       }
       checkDeletions(plan.workspace.docs, plan.trash);
       checkKnown(incoming, plan.workspace.docs);
+      checkDeleted(incoming, plan.workspace.docs);
       for (const { unit } of incoming)
         if (unit.kind === "file") {
           d.back.delete(unit.file.id);

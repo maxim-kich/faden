@@ -1055,6 +1055,23 @@ test("more than 10 files deleted elsewhere: none goes, and nothing comes in or i
   assert.equal(iPhone.doc("a").markdown, "One, on the Mac.");
 });
 
+test("files deleted before this device read back what it had sent stay deleted, however many versions they have", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const { mac, iPhone } = await start([
+    file("a", "One."),
+    ...ids.map((id) =>
+      file(id, `Text of ${id}.`, {
+        revisions: [named("v1", `Earlier, in ${id}.`)],
+      }),
+    ),
+  ]);
+  await mac.remove(...ids);
+  for (const x of [mac, iPhone, mac]) assert.equal(await x.sync(), "done");
+  assert.equal(seen(mac).files.length, 1);
+  assert.equal(mac.trash.length, 12);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
 /** A Mac that deleted 12 files, with a folder and a named version, and an
  *  iPhone that is asked about them. It takes in 5 at once. */
 async function asked() {
