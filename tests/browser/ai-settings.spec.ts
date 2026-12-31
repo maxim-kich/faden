@@ -1598,8 +1598,11 @@ test("Settings → AI fits a 320-wide screen with a connected provider open, wit
   await page.keyboard.press("Enter");
   await expect(item.locator("[data-credit]")).toHaveText("$4.50 left");
   await expect(stateOf(item)).toHaveText("In use");
-  // Measured once the list has named the model, with its id beside it.
-  await expect(item.getByText("google/gemma-4-26b-a4b-it")).toBeVisible();
+  // Measured once the list has named the model, with its id beside it. Until
+  // then the id stands in the provider's row too.
+  await expect(item.getByRole("combobox", { name: "Model" })).toHaveText(
+    /Gemma 4 26B A4B.*google\/gemma-4-26b-a4b-it/,
+  );
   // Nothing in the dialog passes its right edge, and nothing scrolls along.
   const over = await dialog.evaluate((box) => {
     const edge = box.getBoundingClientRect().right;
