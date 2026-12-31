@@ -306,8 +306,11 @@ export function createSession(ports: SessionPorts): Session {
         if (!newer) return "current";
         if (!free()) return "later";
         const before = latest!;
+        const failed = before !== stored;
         const after = (latest = stored = newer(before));
         show(tellChange, before, after);
+        // What wasn't saved is gone, and nothing is unsaved any more.
+        if (failed) tell({ kind: "saved", count });
         return "adopted";
       });
       saveQueue = done.catch(() => {});

@@ -36,6 +36,9 @@ export type Around = Omit<Here, "device"> & {
   onSaved(tell: () => void): () => void;
   /** How many days this device keeps automatic versions. */
   days(): number;
+  /** Calls `look` before this tab takes over what another one saved: it may
+   *  bring versions that have to stay whole. */
+  onRead(look: () => Promise<void>): () => void;
 };
 const timers: Omit<Clock, "now"> = {
   set: (run, ms) => setTimeout(run, ms),
@@ -93,10 +96,11 @@ export function keepSending(around: Around, { set, clear } = timers) {
   async function round() {
     due = timer = null;
     const writing = stored();
-    if (!writing || writing === sent) return;
+    if (!writing || (writing === sent && !around.taking)) return;
     running = true;
     when.began(now());
-    tell({ is: "sending" });
+    // Only asking what is new needn't be told.
+    if (writing !== sent) tell({ is: "sending" });
     // What a round doesn't expect is no reason to hammer at it.
     const end: End = await sendRound(here, memory).catch(
       () => ({ is: "not-available" }) as const,
@@ -114,7 +118,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (over) return;
     // Which keys are right is found out there; it tells if any changed.
     if (end.is === "other-keys" || end.is === "unconfirmed") void checkNow();
-    const next = when.ended(end, now());
+    const next = when.ended(end, now(), !!around.taking);
     // What came during the round waits as long as the round says.
     if (due !== null) due = when.saved(now());
     tell(end);
@@ -167,12 +171,14 @@ export function keepSending(around: Around, { set, clear } = timers) {
       (ids) => ((isKnown = true), spare(ids)),
       () => {},
     );
+  const stopLooking = around.onRead(lookUp);
   void lookUp();
   plan(now());
   return () => {
     over = true;
     saves.cancel();
     plan(null);
+    stopLooking();
     stops.forEach((stop) => stop());
     document.removeEventListener("visibilitychange", front);
     window.removeEventListener("online", online);

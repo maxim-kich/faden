@@ -1,0 +1,288 @@
+import {
+  another,
+  invited,
+  keysCall,
+  reach,
+  signInLater,
+  type Site,
+} from "./accounts";
+import { site } from "../locked-files-site.js";
+import { keys, savedWorkspace, waitForSave } from "./helpers";
+import { button, folderName, importNovel } from "./novel";
+import { test, expect, type Browser, type Page } from "./test";
+
+// What another device sent, on the page (src/syncPage.ts): two devices, with
+// the server's own code between them. What happens at each write is in
+// tests/sync-taking.test.js.
+test.use({ flags: "accounts" });
+
+const writing = (page: Page) =>
+  page.getByRole("textbox", { name: "Document text" });
+const status = (page: Page) => page.locator(".save-indicator");
+const switchOn = (page: Page) =>
+  page.evaluate(async () => {
+    const part = (path: string) => import(/* @vite-ignore */ path);
+    const { readStore } = await part("/src/platform/account/store.ts");
+    const { set, account } = (await readStore()).session;
+    const notes = await part("/src/platform/sync/notes.ts");
+    await notes.switchSending(set, account, true);
+  });
+const reload = async (page: Page) => {
+  await page.reload();
+  await expect(writing(page)).toBeVisible();
+};
+/** As when the network is back: the next round comes at once. */
+const online = (page: Page) =>
+  page.evaluate(() => window.dispatchEvent(new Event("online")));
+/** Rounds until `there` is so: one may come while the writer just typed. */
+const syncUntil = (page: Page, there: () => Promise<boolean>) =>
+  expect
+    .poll(
+      async () => {
+        await online(page);
+        return there();
+      },
+      { timeout: 30_000, intervals: [500] },
+    )
+    .toBe(true);
+const texts = async (page: Page): Promise<string[]> =>
+  (await savedWorkspace(page)).docs.map((doc: any) => doc.markdown.trim());
+const has = (page: Page, text: string) => async () =>
+  (await texts(page)).some((one) => one.includes(text));
+/** Until the last round ended so. */
+const ends = (page: Page, how: string) =>
+  expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const path = "/src/platform/sync/driver.ts";
+          const { sending } = await import(/* @vite-ignore */ path);
+          return sending()?.is.is;
+        }),
+      { timeout: 30_000 },
+    )
+    .toBe(how);
+/** The server has all of what is here. */
+const sendAll = async (page: Page) => {
+  await waitForSave(page);
+  await online(page);
+  await ends(page, "done");
+};
+/** A Mac with a folder "Novel", and an iPhone that got it. */
+async function two(mac: Page, browser: Browser, extra = {}) {
+  const { w } = await invited(mac, await site());
+  await signInLater(mac, w);
+  const code = await keysCall(mac, "make");
+  await reload(mac);
+  await importNovel(mac, extra);
+  await waitForSave(mac);
+  await switchOn(mac);
+  await sendAll(mac);
+  const iPhone = await another(browser, w);
+  await keysCall(iPhone, "open", code);
+  await reload(iPhone);
+  await switchOn(iPhone);
+  await syncUntil(iPhone, has(iPhone, "Dawn came."));
+  return { w, iPhone };
+}
+async function openFile(page: Page, title: string) {
+  if (!(await button(page, title).isVisible()))
+    await folderName(page, "Novel").click();
+  await button(page, title).click();
+}
+
+test("all the writing comes to a second device, and what is written on one shows in the open file of the other, with the caret where it was", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await expect(writing(iPhone)).toHaveText("It was a dark night.");
+  await iPhone.evaluate(() => ((window as any).sameLoad = true));
+  await writing(iPhone).click();
+  await iPhone.keyboard.press(keys.documentEnd);
+  for (let i = 0; i < " night.".length; i++)
+    await iPhone.keyboard.press("ArrowLeft");
+  await openFile(mac, "Beginning");
+  await writing(mac).click();
+  await mac.keyboard.press(keys.documentStart);
+  await mac.keyboard.insertText("Once more: ");
+  await sendAll(mac);
+  await syncUntil(iPhone, has(iPhone, "Once more:"));
+  await expect(writing(iPhone)).toHaveText("Once more: It was a dark night.");
+  // Typed on at the same words. Undo takes back only what was typed.
+  await iPhone.keyboard.insertText(" and cold");
+  const both = "Once more: It was a dark and cold night.";
+  await expect(writing(iPhone)).toHaveText(both);
+  await iPhone.keyboard.press("ControlOrMeta+z");
+  await iPhone.keyboard.press("ControlOrMeta+z");
+  await expect(writing(iPhone)).toHaveText("Once more: It was a dark night.");
+  await iPhone.keyboard.insertText(" and cold");
+  await sendAll(iPhone);
+  await syncUntil(mac, has(mac, "dark and cold"));
+  await expect(writing(mac)).toHaveText(both);
+  for (const page of [mac, iPhone])
+    await expect(status(page)).toHaveText("Saved");
+  expect(await iPhone.evaluate(() => (window as any).sameLoad)).toBe(true);
+  await iPhone.context().close();
+});
+
+test("the text doesn't change under someone who types; both texts stay, with their names", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(mac, "Beginning");
+  await openFile(iPhone, "Beginning");
+  await writing(iPhone).fill("Mine, from the iPhone.");
+  await waitForSave(iPhone);
+  await writing(mac).fill("Mine, from the Mac.");
+  await sendAll(mac);
+  for (let i = 0; i < 8; i++) {
+    await writing(iPhone).press(keys.documentEnd);
+    await iPhone.keyboard.insertText(` ${i}`);
+    await online(iPhone);
+    await iPhone.waitForTimeout(500);
+    await expect(writing(iPhone)).toHaveText(/^Mine, from the iPhone\./);
+  }
+  const kept = async (page: Page) => {
+    const { docs } = await savedWorkspace(page);
+    const { revisions } = docs.find((x: any) => x.title === "Beginning");
+    return revisions
+      .filter((v: any) => v.name)
+      .map((v: any) => [v.name, v.description, v.markdown.trim()])
+      .sort((a: any, b: any) => (a[2] < b[2] ? -1 : 1));
+  };
+  await syncUntil(iPhone, async () => (await kept(iPhone)).length === 2);
+  // In the tests both run in the same browser on the same computer.
+  const [theirs, mine] = await kept(iPhone);
+  expect(theirs[2]).toBe("Mine, from the Mac.");
+  expect(mine[2]).toMatch(/^Mine, from the iPhone\./);
+  for (const one of [theirs, mine]) {
+    expect(one[0]).toMatch(/^From \w+$/);
+    expect(one[1]).toBe("Changed on both devices");
+  }
+  await sendAll(iPhone);
+  await syncUntil(mac, async () => (await kept(mac)).length === 2);
+  expect(await kept(mac)).toEqual(await kept(iPhone));
+  await expect(writing(mac)).toHaveText((await writing(iPhone).textContent())!);
+  await iPhone.context().close();
+});
+
+test("another tab shows what came in, and goes on writing on it", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await waitForSave(iPhone);
+  const other = await iPhone.context().newPage();
+  await reach(other, w as Site);
+  await other.goto("/");
+  await expect(writing(other)).toHaveText("It was a dark night.");
+  await openFile(mac, "Beginning");
+  await writing(mac).fill("It was a bright day.");
+  await sendAll(mac);
+  await syncUntil(other, has(other, "bright day"));
+  for (const page of [iPhone, other])
+    await expect(writing(page)).toHaveText("It was a bright day.");
+  await writing(other).press(keys.documentEnd);
+  await other.keyboard.insertText(" Then it rained.");
+  await expect(writing(iPhone)).toHaveText(/Then it rained\.$/);
+  await sendAll(other);
+  await syncUntil(mac, has(mac, "Then it rained."));
+  await expect(writing(mac)).toHaveText("It was a bright day. Then it rained.");
+  await iPhone.context().close();
+});
+
+test("what finds no room as it comes in leaves the page as it was, and no “Not saved”", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await waitForSave(iPhone);
+  await openFile(mac, "Beginning");
+  await writing(mac).fill("It was a bright day.");
+  await sendAll(mac);
+  await iPhone.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    (window as any).refused = 0;
+    (window as any).room = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name === "keyval-store") {
+        (window as any).refused++;
+        throw new DOMException("Full.", "QuotaExceededError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await syncUntil(iPhone, () =>
+    iPhone.evaluate(() => (window as any).refused > 0),
+  );
+  // The save is tried once more before that.
+  await ends(iPhone, "no-room");
+  await expect(writing(iPhone)).toHaveText("It was a dark night.");
+  await expect(status(iPhone)).toHaveText("Saved");
+  await expect(iPhone.getByRole("alert")).toHaveCount(0);
+  await iPhone.evaluate(() => (window as any).room());
+  // The writer goes on, and it is saved.
+  await writing(iPhone).press(keys.documentEnd);
+  await iPhone.keyboard.insertText(" It rained.");
+  await waitForSave(iPhone);
+  await expect(status(iPhone)).toHaveText("Saved");
+  expect(await texts(iPhone)).toContain("It was a dark night. It rained.");
+  await iPhone.context().close();
+});
+
+test("closed between saving what came in and noting it, it goes on at the next opening, with nothing twice", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await writing(iPhone).fill("Mine, from the iPhone.");
+  await waitForSave(iPhone);
+  await openFile(mac, "Beginning");
+  await writing(mac).fill("Mine, from the Mac.");
+  await sendAll(mac);
+  await iPhone.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    const its = window as any;
+    its.saved = its.refused = 0;
+    IDBObjectStore.prototype.put = function (...args) {
+      const { name } = this.transaction.db;
+      if (name === "keyval-store") its.saved++;
+      else if (its.saved && name === "faden-sync") {
+        its.refused++;
+        throw new DOMException("Closed.", "AbortError");
+      }
+      return put.apply(this, args);
+    };
+  });
+  await syncUntil(iPhone, () =>
+    iPhone.evaluate(() => (window as any).refused > 0),
+  );
+  expect(await texts(iPhone)).not.toContain("Mine, from the iPhone.");
+  await reload(iPhone);
+  await sendAll(iPhone);
+  const revisions = async (page: Page) =>
+    (await savedWorkspace(page)).docs
+      .find((x: any) => x.title === "Beginning")
+      .revisions.filter((v: any) => v.name)
+      .map((v: any) => v.markdown.trim())
+      .sort();
+  const both = ["Mine, from the Mac.", "Mine, from the iPhone."];
+  await syncUntil(mac, async () => (await revisions(mac)).length === 2);
+  for (const page of [mac, iPhone]) expect(await revisions(page)).toEqual(both);
+  // Each has a file of its own that nobody has written in: it stays there.
+  const written = async (page: Page) =>
+    (await texts(page)).filter((x) => x && !x.startsWith("Faden is")).sort();
+  expect(await written(mac)).toEqual(await written(iPhone));
+  await iPhone.context().close();
+});

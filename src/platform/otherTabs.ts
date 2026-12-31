@@ -29,9 +29,27 @@ type Options = {
   behind: () => void;
 };
 
+/** The page in this tab: what else changes the writing shows it the same way
+ *  (sync, src/syncWriting.ts). */
+let page: Page | null = null;
+export type Page = Pick<Options, "prepare" | "ready" | "show">;
+export const pageHere = () => page;
+/** Done each time after newer writing was read and before it is taken over. */
+const readers = new Set<() => Promise<void>>();
+export function onRead(run: () => Promise<void>) {
+  readers.add(run);
+  return () => void readers.delete(run);
+}
+
 /** Watches for writing saved by other tabs. Returns how to stop. */
 export function watchOtherTabs(session: Session, options: Options) {
-  const { prepare, read, ready, show, behind } = options;
+  const { prepare, ready, show, behind } = options;
+  page = options;
+  const read = async () => {
+    const newer = await options.read();
+    if (newer) await Promise.all([...readers].map((run) => run()));
+    return newer;
+  };
   const channel = new BroadcastChannel(CHANNEL);
   /** The writing the other tabs know of: told to them, or taken from them. */
   let told: unknown = null;
@@ -85,6 +103,7 @@ export function watchOtherTabs(session: Session, options: Options) {
     .then((newer) => (newer ? takeOver() : undefined));
   return () => {
     stopped = true;
+    page = null;
     again.cancel();
     quiet.cancel();
     stopSaves();

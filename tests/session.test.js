@@ -1581,6 +1581,26 @@ test("without room, an exchange stays as unsaved writing, no second one is made,
   );
 });
 
+test("an exchange that couldn't be saved is taken back: that it failed is over", async () => {
+  const { ports, session, before } = await stored();
+  const heard = listen(session);
+  const done = session.exchange(before, { text: "b" }, free, show);
+  await settle();
+  ports.calls[1].fail(new Error("no room"));
+  assert.equal(await done, false);
+  assert.equal(await session.adopt(async () => () => before), "adopted");
+  assert.equal(session.get(), before);
+  assert.equal(session.unsaved(), false);
+  assert.deepEqual(
+    heard.map((e) => e.kind),
+    ["saving", "failed", "saved"],
+  );
+  // One over saved writing tells nothing.
+  heard.length = 0;
+  await session.adopt(async () => () => ({ text: "c" }));
+  assert.deepEqual(heard, []);
+});
+
 test("an exchange during a take-over from another tab stops the take-over", async () => {
   const { ports, session, before } = await stored();
   let found;

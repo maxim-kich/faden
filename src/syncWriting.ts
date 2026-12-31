@@ -1,13 +1,24 @@
-// What sync is given of the writing: it reads it here, and nowhere else.
+// What sync is given of the writing: it reads and changes it here, and nowhere
+// else.
+import { version as desktopVersion } from "../package.json";
 import type { Session } from "./core/session";
 import { setSparedVersions, versionRetention } from "./history";
 import { uid } from "./id";
+import { markdownEquivalent } from "./markdownPolicy";
+import { onRead, pageHere } from "./platform/otherTabs";
 import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
 import { hasNotes } from "./platform/sync/here";
 import { freeTexts } from "./platform/sync/notes";
 import { storedInTrash, trash } from "./platform/trash";
 import { deletedFiles } from "./core/trashTrace";
+import { convertedMarkdown } from "./richExtensions";
+import { changesPage } from "./syncPage";
+import { makeDoc } from "./workspace";
+
+declare const __WEB_VERSION__: string;
+const version =
+  typeof __WEB_VERSION__ === "string" ? __WEB_VERSION__ : desktopVersion;
 
 /** Sync's texts give way to the writing. Whether there were any, as far as the
  *  browser says so soon: a save waits for it. */
@@ -29,7 +40,12 @@ export function syncWriting(session: Session) {
       await save(workspace).catch(() => save(workspace));
     }
   });
-  return keepSending({
+  const { quiet, write, stop } = changesPage({
+    session,
+    page: pageHere,
+    newer: newerSaved,
+  });
+  const stopSending = keepSending({
     isBehind: async () => !!(await newerSaved()),
     stored: session.stored,
     trash: async () => deletedFiles(await storedInTrash()),
@@ -42,5 +58,26 @@ export function syncWriting(session: Session) {
       }),
     days: versionRetention,
     spare: setSparedVersions,
+    onRead,
+    taking: {
+      quiet,
+      write,
+      // Only by what is kept: every device has to say the same.
+      nameOf: (kept) =>
+        kept.why === "original text"
+          ? { name: "Original" }
+          : {
+              name: `From ${kept.device.split(",")[0]}`,
+              description: "Changed on both devices",
+            },
+      isKept: (markdown) =>
+        markdownEquivalent(markdown, convertedMarkdown(markdown)),
+      blank: () => makeDoc("Untitled"),
+      version,
+    },
   });
+  return () => {
+    stop();
+    stopSending();
+  };
 }

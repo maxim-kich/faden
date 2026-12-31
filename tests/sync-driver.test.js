@@ -130,7 +130,7 @@ async function make() {
   return { w, d, by, driver: await d.rounds() };
 }
 /** Faden is open, with a clock that `pass` moves. */
-async function open(docs, { on = true, notes = new Map() } = {}) {
+async function open(docs, { on = true, notes = new Map(), ...more } = {}) {
   const { w, d, by, driver } = await (shared ??= make());
   await d.openAbout(by.set);
   d.syncDb().stored = notes;
@@ -202,6 +202,8 @@ async function open(docs, { on = true, notes = new Map() } = {}) {
       },
       days: () => 30,
       spare: (ids) => (s.spared = ids),
+      onRead: (look) => ((s.look = look), () => {}),
+      ...more,
     },
     {
       set(run, ms) {
@@ -380,4 +382,48 @@ test("versions the server has with a name stay whole, also where another tab sen
 });
 const common = ({ title, updated }) => ({
   ...{ rev: 0, title, updated, editedOn: "", comments: [], sends: ["x"] },
+});
+
+test("where other devices' changes are taken in, it asks for them every minute while it is seen, without telling", async () => {
+  const taking = {
+    quiet: async () => true,
+    write: async () => "busy",
+    nameOf: () => ({ name: "" }),
+    isKept: () => true,
+    blank: () => null,
+    version: "1",
+  };
+  const s = await open([file("a", "It was night.")], { taking });
+  assert.equal(s.is(), "done");
+  const told = [];
+  const stop = s.driver.onSending(() => told.push(s.is()));
+  // The first time the list tells of what went from here.
+  await s.pass(MINUTE + SECOND);
+  const { length } = s.d.asked;
+  await s.pass(5 * MINUTE + SECOND);
+  assert.equal(s.d.asked.length - length, 5);
+  assert.deepEqual([...new Set(told)], ["done"]);
+  s.see(false);
+  await s.pass(5 * MINUTE + SECOND);
+  assert.equal(s.d.asked.length - length, 5);
+  s.see(true);
+  await s.pass(SECOND);
+  assert.equal(s.d.asked.length - length, 6);
+  stop();
+  s.stop();
+});
+
+test("before another tab's writing is taken over, it is looked up what stays whole", async () => {
+  const s = await open([file("a", "It was night.")]);
+  const { by, d } = s;
+  const notes = await d.openNotes(by.set);
+  const key = JSON.stringify(["a", "cleared"]);
+  const cleared = new Map([[key, new Date(s.w.now).toISOString()]]);
+  await d.saveNotes(notes, {
+    ...notes,
+    progress: { ...notes.progress, cleared },
+  });
+  await s.look();
+  assert.ok(s.spared.includes("cleared"));
+  s.stop();
 });

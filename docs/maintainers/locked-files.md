@@ -108,19 +108,19 @@ it was last saved and never writes it.
 
 `src/platform/sync/driver.ts` starts the rounds, only where somebody is signed
 in and sending is switched on; no button does that yet. A round comes as Faden
-opens and once the saves stop for 10 seconds, at most one a minute and only while
-the tab is seen (`src/core/sync/when.ts`). Before the app handles its first edit
+opens, once the saves stop for 10 seconds, and else every minute to ask what is
+new; at most one a minute and only while the tab is seen
+(`src/core/sync/when.ts`). Before the app handles its first edit
 it knows which versions stay whole, or thins out none until it does.
 
 - **One tab at a time,** with a lock of the browser, and only if no other tab
   saved newer writing.
-- **The first time, the account has to be empty.** Until the server has said so,
-  nothing is stored and nothing sent.
+- **The first time, the account has to be empty, or this Faden.** Until the server
+  has said so, nothing is stored and nothing sent.
 - **Stored before sent:** the notes with each send, and the item's key. So a
   round may stop anywhere: the next one finds out what arrived.
 - **`409 newer`:** the item is fetched. If it came from here and only the answer
-  got lost, it is noted. If not, sending stops: this app can't take in yet what
-  another device sent.
+  got lost, it is noted. If not, the next round takes it in first, at once.
 - **A deletion** is known by what is in Trash, if that is no older than what the
   server has. A file that is only missing isn't deleted on the server. Deleted
   for good where somebody signed in, a file leaves only its id and times there
@@ -137,18 +137,24 @@ it knows which versions stay whole, or thins out none until it does.
 ## Taking in
 
 `src/platform/sync/taking.ts` changes the writing here by what other devices
-sent, before the round sends anything. Nothing uses it yet: `src/syncWriting.ts`
-doesn't hand in what it needs (`Here.taking`), and without that a round only
-sends.
+sent, before the round sends anything. What it needs of the app it gets from
+`src/syncWriting.ts`.
 
 - **In this order,** for each batch, and each stored before the next: the notes
   with what is expected; the writing, by the app's own save; the notes that it is
   in common. After a stop in between, the next round tells by the writing whether
   it was saved. One file that is there is proof of the whole batch, so a batch is
   saved whole or not at all (`src/syncPage.ts`).
-- **Never over the writer's typing.** The writing changes in one step, only if it
+- **On the page** it shows as when another tab saved: without a reload, with the
+  caret where it was, and Undo takes back only what was typed here. If the save
+  fails, the page goes back to what is stored.
+- **Never over the writer's typing.** It waits until nothing was typed for 3
+  seconds. The writing changes in one step, only if it
   is still what the batch was worked out from. Else the batch is worked out
   again, or a minute later.
+- **Where both devices changed a text** and the two can't be joined, the later one
+  stands, and both are kept as named versions of the file, "From Mac" and "From
+  iPhone".
 - **What the writer deleted here** is noted first, also where a send had no
   answer.
 - **Room is looked for first.** Without it nothing changes, and it is tried again

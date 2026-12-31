@@ -2,6 +2,7 @@
 // and saved by the app's own save. It knows nothing of sync itself
 // (`Taking` there says what is expected of it).
 import type { Newer, Session } from "./core/session";
+import type { Page } from "./platform/otherTabs";
 import type { Workspace } from "./types";
 import { workspaceSave } from "./workspace";
 
@@ -10,12 +11,6 @@ import { workspaceSave } from "./workspace";
 const PAUSE = 3000;
 const LONGEST = 20_000;
 
-/** The page, as platform/otherTabs.ts has it. */
-type Page = {
-  prepare(): Promise<void>;
-  ready: NonNullable<Parameters<Session["adopt"]>[1]>;
-  show: NonNullable<Parameters<Session["adopt"]>[2]>;
-};
 type Around = {
   session: Session;
   page(): Page | null;

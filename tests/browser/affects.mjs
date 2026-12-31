@@ -331,7 +331,7 @@ export default [
   // checked on coming back to any page, after every save.
   [
     /^src\/platform\/otherTabs\.ts$|^src\/core\/movedOffset\.ts$/,
-    [...CORE, "history", "offline", "settings", "two-tabs"],
+    [...CORE, "history", "offline", "settings", "sync-taking", "two-tabs"],
   ],
   // Which version a press of Update moves to.
   [/^src\/platform\/newestUpdate\.ts$/, BUILT],
@@ -357,7 +357,7 @@ export default [
   // counts it.
   [
     /^src\/(core|platform)\/trash\.ts$|^src\/core\/(bringBack|trashTrace)\.ts$|^src\/ui\/TrashWindow\.tsx$/,
-    ["trash", "storage", "sync-driver"],
+    ["trash", "storage", "sync-driver", "sync-taking"],
   ],
   // Its row in the file panel, on every page.
   [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs"]],
@@ -366,7 +366,7 @@ export default [
   [/^src\/storage\//, ALL],
   [/^src\/store\//, ALL],
   // Sync's rules: the app only sends yet.
-  [/^src\/(sync\/|core\/followedLinks\.ts$)/, ["sync-driver"]],
+  [/^src\/(sync\/|core\/followedLinks\.ts$)/, ["sync-driver", "sync-taking"]],
   // What a device keeps of an account: each browser has a database of its own.
   [
     /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|list|requests)\.test)|sync-(connection|notes)\.test)\.js$/,
@@ -383,6 +383,7 @@ export default [
       "account-use-key",
       "account-delete",
       "sync-driver",
+      "sync-taking",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -451,6 +452,7 @@ export default [
       "account-use-key",
       "account-delete",
       "sync-driver",
+      "sync-taking",
     ],
   ],
   [
@@ -465,6 +467,7 @@ export default [
       "account-use-key",
       "account-delete",
       "sync-driver",
+      "sync-taking",
     ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.

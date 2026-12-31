@@ -10,7 +10,7 @@
 // A deletion of another device isn't taken in yet: it stops the round.
 import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
 import type { Notes } from "../../core/sync/notes";
-import type { KeptText } from "../../sync/files";
+import type { NameOf } from "../../sync/files";
 import {
   finish,
   settle,
@@ -34,7 +34,7 @@ export type Taking = {
    *  nothing (src/syncPage.ts): the notes take one file that is there as proof
    *  of the whole batch. */
   write(before: Workspace, after: Workspace): Promise<Written>;
-  nameOf(kept: KeptText): string;
+  nameOf: NameOf;
   isKept(markdown: string): boolean;
   /** An empty file, for when the last one goes. */
   blank(): WritingDoc;

@@ -35,7 +35,8 @@ export function whenToSend() {
       last = now;
       until = 0;
     },
-    ended(end: End, now: number): number | null {
+    /** `asks`: whether other devices' changes are asked for as well. */
+    ended(end: End, now: number, asks = false): number | null {
       look(now);
       const missed = misses;
       misses = 0;
@@ -43,7 +44,7 @@ export function whenToSend() {
         case "again":
           return now;
         case "done":
-          return null;
+          return asks ? now + MINUTE : null;
         // What is new waits, and changes to the rest go on.
         case "full":
           return now + 10 * MINUTE;

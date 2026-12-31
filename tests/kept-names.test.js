@@ -134,6 +134,7 @@ test("sync's notes keep their names on this device", () => {
     set,
     progress,
     keys: new Map([["x", "k"]]),
+    unread: one,
   });
   assert.equal(N.aboutName(set), `${set}.about`);
   assert.deepEqual(
@@ -145,6 +146,7 @@ test("sync's notes keep their names on this device", () => {
       "sent.x",
       "text.x",
       "key.x",
+      "unread",
       "list",
       "settings",
       "rest",

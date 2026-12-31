@@ -132,7 +132,12 @@ async function app(d, name, { w }) {
           return a.page.write(before, after);
         },
         nameOf: ({ why, device: from }) =>
-          why === "original text" ? "Original" : `From ${from.split(",")[0]}`,
+          why === "original text"
+            ? { name: "Original" }
+            : {
+                name: `From ${from.split(",")[0]}`,
+                description: "Changed on both devices",
+              },
         isKept: () => true,
         blank: () => file("blank", "", { title: "Untitled" }),
         get version() {
