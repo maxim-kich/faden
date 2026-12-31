@@ -166,9 +166,11 @@ sent, before the round sends anything. What it needs of the app it gets from
   Faden that couldn't. The next version asks for it once more.
 - **The first time,** only into a Faden nobody has written in.
 - **What another device deleted** goes to Trash here, for 30 days from then on.
-  Without a copy in Trash it stays. A file that was written in here since stays
-  too, and is sent again. The open file stays on the page, with a line that says
-  on which device it was deleted.
+  Without a copy in Trash it stays. If the batch isn't saved, only copies it put
+  there itself are taken out again, and none if the page may have gone on
+  without the file. A file that was written in here since stays too, and is sent
+  again. The open file stays on the page, with a line that says on which device
+  it was deleted.
 - **More than 10 files deleted elsewhere** stop the round: nothing comes in and
   nothing is sent. The list of changes is read to its end before the first one
   goes. The question to the writer is still to come; until then it asks again

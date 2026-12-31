@@ -41,8 +41,9 @@ export type Taking = {
     deleted: ReadonlyMap<string, string>,
   ): Promise<Written>;
   trash: {
-    /** Done once it is stored. */
-    keep(entry: Copy): Promise<void>;
+    /** Done once all are stored; if it fails, none is. Gives the ids that
+     *  weren't in Trash before. */
+    keep(entries: readonly Copy[]): Promise<readonly string[]>;
     remove(id: string): Promise<void>;
   };
   nameOf: NameOf;
@@ -183,16 +184,10 @@ export async function takeIn(
     if (isChange && !(await round.room(batch.workspace.docs)))
       return noRoom(taken, now());
     // Without a copy in Trash nothing goes.
-    const copied: Copy[] = [];
-    const drop = () =>
-      Promise.all(copied.map(({ id }) => bin.remove(id).catch(() => {})));
+    let copied: readonly string[] = [];
     try {
-      for (const entry of batch.trash) {
-        copied.push(entry);
-        await bin.keep(entry);
-      }
+      if (batch.trash.length) copied = await bin.keep(batch.trash);
     } catch (error) {
-      await drop();
       const isFull = (error as Error | null)?.name === "QuotaExceededError";
       return isFull ? noRoom(taken, now()) : { is: "busy" };
     }
@@ -209,8 +204,12 @@ export async function takeIn(
       );
       const how = await write(writing, batch.workspace, deleted);
       if (how !== "stored") {
-        // Still in the writing; if that isn't certain, the copies stay.
-        if (how !== "behind") await drop();
+        // The files are still in the writing; if that isn't certain, the copies
+        // stay. So does one of an earlier round: the page may have gone on
+        // without its file since, and saves that yet. Only a round makes copies
+        // with these ids, and only one runs at a time, whatever the tab.
+        if (how !== "behind")
+          for (const id of copied) await bin.remove(id).catch(() => {});
         return how === "no-room" ? noRoom(taken, now()) : { is: how };
       }
     }

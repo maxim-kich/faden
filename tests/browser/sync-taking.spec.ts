@@ -436,3 +436,52 @@ test("the open file, deleted on another device, stays on the page and is in Tras
   await expect(button(mac, "Beginning")).toBeVisible();
   await iPhone.context().close();
 });
+
+test("the save fails as a file deleted elsewhere goes and somebody types; after the next round and a save that works, it is in Trash", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Middle");
+  await sendAll(iPhone);
+  await openFile(mac, "Beginning");
+  await deleteFile(mac);
+  await sendAll(mac);
+  await writing(iPhone).press(keys.documentEnd);
+  await iPhone.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    const its = window as any;
+    its.refused = 0;
+    its.works = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name !== "keyval-store")
+        return put.apply(this, args);
+      if (!its.refused++) document.execCommand("insertText", false, " Typed.");
+      throw new DOMException("Not now.", "UnknownError");
+    };
+  });
+  await syncUntil(iPhone, () =>
+    iPhone.evaluate(() => (window as any).refused > 0),
+  );
+  await expect(status(iPhone)).toHaveText("Not saved");
+  const trashed = () =>
+    iPhone.evaluate(async () => {
+      const path = "/src/platform/trash.ts";
+      const { storedInTrash } = await import(/* @vite-ignore */ path);
+      return (await storedInTrash()).flatMap(
+        (one: any) => one.doc?.markdown.trim() ?? [],
+      );
+    });
+  await expect.poll(trashed).toEqual(["It was a dark night."]);
+  await iPhone.evaluate(() => (window as any).works());
+  await online(iPhone);
+  await ends(iPhone, "busy");
+  expect(await trashed()).toEqual(["It was a dark night."]);
+  await iPhone.keyboard.insertText(" On.");
+  await expect(status(iPhone)).toHaveText("Saved");
+  await reload(iPhone);
+  expect(await texts(iPhone)).not.toContain("It was a dark night.");
+  expect(await trashed()).toEqual(["It was a dark night."]);
+  await iPhone.context().close();
+});

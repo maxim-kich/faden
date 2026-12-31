@@ -160,13 +160,18 @@ async function app(d, name, { w }) {
           return a.page.write(...change);
         },
         trash: {
-          async keep(entry) {
+          async keep(entries) {
             if (isClosed("before Trash")) return never;
-            const why = a.refusesTrash(entry);
-            if (why) throw why;
-            const others = a.trash.filter(({ id }) => id !== entry.id);
-            a.trash = [...others, clone(entry)];
+            for (const entry of entries) {
+              const why = a.refusesTrash(entry);
+              if (why) throw why;
+            }
+            const had = new Set(a.trash.map(({ id }) => id));
+            const ids = entries.map(({ id }) => id);
+            const others = a.trash.filter(({ id }) => !ids.includes(id));
+            a.trash = [...others, ...clone(entries)];
             if (isClosed("after Trash")) return never;
+            return ids.filter((id) => !had.has(id));
           },
           async remove(id) {
             a.trash = a.trash.filter((entry) => entry.id !== id);
@@ -893,6 +898,62 @@ test("without a copy in Trash nothing goes, and none stays there of what didn't 
   assert.deepEqual(seen(iPhone), seen(mac));
 });
 
+for (const [then, next] of [
+  ["the page is in the middle of something", "busy"],
+  ["Trash can't be written to", "busy"],
+  ["Trash has no room", "no-room"],
+  ["the writing has no room", "no-room"],
+])
+  test(`the page went on without a deleted file and couldn't save that; in the next round ${then}: its copy stays in Trash`, async () => {
+    const { w, mac, iPhone } = await start([
+      file("a", "One."),
+      file("b", "Two."),
+    ]);
+    assert.equal(await iPhone.sync(), "done");
+    await mac.remove("a");
+    assert.equal(await mac.sync(), "done");
+    iPhone.shown.show = (tell) => {
+      tell();
+      iPhone.shown.show = (tell) => tell();
+      queueMicrotask(() =>
+        iPhone.session.set((q) => ({
+          ...q,
+          docs: q.docs.map((x) =>
+            x.id === "b" ? { ...x, markdown: "Two, typed." } : x,
+          ),
+        })),
+      );
+    };
+    iPhone.mem.fail = () => true;
+    assert.equal(await iPhone.sync(), "behind");
+    iPhone.mem.fail = null;
+    assert.equal(iPhone.doc("a"), undefined);
+    assert.ok(iPhone.session.stored().docs.some(({ id }) => id === "a"));
+    assert.deepEqual(inTrash(iPhone), ["One."]);
+
+    w.now += 60_000;
+    const { write } = iPhone.here.taking;
+    if (then.startsWith("Trash"))
+      iPhone.refusesTrash = () =>
+        next === "no-room" ? full() : new Error("Not now.");
+    if (then.startsWith("the writing"))
+      iPhone.here.taking.write = async () => "no-room";
+    assert.equal(await iPhone.sync(), next);
+    assert.deepEqual(inTrash(iPhone), ["One."]);
+    iPhone.here.taking.write = write;
+    iPhone.refusesTrash = () => null;
+
+    assert.equal(await iPhone.session.save(), true);
+    await iPhone.open();
+    assert.equal(iPhone.doc("a"), undefined);
+    assert.deepEqual(inTrash(iPhone), ["One."]);
+    w.now += 16 * 60_000;
+    for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+    assert.deepEqual(inTrash(iPhone), ["One."]);
+    assert.deepEqual(seen(iPhone), seen(mac));
+    assert.equal(mac.doc("b").markdown, "Two, typed.");
+  });
+
 test("a file deleted elsewhere and written in here stays, and goes back there", async () => {
   const { mac, iPhone } = await start([file("a", "One."), file("b", "Two.")]);
   assert.equal(await iPhone.sync(), "done");
@@ -963,9 +1024,17 @@ test("more than 10 files deleted elsewhere: none goes, and nothing comes in or i
     const next = more ? changes.at(-1).seq : page.next;
     return Response.json({ ...page, changes, more, next }, answer);
   };
+  await iPhone.change("a", { title: "Named on the iPhone" });
   const before = JSON.stringify(iPhone.writing);
+  const wasAsked = iPhone.d.asked.length;
   for (let i = 0; i < 2; i++) {
     assert.equal(await iPhone.sync(), "many-deleted");
+    const asked = iPhone.d.asked.slice(wasAsked);
+    assert.ok(asked.length);
+    assert.deepEqual(
+      asked.filter((one) => !one.startsWith("GET ")),
+      [],
+    );
     assert.equal(JSON.stringify(iPhone.writing), before);
     assert.deepEqual(iPhone.trash, []);
   }
@@ -977,6 +1046,9 @@ test("more than 10 files deleted elsewhere: none goes, and nothing comes in or i
   assert.equal(await mac.sync(), "done");
   assert.equal(await iPhone.sync(), "done");
   assert.equal(iPhone.trash.length, 10);
+  assert.equal(mac.doc("a").title, "Title of a");
+  assert.equal(await mac.sync(), "done");
+  assert.equal(mac.doc("a").title, "Named on the iPhone");
   assert.deepEqual(seen(iPhone), seen(mac));
   iPhone.d.net = send;
   // A device that has none of them has nothing to ask.

@@ -180,6 +180,29 @@ test("deleted for good: where somebody signed in a trace without words stays", a
   );
   await forget();
   expect(await trashed()).toHaveLength(1);
+  // Copies come together or not at all, and what was there stays.
+  const copies = await part(page, "/src/platform/trash.ts", async (t) => {
+    const [{ doc }] = await t.storedInTrash();
+    const copy = (id: string, more = {}) => ({
+      ...{ version: 1, id, deletedAt: Date.now(), doc },
+      ...more,
+    });
+    const ids = async () =>
+      (await t.storedInTrash()).flatMap((one: any) => one.id ?? []);
+    const spoiled = [copy("t"), copy("u"), copy("v", { no: () => {} })];
+    const failed = await t.keepAll(spoiled).then(
+      () => false,
+      () => true,
+    );
+    const before = await ids();
+    return [
+      failed,
+      before,
+      await t.keepAll([copy("t"), copy("u")]),
+      await ids(),
+    ];
+  });
+  expect(copies).toEqual([true, ["t"], ["u"], ["t", "u"]]);
 });
 
 test("deleted for good as Trash has no room: the server is told, too", async ({

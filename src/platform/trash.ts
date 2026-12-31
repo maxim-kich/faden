@@ -90,6 +90,21 @@ export const trash: Trash = {
   },
 };
 
+/** Keeps all of these or, if it fails, none, with what was there as it was.
+ *  Gives the ids that were new. */
+export async function keepAll(entries: readonly TrashEntry[]) {
+  await look().catch(() => {});
+  const had = await transaction("readwrite", (s) => {
+    const ids = s.getAllKeys();
+    ids.onsuccess = () => {
+      for (const entry of entries) s.put(entry, entry.id);
+    };
+    return ids;
+  });
+  changed();
+  return entries.flatMap(({ id }) => (had.includes(id) ? [] : [id]));
+}
+
 /** What an entry leaves behind once it is deleted for good, or null for
  *  nothing: sync has to tell the server (core/trashTrace.ts). */
 let traces = async (): Promise<((e: TrashEntry) => unknown) | null> => null;

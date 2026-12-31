@@ -11,7 +11,7 @@ import { keepSending } from "./platform/sync/driver";
 import { onDevice } from "./core/account/answers";
 import { hasNotes } from "./platform/sync/here";
 import { freeTexts } from "./platform/sync/notes";
-import { removeOnly, storedInTrash, trash } from "./platform/trash";
+import { keepAll, removeOnly, storedInTrash, trash } from "./platform/trash";
 import { deletedFiles, isTrace } from "./core/trashTrace";
 import { convertedMarkdown } from "./richExtensions";
 import { changesPage } from "./syncPage";
@@ -68,7 +68,7 @@ export function syncWriting(session: Session) {
           after,
           new Map([...deleted].map(([id, name]) => [id, onDevice(name)])),
         ),
-      trash,
+      trash: { keep: keepAll, remove: trash.remove },
       // Only by what is kept: every device has to say the same.
       nameOf: (kept) =>
         kept.why === "original text"
