@@ -24,7 +24,7 @@ export const sheetName = ({ number, time }: RecoverySheet) =>
   `${TITLE} ${number}, ${time}`;
 
 export const sheetText = ({ code, number, date }: RecoverySheet) =>
-  [TITLE, code, `Number ${number}\n${date}`, ...WORDS].join("\n\n") + "\n";
+  [TITLE, code, `Key number ${number}\n${date}`, ...WORDS].join("\n\n") + "\n";
 
 /** A page of its own. `mark`: Faden's logo, as SVG. */
 export function sheetPage(sheet: RecoverySheet, mark: string) {
@@ -46,7 +46,7 @@ p { margin: 0 0 14px; max-width: 420px; }
 ${mark}
 <h1>${TITLE}</h1>
 <div class="key">${groups.join("")}</div>
-<div class="number">Number ${number}<br>${date}</div>
+<div class="number">Key number ${number}<br>${date}</div>
 ${WORDS.map((words) => `<p>${words}</p>`).join("\n")}
 </html>
 `;

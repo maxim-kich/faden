@@ -596,3 +596,40 @@ test("of what was pasted, only the one whole key", async () => {
   assert.equal(await d.onlyKeyOf([slip]), null);
   assert.equal(await d.onlyKeyOf([]), null);
 });
+
+test("another tab stores a new recovery key just after the answer was read, and is closed: it is sent a minute later", async (t) => {
+  const { w, d } = await start();
+  await renew(d);
+  // What that tab stores: its key never arrived.
+  const before = d.db().stored;
+  d.net = once("PUT", lost);
+  const { code, now } = await renew(d);
+  assert.deepEqual(now, waiting);
+  const after = d.db().stored;
+  d.db().stored = before;
+
+  globalThis.window = new EventTarget();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const settled = async () => {
+    for (let i = 0; i < 100; i++) await new Promise(setImmediate);
+  };
+  const told = [];
+  const { watchKeys } = await d.watch();
+  const stop = watchKeys((found) => {
+    told.push(found);
+    if (told.length === 1) d.db().before.push(() => (d.db().stored = after));
+  });
+  t.after(() => {
+    stop();
+    delete globalThis.window;
+  });
+  await settled();
+  assert.deepEqual(told, [ready]);
+  assert.equal((await d.whoIsHere()).who.waiting, "new");
+  assert.equal(await opens(w, code), false);
+  t.mock.timers.tick(60_000);
+  await settled();
+  assert.deepEqual(told, [ready, ready]);
+  assert.equal((await d.whoIsHere()).who.waiting, null);
+  assert.equal(await opens(w, code), true);
+});

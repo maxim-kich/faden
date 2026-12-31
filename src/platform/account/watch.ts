@@ -29,7 +29,8 @@ export async function checkNow() {
 /** `kept`: a key waits here, perhaps only since the answer was on its way. */
 const waits = (found: Standing | Problem, kept: boolean) =>
   found.is === "ok"
-    ? found.keys === "waiting" || (found.keys === "first" && kept)
+    ? found.keys === "waiting" ||
+      (kept && (found.keys === "first" || found.keys === "ready"))
     : ["no-answer", "not-available", "wait"].includes(found.is);
 
 /** Tells each answer, until it is stopped. Another tab may change the sign-in

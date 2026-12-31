@@ -138,6 +138,8 @@ export async function device(w) {
     ...(await load("platform/sync/requests.ts")),
     ...(await load("platform/sync/notes.ts")),
     ...(await load("core/sync/items.ts")),
+    /** Only for who asks, as below. */
+    watch: () => load("platform/account/watch.ts"),
     /** The rounds of sync, only for who asks: with all the rules they take
      *  much memory. */
     rounds: async () => ({

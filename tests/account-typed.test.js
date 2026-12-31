@@ -69,6 +69,8 @@ test("a recovery key is found in what is pasted, whatever is around it", async (
     key.replaceAll("-", "\u200b.\r\n"),
     file,
     file.replaceAll("\n", "\r\n"),
+    // As files said it before.
+    file.replace("Key number 12", "Number 12"),
   ])
     assert.ok(T.keysIn(text).includes(key), text);
   assert.deepEqual(T.keysIn(key.replaceAll("-", "")), [
@@ -96,11 +98,11 @@ test("the sheet and the file say the same, and name nobody", async () => {
   const [title, key, about, ...words] = text.trimEnd().split("\n\n");
   assert.deepEqual(
     [title, key, about],
-    ["Faden recovery key", code, "Number 2\n30 December 2026"],
+    ["Faden recovery key", code, "Key number 2\n30 December 2026"],
   );
   assert.equal(words.length, 4);
   const page = S.sheetPage(sheet, "<svg></svg>");
-  for (const part of [title, "Number 2<br>30 December 2026", ...words])
+  for (const part of [title, "Key number 2<br>30 December 2026", ...words])
     assert.ok(page.includes(part), part);
   assert.deepEqual(
     [...page.matchAll(/<span>(\w+)<\/span>/g)].map(([, group]) => group),

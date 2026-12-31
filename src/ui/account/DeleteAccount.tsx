@@ -109,6 +109,7 @@ export function DeleteAccount({
               ? "Without a key, the locked copy on our server is of no use. You can delete it together with your account. This can’t be undone."
               : "Your account and the locked copy on our server are deleted. This can’t be undone."}
           </p>
+          {lost && <p>What isn’t on any of your devices is lost.</p>}
           <p>
             The writing on your devices stays. To have an account again, you
             need a new invitation.

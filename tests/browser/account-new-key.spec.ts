@@ -70,13 +70,16 @@ test("a new recovery key, with the keyboard: the old one works until the new one
 }) => {
   const { code } = await start(page);
   await settings(page);
-  await expect(row(page)).toContainText("Recovery keyNumber 1Make a new one");
+  await expect(row(page)).toContainText(
+    "Recovery keyKey number 1Make a new one",
+  );
   await again(page).press("Enter");
   const window = dialog(page, NEW);
   await expect(window).toContainText(
     "Keep your old key until Faden says that the new one works.",
   );
   const first = await showKey(page, false, NEW);
+  await expect(window).toContainText("Key number 2");
   await expect(
     window.getByRole("button", { name: "I’ve saved it" }),
   ).toBeFocused();
@@ -95,11 +98,11 @@ test("a new recovery key, with the keyboard: the old one works until the new one
   await page.keyboard.press("Enter");
   await typeLast(page, groups[6]);
   await expect(dialog(page, "Your new recovery key works")).toContainText(
-    "It is number 2. Number 1 no longer works in Faden. Destroy it.",
+    "It is key number 2. Key number 1 no longer works in Faden. Destroy it.",
   );
   await readIt(page);
   await page.keyboard.press("Enter");
-  await expect(row(page)).toContainText("Number 2");
+  await expect(row(page)).toContainText("Key number 2");
   await expect(again(page)).toBeFocused();
   expect(await keysCall(page, "open", code)).toEqual({ is: "cannot-open" });
   expect(await keysCall(page, "open", groups.join("-"))).toMatchObject({
@@ -128,7 +131,7 @@ test("the server can't be reached: before the key, that is said; after it, both 
     "Keep both keys, the new one and the one before,",
   );
   await press(page, wait, "OK");
-  await expect(row(page)).toContainText("Number 1");
+  await expect(row(page)).toContainText("Key number 1");
   // No other one until then.
   await again(page).click();
   await expect(dialog(page, wait)).toBeVisible();
@@ -140,7 +143,7 @@ test("the server can't be reached: before the key, that is said; after it, both 
   });
   await pressRead(page, "Your new recovery key works", "OK");
   await settings(page);
-  await expect(row(page)).toContainText("Number 2");
+  await expect(row(page)).toContainText("Key number 2");
 });
 
 test("another device made a newer one: that is told there, and to who saved one meanwhile", async ({
@@ -161,7 +164,7 @@ test("another device made a newer one: that is told there, and to who saved one 
     "The key you saved on this device isn’t valid. Destroy it.",
   );
   await pressRead(page, "There is a newer key", "OK");
-  await expect(row(page)).toContainText("Number 2");
+  await expect(row(page)).toContainText("Key number 2");
   await page.reload();
   await expect(account(page)).toHaveText("Aada");
   await page.waitForTimeout(4000);
@@ -256,7 +259,7 @@ test("a newer key is told before another is shown, and never once that one waits
   await mend(page);
   await online(page);
   await expect(dialog(page, WORKS)).toContainText(
-    "It is number 3. Number 2 no longer works in Faden. Destroy it.",
+    "It is key number 3. Key number 2 no longer works in Faden. Destroy it.",
     { timeout: 10_000 },
   );
   await pressRead(page, WORKS, "OK");
@@ -304,7 +307,7 @@ test("another tab makes the next key: nothing is said any more of the one before
   await press(tabs[1], NEW, "I’ve saved it");
   await typeLast(tabs[1], last);
   const works = dialog(tabs[1], "Your new recovery key works");
-  await expect(works).toContainText("It is number 3.");
+  await expect(works).toContainText("It is key number 3.");
   await expect(dialog(page, newer)).toHaveCount(0);
   await expect(dialog(tabs[0], newer)).toHaveCount(0);
   await expect(dialog(tabs[0], NEW)).toHaveCount(0);
@@ -329,7 +332,7 @@ test("a key that was overtaken isn't said to work: after the next was shown, or 
   await showKey(page, false, NEW);
   await press(page, NEW, "Not now");
   await press(page, "Stop here?", "Stop");
-  await expect(row(page)).toContainText("Number 2");
+  await expect(row(page)).toContainText("Key number 2");
   await closeSettings(page);
   await saysNothing(page);
 
@@ -338,7 +341,7 @@ test("a key that was overtaken isn't said to work: after the next was shown, or 
   await press(page, WAIT, "OK");
   await mend(page);
   await online(page);
-  await expect(row(page)).toContainText("Number 3");
+  await expect(row(page)).toContainText("Key number 3");
   await cut(page);
   await makeHere(page);
   await press(page, WAIT, "OK");
@@ -357,13 +360,13 @@ test("confirmed, then replaced from another device before it was said: only the 
   await press(page, WAIT, "OK");
   await mend(page);
   await online(page);
-  await expect(row(page)).toContainText("Number 2");
+  await expect(row(page)).toContainText("Key number 2");
   await keysCall(phone, "make");
   await phone.context().close();
   // Its number is asked for as the section opens.
   await closeSettings(page);
   await settings(page);
-  await expect(row(page)).toContainText("Number 3");
+  await expect(row(page)).toContainText("Key number 3");
   await closeSettings(page);
   await expect(dialog(page, NEWER)).toBeVisible({ timeout: 10_000 });
   await pressRead(page, NEWER, "OK");

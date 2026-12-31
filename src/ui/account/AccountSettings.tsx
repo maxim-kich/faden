@@ -79,7 +79,7 @@ export default function AccountSettings() {
           {who.number && (
             <SettingsRow
               title="Recovery key"
-              description={`Number ${who.number}`}
+              description={`Key number ${who.number}`}
               control={button("Make a new one", openNewKey)}
             />
           )}

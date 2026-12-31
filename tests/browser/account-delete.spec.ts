@@ -92,6 +92,7 @@ test("the account is deleted from Settings, with a backup before, and the writin
   await openQuestion(page);
   const ask = dialog(page, ASK);
   await expect(ask).toContainText("This can’t be undone.");
+  await expect(ask).not.toContainText("on any of your devices is lost");
   // A key that is still pressed deletes nothing.
   await expect(ask.getByRole("button", { name: "Cancel" })).toBeFocused();
   await pressed();
@@ -283,6 +284,9 @@ test("key and devices are lost: the account is deleted from the new device", asy
   await press(fresh, "Without your key", "I have neither");
   await expect(dialog(fresh, ASK)).toContainText(
     "Without a key, the locked copy on our server is of no use.",
+  );
+  await expect(dialog(fresh, ASK)).toContainText(
+    "What isn’t on any of your devices is lost.",
   );
   await press(fresh, ASK, DELETE);
   await expect(dialog(fresh, "Your account is deleted")).toBeVisible();

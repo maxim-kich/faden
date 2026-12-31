@@ -334,7 +334,7 @@ test("this browser has made a newer key itself: that one is to be kept, and the 
   await press(fresh, WINDOW, "Open my writing");
   const own = dialog(fresh, "You already have a newer key");
   await expect(own.locator("p")).toHaveText([
-    "You made it on this device, and it works. It is number 2. Keep it.",
+    "You made it on this device, and it works. It is key number 2. Keep it.",
     "The key you just typed no longer works. Destroy it.",
   ]);
   expect(await keysCall(page, "open", code)).toEqual({ is: "cannot-open" });
@@ -364,6 +364,7 @@ test("the whole file is pasted, or the key in quotes", async ({
           clipboardData: { getData: () => text },
         }),
       ),
+    // As the file said it at first.
     `Faden recovery key\n\n${code}\n\nNumber 1\n31 December 2026`,
   );
   await expect(field(fresh)).toHaveValue(code);

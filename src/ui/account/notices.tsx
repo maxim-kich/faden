@@ -39,8 +39,8 @@ export const NewKeyWorks = ({
     unasked={unasked}
   >
     <p>
-      It is number {number}. Number {number - 1} no longer works in Faden.
-      Destroy it.
+      It is key number {number}. Key number {number - 1} no longer works in
+      Faden. Destroy it.
     </p>
   </Step>
 );
@@ -72,7 +72,8 @@ export const OwnNewerKey = ({
     plain={plain}
   >
     <p>
-      You made it on this device, and it works. It is number {number}. Keep it.
+      You made it on this device, and it works. It is key number {number}. Keep
+      it.
     </p>
     <p>The key you just typed no longer works. Destroy it.</p>
   </Step>

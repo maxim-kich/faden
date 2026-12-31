@@ -543,7 +543,7 @@ test("the key is downloaded, printed and copied, and stands nowhere else", async
     /^Faden[ _]recovery[ _]key[ _]1,[ _]\d\d\.\d\d\.txt$/,
   );
   const text = readFileSync(await file.path(), "utf8");
-  expect(text).toContain(`Faden recovery key\n\n${code}\n\nNumber 1\n`);
+  expect(text).toContain(`Faden recovery key\n\n${code}\n\nKey number 1\n`);
   expect(text).not.toContain("ada");
   await key.getByRole("button", { name: "Copy" }).click();
   await expect(key.getByRole("button", { name: "Copied" })).toBeVisible();
@@ -558,7 +558,7 @@ test("the key is downloaded, printed and copied, and stands nowhere else", async
   await expect.poll(async () => (await seen("printed")).length).toBe(1);
   const [printed] = await seen("printed");
   expect(printed.replace(/\s/g, "")).toContain(groups.join(""));
-  for (const part of ["Number 1", "Use your recovery key"])
+  for (const part of ["Key number 1", "Use your recovery key"])
     expect(printed, browserName).toContain(part);
   const kept = await page.evaluate(() =>
     JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]),
