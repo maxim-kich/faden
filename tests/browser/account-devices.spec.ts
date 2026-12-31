@@ -508,7 +508,12 @@ test("forgetting while a recovery key waits, and with keys that don't fit", asyn
   ]);
   await expect(answers(page, title)).toHaveText(["Cancel", "Forget"]);
   await standing(page, "unsure");
-  await expect(words).toHaveText([REMOVES, ...DONT_FIT]);
+  // That the writing stays was said in the first line.
+  await expect(words).toHaveText([
+    REMOVES,
+    DONT_FIT[0],
+    "If you go on, that may be lost.",
+  ]);
   await expect(answers(page, title)).toHaveText(["Forget anyway", "Cancel"]);
   await press(page, title, "Forget anyway");
   await expect(account(page)).toHaveText("Join waitlist");

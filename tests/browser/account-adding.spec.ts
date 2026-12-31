@@ -110,7 +110,7 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
   const alert = page.getByRole("alert");
-  await expect(alert).toHaveText("There are six digits.");
+  await expect(alert).toHaveText("Type all six digits.");
   await page.keyboard.type(wrong(digits).replace(" ", ""));
   await expect(field(page)).toHaveValue(wrong(digits));
   await page.keyboard.press("Enter");

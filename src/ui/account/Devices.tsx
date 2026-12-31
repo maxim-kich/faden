@@ -91,7 +91,7 @@ export default function Devices({
   const keys = standing?.is === "ok" && standing.keys;
   const unsure = keys === "unsure";
   const comeBack = unsure
-    ? DONT_FIT
+    ? dontFit("Your writing stays on this device.")
     : who?.waiting === "new"
       ? NEW_KEY_WAITS
       : who?.waiting === "first"
@@ -198,7 +198,7 @@ export default function Devices({
             This removes the account and its keys from this device. Your writing
             stays here.
           </p>
-          {comeBack}
+          {unsure ? dontFit() : comeBack}
           {said}
         </Step>
       );
@@ -371,12 +371,13 @@ const NEW_KEY_WAITS = (
 const FIRST_KEY_WAITS = (
   <p>Your recovery key isn’t confirmed yet. Keep it, but it may not work.</p>
 );
-const DONT_FIT = (
+/** `stays`: where the window doesn't say so before. */
+const dontFit = (stays?: string) => (
   <>
     <p>
       The keys here and on our server don’t fit together. This device may be the
       only one that can open what is on our server.
     </p>
-    <p>If you go on, that may be lost. Your writing stays on this device.</p>
+    <p>If you go on, that may be lost. {stays}</p>
   </>
 );

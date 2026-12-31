@@ -19,7 +19,7 @@ export const KEY_NOT_KEPT =
   "This browser can’t keep your key, so nothing was sent. It may be a private window.";
 export const NOT_ADDED =
   "This browser can’t keep your keys, so this device wasn’t added. It may be a private window.";
-export const SIX_DIGITS = "There are six digits.";
+export const SIX_DIGITS = "Type all six digits.";
 export const NOT_SIGNED_OUT = "Signing out didn’t work. Try again.";
 
 export const wrongCode = (left: number) =>

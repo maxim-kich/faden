@@ -85,7 +85,7 @@ function SignedInButton(look: AccountLook) {
 }
 
 const SignIn = lazyPart(() => import("./SignIn"), {
-  name: "Sign in",
+  name: "The sign-in window",
   idle: true,
 });
 const RecoveryKey = lazyPart(() => import("./RecoveryKey"), {
