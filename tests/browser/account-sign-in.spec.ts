@@ -50,7 +50,11 @@ test("with accounts off nothing of them is there: no way in, no request, no data
     0,
   );
   await expect(page.getByRole("dialog")).toHaveCount(1);
-  expect(new URL(page.url()).hash).toBe("#sign-in=ada%40example.org");
+  // The address goes all the same.
+  expect(await page.evaluate(() => [location.hash, history.state])).toEqual([
+    "",
+    null,
+  ]);
   expect(asked).toEqual([]);
   expect(await databases(page)).not.toContain("faden-account");
   expect(await page.evaluate(() => localStorage.getItem("faden.account"))).toBe(
@@ -66,6 +70,120 @@ test("with accounts off, somebody on the waitlist finds no way to sign in", asyn
   await account(page).click();
   await expect(page.getByRole("menu")).toContainText("You’re on the waitlist");
   await expect(page.getByRole("menuitem")).toHaveCount(0);
+});
+
+/** The files of the accounts part that a page asks for. */
+const partsOf = (page: Page) => {
+  const parts: string[] = [];
+  page.on("request", (request) => {
+    if (
+      /\/(ui|platform)\/(account\/(?!on\.|start\.)|sync\/)/.test(request.url())
+    )
+      parts.push(request.url());
+  });
+  return parts;
+};
+/** Whether the button's window has a way to sign in. */
+const signInShown = async (page: Page, is: boolean) => {
+  await expect(account(page)).toHaveText("Join waitlist");
+  await account(page).click();
+  const window = dialog(page, "Accounts are coming");
+  await expect(window).toBeVisible();
+  await expect(window.getByRole("button", { name: "Sign in" })).toHaveCount(
+    is ? 1 : 0,
+  );
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+};
+
+test.describe("where they come by themselves", () => {
+  test.use({ flags: "invited" });
+  test("accounts are there from an invitation's link until signing out, in every tab", async ({
+    page,
+    context,
+  }) => {
+    // Ten pages, one after the other.
+    test.slow();
+    const other = page;
+    const parts = partsOf(other);
+    await open(other);
+    await signInShown(other, false);
+    expect(parts).toEqual([]);
+    for (const name of await databases(other))
+      expect(name).not.toMatch(/^faden-(account|sync)$/);
+
+    const tab = await context.newPage();
+    const { w } = await invited(tab);
+    await reach(other, w);
+    await open(tab, "/#sign-in=ada%40example.org");
+    await expect(dialog(tab, "Sign in").getByLabel("Email")).toHaveValue(ADA);
+    // The phone loads it again while the writer looks for the code. Of the link
+    // nothing is left.
+    await tab.reload();
+    await expect(tab.locator(".tiptap")).toBeVisible();
+    expect(await tab.evaluate(() => [location.hash, history.state])).toEqual([
+      "",
+      { fadenInvited: true },
+    ]);
+    await signInShown(tab, true);
+
+    // A tab that was open before goes on as it was, and has them too.
+    await other.locator(".tiptap").click();
+    await other.keyboard.type("Written ");
+    await signInLater(tab, w);
+    await expect(account(tab)).toHaveText(ADAS);
+    expect(await tab.evaluate(() => history.state)).toEqual({});
+    await expect(account(other)).toHaveText(ADAS);
+    await expect(other.locator(".tiptap")).toBeFocused();
+    await other.keyboard.type("on.");
+    await expect(other.locator(".tiptap")).toHaveText("Written on.");
+    await other.keyboard.press("ControlOrMeta+,");
+    await expect(other.getByRole("tab", { name: "Account" })).toBeVisible();
+    await other.keyboard.press("Escape");
+
+    // Each later start, except where a release hides them: that takes nothing.
+    await open(other, "/?flags=-invited");
+    await signInShown(other, false);
+    await open(other);
+    await expect(account(other)).toHaveText(ADAS);
+
+    await account(other).click();
+    await other.getByRole("menuitem", { name: "Sign out" }).click();
+    await pressRead(other, "Sign out this device?", "Sign out");
+    await expect(account(tab)).toHaveText("Join waitlist");
+    for (const one of [other, tab]) {
+      await one.reload();
+      await signInShown(one, false);
+    }
+  });
+
+  test("sync's notes keep a way to sign in, and what a deleted account leaves doesn't", async ({
+    page,
+  }) => {
+    await open(page);
+    const note = (name: string) =>
+      page.evaluate(
+        (name) =>
+          new Promise<void>((done, failed) => {
+            const asked = indexedDB.open("faden-sync");
+            asked.onupgradeneeded = () =>
+              asked.result.createObjectStore("notes");
+            asked.onerror = () => failed(asked.error);
+            asked.onsuccess = () => {
+              const tx = asked.result.transaction("notes", "readwrite");
+              tx.objectStore("notes").put({ format: 1 }, name);
+              tx.oncomplete = () => done(asked.result.close());
+            };
+          }),
+        name,
+      );
+    await note("spared");
+    await page.reload();
+    await signInShown(page, false);
+    await note(`${"a".repeat(32)}.about`);
+    await page.reload();
+    await expect(async () => signInShown(page, true)).toPass();
+  });
 });
 
 test.describe("with accounts on", () => {

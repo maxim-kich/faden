@@ -2,8 +2,9 @@
 
 The part of the web app's server that knows who somebody is:
 `/api/account/*` (`cloudflare/account/`). The app asks it only
-where its flag `accounts` is on, which it is for nobody unless they turn it on
-themselves, and until a site has a database for it, every request answers
+where an invitation's link was opened or somebody signed in, or where its flag
+`accounts` is on ([Feature flags](../development/architecture.md#feature-flags)).
+Until a site has a database for it, every request answers
 `503`.
 
 Accounts are by invitation. A writer signs in with a code sent by email. That
@@ -155,7 +156,18 @@ older state, there is [a secret](locked-files.md#closing-it).
 To turn accounts off again, remove the variable and deploy. The database stays
 as it is.
 
+## Turning it on
+
+An invitation's link shows nothing until `invited` is `true` in `src/flags.ts`
+([Feature flags](../development/architecture.md#feature-flags)). Only the owner
+decides that, in a pull request of its own. Before it is released:
+
+- `PRIVACY.md` covers accounts and sync, as it promises under "Changes";
+- the server is [set up](#setting-it-up).
+
 ## Inviting somebody
+
+Only once accounts are [turned on](#turning-it-on).
 
 ```sh
 node scripts/invite.mjs live name@example.com

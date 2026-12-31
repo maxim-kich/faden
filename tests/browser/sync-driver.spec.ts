@@ -446,8 +446,8 @@ test("no version is thinned out before the notes have said which stay whole", as
   await expect.poll(stays).toBe(false);
 });
 
-test.describe("without the flag", () => {
-  test.use({ flags: "" });
+test.describe("where accounts are hidden", () => {
+  test.use({ flags: "-invited" });
   test("nothing of it loads, and versions are thinned out as ever", async ({
     page,
   }) => {

@@ -23,7 +23,7 @@ import {
   joinedWaitlist,
   onWaitlistChange,
 } from "../platform/waitlist";
-import { flagged } from "../flagged";
+import { useAccounts } from "../flagged";
 import { lazyPart } from "../lazyPart";
 import { Tool } from "./Tool";
 import "./account.css";
@@ -83,7 +83,7 @@ export const AccountTrigger = forwardRef<
 /** The account button: who signed in here where there are accounts, or the
  *  waitlist. */
 export function AccountButton(look: AccountLook) {
-  const Own = flagged.accounts?.AccountButton;
+  const Own = useAccounts()?.AccountButton;
   return Own ? <Own {...look} /> : <WaitlistButton {...look} />;
 }
 

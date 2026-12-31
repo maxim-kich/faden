@@ -8,6 +8,8 @@ import { storedEntries } from "./helpers";
 const TOKEN = "71".repeat(32);
 const SET = "51".repeat(16);
 
+// Without the app's own accounts, which would come with a sign-in.
+test.use({ flags: "-invited" });
 test.beforeEach(({ page }) => page.goto("/"));
 
 /** Loads the store and the rules, as `account` on the page. */

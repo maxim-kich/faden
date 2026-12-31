@@ -7,7 +7,7 @@ import "./theme.css";
 import "./style.css";
 import "./phoneBars.css";
 import App from "./App";
-import { flagged, loadFlagged } from "./flagged";
+import { loadFlagged, useAccounts } from "./flagged";
 import { applyBootAppearance } from "./applyAppearance";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { guardConfirmButtons } from "./confirmGuard";
@@ -27,6 +27,10 @@ markKeyboardMoves();
 applyBootAppearance();
 startOfflineSupport();
 guardConfirmButtons();
+function Accounts() {
+  const part = useAccounts();
+  return part && <part.AccountWindow />;
+}
 const render = () =>
   createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -34,7 +38,7 @@ const render = () =>
           kept open by moving onto it. */}
       <TooltipProvider delayDuration={400} disableHoverableContent>
         <App />
-        {flagged.accounts && <flagged.accounts.AccountWindow />}
+        <Accounts />
         <UpdateStatus />
       </TooltipProvider>
     </React.StrictMode>,

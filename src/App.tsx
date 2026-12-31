@@ -52,6 +52,7 @@ import {
   flagged,
   stopSync,
   subscribeDictationPart,
+  useAccounts,
 } from "./flagged";
 import {
   useCommentTracking,
@@ -427,6 +428,10 @@ export default function App() {
   const [settingsSection, setSettingsSection] = useState<
     SettingsSectionId | undefined
   >();
+  const accounts = useAccounts();
+  // Whether it was opened with accounts: they may come while it is open.
+  const settingsAccounts = useRef(accounts);
+  if (!settingsOpen) settingsAccounts.current = accounts;
   const settingsReturnFocus = useRef<HTMLElement | null>(null);
   // Saves a settings edit the dialog is still holding back.
   const flushSettings = useRef(() => {});
@@ -859,13 +864,13 @@ export default function App() {
   // Files whose time in the trash is over go, once the writing has opened.
   const loaded = !!workspace;
   useEffect(() => {
-    if (!loaded) return;
-    // Sync, only where the flag for accounts is on. It has to hear of what the
-    // trash lets go of.
-    const stop = flagged.accounts?.startSync(session);
-    void emptyExpired();
-    return stop;
+    if (loaded) void emptyExpired();
   }, [loaded]);
+  // Sync, only where there are accounts.
+  useEffect(
+    () => (loaded ? accounts?.startSync(session) : undefined),
+    [loaded, accounts],
+  );
   /** Saves the newest writing after the saves before it (see the session). */
   function save(): Promise<boolean> {
     return session.save();
@@ -3097,7 +3102,7 @@ export default function App() {
   };
   const saveBackup = (settings = latest.current?.settings) =>
     downloadBackup(JSON.stringify({ ...latest.current, settings }, null, 2));
-  flagged.accounts?.ofTheApp({
+  accounts?.ofTheApp({
     openSettings: () => openSettings("account"),
     prepare: updateProps.prepare,
     saveBackup,
@@ -4238,6 +4243,7 @@ export default function App() {
       )}
       {settingsOpen !== null && (
         <SettingsDialog
+          key={settingsAccounts.current ? "with an account" : "without"}
           onMissing={() => closeMissing(() => setSettingsOpen(null))}
           open={settingsOpen}
           onOpenChange={setSettingsOpen}

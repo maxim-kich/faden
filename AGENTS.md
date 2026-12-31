@@ -141,7 +141,8 @@ changes that would make it seem to disappear:
   provider the writer set up in Settings → AI, and only when the writer
   starts it (`src/platform/ai.ts`); joining the waitlist, which sends
   only the name and email the writer typed and a random key
-  (`src/platform/waitlist.ts`); and, only where the flag `accounts` is on,
+  (`src/platform/waitlist.ts`); and, only where accounts are on (by an
+  invitation's link, a sign-in or the flag, `src/platform/account/on.ts`),
   signing in and out, which sends the email and the code the writer typed,
   the browser's and system's names, and the random keys of the sign-in, and
   making a recovery key, which sends the account key locked with it

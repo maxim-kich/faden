@@ -7,13 +7,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { Session } from "../../core/session";
-import { traceOf } from "../../core/trashTrace";
 import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
 import { startUpdate } from "../../offline/offline";
+import { forgetLink, takeLink } from "../../platform/account/on";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
 import { hasNotes } from "../../platform/syncHere";
-import { leaveTraces } from "../../platform/trash";
 import {
   AccountTrigger,
   WaitlistButton,
@@ -176,17 +175,15 @@ export function useAccountSection() {
   return signedIn && who !== null && !who?.newer;
 }
 
-const LINK = "#sign-in=";
 /** The address leaves the page's own at once, and nothing is sent. */
 function followLink() {
-  const { hash, href } = location;
-  if (!hash.startsWith(LINK)) return;
-  // All of it: a path that begins with two slashes is another site's by itself.
-  history.replaceState(history.state, "", href.slice(0, -hash.length));
-  set({ is: "sign-in", link: hash.slice(LINK.length) });
+  const link = takeLink();
+  if (link !== null) set({ is: "sign-in", link });
 }
 followLink();
 window.addEventListener("hashchange", followLink);
+if (signedInHere()) forgetLink();
+onSignedInHere(() => void (signedInHere() && forgetLink()));
 
 /** Beside the app and not inside the file list, which goes when a phone is
  *  turned. */
@@ -253,7 +250,6 @@ export async function spareFirst() {
 /** Loads sync once somebody signed in here, or if there are notes from
  *  before. */
 export function startSync(session: Session) {
-  leaveTraces(async () => ((await hasNotes(true)) ? traceOf : null));
   let stop: (() => void) | null = () => {};
   let loading = false;
   const start = async () => {

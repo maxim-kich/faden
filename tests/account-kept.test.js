@@ -329,7 +329,7 @@ test("the start loads accounts only where they are on, and then not their keys",
   );
   assert.match(
     flagged,
-    /accountsOn &&\s+import\("\.\/ui\/account\/accounts"\)/,
+    /const loadAccounts = \(\) =>\s+\(loadingAccounts \?\?= import\("\.\/ui\/account\/accounts"\)/,
   );
   // What loads with it, as far as it reaches.
   const seen = new Set();
@@ -360,9 +360,26 @@ test("the start loads accounts only where they are on, and then not their keys",
   );
 });
 
-test("accounts are on only by their flag, and never in the desktop app", async () => {
+test("accounts are on by their flag, an invitation's link or a sign-in, and never in the desktop app", async (t) => {
   globalThis.window ??= {};
-  const on = async (flags, desktop) => {
+  const before = ["location", "history", "localStorage"].map((name) => [
+    name,
+    Object.getOwnPropertyDescriptor(globalThis, name),
+  ]);
+  t.after(() => {
+    for (const [name, was] of before)
+      if (was) Object.defineProperty(globalThis, name, was);
+      else delete globalThis[name];
+  });
+  let turn = 0;
+  const on = async (flags, desktop, { hash = "", mark = null } = {}) => {
+    const set = (name, value) =>
+      Object.defineProperty(globalThis, name, { value, configurable: true });
+    set("location", { hash, href: hash, search: "" });
+    set("history", { state: null, replaceState: () => {} });
+    set("localStorage", {
+      getItem: (key) => (key === "faden.account" ? mark : null),
+    });
     const { accountsOn } = await loadChanged("platform/account/on.ts", [
       {
         path: "flags.ts",
@@ -370,12 +387,27 @@ test("accounts are on only by their flag, and never in the desktop app", async (
         to: JSON.stringify(flags),
       },
       { path: "desktop.ts", from: "window.fadenDesktop", to: desktop },
+      // Each start reads the mark anew.
+      {
+        path: "platform/account/start.ts",
+        from: "let here: boolean | undefined;",
+        to: `let here: boolean | undefined; export const start = ${turn++};`,
+      },
     ]);
     return accountsOn;
   };
   assert.equal(await on("accounts", "undefined"), true);
   assert.equal(await on("accounts", "{}"), false);
   assert.equal(await on("", "undefined"), false);
+  const link = { hash: "#sign-in=ada%40example.org" };
+  assert.equal(await on("invited", "undefined", link), true);
+  const signedIn = { mark: "1" };
+  assert.equal(await on("invited", "undefined", signedIn), true);
+  for (const used of [link, signedIn]) {
+    assert.equal(await on("invited", "{}", used), false);
+    assert.equal(await on("", "undefined", used), false);
+    assert.equal(await on("accounts", "undefined", used), true);
+  }
 });
 
 test("of a damaged sign-in: what it still says, and whether every key is whole", () => {

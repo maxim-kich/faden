@@ -168,6 +168,14 @@ export const forgetNotes = (
  *  would go on from them. */
 export const forgetSync = () => forgetSets(() => true);
 
+/** Whether there are notes of any set. */
+export const hasSets = () =>
+  transaction(
+    "readonly",
+    (s) => [s.getAllKeys()],
+    ([names]) => setsIn(names).length > 0,
+  );
+
 async function forgetSets(goes: (set: string, owner?: string) => boolean) {
   await transaction(
     "readwrite",

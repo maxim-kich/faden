@@ -370,7 +370,13 @@ export default [
   // A restore looks for sync's notes with it, whatever the flags.
   [
     /^src\/platform\/syncHere\.ts$/,
-    ["settings", "sync-driver", "sync-notes-full", "sync-taking"],
+    [
+      "account-sign-in",
+      "settings",
+      "sync-driver",
+      "sync-notes-full",
+      "sync-taking",
+    ],
   ],
   // What a device keeps of an account: each browser has a database of its own.
   [

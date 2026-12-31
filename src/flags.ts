@@ -35,9 +35,16 @@ const defaults = {
    *  Settings → Dictation starts off (platform/dictationSwitch.ts). Also
    *  needs something to listen with (platform/voice.ts). */
   dictation: true,
-  /** Signing in to an account (ui/account/), in the web app only. Off until
-   *  all of it is there. */
+  /** Signing in to an account (ui/account/), in the web app only, for whoever
+   *  opens it. */
   accounts: false,
+  /** The same by itself, but only where an invitation's link was opened,
+   *  somebody signed in, or sync has notes (platform/account/on.ts). Off
+   *  until the owner turns it on (docs/maintainers/accounts.md). Turned off
+   *  again, it hides accounts from everybody in a release: the writing stays
+   *  and sync stops, but the sign-in, the keys and the notes are kept, and a
+   *  later release goes on with them. */
+  invited: false,
 };
 
 export type Flag = keyof typeof defaults;

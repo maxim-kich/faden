@@ -126,6 +126,20 @@ Features that are built but not offered yet sit behind flags in
 what is stored. Set them for a build or the dev server with `FADEN_FLAGS`,
 or for one visit with `?flags=name` in the address (`?flags=-name` turns one off).
 
+Accounts have two. `accounts` shows them to whoever turns it on. `invited`
+shows them by itself, but only where an invitation's link was
+opened, somebody signed in, or sync has notes (`src/platform/account/on.ts`).
+Everybody else loads and asks nothing of them. It is off
+until the owner [turns it on](../maintainers/accounts.md#turning-it-on). To hide
+accounts again in a release, set it back to `false` in `src/flags.ts`. On a
+signed-in device:
+
+- the writing stays, and nothing is lost;
+- sync stops, but the sign-in, the keys and the notes are kept, and a later
+  release with `invited` goes on with them;
+- files deleted for good meanwhile are still noted for sync;
+- versions that only sync kept whole are thinned out like all others.
+
 ## Offline
 
 The production build includes a service worker (`pwa/`) that keeps every

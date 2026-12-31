@@ -181,7 +181,9 @@ export default function SettingsDialog({
   newVersion?: UpdateProps;
 }) {
   const [draft, setDraft] = useState(() => withAppearance(settings));
-  const sections = flagged.accounts?.useAccountSection()
+  // The same for as long as it is there: it brings hooks.
+  const [accounts] = useState(flagged.accounts);
+  const sections = accounts?.useAccountSection()
     ? [ACCOUNT, ...SECTIONS]
     : SECTIONS;
   // The first one of all is where Settings opens, unless asked for another.
@@ -384,9 +386,9 @@ export default function SettingsDialog({
               data-settings-scroll
             >
               <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-7">
-                {flagged.accounts && (
+                {accounts && (
                   <TabsContent value="account">
-                    <flagged.accounts.AccountSettings />
+                    <accounts.AccountSettings />
                   </TabsContent>
                 )}
                 <TabsContent value="storage" className="grid grid-cols-1 gap-8">

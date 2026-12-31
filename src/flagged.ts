@@ -1,8 +1,11 @@
+import { useSyncExternalStore } from "react";
+import { traceOf } from "./core/trashTrace";
 import { flagOn } from "./flags";
 import { offerCommands } from "./keybindings";
-import { accountsOn } from "./platform/account/on";
+import { accountsOn, onAccountsUsed } from "./platform/account/on";
 import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
-import { hasNotes } from "./platform/syncHere";
+import { hasNotes, usesNotes } from "./platform/syncHere";
+import { leaveTraces } from "./platform/trash";
 import { loadVoice } from "./platform/voice";
 
 /**
@@ -12,10 +15,10 @@ import { loadVoice } from "./platform/voice";
  * them in the background on the first visit, whatever the flags: it keeps
  * every built file, so all of the app works offline.
  *
- * Comments and accounts never change once the app has rendered, so a hook from
- * them may be called only when they are there. Dictation comes and goes with its
- * switch in Settings: read it through `dictationPart`, and use only its
- * components.
+ * Comments never change once the app has rendered, so a hook from them may be
+ * called only when they are there. Accounts may still come, and then stay: read
+ * them with `useAccounts`. Dictation comes and goes with its switch in Settings:
+ * read it through `dictationPart`. Of these two, use only the components.
  */
 export const flagged: {
   comments?: typeof import("./Comments");
@@ -26,7 +29,7 @@ export const flagged: {
 } = {};
 
 const listeners = new Set<() => void>();
-/** Calls `notify` when dictation comes or goes. */
+/** Calls `notify` when dictation comes or goes, or accounts come. */
 export function subscribeDictationPart(notify: () => void) {
   listeners.add(notify);
   return () => void listeners.delete(notify);
@@ -68,6 +71,22 @@ export async function stopSync() {
   await inTime(forget(), 5000);
 }
 
+let loadingAccounts: Promise<void> | undefined;
+const loadAccounts = () =>
+  (loadingAccounts ??= import("./ui/account/accounts").then(
+    async (part) => {
+      await part.spareFirst();
+      flagged.accounts = part;
+      listeners.forEach((notify) => notify());
+    },
+    (error) => {
+      loadingAccounts = undefined;
+      throw error;
+    },
+  ));
+export const useAccounts = () =>
+  useSyncExternalStore(subscribeDictationPart, () => flagged.accounts);
+
 /** Loads them. Null when there is nothing to wait for. */
 export function loadFlagged(): Promise<void> | null {
   const parts = [
@@ -75,13 +94,17 @@ export function loadFlagged(): Promise<void> | null {
       import("./Comments").then((part) => {
         flagged.comments = part;
       }),
-    accountsOn &&
-      import("./ui/account/accounts").then((part) => {
-        flagged.accounts = part;
-        return part.spareFirst();
-      }),
+    accountsOn && loadAccounts(),
     flagOn("dictation") && followSwitch(),
   ].filter((part) => !!part);
+  onAccountsUsed(usesNotes, () => void loadAccounts().catch(console.error));
+  // Also where accounts are hidden: sync may go on one day.
+  leaveTraces(async () => {
+    const unsure = !!flagged.accounts;
+    // No deletion waits for a browser that doesn't answer.
+    const notes = inTime(hasNotes(unsure), 1000).catch(() => unsure);
+    return (await notes) ? traceOf : null;
+  });
   if (flagOn("dictation"))
     subscribeDictationOn(() => void followSwitch().catch(console.error));
   if (!parts.length) return null;
