@@ -485,3 +485,65 @@ test("the save fails as a file deleted elsewhere goes and somebody types; after 
   expect(await trashed()).toEqual(["It was a dark night."]);
   await iPhone.context().close();
 });
+
+test("an old backup is restored: sync is off in every tab, and newer text stays on the other device; not restored if sync can't be switched off", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await two(mac, browser);
+  const backup = await savedWorkspace(iPhone);
+  await openFile(mac, "Beginning");
+  await writing(mac).fill("A month of work.");
+  await sendAll(mac);
+  await syncUntil(iPhone, has(iPhone, "A month of work."));
+  await sendAll(iPhone);
+  const other = await iPhone.context().newPage();
+  await reach(other, w as Site);
+  await other.goto("/");
+  await expect(writing(other)).toBeVisible();
+
+  const restore = () =>
+    iPhone.locator('input[accept=".json"]').setInputFiles({
+      name: "backup.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(backup)),
+    });
+  await iPhone.evaluate(() => {
+    const remove = IDBObjectStore.prototype.delete;
+    (window as any).works = () => (IDBObjectStore.prototype.delete = remove);
+    IDBObjectStore.prototype.delete = function (key) {
+      if (this.transaction.db.name === "faden-sync")
+        throw new DOMException("Not now.", "UnknownError");
+      return remove.call(this, key);
+    };
+  });
+  await restore();
+  await expect(iPhone.getByRole("alert")).toContainText(
+    "The backup wasn’t restored because Faden couldn’t switch off sync first.",
+  );
+  expect(await texts(iPhone)).toContain("A month of work.");
+  await sendAll(iPhone);
+
+  await iPhone.evaluate(() => (window as any).works());
+  await restore();
+  const undo = button(iPhone, "Undo restore");
+  await expect(undo).toBeVisible();
+  await syncUntil(iPhone, has(iPhone, "It was a dark night."));
+  for (const page of [iPhone, other]) {
+    await online(page);
+    await ends(page, "off");
+  }
+  await online(mac);
+  await ends(mac, "done");
+  expect(await texts(mac)).toContain("A month of work.");
+  expect(await texts(mac)).not.toContain("It was a dark night.");
+
+  await undo.click();
+  await syncUntil(iPhone, has(iPhone, "A month of work."));
+  await ends(iPhone, "off");
+  // Once it is on again, it has nothing in common with the server.
+  await switchOn(iPhone);
+  await ends(iPhone, "not-empty");
+  await iPhone.context().close();
+});

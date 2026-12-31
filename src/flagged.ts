@@ -50,6 +50,15 @@ async function followSwitch() {
   }
 }
 
+/** Before a restore replaces the writing: sync is off from then on
+ *  (`forgetSync`). Rejects if that can't be stored. */
+export async function stopSync() {
+  if (!accountsOn) return;
+  const { hasNotes } = await import("./platform/sync/here");
+  if (await hasNotes(true))
+    await (await import("./platform/sync/notes")).forgetSync();
+}
+
 /** Loads them. Null when there is nothing to wait for. */
 export function loadFlagged(): Promise<void> | null {
   const parts = [

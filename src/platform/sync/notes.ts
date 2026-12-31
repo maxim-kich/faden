@@ -153,10 +153,22 @@ export function saveNotes(
  *  that, they go too: no words may stay behind that the writer deleted. Only
  *  which versions stay whole is kept (`SPARED`), without anything of the
  *  account. */
-export async function forgetNotes(
+export const forgetNotes = (
   account: string,
   keys: ReadonlyMap<string, { account: string }>,
-) {
+) =>
+  forgetSets(
+    (set, owner) => (owner ?? keys.get(set)?.account ?? account) === account,
+  );
+/** Before a restore: an older text would be sent as if it had just been
+ *  written, and take the place of a newer one everywhere. Without notes nothing
+ *  is sent or taken in, by any tab, until the writer switches sync on again,
+ *  and then nothing here counts as in common with the server. Also those of
+ *  other accounts, and those this Faden can't read: whoever signs in again
+ *  would go on from them. */
+export const forgetSync = () => forgetSets(() => true);
+
+async function forgetSets(goes: (set: string, owner?: string) => boolean) {
   await transaction(
     "readwrite",
     (s) => [s.getAllKeys(), s.get(SPARED)],
@@ -165,8 +177,7 @@ export async function forgetNotes(
       for (const set of setsIn(names)) {
         const [about, rest] = [s.get(aboutName(set)), s.get(restName(set))];
         rest.onsuccess = () => {
-          const owner = ownerIn(about.result) ?? keys.get(set)?.account;
-          if ((owner ?? account) !== account) return;
+          if (!goes(set, ownerIn(about.result))) return;
           gone.push(sparesIn(rest.result));
           s.delete(allOf(set));
           // The writing stays, and with it the versions they spared.

@@ -326,6 +326,38 @@ test("the account was deleted meanwhile: its notes don't come back", async () =>
   }
 });
 
+test("before a restore the notes of every set go, also those that can't be read; what stays whole does", async () => {
+  const { d, notes } = await sending();
+  await d.switchSending(OTHER, ELSE, true);
+  await d.saveNotes(await d.openNotes(OTHER), {
+    progress: {
+      ...N.noProgress(),
+      cleared: new Map([['["c","x"]', TIME]]),
+    },
+    keys,
+  });
+  const newer = "53".repeat(16);
+  await d.switchSending(newer, ACCOUNT, true);
+  // Nor does it say whose they are.
+  d.syncDb().stored.set(N.aboutName(newer), { format: 99 });
+  assert.equal(await d.openAbout(newer), "newer");
+  let told = 0;
+  d.onNotesChange(() => told++);
+  await d.forgetSync();
+  assert.equal(ofAccounts(d), 0);
+  for (const set of [SET, OTHER, newer])
+    assert.equal(await d.openAbout(set), "nothing");
+  await new Promise((done) => setTimeout(done));
+  assert.ok(told);
+  const spared = await d.sparedHere(Date.parse(TIME), 30);
+  assert.deepEqual(spared.sort(), ["t.1", "u", "x"]);
+  // A tab in the middle of a round stores nothing more, so it sends nothing.
+  assert.equal(await d.saveNotes(notes, notes), "changed");
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.equal(await d.saveNotes(notes, notes), "changed");
+  assert.deepEqual((await d.openNotes(SET)).progress, N.noProgress());
+});
+
 test("the notes of another account are left alone", async () => {
   const { d, notes } = await sending();
   await d.switchSending(OTHER, ELSE, true);

@@ -47,7 +47,12 @@ import {
   proofreadInScroll,
   scrollLabel,
 } from "./core/scrollFiles";
-import { dictationPart, flagged, subscribeDictationPart } from "./flagged";
+import {
+  dictationPart,
+  flagged,
+  stopSync,
+  subscribeDictationPart,
+} from "./flagged";
 import {
   useCommentTracking,
   useScrollCommentTracking,
@@ -670,15 +675,18 @@ export default function App() {
   const restoreRun = useRef(0);
   const COPY_FAILED =
     "The backup wasn’t restored because Faden couldn’t save a copy of your current writing first.";
+  const SYNC_ON =
+    "The backup wasn’t restored because Faden couldn’t switch off sync first.";
   // A restore waits here for one render, so the writing it replaces
   // includes every edit queued before it. Nothing is replaced until a copy
   // of that writing is saved in the app (see RestoreCopies in
   // historyStorage.ts) and the download of it has been handed to the
   // browser, which may block it without saying so. Saving the copy takes a
   // moment; the restore then waits one more render and, if the writing
-  // changed meanwhile, copies it again under the same id. The final check
-  // and the swap are in a layout effect, so they happen before the browser
-  // handles another keystroke in the old editor.
+  // changed meanwhile, copies it again under the same id. Sync is switched off
+  // in the same step: it must never take what is restored for new writing. The
+  // final check and the swap are in a layout effect, so they happen before the
+  // browser handles another keystroke in the old editor.
   const stagedRestore = useRef<{
     run: number;
     next: Workspace;
@@ -687,6 +695,7 @@ export default function App() {
     saved?: unknown;
     /** The in-app copy kept for this restore, and the writing it holds. */
     copy?: { id: string; of: unknown };
+    isSyncOff?: boolean;
   } | null>(null);
   const [restoreTick, setRestoreTick] = useState(0);
   // Each save is numbered as it starts. A restore's copy is marked kept,
@@ -718,30 +727,40 @@ export default function App() {
       if (staged.copy) discardRestoreCopy(staged.copy.id);
     };
     if (staged.run !== restoreRun.current) return drop();
-    const failed = () => {
+    const failed = (message = COPY_FAILED) => {
       drop();
-      if (latest.current) setError(COPY_FAILED);
-      else setLoadError(COPY_FAILED);
+      if (latest.current) setError(message);
+      else setLoadError(message);
     };
     // Typing still held belongs in the safety copy: applied on every pass,
     // so typing during the copy's save makes a new workspace, copied again.
     flushTyping();
     // The open writing if there is any by now, otherwise what is saved.
     const previous = latest.current ?? staged.saved;
-    if (previous && staged.copy?.of !== previous) {
-      const id = staged.copy?.id ?? newRestoreCopyId();
-      keepRestoreCopy(id, previous).then(
-        () => {
-          if (staged.run !== restoreRun.current) return discardRestoreCopy(id);
-          stagedRestore.current = { ...staged, copy: { id, of: previous } };
-          setRestoreTick((v) => v + 1);
-        },
-        () => {
-          // Nothing of this one was saved; a copy from an earlier pass was.
-          if (staged.run === restoreRun.current) failed();
-          else drop();
-        },
-      );
+    const toCopy = !!previous && staged.copy?.of !== previous;
+    if (toCopy || !staged.isSyncOff) {
+      const isOver = () => staged.run !== restoreRun.current;
+      const prepare = async () => {
+        if (toCopy) {
+          const id = staged.copy?.id ?? newRestoreCopyId();
+          try {
+            await keepRestoreCopy(id, previous);
+          } catch {
+            // Nothing of this one was saved; a copy from an earlier pass was.
+            return isOver() ? drop() : failed();
+          }
+          staged.copy = { id, of: previous };
+        }
+        try {
+          if (!isOver()) await stopSync();
+        } catch {
+          return isOver() ? drop() : failed(SYNC_ON);
+        }
+        if (isOver()) return drop();
+        stagedRestore.current = { ...staged, isSyncOff: true };
+        setRestoreTick((v) => v + 1);
+      };
+      void prepare();
       return;
     }
     if (previous)

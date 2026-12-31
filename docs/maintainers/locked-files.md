@@ -187,6 +187,12 @@ sent, before the round sends anything. What it needs of the app it gets from
   counted anew.
 - **A file that comes back after its folder was deleted here** is at the top level
   until the list of the device that sent it tells its place.
+- **A restore in Settings** switches sync off here, before the writing changes:
+  the notes go (`forgetSync`), of every account that signed in here. Else the old
+  texts would count as just written and replace newer ones on every device. If
+  the notes can't be deleted, nothing is restored. "Undo restore" leaves sync
+  off, too. Switched on again, this device has nothing in common with the server
+  and starts as one with writing of its own.
 
 ## Numbers
 

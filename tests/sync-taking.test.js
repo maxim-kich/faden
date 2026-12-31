@@ -1548,6 +1548,43 @@ test("a name cleared here isn't put back by what comes in", async () => {
   assert.deepEqual(seen(iPhone).files[0].versions, []);
 });
 
+for (const when of ["between two rounds", "in the middle of a round"])
+  test(`an old backup is restored ${when}: it replaces no newer text on the other device, also once sync is on again`, async () => {
+    const { mac, iPhone } = await start([file("a", "Old."), file("b", "Two.")]);
+    assert.equal(await iPhone.sync(), "done");
+    const backup = clone(iPhone.writing);
+    await mac.change("a", { markdown: "A month of work." });
+    for (const x of [mac, iPhone]) assert.equal(await x.sync(), "done");
+    const restore = async () => {
+      await iPhone.d.forgetSync();
+      // As restored: later than anything the server has.
+      await iPhone.put(backup.docs.map((doc) => ({ ...doc })));
+    };
+    if (when === "between two rounds") await restore();
+    else {
+      await iPhone.change("b", { markdown: "Two, on the iPhone." });
+      iPhone.d.net = async (asked, send) => {
+        iPhone.d.net = (_asked, send) => send();
+        const answer = await send();
+        await restore();
+        return answer;
+      };
+      assert.match(await iPhone.sync(), /^(changed|off)$/);
+    }
+    const asked = iPhone.d.asked.length;
+    assert.equal(await iPhone.sync(), "off");
+    const { set, account } = (await iPhone.d.readStore()).session;
+    await iPhone.d.switchSending(set, account, true);
+    assert.equal(await iPhone.sync(), "not-empty");
+    assert.deepEqual(
+      iPhone.d.asked.slice(asked).filter((one) => !one.startsWith("GET ")),
+      [],
+    );
+    assert.equal(await mac.sync(), "done");
+    assert.equal(mac.doc("a").markdown, "A month of work.");
+    assert.equal(iPhone.doc("a").markdown, "Old.");
+  });
+
 test("a device with writing of its own that never synced takes nothing in and sends nothing", async () => {
   const { mac, iPhone } = await start([file("a", "One.")]);
   await iPhone.put([file("mine", "My own.")]);
@@ -1601,6 +1638,13 @@ async function atRandom(seed) {
   const log = [];
   /** What was written, and in which file. */
   const written = new Map();
+  /** Files deleted while the notes still waited for the proof that is in them:
+   *  what came in may be there twice (issue 311). */
+  const mayDouble = new Set();
+  const isAwaited = (x, id) =>
+    [...x.d.syncDb().stored.values()].some(({ expecting: e }) =>
+      e?.proof.some(({ file }) => file === id),
+    );
   let count = 0;
   async function act(x) {
     const { docs } = seen(x).files.length ? x.writing : { docs: [] };
@@ -1642,6 +1686,7 @@ async function atRandom(seed) {
         const { id } = pick(x.trash).doc;
         if (!x.doc(id)) return x.restore(id).catch(() => false);
       }
+      if (isAwaited(x, doc.id)) mayDouble.add(doc.id);
       return x.remove(doc.id).catch(() => false);
     }
     if (kind < 0.87) {
@@ -1712,7 +1757,10 @@ async function atRandom(seed) {
     }
     const { markdown, versions } = there;
     const times = markdown.split(text).length - 1;
-    assert.ok(times < 2, `${text} is there twice. ${why()}`);
+    assert.ok(
+      times < 2 || mayDouble.has(id),
+      `${text} is there twice. ${why()}`,
+    );
     const isThere =
       times || versions.some((v) => v.includes(text)) || trashed.includes(text);
     assert.ok(isThere, `${text} is lost. ${why()}`);
