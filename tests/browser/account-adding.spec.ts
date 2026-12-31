@@ -221,6 +221,11 @@ test("ten minutes are over: said on both", async ({ page, browser }) => {
   await page.clock.install();
   await fresh.clock.install();
   await begin(page, fresh);
+  // The first one that is over tells the server. The other one is to find out
+  // by itself, and not from there.
+  await page.route(/pairing\/\w+$/, (route) =>
+    route.request().method() === "DELETE" ? route.abort() : route.fallback(),
+  );
   await page.clock.fastForward("10:01");
   await fresh.clock.fastForward("10:01");
   await expect(dialog(page, "Ten minutes are over")).toContainText(
