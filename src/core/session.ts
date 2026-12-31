@@ -29,6 +29,14 @@ export type Newer = (shown: Workspace) => Workspace;
  *  or in the way, "current" if there was nothing newer. */
 export type Adopted = "adopted" | "current" | "later";
 
+/** Shows writing taken over in place of `before`: tells the listeners with
+ *  `tell`, before it returns. */
+export type Show = (
+  tell: () => void,
+  before: Workspace,
+  after: Workspace,
+) => void;
+
 export interface Session {
   get(): Workspace | null;
   set(
@@ -64,8 +72,28 @@ export interface Session {
   adopt(
     read: () => Promise<Newer | null>,
     ready?: () => boolean,
-    show?: (tell: () => void, before: Workspace, after: Workspace) => void,
+    show?: Show,
   ): Promise<Adopted>;
+  /**
+   * Puts `after`, worked out from `before` by something other than the
+   * writer, in its place, and saves it. All in this call, so what is typed
+   * next builds on it. Null, with nothing changed, unless `before` is still
+   * the newest writing itself, stored, with nothing held or waiting, and
+   * `ready` agrees. It isn't counted as words written.
+   *
+   * Resolves to whether it was saved. If not, it stays on the page as unsaved
+   * writing, told like any failed save: going back could take away what was
+   * typed meanwhile. Until it is saved, every further exchange is null.
+   *
+   * The files changed in `after` are made from those in `before` (`{...d}`):
+   * storage knows by them what this tab has read.
+   */
+  exchange(
+    before: Workspace,
+    after: Workspace,
+    ready: () => boolean,
+    show: Show,
+  ): Promise<boolean> | null;
   /** The writing last saved. Any newer writing isn't saved yet. */
   stored(): Workspace | null;
   /** Whether the newest writing, or an edit held for it, isn't saved. */
@@ -98,6 +126,9 @@ export interface Session {
 export function createSession(ports: SessionPorts): Session {
   let latest: Workspace | null = null;
   const listeners = new Set<() => void>();
+  const tellChange = () => {
+    for (const listener of [...listeners]) listener();
+  };
   let saveQueue: Promise<unknown> = Promise.resolve();
   let stored: Workspace | null = null;
   /** Edits not made yet (`hold`). */
@@ -201,7 +232,7 @@ export function createSession(ports: SessionPorts): Session {
         latest,
         typeof next === "function" ? next(latest) : next,
       );
-      for (const listener of [...listeners]) listener();
+      tellChange();
     },
     subscribe(listener) {
       listeners.add(listener);
@@ -270,17 +301,18 @@ export function createSession(ports: SessionPorts): Session {
         if (!free()) return "later";
         const before = latest!;
         const after = (latest = stored = newer(before));
-        show(
-          () => {
-            for (const listener of [...listeners]) listener();
-          },
-          before,
-          after,
-        );
+        show(tellChange, before, after);
         return "adopted";
       });
       saveQueue = done.catch(() => {});
       return done;
+    },
+    exchange(before, after, ready, show) {
+      if (latest !== before || unsaved() || session.waiting() || !ready())
+        return null;
+      latest = after;
+      show(tellChange, before, after);
+      return session.save();
     },
     stored: () => stored,
     unsaved,

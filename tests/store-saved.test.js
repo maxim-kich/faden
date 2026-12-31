@@ -1760,3 +1760,75 @@ test("with nothing newer stored, the records aren't read", async () => {
   assert.equal(await b.adopt(storageB.newer), "current");
   assert.equal(mem.rangeReads, reads);
 });
+
+// Exchanging the stored writing for one worked out from it, by something
+// other than the writer: `Session.exchange`.
+const exchange = (session, text, i) => {
+  const before = session.get();
+  return session.exchange(
+    before,
+    edit(before, text, i),
+    () => true,
+    (tell) => tell(),
+  );
+};
+
+test("an exchange is saved like typing, counts no words, and another tab takes it over; both go on", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  const i = chapter(a.get());
+  const notes = b.get().docs.findIndex((d) => d.title === "Notes");
+  // Another tab saved a different file: that stops nothing.
+  type(b, "typed in b", notes);
+  assert.equal(await b.save(), true);
+  const count = words(a.get());
+  assert.equal(await exchange(a, "came in", i), true);
+  assert.equal(words(a.get()), count);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  assert.ok(textOf(b.get(), i).endsWith(" came in"));
+  type(b, "on in b", i);
+  assert.equal(await b.save(), true);
+  assert.equal(await a.adopt(storageA.newer), "adopted");
+  type(a, "on in a", i);
+  assert.equal(await a.save(), true);
+  const w = await tab(mem).load();
+  assert.ok(textOf(w, i).endsWith(" came in on in b on in a"));
+  assert.ok(textOf(w, notes).endsWith(" typed in b"));
+});
+
+test("an exchange in a file another tab saved meanwhile is refused: that tab's text stays stored, and what is typed here stays here", async () => {
+  const { mem, a, b, storageA } = await twoSessions();
+  const i = chapter(a.get());
+  type(b, "typed in b", i);
+  assert.equal(await b.save(), true);
+  const dump = mem.dump();
+  const done = exchange(a, "came in", i);
+  // Before the refusal is known.
+  type(a, "typed in a", i);
+  assert.equal(await done, false);
+  assert.equal(await a.save(), false);
+  assert.equal(a.saveFailure(), S.SAVED_ELSEWHERE);
+  assert.ok(textOf(a.get(), i).endsWith(" came in typed in a"));
+  assert.equal(mem.dump(), dump);
+  assert.equal(exchange(a, "again", i), null);
+  assert.equal(await a.adopt(storageA.newer), "later");
+  // The other tab, and the page opened again, go on with what is stored.
+  type(b, "more", i);
+  assert.equal(await b.save(), true);
+  assert.ok(textOf(await tab(mem).load(), i).endsWith(" typed in b more"));
+});
+
+test("an exchange without room for it changes nothing stored, twice in a row, and is stored once there is room", async () => {
+  const { mem, a } = await twoSessions();
+  const i = chapter(a.get());
+  const dump = mem.dump();
+  mem.limit = 1;
+  assert.equal(await exchange(a, "came in", i), false);
+  assert.equal(exchange(a, "came in", i), null);
+  assert.equal(await a.save(), false);
+  assert.equal(mem.dump(), dump);
+  assert.ok(textOf(a.get(), i).endsWith(" came in"));
+  type(a, "typed", i);
+  mem.limit = Infinity;
+  assert.equal(await a.save(), true);
+  assert.ok(textOf(await tab(mem).load(), i).endsWith(" came in typed"));
+});

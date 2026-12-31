@@ -1373,3 +1373,225 @@ test("a failed save with typing held meanwhile tells no failure, and finishing s
   ports.calls[1].ok();
   assert.equal(await done, true);
 });
+
+// Exchanging the stored writing for one worked out from it (`exchange`).
+const stored = async (text = "a") => {
+  const ports = holding();
+  const session = createSession(ports);
+  session.set({ text });
+  session.save();
+  await settle();
+  ports.calls[0].ok();
+  await settle();
+  return { ports, session, before: session.get() };
+};
+const free = () => true;
+const show = (tell) => tell();
+
+test("an exchange is in place and shown at once, not counted as words, and saved", async () => {
+  const { ports, session, before } = await stored();
+  let tracked = 0;
+  ports.track = (_, after) => (tracked++, after);
+  const heard = listen(session);
+  const seen = [];
+  session.subscribe(() => seen.push(session.get()));
+  const after = { text: "b" };
+  const given = [];
+  const done = session.exchange(before, after, free, (tell, ...change) => {
+    given.push(...change);
+    assert.deepEqual(seen, []);
+    tell();
+  });
+  // All before anything else can run.
+  assert.equal(session.get(), after);
+  assert.deepEqual(seen, [after]);
+  assert.deepEqual(given, [before, after]);
+  assert.equal(session.unsaved(), true);
+  await settle();
+  assert.equal(ports.calls[1].w, after);
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+  assert.equal(session.unsaved(), false);
+  assert.equal(tracked, 0);
+  assert.deepEqual(
+    heard.map((e) => e.kind),
+    ["saving", "saved"],
+  );
+});
+
+for (const [when, act] of [
+  ["something was typed since", (s) => s.set({ text: "a!" })],
+  [
+    "something was typed and saved since",
+    async (s, ports) => {
+      s.set({ text: "a!" });
+      s.save();
+      await settle();
+      ports.calls[1].ok();
+      await settle();
+      assert.equal(s.unsaved(), false);
+    },
+  ],
+  [
+    "something typed is being saved",
+    async (s) => {
+      s.set({ text: "a!" });
+      s.save();
+      await settle();
+    },
+  ],
+  [
+    "a save was refused",
+    async (s, ports) => {
+      s.set({ text: "a!" });
+      s.save();
+      await settle();
+      ports.calls[1].fail(new Error("disk"));
+      await settle();
+    },
+  ],
+  [
+    "typing is held",
+    (s) => void s.hold(() => assert.fail("applied by an exchange")),
+  ],
+  [
+    "Settings or dictation hold something back",
+    (s) =>
+      void s.beforeFinish(
+        () => assert.fail("run by an exchange"),
+        () => true,
+      ),
+  ],
+  ["the page is in the middle of something", () => () => false],
+])
+  test(`nothing is exchanged when ${when}`, async () => {
+    const { ports, session, before } = await stored();
+    const ready = (await act(session, ports)) ?? free;
+    const kept = session.get();
+    const saves = session.saveCount();
+    // Also from the newest writing, while that isn't stored.
+    for (const from of session.unsaved() ? [before, kept] : [before])
+      assert.equal(
+        session.exchange(from, { text: "b" }, ready, () =>
+          assert.fail("shown"),
+        ),
+        null,
+      );
+    assert.equal(session.get(), kept);
+    assert.equal(session.saveCount(), saves);
+  });
+
+for (const [how, type] of [
+  [
+    "applied",
+    (s) => {
+      s.set((w) => ({ text: w.text + "!" }));
+      s.save();
+    },
+  ],
+  [
+    "held until a pause",
+    (s) =>
+      void s.hold(() => {
+        s.set((w) => ({ text: w.text + "!" }));
+        s.save();
+      }),
+  ],
+])
+  for (const works of [true, false])
+    test(`typing during an exchange's save, ${how}, builds on it and stays, when the save ${works ? "works" : "is refused"}`, async () => {
+      const { ports, session, before } = await stored();
+      const heard = listen(session);
+      const done = session.exchange(before, { text: "b" }, free, show);
+      await settle();
+      type(session);
+      if (works) ports.calls[1].ok();
+      else ports.calls[1].fail(new Error("disk"));
+      assert.equal(await done, works);
+      // The typing has a save of its own, which tells how it went.
+      assert.equal(
+        heard.some((e) => e.kind === "failed"),
+        false,
+      );
+      assert.equal(session.unsaved(), true);
+      session.flush();
+      assert.deepEqual(session.get(), { text: "b!" });
+      await settle();
+      assert.deepEqual(ports.calls[2].w, { text: "b!" });
+      ports.calls[2].ok();
+      await settle();
+      assert.equal(session.unsaved(), false);
+    });
+
+for (const works of [true, false])
+  test(`the writer taking an exchange back during its save has the last word, when the save ${works ? "works" : "is refused"}`, async () => {
+    const { ports, session, before } = await stored();
+    const done = session.exchange(before, { text: "b" }, free, show);
+    await settle();
+    session.set({ text: "a" });
+    session.save();
+    if (works) ports.calls[1].ok();
+    else ports.calls[1].fail(new Error("disk"));
+    assert.equal(await done, works);
+    assert.deepEqual(session.get(), { text: "a" });
+    await settle();
+    assert.deepEqual(ports.calls[2].w, { text: "a" });
+    ports.calls[2].ok();
+    await settle();
+    assert.equal(session.unsaved(), false);
+  });
+
+test("without room, an exchange stays as unsaved writing, no second one is made, and the next save that works stores it", async () => {
+  const { ports, session, before } = await stored();
+  const heard = listen(session);
+  const after = { text: "b" };
+  const done = session.exchange(before, after, free, show);
+  await settle();
+  ports.calls[1].fail(new Error("no room"));
+  assert.equal(await done, false);
+  assert.equal(session.get(), after);
+  assert.equal(session.unsaved(), true);
+  assert.deepEqual(
+    heard.map((e) => [e.kind, e.message]),
+    [
+      ["saving", undefined],
+      ["failed", "no room"],
+    ],
+  );
+  // The next round starts from either writing: nothing on the page moves.
+  for (const from of [before, after])
+    assert.equal(session.exchange(from, { text: "c" }, free, show), null);
+  assert.equal(session.get(), after);
+  // The page going tries once more, and says so if it fails again.
+  ports.slow = () => new Promise(() => {});
+  const closing = session.finishSaves();
+  await settle();
+  ports.calls[2].fail(new Error("no room"));
+  assert.equal(await closing, false);
+  assert.equal(session.get(), after);
+  session.set((w) => ({ text: w.text + "!" }));
+  session.save();
+  await settle();
+  ports.calls[3].ok();
+  await settle();
+  assert.equal(session.unsaved(), false);
+  assert.notEqual(
+    session.exchange(session.get(), { text: "c" }, free, show),
+    null,
+  );
+});
+
+test("an exchange during a take-over from another tab stops the take-over", async () => {
+  const { ports, session, before } = await stored();
+  let found;
+  const adopting = session.adopt(() => new Promise((r) => (found = r)));
+  await settle();
+  const after = { text: "b" };
+  const done = session.exchange(before, after, free, show);
+  found(() => assert.fail("taken over"));
+  assert.equal(await adopting, "later");
+  await settle();
+  ports.calls[1].ok();
+  assert.equal(await done, true);
+  assert.equal(session.get(), after);
+});
