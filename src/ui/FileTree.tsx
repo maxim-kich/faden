@@ -1,4 +1,12 @@
-import type { CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
+import {
+  memo,
+  useRef,
+  type CSSProperties,
+  type Dispatch,
+  type ReactNode,
+  type RefObject,
+  type SetStateAction,
+} from "react";
 import { ChevronRight, File, FolderOpen, MoreHorizontal } from "lucide-react";
 import { ReorderItems, type TreeReorder } from "../treeReorder";
 import { treeChildren } from "../treeOrder";
@@ -120,6 +128,8 @@ export function FileTree({
   /** Switches a folder on or off as a Scroll, from its menu. */
   setScrollMark: (folder: string, on: boolean) => void;
 }) {
+  const live = useRef<Live>(null!);
+  live.current = { reorder, selectDoc, setMenu, openWriterDialog };
   // A plain function, not a component, so folders nest exactly as before.
   const tree = (parent = "", depth = 0): ReactNode => (
     <>
@@ -334,87 +344,132 @@ export function FileTree({
             </Collapsible>
           );
         }
-        const file = child.doc;
-        const row = reorder.row(child, parent, depth);
+        const { doc: file, key } = child;
         return (
-          <div
-            {...row}
-            className={cn(
-              row.className,
-              file.id === doc.id && !scroll && "selected",
-            )}
-            key={file.id}
-          >
-            <TreeName
-              variant="ghost"
-              className="tree-name justify-start"
-              onClick={() => selectDoc(file.id)}
-              aria-current={file.id === doc.id && !scroll ? "page" : undefined}
-              onKeyDown={reorder.keyDown(child, parent)}
-            >
-              <File size={15} />
-              <span>{file.title}</span>
-            </TreeName>
-            <ProofreadMark docId={file.id} />
-            <WriterMenu
-              open={menu === file.id}
-              onOpenChange={(open) => setMenu(open ? file.id : null)}
-              side="right"
-              align="start"
-              trigger={
-                <Tool title="More" label={`File actions: ${file.title}`}>
-                  <MoreHorizontal size={15} />
-                </Tool>
-              }
-            >
-              <DropdownMenuItem
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "renameFile",
-                    value: file.title,
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Rename
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "moveFile",
-                    value: "",
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Move
-              </DropdownMenuItem>
-              <ReorderItems
-                reorder={reorder}
-                child={child}
-                parent={parent}
-                close={() => setMenu(null)}
-              />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => {
-                  openWriterDialog({
-                    type: "deleteFile",
-                    value: "",
-                    id: file.id,
-                  });
-                  setMenu(null);
-                }}
-              >
-                Delete
-              </DropdownMenuItem>
-            </WriterMenu>
-          </div>
+          <FileRow
+            key={key}
+            doc={file}
+            parent={parent}
+            depth={depth}
+            current={file.id === doc.id && !scroll}
+            hover={reorder.hover?.path === key ? reorder.hover : null}
+            openIn={menu === key ? workspace : null}
+            live={live}
+          />
         );
       })}
     </>
   );
   return tree();
 }
+
+/** What the rows call: always the newest, though most rows were drawn before. */
+type Live = Pick<
+  Parameters<typeof FileTree>[0],
+  "reorder" | "selectDoc" | "setMenu" | "openWriterDialog"
+>;
+
+/** A file's row. An edit draws the app several times, and a library can have
+ *  a thousand rows: one is drawn again only if its own props changed (`memo`).
+ *  So whatever it shows comes from them, and whatever it calls from `live`. */
+const FileRow = memo(function FileRow({
+  doc: file,
+  parent,
+  depth,
+  current,
+  openIn,
+  live,
+}: {
+  doc: WritingDoc;
+  parent: string;
+  depth: number;
+  /** It is the open file. */
+  current: boolean;
+  /** Where something dragged would land beside it: `reorder.row` shows it. */
+  hover: TreeReorder["hover"];
+  /** The writing while the row's menu is open: that says where it can move. */
+  openIn: Workspace | null;
+  live: RefObject<Live>;
+}) {
+  const child = { kind: "doc" as const, key: file.id, doc: file };
+  const row = () => live.current.reorder.row(child, parent, depth);
+  return (
+    <div
+      {...row()}
+      onDragStart={(event) => row().onDragStart(event)}
+      onDragEnd={() => row().onDragEnd()}
+      onDragOver={(event) => row().onDragOver(event)}
+      onDrop={(event) => row().onDrop(event)}
+      className={cn(row().className, current && "selected")}
+    >
+      <TreeName
+        variant="ghost"
+        className="tree-name justify-start"
+        onClick={() => live.current.selectDoc(file.id)}
+        aria-current={current ? "page" : undefined}
+        onKeyDown={(event) =>
+          live.current.reorder.keyDown(child, parent)(event)
+        }
+      >
+        <File size={15} />
+        <span>{file.title}</span>
+      </TreeName>
+      <ProofreadMark docId={file.id} />
+      <WriterMenu
+        open={!!openIn}
+        onOpenChange={(open) => live.current.setMenu(open ? file.id : null)}
+        side="right"
+        align="start"
+        trigger={
+          <Tool title="More" label={`File actions: ${file.title}`}>
+            <MoreHorizontal size={15} />
+          </Tool>
+        }
+      >
+        <DropdownMenuItem
+          onSelect={() => {
+            live.current.openWriterDialog({
+              type: "renameFile",
+              value: file.title,
+              id: file.id,
+            });
+            live.current.setMenu(null);
+          }}
+        >
+          Rename
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          onSelect={() => {
+            live.current.openWriterDialog({
+              type: "moveFile",
+              value: "",
+              id: file.id,
+            });
+            live.current.setMenu(null);
+          }}
+        >
+          Move
+        </DropdownMenuItem>
+        <ReorderItems
+          reorder={live.current.reorder}
+          child={child}
+          parent={parent}
+          close={() => live.current.setMenu(null)}
+        />
+        <DropdownMenuItem
+          variant="destructive"
+          onSelect={() => {
+            live.current.openWriterDialog({
+              type: "deleteFile",
+              value: "",
+              id: file.id,
+            });
+            live.current.setMenu(null);
+          }}
+        >
+          Delete
+        </DropdownMenuItem>
+      </WriterMenu>
+    </div>
+  );
+});

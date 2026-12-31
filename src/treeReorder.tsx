@@ -294,6 +294,7 @@ export function useTreeReorder({
 
   return {
     row,
+    hover,
     root,
     rootTarget,
     keyDown,

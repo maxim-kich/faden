@@ -811,3 +811,40 @@ test("a folder edit that would lose or merge files is refused, and the tree stay
   await dialog.getByRole("option", { name: "Old: notes Top level" }).click();
   await refused("Enter a valid folder path outside this folder.");
 });
+
+test("an edit draws no other file's row again", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator(".tiptap")).toBeVisible();
+  for (const name of ["One", "Two", "Three"]) await createFile(page, name);
+  await saved(page);
+  /** The files whose rows were drawn since the last call. React gives an
+   *  element new props each time its component is drawn, and only then. */
+  const drawn = () =>
+    page.locator(".tree-row").evaluateAll((rows) => {
+      const seen = ((window as any).seenProps ??= new WeakMap());
+      return rows.flatMap((row) => {
+        const key = Object.keys(row).find((k) => k.startsWith("__reactProps$"));
+        const props = (row as any)[key!];
+        const same = seen.get(row) === props;
+        seen.set(row, props);
+        return same
+          ? []
+          : [row.querySelector(".tree-name > span")!.textContent];
+      });
+    });
+  expect(await drawn()).toEqual(["Untitled", "One", "Two", "Three"]);
+  await page.locator(".tiptap").click();
+  await page.keyboard.type("Words.");
+  await expect(page.locator(".save-indicator")).toHaveText("Saving…");
+  await saved(page);
+  expect(await drawn()).toEqual(["Three"]);
+  // Opening another file changes the two rows that say which one is open.
+  await row(page, "One").locator(".tree-name").click();
+  await expect(row(page, "One")).toHaveClass(/selected/);
+  await expect(row(page, "Three")).not.toHaveClass(/selected/);
+  await saved(page);
+  expect(await drawn()).toEqual(["One", "Three"]);
+  // A row drawn before the edit still knows what was written since.
+  await row(page, "Three").locator(".tree-name").click();
+  await expect(page.locator(".tiptap")).toHaveText("Words.");
+});
