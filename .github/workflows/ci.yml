@@ -68,7 +68,19 @@ jobs:
       # with an error, installing the browser's system libraries fails.
       - name: Remove the runner's Microsoft package source
         run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
+      # Ubuntu's package mirror is very slow for runners in some regions: WebKit's
+      # 221 MB took up to the whole time limit there. GitHub's own cache is fast
+      # everywhere. apt takes what still fits from it and downloads the rest.
+      - name: Let the cache write where apt keeps packages
+        run: sudo chown "$(id -un)" /var/cache/apt/archives
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/apt/archives/*.deb
+          key: apt-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: apt-${{ runner.os }}-${{ matrix.browser }}-
       - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Drop packages Ubuntu has replaced from the cache
+        run: sudo apt-get autoclean
       - name: Browser tests
         run: >-
           npx playwright test --config playwright.web.config.ts
