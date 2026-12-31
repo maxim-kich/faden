@@ -2025,12 +2025,13 @@ function simulate(rules, off, run) {
           const asks = d.s.clashes;
           d.s = rules.afterRestore(d.s, restored, now());
           for (const [id, list] of asks) checkAsked(id, list);
-          save("s");
           // With nothing in common, folders are the same only by their names,
           // and which text is the later one is told by its date alone: the
-          // clocks are up to half an hour off.
+          // clocks are up to half an hour off. Also if it stops once the notes
+          // are stored.
           beside.clear();
           for (const id of latest.keys()) unclear(id, clock + 31 * 60_000);
+          save("s");
         }
         if (!newer.size && chance(0.5)) fetchMissing();
         const list = [...rows.values()].filter((r) => r.seq > d.s.cursor);

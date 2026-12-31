@@ -678,7 +678,7 @@ export function planBatch(
       ? was.title === title
       : isDeleted(noted)
         ? noted.was?.title === fingerprint(title)
-        : noted?.title === title;
+        : (noted ?? p.sent.get(id)?.at(-1))?.title === title;
     return (
       isSame &&
       (place === undefined ||

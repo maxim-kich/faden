@@ -1480,6 +1480,29 @@ test("of two empty files of one name, one gets another name before something is 
   }
 });
 
+test("a file whose first answer got lost, deleted and back again, still gives way to one of its name", () => {
+  const { mac, iPhone } = both([file("z", "Other.")]);
+  const chapter = (id, markdown, minute) =>
+    file(id, markdown, { title: "Chapter", updated: at(minute) });
+  mac.make(chapter("b", "From the Mac.", 5));
+  mac.sync("before the answers");
+  mac.delete("b");
+  iPhone.make(chapter("a", "From the iPhone.", 3));
+  // Changed there before the iPhone sends its own: so that one comes later.
+  iPhone.onSaved = () => iPhone.write("b", "From the Mac. More.", 12);
+  iPhone.sync();
+  mac.page = 1;
+  for (const d of [mac, iPhone, mac]) d.sync();
+  for (const d of [mac, iPhone]) {
+    const { a, b } = d.docs;
+    assert.deepEqual([a.title, a.markdown], ["Chapter", "From the iPhone."]);
+    assert.deepEqual(
+      [b.title, b.markdown],
+      ["Chapter 2", "From the Mac. More."],
+    );
+  }
+});
+
 test("a deletion that was only noted never happened", () => {
   const { mac, iPhone } = both([
     file("a", "One.", { revisions: [named("v1", "Old.")] }),
