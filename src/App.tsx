@@ -3051,6 +3051,10 @@ export default function App() {
       return (await finishSaves()) === true;
     },
   };
+  flagged.accounts?.ofTheApp({
+    openSettings: () => openSettings("account"),
+    prepare: updateProps.prepare,
+  });
   /** Opens the file list from its strip, and focuses what `target` finds
    *  there. */
   function showFiles(target: string) {

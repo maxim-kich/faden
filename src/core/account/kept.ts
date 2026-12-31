@@ -111,6 +111,27 @@ export function readKept(
   return damaged ? "damaged" : kept;
 }
 
+/** What a sign-in still says that can't be read as a whole: its token, to tell
+ *  the server that it is over, and its address. */
+export function leftOf(stored: ReadonlyMap<string, unknown>) {
+  const { token, email } = (stored.get(SESSION) ?? {}) as Record<
+    string,
+    unknown
+  >;
+  return {
+    token: isHex(token, 32) ? token : null,
+    email: typeof email === "string" ? email : "",
+  };
+}
+/** Only the sign-in is damaged, and every key can be read. Gives its name. */
+export function damagedSignIn(stored: ReadonlyMap<string, unknown>) {
+  const rest = new Map(stored);
+  rest.delete(SESSION);
+  return readKept(stored) === "damaged" && typeof readKept(rest) === "object"
+    ? SESSION
+    : null;
+}
+
 /** The records of `kept`, by the name each is stored under. */
 export function recordsOf({ session, keys, asked }: Kept) {
   const records = new Map<string, object>();

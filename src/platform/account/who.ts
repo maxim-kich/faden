@@ -8,6 +8,7 @@ import {
   type Notice,
 } from "../../core/account/kept";
 import { look } from "./requests";
+import { emailHere } from "./store";
 
 export type Who = {
   email: string;
@@ -25,12 +26,19 @@ export type Who = {
   notice: Notice | null;
   /** Changes with the sign-in and its keys, and with nothing else. */
   state: string;
+  /** What is kept here is a newer Faden's: this one may do nothing with it. */
+  newer?: true;
 };
-/** Who signed in here, or null, and the code that is awaited. */
+/** Who signed in here, or null, and the code that is awaited. With `newer`, the
+ *  address, if it is where this Faden keeps it. */
 export async function whoIsHere(
   now = Date.now(),
-): Promise<{ is: "ok"; who: Who | null; awaited: Asked | null } | Problem> {
+): Promise<
+  | { is: "ok"; who: Who | null; awaited: Asked | null }
+  | (Problem & { email?: string })
+> {
   const found = await look();
+  if (found.is === "newer") return { is: "newer", email: await emailHere() };
   if (found.is !== "ok") return found;
   const { session } = found.kept;
   const [set, keys] = inUse(found.kept) ?? [];

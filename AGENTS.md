@@ -151,7 +151,8 @@ changes that would make it seem to disappear:
   joining, the app asks the waitlist whether the email was confirmed, with
   only the random key it sent with the join; and, where somebody is signed
   in, the app asks the account server how the account's keys stand, as it
-  starts and while something waits (`src/platform/account/watch.ts`). Never
+  starts and while something waits (`src/platform/account/watch.ts`), and
+  Settings → Account asks for the names of the account's devices. Never
   send the provider's key anywhere else, or put it in the writing, a backup, an
   export, a log or an error message.
 

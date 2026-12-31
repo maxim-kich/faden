@@ -28,7 +28,7 @@ import {
 import { onKeptChange } from "../../platform/account/store";
 import { checkNow } from "../../platform/account/watch";
 import { whoIsHere } from "../../platform/account/who";
-import { openRecoveryKey } from "./accounts";
+import { openForget, openRecoveryKey } from "./accounts";
 import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
@@ -159,6 +159,7 @@ export default function SignIn({
     const answer = await run(() => askForCode(address));
     if (answer.is === "ok" || answer.is === "changed") await follow(address);
     else if (answer.is === "wait") setProblem(NO_MORE_CODES);
+    else if (answer.is === "damaged") openForget(address);
     // The server takes fewer addresses than the check here.
     else if (answer.is === "bad-request") setProblem(emailProblem("-"));
     else setProblem(problemWords(answer));

@@ -371,3 +371,30 @@ test("accounts are on only by their flag, and never in the desktop app", async (
   assert.equal(await on("accounts", "{}"), false);
   assert.equal(await on("", "undefined"), false);
 });
+
+test("of a damaged sign-in: what it still says, and whether every key is whole", () => {
+  const stored = (kept) =>
+    new Map([...K.recordsOf(kept)].map(([name, r]) => [name, K.stored(r)]));
+  const whole = stored(ready);
+  assert.equal(K.damagedSignIn(whole), null, "nothing is damaged");
+  const session = { ...whole.get("session"), device: 3 };
+  const damaged = new Map([...whole, ["session", session]]);
+  assert.equal(K.readKept(damaged), "damaged");
+  assert.equal(K.damagedSignIn(damaged), "session");
+  assert.deepEqual(K.leftOf(damaged), {
+    token: TOKEN,
+    email: "writer@example.org",
+  });
+  for (const nothing of [null, 3, { token: "zz", email: 4 }])
+    assert.deepEqual(K.leftOf(new Map([["session", nothing]])), {
+      token: null,
+      email: "",
+    });
+  damaged.set(`key.${SET}`, { format: 1 });
+  assert.equal(K.damagedSignIn(damaged), null, "a key is damaged too");
+  assert.equal(
+    K.damagedSignIn(new Map([...whole, ["session", { format: 2 }]])),
+    null,
+    "a newer Faden's",
+  );
+});

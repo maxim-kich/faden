@@ -14,6 +14,7 @@ import {
   Mic,
   Palette,
   Sparkles,
+  UserRound,
   X,
 } from "lucide-react";
 import {
@@ -59,6 +60,7 @@ import {
 import { AppearanceSettingsPanel } from "./AppearanceSettings";
 import { SettingsRow, SettingsSection } from "./SettingsLayout";
 import { FocusSettingsSection } from "./FocusSettings";
+import { flagged } from "../flagged";
 import { flagOn } from "../flags";
 import { KEEP_ESCAPE } from "./KeybindingRow";
 import { KeybindingsSettings } from "./KeybindingsSettings";
@@ -76,8 +78,13 @@ const webVersion =
   typeof __WEB_VERSION__ === "string" ? __WEB_VERSION__ : "dev";
 
 export type SettingsSectionId =
-  "appearance" | "storage" | "keybindings" | "dictation" | "ai" | "about";
-/** The first one is where Settings opens, unless asked for another. */
+  | "account"
+  | "appearance"
+  | "storage"
+  | "keybindings"
+  | "dictation"
+  | "ai"
+  | "about";
 const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   // Appearance also holds fonts and text: everything about how Faden looks.
   { id: "appearance", label: "Appearance", icon: <Palette /> },
@@ -92,6 +99,13 @@ const SECTIONS: { id: SettingsSectionId; label: string; icon: ReactNode }[] = [
   { id: "ai", label: "AI", icon: <Sparkles /> },
   { id: "about", label: "About", icon: <Info /> },
 ];
+
+/** The first one while somebody is signed in, where there are accounts. */
+const ACCOUNT = {
+  id: "account" as const,
+  label: "Account",
+  icon: <UserRound />,
+};
 
 const narrowQuery = () => window.matchMedia("(max-width: 639px)");
 function subscribeNarrow(notify: () => void) {
@@ -167,8 +181,16 @@ export default function SettingsDialog({
   newVersion?: UpdateProps;
 }) {
   const [draft, setDraft] = useState(() => withAppearance(settings));
+  const sections = flagged.accounts?.useAccountSection()
+    ? [ACCOUNT, ...SECTIONS]
+    : SECTIONS;
+  // The first one of all is where Settings opens, unless asked for another.
   const first = () => requested ?? SECTIONS[0].id;
-  const [section, setSection] = useState<SettingsSectionId>(first);
+  const [chosen, setSection] = useState<SettingsSectionId>(first);
+  // That of the account goes as the writer signs out.
+  const section = sections.some(({ id }) => id === chosen)
+    ? chosen
+    : SECTIONS[0].id;
   // Each time it opens, Settings starts on the first section (or the one
   // asked for), at its top, not where it was left.
   useLayoutEffect(() => {
@@ -334,7 +356,7 @@ export default function SettingsDialog({
               aria-label="Settings sections"
               className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-none bg-transparent px-2 pb-2 sm:flex-col sm:items-stretch sm:overflow-visible"
             >
-              {SECTIONS.map((s) => (
+              {sections.map((s) => (
                 <TabsTrigger
                   key={s.id}
                   value={s.id}
@@ -362,6 +384,11 @@ export default function SettingsDialog({
               data-settings-scroll
             >
               <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-7">
+                {flagged.accounts && (
+                  <TabsContent value="account">
+                    <flagged.accounts.AccountSettings />
+                  </TabsContent>
+                )}
                 <TabsContent value="storage" className="grid grid-cols-1 gap-8">
                   <BackupSection
                     onBackup={() => onBackup(latest.current)}

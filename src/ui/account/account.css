@@ -78,3 +78,74 @@
     font-size: 15px;
   }
 }
+
+/* The windows without the photo (Devices.tsx). */
+.account-plain .panel-body {
+  gap: 12px;
+}
+.account-plain .panel-body p {
+  margin: 0;
+}
+.account-plain bdi {
+  overflow-wrap: anywhere;
+}
+.account-devices {
+  display: grid;
+  max-height: min(340px, 50vh);
+  margin: 0 -10px 0 0;
+  padding: 0 10px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.account-devices li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border);
+}
+.account-devices li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.account-devices li > span {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.account-devices bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-devices small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+:root .account-devices [data-slot="button"] {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--corner);
+  background: transparent;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+@media (max-width: 639px) {
+  .account-devices li > span {
+    font-size: 15px;
+  }
+  .account-devices small {
+    font-size: 13px;
+  }
+  :root .account-devices [data-slot="button"] {
+    height: 36px;
+    padding: 0 14px;
+    font-size: 14px;
+  }
+}

@@ -6,7 +6,11 @@ export type RecoverySheet = {
   code: string;
   /** Tells it from an older or newer one. */
   number: number;
+  /** With the time of day: a key that was never confirmed has the number of the
+   *  next one. */
   date: string;
+  /** For the file's name: "14.20". */
+  time: string;
 };
 
 const TITLE = "Faden recovery key";
@@ -16,7 +20,8 @@ const WORDS = [
   "To use it, sign in to Faden and choose “Use your recovery key”.",
   "0 is always zero and 1 is always one. The letters I, L, O and U are never used.",
 ];
-export const sheetName = ({ number }: RecoverySheet) => `${TITLE} ${number}`;
+export const sheetName = ({ number, time }: RecoverySheet) =>
+  `${TITLE} ${number}, ${time}`;
 
 export const sheetText = ({ code, number, date }: RecoverySheet) =>
   [TITLE, code, `Number ${number}\n${date}`, ...WORDS].join("\n\n") + "\n";

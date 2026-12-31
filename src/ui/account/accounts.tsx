@@ -7,13 +7,14 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { lazyPart } from "../../lazyPart";
+import { startUpdate } from "../../offline/offline";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
 import {
   AccountTrigger,
   WaitlistButton,
   type AccountLook,
 } from "../AccountButton";
-import { stateOf } from "./states";
+import { stateOf, type AccountState } from "./states";
 import { useStanding, useWho } from "./who";
 import "./menu.css";
 
@@ -45,7 +46,8 @@ function SignedInButton(look: AccountLook) {
     );
   // Nobody, or what is kept here can't be read.
   if (who === null) return <WaitlistButton {...look} signIn={openSignIn} />;
-  const name = who.email.slice(0, who.email.lastIndexOf("@"));
+  // Of what a newer Faden keeps, even the address may not be readable.
+  const name = who.email.slice(0, who.email.lastIndexOf("@")) || "Account";
   const state = stateOf(who, standing);
   const close = () => setMenu(false);
   return (
@@ -54,7 +56,7 @@ function SignedInButton(look: AccountLook) {
         <AccountTrigger
           {...look}
           quiet={look.quiet || menu}
-          avatar={[...name][0]?.toUpperCase()}
+          avatar={who.email && [...name][0].toUpperCase()}
           name={name}
         >
           {state?.bad ? (
@@ -67,10 +69,9 @@ function SignedInButton(look: AccountLook) {
       </DropdownMenuTrigger>
       {menu && (
         <AccountMenu
-          email={who.email}
+          who={who}
           state={state}
           side={look.strip ? "right" : "top"}
-          close={close}
           onMissing={close}
         />
       )}
@@ -85,6 +86,14 @@ const SignIn = lazyPart(() => import("./SignIn"), {
 const RecoveryKey = lazyPart(() => import("./RecoveryKey"), {
   name: "The window for your recovery key",
 });
+const Devices = lazyPart(() => import("./Devices"), {
+  name: "The account window",
+  idle: true,
+});
+/** The section in Settings. */
+export const AccountSettings = lazyPart(() => import("./AccountSettings"), {
+  idle: true,
+});
 const Watch = lazyPart(() => import("./Watch"), { idle: true });
 
 type Opened =
@@ -96,23 +105,57 @@ type Opened =
       /** The address of the sign-in that is over. */
       email?: string;
     }
-  | { is: "recovery-key" };
+  | { is: "recovery-key" | "devices" | "sign-out" }
+  | {
+      is: "forget";
+      /** The sign-in can't be read; the address was typed to sign in again. */
+      damaged?: boolean;
+      email?: string;
+    };
 let opened: Opened | null = null;
-let tell = () => {};
+const listeners = new Set<() => void>();
 const set = (next: Opened | null) => {
   opened = next;
-  tell();
+  listeners.forEach((tell) => tell());
 };
 const subscribe = (listener: () => void) => {
-  tell = listener;
-  return () => {
-    tell = () => {};
-  };
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 };
 export const openSignIn = () => set({ is: "sign-in" });
 export const openSignInAgain = (email: string) => set({ is: "sign-in", email });
 export const openRecoveryKey = () => set({ is: "recovery-key" });
-const close = () => set(null);
+export const openDevices = () => set({ is: "devices" });
+export const openSignOut = () => set({ is: "sign-out" });
+export const openForget = (email?: string) =>
+  set({ is: "forget", damaged: email !== undefined, email });
+export const useWindowOpen = () =>
+  useSyncExternalStore(subscribe, () => !!opened);
+
+/** What only the app can do. It says how, each time it renders. */
+let app: {
+  openSettings: () => void;
+  /** Saves the writing before an update. */
+  prepare: () => Promise<boolean>;
+};
+export const ofTheApp = (its: typeof app) => void (app = its);
+export const openAccountSettings = () => app.openSettings();
+/** What helps in a state, from the menu and from Settings. */
+export function act(
+  { does }: NonNullable<AccountState["action"]>,
+  email: string,
+) {
+  if (does === "sign-in") openSignInAgain(email);
+  else if (does === "first-key") openRecoveryKey();
+  else void startUpdate(app.prepare);
+}
+
+/** Whether Settings has a section for the account. */
+export function useAccountSection() {
+  const signedIn = useSyncExternalStore(onSignedInHere, signedInHere);
+  const who = useWho();
+  return signedIn && who !== null && !who?.newer;
+}
 
 const LINK = "#sign-in=";
 /** The address leaves the page's own at once, and nothing is sent. */
@@ -131,6 +174,10 @@ window.addEventListener("hashchange", followLink);
 export function AccountWindow() {
   const window = useSyncExternalStore(subscribe, () => opened);
   const signedIn = useSyncExternalStore(onSignedInHere, signedInHere);
+  // A late answer closes its own window, never one that was opened since.
+  const close = () => {
+    if (opened === window) set(null);
+  };
   return (
     <>
       {signedIn && <Watch />}
@@ -144,6 +191,17 @@ export function AccountWindow() {
       )}
       {window?.is === "recovery-key" && (
         <RecoveryKey close={close} onMissing={close} />
+      )}
+      {(window?.is === "devices" ||
+        window?.is === "sign-out" ||
+        window?.is === "forget") && (
+        <Devices
+          key={window.is}
+          start={window.is}
+          {...(window.is === "forget" && window)}
+          close={close}
+          onMissing={close}
+        />
       )}
     </>
   );

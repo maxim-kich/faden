@@ -138,7 +138,14 @@ test.describe("with accounts on", () => {
     const menu = page.getByRole("menu");
     await expect(menu).toContainText(ADA);
     await menu.getByRole("menuitem", { name: "Sign out" }).press("Enter");
-    await expect(menu).toHaveCount(0);
+    const leaving = dialog(page, "Sign out this device?");
+    await expect(
+      leaving.getByRole("button", { name: "Cancel" }),
+      "a key that is still pressed answers nothing",
+    ).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(leaving).toHaveCount(0);
     await expect(account(page)).toHaveText("Join waitlist");
     await expect(account(page)).toBeFocused();
     await expect.poll(() => w.rows("session")).toEqual([]);
@@ -323,6 +330,9 @@ test.describe("with accounts on", () => {
     await expect(account(other)).toHaveText(ADAS);
     await account(other).click();
     await other.getByRole("menuitem", { name: "Sign out" }).click();
+    await dialog(other, "Sign out this device?")
+      .getByRole("button", { name: "Sign out" })
+      .click();
     await expect(account(page)).toHaveText("Join waitlist");
   });
 
@@ -461,44 +471,6 @@ test.describe("with accounts on", () => {
     );
     await other.click();
     await expect(dialog(page, "Sign in").getByLabel("Email")).toHaveValue(ADA);
-  });
-
-  test("what is kept here can't be read: that is said, and it stays", async ({
-    page,
-  }) => {
-    const { w, asked } = await invited(page);
-    await signInLater(page, w);
-    const kept = (change: boolean) =>
-      page.evaluate(
-        (change) =>
-          new Promise<unknown>((done) => {
-            const opening = indexedDB.open("faden-account");
-            opening.onsuccess = () => {
-              const db = opening.result;
-              const tx = db.transaction("kept", "readwrite");
-              const store = tx.objectStore("kept");
-              if (change) store.put({ format: 1, email: 3 }, "session");
-              const all = store.getAll();
-              tx.oncomplete = () => {
-                db.close();
-                done(all.result);
-              };
-            };
-          }),
-        change,
-      );
-    const damaged = await kept(true);
-    await page.reload();
-    await expect(account(page)).toHaveText("Join waitlist");
-    asked.length = 0;
-    await page.evaluate(() => (location.hash = "#sign-in=ada@example.org"));
-    const address = dialog(page, "Sign in");
-    await address.getByRole("button", { name: "Send code" }).click();
-    await expect(address.getByRole("alert")).toHaveText(
-      "Your sign-in on this device can’t be read.",
-    );
-    expect(asked).toEqual([]);
-    expect(await kept(false)).toEqual(damaged);
   });
 
   test("pressed twice, and a late answer once the window is open again", async ({

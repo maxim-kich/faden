@@ -106,7 +106,11 @@ test("the first recovery key, with the keyboard: seen, saved, its last group typ
   await expect(account(page)).toHaveText("Aada");
   await account(page).click();
   await expect(page.getByRole("menu")).toContainText("ada@example.org");
-  await expect(page.getByRole("menuitem")).toHaveText(["Sign out"]);
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Devices",
+    "Account settings",
+    "Sign out",
+  ]);
 
   // On another device it opens the account's keys.
   const other = await another(browser, w);
@@ -287,6 +291,7 @@ test("somebody else signs in in another tab: the key shown here goes to nobody",
   await press(other, "Locked before it leaves", "Not now");
   await account(other).click();
   await other.getByRole("menuitem", { name: "Sign out" }).click();
+  await press(other, "Sign out this device?", "Sign out");
   await expect(account(other)).toHaveText("Join waitlist");
   await signIn(other, w, "eve@example.org");
   await notNow(other);
@@ -439,6 +444,7 @@ for (const where of ["here", "in another tab"])
     }
     await account(tab).click();
     await tab.getByRole("menuitem", { name: "Sign out" }).click();
+    await press(tab, "Sign out this device?", "Sign out");
     await expect(account(tab)).toHaveText("Join waitlist");
     await tab.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
     await press(tab, "Sign in", "Send code");
@@ -478,6 +484,24 @@ test("keys that don't fit together: that stays on the button when the server can
   await expect.poll(() => asked).toBeGreaterThan(0);
   await page.waitForTimeout(500);
   await expect(account(page)).toHaveText("AadaStopped");
+
+  // It is said of those keys only: not of another account's, though how they
+  // stand isn't known yet.
+  await page.unroute("**/api/account");
+  await account(page).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await press(page, "Sign out this device?", "Sign out");
+  await expect(account(page)).toHaveText("Join waitlist");
+  await page.route("**/api/account", (route) => route.abort());
+  await w.invite("eve@example.org");
+  await page.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
+  await press(page, "Sign in", "Send code");
+  const code = dialog(page, "Check your email");
+  await expect(code).toBeVisible();
+  await code.getByLabel("Code").fill((await lastCode(w))!);
+  await press(page, "Check your email", "Sign in");
+  await expect(code).toHaveCount(0);
+  await expect(account(page)).toHaveText("Eeve");
 });
 
 test("no connection, and a browser that can't keep the key, are told", async ({
@@ -551,7 +575,7 @@ test("the key is downloaded, printed and copied, and stands nowhere else", async
   ]);
   // WebKit writes its own name for the spaces here.
   expect(file.suggestedFilename()).toMatch(
-    /^Faden[ _]recovery[ _]key[ _]1\.txt$/,
+    /^Faden[ _]recovery[ _]key[ _]1,[ _]\d\d\.\d\d\.txt$/,
   );
   const text = readFileSync(await file.path(), "utf8");
   expect(text).toContain(`Faden recovery key\n\n${code}\n\nNumber 1\n`);

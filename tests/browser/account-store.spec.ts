@@ -80,7 +80,7 @@ test("the writing stays byte for byte the same, and nothing is made before", asy
   expect(await writing(page)).toBe(before);
 
   const token = await page.evaluate(
-    async () => (await (window as any).account.forgetAll()).session.token,
+    async () => (await (window as any).account.forgetAll()).token,
   );
   expect(token, "for the server").toBe(TOKEN);
   expect(await kept(page)).toEqual([null, []]);
@@ -237,4 +237,45 @@ test("without its database nobody is signed in, and the app opens", async ({
   await expect(page.locator(".ProseMirror")).toBeVisible();
   await load(page);
   expect(await signIn(page).catch((error) => String(error))).toContain("No.");
+});
+
+test("a database that can't be changed, or not even opened, is deleted to forget it", async ({
+  page,
+}) => {
+  const text = page.locator(".ProseMirror");
+  await text.fill("What I wrote.");
+  await expect.poll(() => writing(page)).toContain("What I wrote.");
+  await page.reload();
+  await expect(text).toHaveText("What I wrote.");
+  const before = await writing(page);
+  await load(page);
+  await signIn(page);
+  const forget = () =>
+    page.evaluate(async () => (window as any).account.forgetAll());
+  await page.evaluate(() => {
+    const clear = IDBObjectStore.prototype.clear;
+    IDBObjectStore.prototype.clear = function () {
+      IDBObjectStore.prototype.clear = clear;
+      throw new DOMException("No.", "UnknownError");
+    };
+  });
+  expect(await forget()).toEqual({ token: TOKEN, sure: true });
+  expect(await databases(page)).not.toContain("faden-account");
+  expect(await kept(page)).toEqual([null, []]);
+
+  await signIn(page);
+  await page.reload();
+  await load(page);
+  await page.evaluate(() => {
+    const open = IDBFactory.prototype.open;
+    IDBFactory.prototype.open = function (name, ...args) {
+      if (name !== "faden-account") return open.call(this, name, ...args);
+      IDBFactory.prototype.open = open;
+      throw new DOMException("No.", "UnknownError");
+    };
+  });
+  expect(await forget()).toEqual({ token: null, sure: false });
+  expect(await databases(page)).not.toContain("faden-account");
+  expect(await mark(page)).toBeNull();
+  expect(await writing(page)).toBe(before);
 });

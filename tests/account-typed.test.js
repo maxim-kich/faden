@@ -56,8 +56,8 @@ test("the last group of a recovery key, however it is typed", () => {
 test("the sheet and the file say the same, and name nobody", async () => {
   const S = await loadTs("core/account/recoverySheet.ts");
   const code = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A52X";
-  const sheet = { code, number: 2, date: "30 December 2026" };
-  assert.equal(S.sheetName(sheet), "Faden recovery key 2");
+  const sheet = { code, number: 2, date: "30 December 2026", time: "14.20" };
+  assert.equal(S.sheetName(sheet), "Faden recovery key 2, 14.20");
   const text = S.sheetText(sheet);
   const [title, key, about, ...words] = text.trimEnd().split("\n\n");
   assert.deepEqual(

@@ -369,7 +369,7 @@ export default [
   [/^src\/sync\//, NONE],
   // What a device keeps of an account: each browser has a database of its own.
   [
-    /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|requests)\.test)|sync-(connection|notes)\.test)\.js$/,
+    /^src\/(core|platform)\/(account|sync)\/|^src\/platform\/ownDatabase\.ts$|^tests\/(account-(app|(adding|keys|kept|list|requests)\.test)|sync-(connection|notes)\.test)\.js$/,
     [
       "account-store",
       "account-requests",
@@ -377,6 +377,7 @@ export default [
       "account-recovery-key",
       "sync-notes",
       "sync-notes-full",
+      "account-devices",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -434,10 +435,18 @@ export default [
     ["account-recovery-key", "cloudflare", "export"],
   ],
   // The account's button and screens, only where accounts are on.
-  [/^src\/ui\/account\//, ["account-sign-in", "account-recovery-key"]],
+  [
+    /^src\/ui\/account\//,
+    ["account-sign-in", "account-recovery-key", "account-devices"],
+  ],
   [
     /^tests\/browser\/accounts\.ts$/,
-    ["account-requests", "account-sign-in", "account-recovery-key"],
+    [
+      "account-requests",
+      "account-sign-in",
+      "account-recovery-key",
+      "account-devices",
+    ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.
   // The account's screens share its window.

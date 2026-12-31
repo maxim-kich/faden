@@ -8,7 +8,7 @@ export type AccountState = {
   title: string;
   line: string;
   bad?: boolean;
-  action?: { name: string; does: "sign-in" | "first-key" };
+  action?: { name: string; does: "sign-in" | "first-key" | "update" };
 };
 
 /** Null while there is nothing to say: also until the server has answered. */
@@ -16,6 +16,13 @@ export function stateOf(
   who: Who,
   standing: Standing | Problem | null,
 ): AccountState | null {
+  if (who.newer)
+    return {
+      title: "Stopped",
+      line: "Faden needs an update to go on.",
+      bad: true,
+      action: { name: "Update Faden", does: "update" },
+    };
   if (who.signedOut)
     return {
       title: "Signed out",

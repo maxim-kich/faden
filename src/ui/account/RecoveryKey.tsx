@@ -24,7 +24,10 @@ import { AlreadySetUp, KeysUnsure } from "./notices";
 import { setStanding, waitingWasTold } from "./who";
 import { KEY_NOT_KEPT, problemWords } from "./words";
 
-type Made = Extract<Awaited<ReturnType<typeof newRecoveryKey>>, { is: "ok" }>;
+type Made = Extract<
+  Awaited<ReturnType<typeof newRecoveryKey>>,
+  { is: "ok" }
+> & { at: Date };
 /** The server may take longer: what is saved here is said by then. */
 const LONG = 8_000;
 
@@ -77,7 +80,7 @@ export default function RecoveryKey({ close }: { close: () => void }) {
     if (!open.current) return;
     if (changed) return leave();
     if (answer.is !== "ok") return setProblem(problemWords(answer));
-    setMade(answer);
+    setMade({ ...answer, at: new Date() });
     setStep("key");
   }
   async function finish(key: Made) {
@@ -253,10 +256,9 @@ export default function RecoveryKey({ close }: { close: () => void }) {
 function Key({
   code,
   number,
+  at,
   printing,
-}: {
-  code: string;
-  number: number;
+}: Made & {
   printing: RefObject<AbortSignal | undefined>;
 }) {
   const shown = useRef<HTMLParagraphElement>(null);
@@ -266,15 +268,15 @@ function Key({
     const timer = setTimeout(() => setCopied(false), 2000);
     return () => clearTimeout(timer);
   }, [copied]);
-  const sheet = (): RecoverySheet => ({
+  const sheet: RecoverySheet = {
     code,
     number,
-    date: new Date().toLocaleDateString(undefined, {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
+    date: at.toLocaleString(undefined, {
+      dateStyle: "long",
+      timeStyle: "short",
     }),
-  });
+    time: at.toTimeString().slice(0, 5).replace(":", "."),
+  };
   async function copy() {
     try {
       await navigator.clipboard.writeText(code);
@@ -303,10 +305,9 @@ function Key({
           variant="outline"
           size="sm"
           onClick={() => {
-            const file = sheet();
             download(
-              `${sheetName(file)}.txt`,
-              sheetText(file),
+              `${sheetName(sheet)}.txt`,
+              sheetText(sheet),
               "text/plain;charset=utf-8",
             );
           }}
@@ -318,10 +319,9 @@ function Key({
           variant="outline"
           size="sm"
           onClick={() => {
-            const page = sheet();
             void printInBrowser(
-              sheetPage(page, wordmark),
-              sheetName(page),
+              sheetPage(sheet, wordmark),
+              sheetName(sheet),
               printing.current,
             );
           }}

@@ -17,7 +17,7 @@ import {
 } from "../../core/account/kept";
 import { toHex } from "../../keys/index";
 import { answerFor, ask, askSignedIn, look } from "./requests";
-import { change, forgetAll } from "./store";
+import { change, forgetAll, forgetDamagedSignIn } from "./store";
 
 type Done<More = object> = ({ is: "ok" } & More) | Problem;
 const notOurs: Problem = { is: "not-available" };
@@ -40,10 +40,17 @@ export async function askForCode(
   // kept, and a late answer finds out whether it is still the one awaited.
   const mine = toHex(crypto.getRandomValues(new Uint8Array(32)));
   let before: Asked | null = null;
-  const begun = await keep((kept) => {
-    before = kept.asked;
-    return asking({ attempt: mine, email, at: now })(kept);
-  });
+  const begin = () =>
+    keep((kept) => {
+      before = kept.asked;
+      return asking({ attempt: mine, email, at: now })(kept);
+    });
+  let begun = await begin();
+  if (begun.is === "damaged") {
+    const left = await forgetDamagedSignIn().catch(() => null);
+    if (left) begun = await begin();
+    if (left?.token) void ask("DELETE", "/devices/this", { token: left.token });
+  }
   if (begun.is !== "ok") return begun;
   const answer = await ask("POST", "/code", { body: { email } });
   const attempt = answer.is === "ok" && answer.body.attempt;
@@ -109,18 +116,15 @@ export async function signOutDevice(id: string): Promise<Done> {
  * keys go, so the writer has to be told before: what was synced can then only
  * be opened with the recovery key, or on a device that was already added.
  *
- * It goes here first. `told`: whether the server knows. If not, nobody has the
- * token any more, and the device only stays in the account's list.
+ * It goes here first. `told`: whether the server knows, or has nothing to be
+ * told. If not, nobody has the token any more, and the device only stays in the
+ * account's list.
  */
 export async function signOut(): Promise<Done<{ told: boolean }>> {
-  let token;
-  try {
-    const before = await forgetAll();
-    token = typeof before === "object" && before.session?.token;
-  } catch {
-    return { is: "not-kept" };
-  }
-  if (!token) return { is: "ok", told: false };
+  const before = await forgetAll().catch(() => null);
+  if (!before) return { is: "not-kept" };
+  const { token, sure } = before;
+  if (!token) return { is: "ok", told: sure };
   const { is } = await ask("DELETE", "/devices/this", { token });
   return { is: "ok", told: is === "ok" || is === "signed-out" };
 }

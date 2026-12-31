@@ -14,12 +14,27 @@ let standing: Standing | Problem | null = null;
 let turn = 0;
 const listeners = new Set<() => void>();
 
+/** Of what a newer Faden keeps here, only the address is looked at. */
+const NEWER: Who = {
+  email: "",
+  device: "",
+  signedOut: false,
+  waiting: null,
+  notice: null,
+  state: "newer",
+  newer: true,
+};
 export async function lookAgain() {
   const mine = ++turn;
   const found = await whoIsHere();
   if (mine !== turn) return;
   const before = who?.device;
-  who = found.is === "ok" ? found.who : null;
+  who =
+    found.is === "ok"
+      ? found.who
+      : found.is === "newer"
+        ? { ...NEWER, email: found.email ?? "" }
+        : null;
   if (who?.device !== before) standing = null;
   listeners.forEach((tell) => tell());
 }

@@ -1,4 +1,5 @@
-// The window the account's screens share: the waitlist's, with its photo.
+// The window the account's screens share: the waitlist's, with its photo, or
+// a plain one without.
 import {
   useEffect,
   useId,
@@ -15,7 +16,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { PanelFooter } from "../../Panel";
+import { Panel, PanelFooter } from "../../Panel";
 import { WindowPhoto } from "../WindowPhoto";
 import "../waitlist.css";
 import "./account.css";
@@ -33,10 +34,11 @@ export function AccountFrame({
   first,
   about,
   tall,
+  plain,
   buttons,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   close: () => void;
   submit: () => void;
   /** What has the focus as the window opens. Without it, the window. */
@@ -45,41 +47,57 @@ export function AccountFrame({
   about?: string;
   /** As all but the sign-in are, so that steps don't change its height. */
   tall?: boolean;
+  /** Without the photo, and only as high as what it says. */
+  plain?: boolean;
   buttons: ReactNode;
   children: ReactNode;
 }) {
   useWithoutCustomCss();
+  const own = {
+    "aria-describedby": about,
+    // `close` gives the focus back: what opened this may be gone.
+    onCloseAutoFocus: (event: Event) => event.preventDefault(),
+    onOpenAutoFocus: (event: Event) => {
+      event.preventDefault();
+      (first?.current ?? (event.currentTarget as HTMLElement)).focus();
+    },
+  };
+  const form = (
+    <form
+      className="panel-form"
+      noValidate
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        submit();
+      }}
+    >
+      <div className="panel-body" id={about}>
+        {children}
+      </div>
+      <PanelFooter>{buttons}</PanelFooter>
+    </form>
+  );
+  if (plain)
+    return (
+      <Dialog open onOpenChange={(open) => !open && close()}>
+        <Panel {...own} title={title} className="account-plain">
+          {form}
+        </Panel>
+      </Dialog>
+    );
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
         panel
         showCloseButton={false}
         className={`waitlist-dialog account-window ${tall ? "tall" : ""}`}
-        aria-describedby={about}
-        // `close` gives the focus back: what opened this may be gone.
-        onCloseAutoFocus={(event) => event.preventDefault()}
-        onOpenAutoFocus={(event) => {
-          event.preventDefault();
-          (first?.current ?? (event.currentTarget as HTMLElement)).focus();
-        }}
+        {...own}
       >
         <div className="waitlist-sheet">
           <div className="panel-title">
             <DialogTitle>{title}</DialogTitle>
           </div>
-          <form
-            className="panel-form"
-            noValidate
-            onSubmit={(event: FormEvent) => {
-              event.preventDefault();
-              submit();
-            }}
-          >
-            <div className="panel-body" id={about}>
-              {children}
-            </div>
-            <PanelFooter>{buttons}</PanelFooter>
-          </form>
+          {form}
         </div>
         <WindowPhoto />
         <DialogClose asChild>
@@ -105,31 +123,36 @@ export function AccountStep({
   title,
   close,
   quiet,
+  quietRef,
   main,
   busy,
   first,
   unasked,
+  plain,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   /** The X and Escape. */
   close: () => void;
   quiet?: [name: string, does: () => void];
+  quietRef?: RefObject<HTMLButtonElement | null>;
   main: [name: string, does: () => void];
   busy?: boolean;
   /** What has the focus, if not the main button. */
   first?: RefObject<HTMLElement | null>;
   /** It opens by itself: a key that is just pressed answers nothing. */
   unasked?: boolean;
+  plain?: boolean;
   children: ReactNode;
 }) {
   const about = useId();
   const button = useRef<HTMLButtonElement>(null);
   const focus = first ?? button;
+  const step = typeof title === "string" ? title : "";
   useEffect(() => {
     if (!unasked) focus.current?.focus();
     // With each step.
-  }, [title, focus, unasked]);
+  }, [step, focus, unasked]);
   return (
     <AccountFrame
       title={title}
@@ -138,10 +161,18 @@ export function AccountStep({
       first={unasked ? undefined : focus}
       about={about}
       tall
+      plain={plain}
       buttons={
         <>
           {quiet && (
-            <Button type="button" variant="ghost" size="sm" onClick={quiet[1]}>
+            <Button
+              ref={quietRef}
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-describedby={quietRef && about}
+              onClick={quiet[1]}
+            >
               {quiet[0]}
             </Button>
           )}

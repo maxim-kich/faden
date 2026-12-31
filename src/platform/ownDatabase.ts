@@ -63,6 +63,17 @@ export function ownDatabase(database: string, name: string) {
             tx.onabort = () => reject(failed ?? tx.error);
           }),
       ),
+    /** Deletes the whole database. */
+    remove: () =>
+      new Promise<void>((done, failed) => {
+        const asked = indexedDB.deleteDatabase(database);
+        // The other tabs make way. One that hangs may not.
+        asked.onblocked = () => setTimeout(failed, 5000);
+        asked.onerror = () => failed(asked.error);
+        asked.onsuccess = () => done();
+      }).finally(() => {
+        store = createStore(database, name);
+      }),
     /** What was stored is stored, whether or not anybody can be told. */
     changed() {
       tellHere();
