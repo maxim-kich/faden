@@ -171,6 +171,24 @@ test("a sign-in that comes after signing out, or going back, is given back", asy
   }
 });
 
+test("a code is entered, and forgotten, only for the attempt that is shown", async () => {
+  const w = await site();
+  const d = await device(w);
+  await d.askForCode(ADA, w.now);
+  const shown = (await d.whoIsHere(w.now)).awaited.attempt;
+  // Another tab asks for another address.
+  await d.askForCode("b@example.com", w.now);
+  const before = d.asked.length;
+  const changed = { is: "changed" };
+  assert.deepEqual(await d.enterCode("12345678", w.now, shown), changed);
+  assert.deepEqual(await d.forgetCode(shown), changed);
+  const { awaited } = await d.whoIsHere(w.now);
+  assert.equal(awaited.email, "b@example.com");
+  assert.equal(d.asked.length, before, "nothing was sent");
+  assert.deepEqual(await d.forgetCode(awaited.attempt), ok);
+  assert.equal((await d.whoIsHere(w.now)).awaited, null);
+});
+
 test("a late answer to an old request for a code changes nothing", async () => {
   const { w } = await start();
   const d = await device(w);

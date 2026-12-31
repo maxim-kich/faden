@@ -7,7 +7,7 @@ export function focusAccountButton(before?: Element | null) {
     const to =
       before?.isConnected && before !== document.body
         ? before
-        : document.querySelector("[data-account-button]");
+        : document.querySelector(".account-avatar")?.closest("button");
     (to as HTMLElement | null)?.focus({ preventScroll: true });
   });
 }

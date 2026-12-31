@@ -2,8 +2,9 @@
 // tests/browser/account-store.spec.ts has the database.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { loadTs } from "./load-ts.js";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { loadChanged, loadTs } from "./load-ts.js";
 
 const K = await loadTs("core/account/kept.ts");
 
@@ -274,14 +275,13 @@ test("an older one on the server, as after a restore, replaces nothing", () => {
 test("the writing and what is kept of an account don't know each other", () => {
   const src = new URL("../src/", import.meta.url);
   const allowed =
-    /^(idb-keyval|\.\/\w+|\.\.\/waitlist|\.\.\/\.\.\/(core\/account\/\w+|keys\/index|flags|desktop))$/;
+    /^(idb-keyval|\.\/\w+|\.\.\/waitlistForm|\.\.\/\.\.\/(core\/account\/\w+|keys\/index|flags|desktop))$/;
   // Sync stands between the two: it uses the account, and nothing that keeps
   // the writing. Nothing else uses sync yet.
   const ofSync =
     /^(\.\/\w+|\.\.\/account\/\w+|\.\.\/\.\.\/(core\/(account|sync)\/\w+|keys\/index|sync\/\w+))$/;
   // The account's screens, and what the start loads of them.
-  const ofScreens =
-    /^ui[/\\](account[/\\]\w+|AccountButton|AccountWindow)\.tsx?$/;
+  const ofScreens = /^(ui[/\\]account[/\\]\w+|flagged)\.tsx?$/;
   for (const file of readdirSync(src, { recursive: true })) {
     if (!/\.tsx?$/.test(file) || ofScreens.test(file)) continue;
     const [, part] =
@@ -295,18 +295,61 @@ test("the writing and what is kept of an account don't know each other", () => {
   }
 });
 
-test("the start loads only whether there is an account", () => {
-  // Everything else comes with an import() of ui/account/.
-  for (const file of ["ui/AccountButton.tsx", "ui/AccountWindow.tsx"]) {
-    const code = readFileSync(
-      new URL(`../src/${file}`, import.meta.url),
-      "utf8",
-    );
-    const loaded = [...code.matchAll(/from "([^"]*\/account\/[^"]*)"/g)];
-    assert.deepEqual(
-      loaded.map(([, name]) => name),
-      ["../platform/account/start"],
-      file,
-    );
-  }
+test("the start loads accounts only where they are on, and then not their keys", () => {
+  const read = (file) =>
+    readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
+  const flagged = read("flagged.ts");
+  assert.deepEqual(
+    [...flagged.matchAll(/^import .*"(.*account.*)";$/gm)].map((m) => m[1]),
+    ["./platform/account/on"],
+  );
+  assert.match(
+    flagged,
+    /accountsOn &&\s+import\("\.\/ui\/account\/accounts"\)/,
+  );
+  // What loads with it, as far as it reaches.
+  const seen = new Set();
+  const follow = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    const code = read(file);
+    for (const [, name] of code.matchAll(
+      /^(?:import|export|\}) (?!type ).*?from "(\.[^"]+)";$/gm,
+    )) {
+      const at = path.posix.join(path.posix.dirname(file), name);
+      if (!/^(core|platform|ui|keys)\/(account\/)?/.test(at)) continue;
+      const found = [".ts", ".tsx"].find((end) =>
+        existsSync(new URL(`../src/${at}${end}`, import.meta.url)),
+      );
+      if (found) follow(at + found);
+    }
+  };
+  follow("ui/account/accounts.tsx");
+  assert.ok(seen.has("platform/account/who.ts"));
+  assert.deepEqual(
+    [...seen].filter((file) =>
+      /^keys\/|account\/(account|keys|adding|connection|SignIn|AccountMenu)\./.test(
+        file,
+      ),
+    ),
+    [],
+  );
+});
+
+test("accounts are on only by their flag, and never in the desktop app", async () => {
+  globalThis.window ??= {};
+  const on = async (flags, desktop) => {
+    const { accountsOn } = await loadChanged("platform/account/on.ts", [
+      {
+        path: "flags.ts",
+        from: 'typeof __FADEN_FLAGS__ === "string" ? __FADEN_FLAGS__ : ""',
+        to: JSON.stringify(flags),
+      },
+      { path: "desktop.ts", from: "window.fadenDesktop", to: desktop },
+    ]);
+    return accountsOn;
+  };
+  assert.equal(await on("accounts", "undefined"), true);
+  assert.equal(await on("accounts", "{}"), false);
+  assert.equal(await on("", "undefined"), false);
 });

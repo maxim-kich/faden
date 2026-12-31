@@ -4,15 +4,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
-const {
-  tidyForm,
-  formProblem,
-  readAnswer,
-  readEntry,
-  readStatus,
-  initials,
-  OFFLINE,
-} = await loadTs("core/waitlist.ts");
+const { readEntry, readStatus, initials } = await loadTs("core/waitlist.ts");
+const { tidyForm, formProblem, readAnswer, OFFLINE } = await loadTs(
+  "core/waitlistForm.ts",
+);
 
 // The platform module reads the desktop bridge and storage as it loads.
 const stored = new Map();
@@ -21,7 +16,10 @@ globalThis.localStorage = {
   getItem: (key) => stored.get(key) ?? null,
   setItem: (key, value) => stored.set(key, String(value)),
 };
-const platform = await loadTs("platform/waitlist.ts");
+const platform = {
+  ...(await loadTs("platform/waitlist.ts")),
+  ...(await loadTs("platform/waitlistForm.ts")),
+};
 
 const form = {
   firstName: " Ada ",

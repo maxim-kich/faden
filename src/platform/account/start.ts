@@ -1,11 +1,5 @@
-// All that a start loads of accounts: whether the app has them, and whether
-// somebody signed in here. The rest of this folder loads only once somebody
-// did, or wants to.
-import { desktop } from "../../desktop";
-import { flagOn } from "../../flags";
-
-/** The desktop app has no accounts yet. */
-export const accountsOn = flagOn("accounts") && !desktop;
+// Whether somebody signed in here: all that a start with accounts loads of this
+// folder. The rest loads only once somebody did, or wants to.
 
 // New name: see tests/kept-names.test.js.
 /** Whether somebody signed in here, so that the start needn't open a database
@@ -28,17 +22,20 @@ function read() {
 }
 
 /** Whether there is a sign-in here, perhaps one the server has ended. Asks
- *  nothing and opens no database. Always false while accounts are off. */
-export const signedInHere = () => accountsOn && (here ??= read());
+ *  nothing and opens no database. */
+export const signedInHere = () => (here ??= read());
 export function onSignedInHere(tell: () => void) {
-  listeners.add(tell);
-  return () => void listeners.delete(tell);
-}
-// Another tab signed in or out.
-if (accountsOn)
-  window.addEventListener("storage", ({ key }) => {
+  // Another tab signed in or out.
+  const look = ({ key }: StorageEvent) => {
     if (key === ACCOUNT_KEY || key === null) set(read());
-  });
+  };
+  window.addEventListener("storage", look);
+  listeners.add(tell);
+  return () => {
+    window.removeEventListener("storage", look);
+    listeners.delete(tell);
+  };
+}
 
 /** Without `localStorage` it holds until the page is closed. */
 export function markSignedIn(signedIn: boolean) {

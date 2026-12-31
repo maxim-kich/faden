@@ -29,22 +29,6 @@ const keep = <No extends "changed" = never>(rule: Rule<No>): Promise<Done> =>
     () => ({ is: "not-kept" }),
   );
 
-/** Who signed in here. `signedOut`: the server has ended it since. */
-export type Who = { email: string; signedOut: boolean };
-/** Who signed in here, or null, and the address a code is awaited for. */
-export async function whoIsHere(
-  now = Date.now(),
-): Promise<Done<{ who: Who | null; awaited: string | null }>> {
-  const found = await look();
-  if (found.is !== "ok") return found;
-  const { session } = found.kept;
-  return {
-    is: "ok",
-    who: session && { email: session.email, signedOut: !session.token },
-    awaited: awaited(found.kept, now)?.email ?? null,
-  };
-}
-
 /** Asks for a code by email. `ok` says only that the server took it: an email
  *  comes only if the address has an account or an invitation, and that isn't
  *  told. If there is no answer, only the writer asks again: codes are counted. */
@@ -72,12 +56,19 @@ export async function askForCode(
 
 /** Signs in with the code from the email. After `no-answer` the same code may
  *  be entered again; `code-over` then probably means that it had worked, and
- *  a new code is needed. */
-export async function enterCode(code: string, now = Date.now()): Promise<Done> {
+ *  a new code is needed. With `only`, nothing is sent for another attempt, which
+ *  may be another tab's and for another address: `changed`. */
+export async function enterCode(
+  code: string,
+  now = Date.now(),
+  only?: string,
+): Promise<Done> {
   const before = await look();
   if (before.is !== "ok") return before;
   if (before.kept.session?.token) return { is: "changed" };
   const asked = awaited(before.kept, now);
+  if (only && before.kept.asked && before.kept.asked.attempt !== only)
+    return { is: "changed" };
   if (!asked) return { is: "code-over" };
   const { attempt, email } = asked;
   const name = deviceName(navigator.userAgent, navigator.maxTouchPoints);
@@ -95,8 +86,10 @@ export async function enterCode(code: string, now = Date.now()): Promise<Done> {
   return kept;
 }
 
-/** The writer goes back from the code to the address. */
-export const forgetCode = () => keep(asking(null));
+/** The writer goes back from the code to the address. With `only`, another
+ *  attempt than that one stays: `changed`. */
+export const forgetCode = (only?: string) =>
+  keep(only ? answered(only, null) : asking(null));
 
 export async function listDevices(): Promise<Done<{ devices: Device[] }>> {
   const answer = await askSignedIn("GET", "/devices");

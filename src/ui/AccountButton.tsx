@@ -5,6 +5,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type ReactNode,
 } from "react";
 import { UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -16,19 +17,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { fullName, initials, type WaitlistEntry } from "../core/waitlist";
+import { fullName, initials } from "../core/waitlist";
 import {
   checkWaitlist,
   joinedWaitlist,
   onWaitlistChange,
 } from "../platform/waitlist";
-import {
-  accountsOn,
-  onSignedInHere,
-  signedInHere,
-} from "../platform/account/start";
+import { flagged } from "../flagged";
 import { lazyPart } from "../lazyPart";
-import { openSignIn, preloadSignIn } from "./AccountWindow";
 import { Tool } from "./Tool";
 import "./account.css";
 
@@ -49,16 +45,15 @@ export type AccountLook = {
 };
 
 /** The button itself, with a round avatar: the initials of who it is, a person
- *  for nobody. `state`: what needs the writer, under the name. */
+ *  for nobody. `children`: what stands beside it in a row, if not the name. */
 export const AccountTrigger = forwardRef<
   HTMLButtonElement,
   AccountLook & {
     name: string;
-    avatar?: string;
-    state?: string | false;
+    avatar?: ReactNode;
   } & ComponentProps<typeof Button>
 >(function AccountTrigger(
-  { strip, className, quiet, name, avatar, state, ...props },
+  { strip, className, quiet, name, avatar, children, ...props },
   ref,
 ) {
   const round = (
@@ -74,55 +69,36 @@ export const AccountTrigger = forwardRef<
       title={name}
       quiet={quiet}
       tipSide="right"
-      data-account-button
     >
       {round}
     </Tool>
   ) : (
-    <Button
-      {...props}
-      ref={ref}
-      variant="ghost"
-      className="account-button"
-      data-account-button
-    >
+    <Button {...props} ref={ref} variant="ghost" className="account-button">
       {round}
-      {state ? (
-        <span className="account-names">
-          <span className="account-name">{name}</span>
-          <span className="account-alert">{state}</span>
-        </span>
-      ) : (
-        <span className="account-name">{name}</span>
-      )}
+      {children ?? <span className="account-name">{name}</span>}
     </Button>
   );
 });
 
-const AccountMenu = lazyPart(() => import("./account/AccountMenu"), {
-  fallback: ({ place }) => place,
-});
-export const preloadAccountMenu = () => AccountMenu.preload();
-
-/** The account button: who signed in here, or the waitlist. */
+/** The account button: who signed in here where there are accounts, or the
+ *  waitlist. */
 export function AccountButton(look: AccountLook) {
-  const signedIn = useSyncExternalStore(onSignedInHere, signedInHere);
-  const waitlist = <WaitlistButton {...look} />;
-  if (!signedIn) return waitlist;
-  const place = (
-    <span className={look.strip ? undefined : "account-button"} aria-hidden>
-      <span className="account-avatar" />
-    </span>
-  );
-  return <AccountMenu {...look} waitlist={waitlist} place={place} />;
+  const Own = flagged.accounts?.AccountButton;
+  return Own ? <Own {...look} /> : <WaitlistButton {...look} />;
 }
 
-/** The button before anybody signed in. Before joining, "Join waitlist" opens the waitlist
- *  dialog. Once joined it shows the writer's first name and opens a small
- *  menu: who joined, and whether they are on the waitlist. Until the email
- *  is confirmed, "Send the email again" opens the dialog filled in. Both
+/** The button before anybody signed in. Before joining, "Join waitlist" opens
+ *  the waitlist dialog. Once joined it shows the writer's first name and opens
+ *  a small menu: who joined, and whether they are on the waitlist. Until the
+ *  email is confirmed, "Send the email again" opens the dialog filled in. Both
  *  have a way to sign in, once there are accounts. */
-function WaitlistButton(look: AccountLook) {
+export function WaitlistButton({
+  signIn,
+  ...look
+}: AccountLook & {
+  /** Opens the window to sign in. */
+  signIn?: () => void;
+}) {
   const { strip } = look;
   const joined = useJoined();
   const [open, setOpen] = useState(false);
@@ -148,10 +124,6 @@ function WaitlistButton(look: AccountLook) {
     });
   };
   const name = joined ? joined.firstName : "Join waitlist";
-  const show = () => {
-    if (accountsOn) preloadSignIn();
-    setOpen(true);
-  };
   const trigger = (
     <AccountTrigger
       {...look}
@@ -159,7 +131,7 @@ function WaitlistButton(look: AccountLook) {
       quiet={look.quiet || menu}
       avatar={joined ? initials(joined) : undefined}
       name={name}
-      onClick={joined ? undefined : show}
+      onClick={joined ? undefined : () => setOpen(true)}
     />
   );
   return (
@@ -188,10 +160,8 @@ function WaitlistButton(look: AccountLook) {
                     "Your waitlist entry wasn’t found"
                   : "On the waitlist once your email is confirmed"}
             </DropdownMenuLabel>
-            {accountsOn && (
-              <DropdownMenuItem onSelect={() => openSignIn()}>
-                Sign in
-              </DropdownMenuItem>
+            {signIn && (
+              <DropdownMenuItem onSelect={signIn}>Sign in</DropdownMenuItem>
             )}
             {/* The form again, filled in: for an email that was lost or ran
                 out, or a wrong address. */}
@@ -210,14 +180,7 @@ function WaitlistButton(look: AccountLook) {
           close={close}
           joined={joined}
           onMissing={() => setOpen(false)}
-          onSignIn={
-            accountsOn
-              ? () => {
-                  setOpen(false);
-                  openSignIn();
-                }
-              : undefined
-          }
+          signIn={signIn}
         />
       )}
     </>

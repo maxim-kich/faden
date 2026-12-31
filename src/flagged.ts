@@ -1,5 +1,6 @@
 import { flagOn } from "./flags";
 import { offerCommands } from "./keybindings";
+import { accountsOn } from "./platform/account/on";
 import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
 import { loadVoice } from "./platform/voice";
 
@@ -10,13 +11,14 @@ import { loadVoice } from "./platform/voice";
  * them in the background on the first visit, whatever the flags: it keeps
  * every built file, so all of the app works offline.
  *
- * Comments never change once the app has rendered, so a hook from them may
- * be called only when they are there. Dictation comes and goes with its
+ * Comments and accounts never change once the app has rendered, so a hook from
+ * them may be called only when they are there. Dictation comes and goes with its
  * switch in Settings: read it through `dictationPart`, and use only its
  * components.
  */
 export const flagged: {
   comments?: typeof import("./Comments");
+  accounts?: typeof import("./ui/account/accounts");
   /** Loaded once its switch was on and there was something to listen with.
    *  It stays loaded when the switch goes off. */
   dictation?: typeof import("./ui/dictationScreen");
@@ -54,6 +56,10 @@ export function loadFlagged(): Promise<void> | null {
     flagOn("comments") &&
       import("./Comments").then((part) => {
         flagged.comments = part;
+      }),
+    accountsOn &&
+      import("./ui/account/accounts").then((part) => {
+        flagged.accounts = part;
       }),
     flagOn("dictation") && followSwitch(),
   ].filter((part) => !!part);

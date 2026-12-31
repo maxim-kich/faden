@@ -421,13 +421,13 @@ export default [
     /^src\/ui\/(AccountButton\.tsx|account\.css)$|^src\/(core|platform)\/waitlist\.ts$/,
     ALL,
   ],
-  // What the start loads of accounts, on every page, and their screens.
-  [/^src\/platform\/account\/start\.ts$|^src\/ui\/AccountWindow\.tsx$/, ALL],
+  // The account's button and screens, only where accounts are on.
   [/^src\/ui\/account\//, ["account-sign-in"]],
   [/^tests\/browser\/accounts\.ts$/, ["account-requests", "account-sign-in"]],
-  // The waitlist dialog, whose window the account's screens share, loaded when the account button is pressed.
+  // The waitlist's dialog and form, loaded when the account button is pressed.
+  // The account's screens share its window.
   [
-    /^src\/ui\/(WaitlistDialog\.tsx|WindowPhoto\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$/,
+    /^src\/ui\/(WaitlistDialog\.tsx|WindowPhoto\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$|^src\/(core|platform)\/waitlistForm\.ts$/,
     ["waitlist", "account-sign-in"],
   ],
   // The closed panels' strips and what moves the panels and the desk: the

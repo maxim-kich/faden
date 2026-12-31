@@ -1,5 +1,5 @@
 // What a writer types to sign in, and what a link brings.
-import { emailProblem } from "../waitlist";
+import { emailProblem } from "../waitlistForm";
 
 /** The address in an invitation's link, `#sign-in=…`, or "" if it isn't a plain
  *  one. Anybody can make such a link, so nothing that could look like

@@ -1,14 +1,6 @@
-// Joining the waitlist: where the form goes, and who joined, kept on this
-// device only. Never in the workspace, a backup or an export.
-import {
-  OFFLINE,
-  readAnswer,
-  readEntry,
-  readStatus,
-  type WaitlistAnswer,
-  type WaitlistEntry,
-  type WaitlistForm,
-} from "../core/waitlist";
+// Who joined the waitlist, kept on this device only. Never in the workspace,
+// a backup or an export. waitlistForm.ts sends the form.
+import { readEntry, readStatus, type WaitlistEntry } from "../core/waitlist";
 import { desktop } from "../desktop";
 
 // New name: see tests/kept-names.test.js.
@@ -20,36 +12,6 @@ export const WAITLIST_KEY = "faden.waitlist";
 export const WAITLIST_ADDRESS = "https://writer.fdn.md/api/waitlist";
 export const waitlistAddress = () =>
   desktop ? WAITLIST_ADDRESS : "/api/waitlist";
-
-/** A new random key for one join: 32 bytes, in base64url. The server keeps
- *  only its hash. */
-export function newWaitlistKey() {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
-
-/** Sends the (tidied) form, with the join's key. Never throws: no
- *  connection is an answer too. */
-export async function sendToWaitlist(
-  form: WaitlistForm,
-  key: string,
-): Promise<WaitlistAnswer> {
-  let response: Response;
-  try {
-    response = await fetch(waitlistAddress(), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...form, key }),
-    });
-  } catch {
-    return { kind: "problem", message: OFFLINE };
-  }
-  const body: unknown = await response.json().catch(() => null);
-  return readAnswer(response.status, body);
-}
 
 let joined: WaitlistEntry | null | undefined;
 const listeners = new Set<() => void>();

@@ -12,18 +12,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  formProblem,
-  fullName,
-  tidyForm,
-  type WaitlistEntry,
-  type WaitlistForm,
-} from "../core/waitlist";
-import {
-  newWaitlistKey,
-  rememberJoined,
-  sendToWaitlist,
-} from "../platform/waitlist";
+import { fullName, type WaitlistEntry } from "../core/waitlist";
+import { formProblem, tidyForm, type WaitlistForm } from "../core/waitlistForm";
+import { rememberJoined } from "../platform/waitlist";
+import { newWaitlistKey, sendToWaitlist } from "../platform/waitlistForm";
 import { PanelFooter } from "../Panel";
 import { PRIVACY_NOTICE, WindowPhoto } from "./WindowPhoto";
 import "./waitlist.css";
@@ -49,11 +41,11 @@ const EMPTY: WaitlistForm = {
 export default function WaitlistDialog({
   close,
   joined,
-  onSignIn,
+  signIn,
 }: {
   close: () => void;
   /** Goes to signing in instead. Only once there are accounts. */
-  onSignIn?: () => void;
+  signIn?: () => void;
   joined?: WaitlistEntry | null;
 }) {
   const ids = useId();
@@ -190,13 +182,13 @@ export default function WaitlistDialog({
           <div className="waitlist-sheet">
             <div className="panel-title">
               <DialogTitle>Accounts are coming</DialogTitle>
-              {onSignIn && (
+              {signIn && (
                 <p className="waitlist-sign-in">
                   Invited, or have an account?{" "}
                   <button
                     type="button"
                     className="waitlist-link"
-                    onClick={onSignIn}
+                    onClick={signIn}
                   >
                     Sign in
                   </button>

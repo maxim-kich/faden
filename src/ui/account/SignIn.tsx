@@ -19,15 +19,14 @@ import {
   sameAddress,
   spacedCode,
 } from "../../core/account/typed";
-import { EMAIL_MAX, emailProblem } from "../../core/waitlist";
+import { EMAIL_MAX, emailProblem } from "../../core/waitlistForm";
 import {
   askForCode,
   enterCode,
   forgetCode,
-  whoIsHere,
 } from "../../platform/account/account";
 import { onKeptChange } from "../../platform/account/store";
-import { preloadAccountMenu } from "../AccountButton";
+import { whoIsHere } from "../../platform/account/who";
 import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
@@ -59,7 +58,9 @@ export default function SignIn({
   /** None until it is known whether a code is awaited already. */
   const [step, setStep] = useState<"address" | "code" | null>(null);
   const [email, setEmail] = useState(given);
-  const [sentTo, setSentTo] = useState("");
+  /** The code that is awaited, as this window shows it: another tab may have
+   *  asked for another since, also for another address. */
+  const [sent, setSent] = useState({ attempt: "", email: "" });
   const [digits, setDigits] = useState("");
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -71,42 +72,49 @@ export default function SignIn({
     close();
     focusAccountButton(opener.current);
   }, [close]);
-  /** Done, or somebody signed in here already. */
-  const signedIn = useCallback(async () => {
-    // The account button shows it by the time it gets the focus.
-    await Promise.all([lookAgain(), preloadAccountMenu()]);
-    leave();
-  }, [leave]);
 
-  const awaitCode = (address: string) => {
-    setSentTo(address);
-    setEmail(address);
-    setDigits("");
-    setOver(false);
+  /** Goes to where things stand for `address`, or for any without one: a code
+   *  may be awaited since before the page was closed, and another tab may have
+   *  been first. */
+  const follow = async (address: string) => {
+    const now = await whoIsHere();
+    if (now.is === "ok" && now.who && !now.who.signedOut) {
+      // The account button shows it by the time it gets the focus.
+      await lookAgain();
+      return leave();
+    }
+    const awaited = now.is === "ok" ? now.awaited : null;
     setProblem(null);
+    setOver(false);
+    if (!awaited || (address && !sameAddress(address, awaited.email))) {
+      if (address) setEmail(address);
+      return setStep("address");
+    }
+    setSent(awaited);
+    setEmail(awaited.email);
+    setDigits("");
     setStep("code");
   };
-  /** Goes to where things stand: a code may be awaited since before the page
-   *  was closed, and another tab may have been first. */
-  const start = useCallback(async () => {
+  /** Another tab, or a late answer to a window that was closed. What this
+   *  window does itself, it follows itself. */
+  const changed = async () => {
+    if (busy) return;
     const now = await whoIsHere();
-    if (now.is === "ok" && now.who && !now.who.signedOut) return signedIn();
-    const awaited = now.is === "ok" ? now.awaited : null;
-    if (awaited && (!given || sameAddress(given, awaited))) awaitCode(awaited);
-    else setStep("address");
-  }, [given, signedIn]);
+    if (now.is !== "ok") return;
+    const signedIn = now.who && !now.who.signedOut;
+    // Digits stay if they may still be right: `enterCode` finds out.
+    const other =
+      step === "code" &&
+      now.awaited?.attempt !== sent.attempt &&
+      !(digits && now.awaited && sameAddress(sent.email, now.awaited.email));
+    if (signedIn || other) await follow(step === "code" ? sent.email : email);
+  };
+  const latest = useRef({ follow, changed });
+  latest.current = { follow, changed };
   useEffect(() => {
-    void start();
-    void preloadAccountMenu();
-  }, [start]);
-  useEffect(
-    () =>
-      onKeptChange(async () => {
-        const now = await whoIsHere();
-        if (now.is === "ok" && now.who && !now.who.signedOut) void signedIn();
-      }),
-    [signedIn],
-  );
+    void latest.current.follow(given);
+    return onKeptChange(() => void latest.current.changed());
+  }, [given]);
 
   useEffect(() => {
     if (step && !busy) field.current?.focus();
@@ -135,8 +143,7 @@ export default function SignIn({
     const wrong = emailProblem(address);
     if (wrong) return setProblem(wrong);
     const answer = await run(() => askForCode(address));
-    if (answer.is === "ok") awaitCode(address);
-    else if (answer.is === "changed") await start();
+    if (answer.is === "ok" || answer.is === "changed") await follow(address);
     else if (answer.is === "wait") setProblem(NO_MORE_CODES);
     // The server takes fewer addresses than the check here.
     else if (answer.is === "bad-request") setProblem(emailProblem("-"));
@@ -145,9 +152,11 @@ export default function SignIn({
   async function enter() {
     if (busy) return;
     if (!isWholeCode(digits)) return setProblem(EIGHT_DIGITS);
-    const answer: { is: "ok" } | Problem = await run(() => enterCode(digits));
-    if (answer.is === "ok") return signedIn();
-    if (answer.is === "changed") return start();
+    const answer: { is: "ok" } | Problem = await run(() =>
+      enterCode(digits, undefined, sent.attempt),
+    );
+    if (answer.is === "ok" || answer.is === "changed")
+      return follow(sent.email);
     if (
       answer.is === "code-over" ||
       (answer.is === "wrong-code" && answer.left === 0)
@@ -163,7 +172,10 @@ export default function SignIn({
   }
   async function otherAddress() {
     if (busy) return;
-    await run(forgetCode);
+    const answer = await run(() => forgetCode(sent.attempt));
+    // Still kept: it would be back the next time the window opens.
+    if (answer.is !== "ok" && answer.is !== "changed")
+      return setProblem(problemWords(answer));
     setStep("address");
   }
 
@@ -225,14 +237,14 @@ export default function SignIn({
     <AccountFrame
       title="Check your email"
       close={leave}
-      submit={() => void (over ? sendCode(sentTo) : enter())}
+      submit={() => void (over ? sendCode(sent.email) : enter())}
       first={field}
       buttons={buttons(over ? "Send a new code" : "Sign in")}
     >
       {!over && (
         <p id={`${ids}-sent`}>
-          If <b>{sentTo}</b> has an account or an invitation, a code is on its
-          way. It works for 10&nbsp;minutes.
+          If <b>{sent.email}</b> has an account or an invitation, a code is on
+          its way. It works for 10&nbsp;minutes.
         </p>
       )}
       <div className="grid gap-1.5">
@@ -258,7 +270,9 @@ export default function SignIn({
       {said}
       <p className="account-links">
         {!over && (
-          <Quiet onClick={() => void sendCode(sentTo)}>Send a new code</Quiet>
+          <Quiet onClick={() => void sendCode(sent.email)}>
+            Send a new code
+          </Quiet>
         )}
         <Quiet onClick={() => void otherAddress()}>Use another address</Quiet>
       </p>

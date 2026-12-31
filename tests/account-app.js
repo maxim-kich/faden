@@ -68,8 +68,6 @@ globalThis.indexedDB = {
     return opened;
   },
 };
-// Not the desktop app (src/desktop.ts).
-globalThis.window ??= {};
 globalThis.BroadcastChannel = class {
   postMessage() {}
 };
@@ -103,6 +101,7 @@ export async function device(w) {
   const d = {
     ...(await load("platform/account/store.ts")),
     ...(await load("platform/account/account.ts")),
+    ...(await load("platform/account/who.ts")),
     ...(await load("platform/account/keys.ts")),
     ...(await load("platform/account/adding.ts")),
     ...(await load("platform/account/connection.ts")),
