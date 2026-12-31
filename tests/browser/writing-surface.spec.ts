@@ -827,6 +827,12 @@ test("panels beside the sheet leave focus mode's way with the views card, and co
   await page.setViewportSize({ width: 1280, height: 800 });
   await openWriter(page);
   await page.locator(".tiptap").fill("A quiet focused paragraph.");
+  // Find has loaded: until then another field stands in for it
+  // (lazy-parts.spec.ts), and gives way to it in the middle of its move.
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(page.locator(".find-status")).toBeAttached();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".document-find")).toHaveCount(0);
   // Each panel (or a copy of it) as it is put on the page, with where its
   // move goes from and to, and how far the app itself is scrolled in any
   // frame drawn meanwhile.
