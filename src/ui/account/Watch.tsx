@@ -19,7 +19,9 @@ export default function Watch() {
     // It waited before this page was opened: that was told then.
     if (!was && who.waiting) wasToldOfWaiting.current = true;
     if (was?.waiting !== "first" || who.waiting) return;
-    if (who.device === was.device && !who.notice && wasToldOfWaiting.current)
+    // It may also be gone, because another device made the keys.
+    const taken = who.taken && who.keys === was.keys;
+    if (who.device === was.device && taken && wasToldOfWaiting.current)
       setWorks(true);
     wasToldOfWaiting.current = false;
   }, [who]);

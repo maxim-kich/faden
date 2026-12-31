@@ -11,16 +11,19 @@ const LONGEST = 10 * MINUTE;
 let asking: Promise<Standing | Problem> | null = null;
 const listeners = new Set<(found: Standing | Problem) => void>();
 
-/** Asks now, or waits for the answer that is on its way. */
-export function checkNow() {
-  asking ??= checkKeys()
+const start = () =>
+  (asking ??= checkKeys()
     .catch((): Problem => ({ is: "not-available" }))
     .then((found) => {
       asking = null;
       listeners.forEach((tell) => tell(found));
       return found;
-    });
-  return asking;
+    }));
+/** Asks now, or waits for the answer that is on its way. If that was for
+ *  another sign-in than the one kept by now, asks once more. */
+export async function checkNow() {
+  const found = await start();
+  return found.is === "changed" ? start() : found;
 }
 
 /** `kept`: a key waits here, perhaps only since the answer was on its way. */

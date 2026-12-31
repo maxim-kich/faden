@@ -3,6 +3,7 @@ import {
   account,
   dialog,
   invited,
+  lastCode,
   notNow,
   open,
   reach,
@@ -350,6 +351,133 @@ test("another device was first: the key saved here isn't valid, and that is told
   await expect(account(page)).toHaveText("AadaNot added yet");
   await page.waitForTimeout(1500);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("another device was first, and another tab has told it: the key saved here isn't said to work", async ({
+  page,
+  browser,
+}) => {
+  const { w } = await invited(page);
+  // Later this tab hears nothing of the others for a while, as if it slept.
+  await page.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(
+      BroadcastChannel.prototype,
+      "onmessage",
+    )!;
+    Object.defineProperty(BroadcastChannel.prototype, "onmessage", {
+      set(hear: (event: MessageEvent) => void) {
+        own.set!.call(this, (event: MessageEvent) => {
+          const { missed } = window as { missed?: (() => void)[] };
+          if (missed) missed.push(() => hear(event));
+          else hear(event);
+        });
+      },
+    });
+  });
+  await signIn(page, w);
+  await press(page, "Locked before it leaves", "Show my key");
+  const last = (await showKey(page, false))[6];
+  await press(page, "Your recovery key", "I’ve saved it");
+  await page.route("**/api/account/keys", (route) => route.abort());
+  await typeLast(page, last);
+  await press(page, "Saved here, not confirmed yet", "OK");
+  const other = await another(browser, w);
+  await notNow(other);
+  expect(await run(other, "new")).toEqual(READY);
+  await other.context().close();
+
+  await page.evaluate(() => ((window as { missed?: unknown }).missed = []));
+  const tab = await page.context().newPage();
+  await tab.addInitScript(
+    ([key]) => localStorage.setItem(key, "accounts"),
+    [FLAGS_KEY],
+  );
+  await reach(tab, w);
+  await open(tab);
+  await press(tab, "Already set up", "OK");
+  await expect(tab.getByRole("dialog")).toHaveCount(0);
+  await expect(account(tab)).toHaveText("AadaNot added yet");
+  await page.evaluate(() => {
+    const its = window as { missed?: (() => void)[] };
+    const { missed } = its;
+    delete its.missed;
+    missed!.forEach((hear) => hear());
+  });
+  await expect(account(page)).toHaveText("AadaNot added yet");
+  // Longer than a window waits that opens by itself.
+  await page.waitForTimeout(5000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+for (const where of ["here", "in another tab"])
+  test(`signing out and in ${where} while an old answer is on its way: the new sign-in is asked for too`, async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await w.invite("eve@example.org");
+    await signInLater(page, w);
+    await expect(account(page)).toHaveText("AadaNot set up yet");
+    let answer = () => {};
+    const slow = new Promise<void>((done) => (answer = done));
+    let asked = 0;
+    await page.route("**/api/account", async (route) => {
+      if (route.request().method() !== "GET" || asked++)
+        return route.fallback();
+      await slow;
+      await route.fulfill({ status: 503, body: "" });
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => asked).toBe(1);
+    const tab = where === "here" ? page : await page.context().newPage();
+    if (tab !== page) {
+      await tab.addInitScript(
+        ([key]) => localStorage.setItem(key, "accounts"),
+        [FLAGS_KEY],
+      );
+      await reach(tab, w);
+      await open(tab);
+    }
+    await account(tab).click();
+    await tab.getByRole("menuitem", { name: "Sign out" }).click();
+    await expect(account(tab)).toHaveText("Join waitlist");
+    await tab.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
+    await press(tab, "Sign in", "Send code");
+    const code = dialog(tab, "Check your email");
+    await expect(code).toBeVisible();
+    await code.getByLabel("Code").fill((await lastCode(w))!);
+    await press(tab, "Check your email", "Sign in");
+    await expect(account(page)).toHaveText(/^Eeve/);
+    expect(asked).toBe(1);
+    answer();
+    await expect(account(page)).toHaveText("EeveNot set up yet");
+  });
+
+test("keys that don't fit together: that stays on the button when the server can't be asked", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await run(page, "new");
+  await expect(account(page)).toHaveText("Aada");
+  const again = () =>
+    page.evaluate(() => window.dispatchEvent(new Event("online")));
+  // The recovery key of another set of keys, or a changed byte.
+  await w.db
+    .prepare(
+      "UPDATE account SET recovery = '01000000ff' || substr(recovery, 11, 183) || CASE substr(recovery, 194) WHEN '0' THEN '1' ELSE '0' END",
+    )
+    .run();
+  await again();
+  await expect(account(page)).toHaveText("AadaStopped");
+  let asked = 0;
+  await page.route("**/api/account", (route) => {
+    asked++;
+    return route.abort();
+  });
+  await again();
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(account(page)).toHaveText("AadaStopped");
 });
 
 test("no connection, and a browser that can't keep the key, are told", async ({

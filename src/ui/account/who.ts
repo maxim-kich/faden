@@ -38,6 +38,9 @@ export const useWho = () => useSyncExternalStore(subscribe, () => who);
 export const useStanding = () =>
   useSyncExternalStore(subscribe, () => standing);
 export function setStanding(found: Standing | Problem) {
+  // Keys that don't fit together still don't when the server can't be asked.
+  const stopped = standing?.is === "ok" && standing.keys === "unsure";
+  if (stopped && found.is !== "ok") return;
   standing = found;
   listeners.forEach((tell) => tell());
 }

@@ -18,6 +18,9 @@ export type Who = {
   /** A recovery key whose code the writer has saved, and the server hasn't
    *  confirmed: the account's first, or a new one. */
   waiting: "first" | "new" | null;
+  /** The name of the keys in use here, and whether the server has them. */
+  keys?: string;
+  taken?: boolean;
   /** What the writer has to be told about the recovery key. */
   notice: Notice | null;
   /** Changes with the sign-in and its keys, and with nothing else. */
@@ -39,6 +42,8 @@ export async function whoIsHere(
       device: session.device,
       signedOut: !session.token,
       waiting,
+      keys: set,
+      taken: keys?.taken,
       notice: session.notice,
       state: [
         session.device,
