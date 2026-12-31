@@ -249,8 +249,10 @@ const nodeTypes = new Set([
   "tableCell",
   "tableHeader",
 ]);
+/** 400 quotes or 200 levels of a list. Firefox can't draw 675 or 275. */
+const DEEPEST = 400;
 function validContent(value: unknown, depth = 0): boolean {
-  if (!record(value) || depth > 100 || !nodeTypes.has(String(value.type)))
+  if (!record(value) || depth > DEEPEST || !nodeTypes.has(String(value.type)))
     return false;
   if (value.text !== undefined && typeof value.text !== "string") return false;
   if (value.attrs !== undefined && !record(value.attrs)) return false;

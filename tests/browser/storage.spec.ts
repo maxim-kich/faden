@@ -627,3 +627,43 @@ test("if the storage from before records can't be loaded once, Try again loads i
   }).toPass();
   expect(failed).toBeGreaterThan(1);
 });
+
+// The check at the start reads each file's text as the visual editor keeps
+// it: refused for one file, none would open.
+test("a Markdown file with very deeply nested quotes keeps no writing from opening", async ({
+  page,
+}) => {
+  const writing = page.getByRole("textbox", { name: "Document text" });
+  const saved = () =>
+    expect(page.locator(".save-indicator")).toHaveText("Saved");
+  await start(page);
+  await writing.click();
+  await page.keyboard.type("An ordinary line.");
+  await expect(writing).toHaveText("An ordinary line.");
+  await saved();
+  await page
+    .locator("input[type=file]")
+    .first()
+    .setInputFiles({
+      name: "Deep.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(`Start.\n\n${"> ".repeat(110)}Far down.\n`),
+    });
+  const quotes = writing.locator("blockquote");
+  await expect(quotes).toHaveCount(110);
+  await saved();
+  // As it was opened, and once the editor's own form of it is stored.
+  await page.reload();
+  await expect(quotes).toHaveCount(110);
+  await writing.getByText("Start.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" More.");
+  await expect(writing).toContainText("Start. More.");
+  await saved();
+  await page.reload();
+  await expect(quotes).toHaveCount(110);
+  await expect(writing).toContainText("Start. More.");
+  await expect(writing).toContainText("Far down.");
+  await page.getByRole("button", { name: "Untitled", exact: true }).click();
+  await expect(writing).toHaveText("An ordinary line.");
+});
