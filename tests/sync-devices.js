@@ -66,7 +66,11 @@ export function makeServer(rules) {
       [...rows]
         .filter(([, r]) => r.seq > from)
         .sort(([, a], [, b]) => a.seq - b.seq)
-        .map(([key, { rev, seq }]) => ({ key, listed: { rev, seq } })),
+        .map(([key, { unit, rev, seq }]) => ({
+          key,
+          isEmptied: unit.kind === "emptied",
+          listed: { rev, seq },
+        })),
     /** The number it took a send as, or what it has. */
     take({ unit: made, base, versions = [] }) {
       const unit = travelled(rules, made);
@@ -113,6 +117,9 @@ export function makeDevice(name, server, docs, rules = plain) {
     hasSettings: true,
     /** Whether the writer can choose between passages: likewise. */
     hasChoices: true,
+    /** Whether it leaves out what it needn't fetch. */
+    skips: false,
+    fetched: 0,
     get docs() {
       return Object.fromEntries(d.w.docs.map((x) => [x.id, x]));
     },
@@ -236,10 +243,17 @@ export function makeDevice(name, server, docs, rules = plain) {
         // Another device goes on before what is in them was fetched.
         if (news.length) d.onListed?.();
         if (news.length) d.onListed = undefined;
-        const fetched = news.map(({ key, listed }) => ({
-          ...server.read(key),
-          listed,
-        }));
+        const fetched = news.map(({ key, isEmptied, listed }) => {
+          const [id] = key.startsWith("[") ? JSON.parse(key) : [];
+          const isSkipped =
+            d.skips &&
+            !isEmptied &&
+            rules.isKnown(d.s, key, listed.rev, d.docs[id]);
+          d.fetched += isSkipped ? 0 : 1;
+          return isSkipped
+            ? { unit: { kind: "skipped", key }, rev: listed.rev, listed }
+            : { ...server.read(key), listed };
+        });
         if (news.length && batch(fetched)) return "stopped";
         const asked = rules.missing(d.w.docs, d.s, refused);
         if (asked.length && batch(asked.map(server.read))) return "stopped";

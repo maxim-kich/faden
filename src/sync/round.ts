@@ -141,8 +141,10 @@ export function unitKey(unit: Sent): string {
     unit.kind === "version" ? unit.revision.id : unit.version,
   );
 }
+/** Something in the list of changes that wasn't fetched, as it `isKnown`. */
+type Skipped = { kind: "skipped"; key: string };
 export type Incoming = {
-  unit: Unit;
+  unit: Unit | Skipped;
   /** Its version number. */
   rev: number;
   /** The entry in the list of changes that told of it; none if it was asked
@@ -211,6 +213,34 @@ export function missing(
       .map(([key]) => key),
   ];
   return [...new Set(keys)];
+}
+
+/** Whether taking in what the list tells of `key`, in version `rev`, would
+ *  change nothing: this device sent it, or had it before. Then it needn't be
+ *  fetched, and is given to `planBatch` as "skipped", for the notes have to
+ *  know that the list told of it. `doc`: the file it is or belongs to, as in the
+ *  writing the batch is worked out from. Not to be asked of what was emptied:
+ *  that keeps its number. */
+export function isKnown(
+  p: Progress,
+  key: string,
+  rev: number,
+  doc: WritingDoc | undefined,
+): boolean {
+  if (key === LIST_KEY) return rev <= (p.list?.rev ?? 0);
+  if (key === SETTINGS_KEY) return rev <= (p.settings?.rev ?? 0);
+  const [file, version] = readVersionKey(key);
+  if (!version) {
+    const noted = p.files.get(file);
+    return !!noted && rev <= noted.rev && (!!doc || isDeleted(noted));
+  }
+  const noted = p.versions.get(key);
+  return (
+    !!noted &&
+    rev <= noted.rev &&
+    (!noted.named ||
+      (!!noted.print && !!doc?.revisions?.some((v) => v.id === version)))
+  );
 }
 
 /** What this device and the server last had in common of a file that came in
@@ -381,8 +411,8 @@ export function planBatch(
     const { id } = there;
     const noted = p.files.get(id);
     let doc = docs.get(id);
-    // Known already, unless the file is missing here.
-    if (noted && rev <= noted.rev && (doc || isDeleted(noted))) return;
+    // Not if the file is missing here.
+    if (isKnown(p, fileKey(id), rev, doc)) return;
     if (!doc && p.deleting.has(id) && !isDeleted(noted)) {
       const common = commonWith(p, id, there, undefined);
       if (common && unwritten(there, common) && !isNamedThere(id)) {
@@ -455,8 +485,8 @@ export function planBatch(
     listed: Incoming["listed"],
   ) => {
     const noted = p.files.get(id);
-    if (noted && rev <= noted.rev && (docs.has(id) || isDeleted(noted))) return;
     const doc = docs.get(id);
+    if (isKnown(p, fileKey(id), rev, doc)) return;
     const trashed = !!doc || p.deleting.has(id);
     const arrived = arrivedIn(p, id, sends);
     // Once it was brought back here, only what was sent since is in common.
@@ -517,7 +547,10 @@ export function planBatch(
   };
 
   const takeVersion = (
-    unit: Extract<Unit, { kind: "version" | "cleared" | "emptied" }>,
+    unit: Extract<
+      Incoming["unit"],
+      { kind: "version" | "cleared" | "emptied" | "skipped" }
+    >,
     rev: number,
     listed: Incoming["listed"],
   ) => {
@@ -530,6 +563,7 @@ export function planBatch(
       const { untold: _, ...told } = noted;
       e.versions.set(key, told);
     }
+    if (unit.kind === "skipped") return;
     if (unit.kind === "emptied") {
       if (!noted || rev >= noted.rev)
         e.versions.set(key, { rev, print: "", named: false });
@@ -539,8 +573,7 @@ export function planBatch(
     const versions = doc?.revisions ?? [];
     const [, id] = readVersionKey(key);
     const here = versions.find((v) => v.id === id);
-    if (noted && rev <= noted.rev && (noted.named ? here && noted.print : true))
-      return;
+    if (isKnown(p, key, rev, doc)) return;
     const put = (changed: Revision[]) => {
       const ids = new Set(changed.map((v) => v.id));
       docs.set(unit.file, {
@@ -586,8 +619,12 @@ export function planBatch(
       put([unit.revision]);
   };
 
-  const keyIn = (unit: Unit) =>
-    unit.kind === "emptied" ? input.keyOf(unit.id) : unitKey(unit);
+  const keyIn = (unit: Incoming["unit"]) =>
+    unit.kind === "skipped"
+      ? unit.key
+      : unit.kind === "emptied"
+        ? input.keyOf(unit.id)
+        : unitKey(unit);
   // Files first, so that a version finds the file it came with. The list last:
   // what is deleted by then has no place any more.
   let list: ListUnit | undefined;
@@ -608,7 +645,8 @@ export function planBatch(
     if (
       unit.kind === "version" ||
       unit.kind === "cleared" ||
-      unit.kind === "emptied"
+      unit.kind === "emptied" ||
+      unit.kind === "skipped"
     )
       takeVersion(unit, rev, listed);
 

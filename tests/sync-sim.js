@@ -273,10 +273,23 @@ export const RULES = {
     from: "hasChoices || !joined?.choices.length ? joined : undefined;",
     to: "joined;",
   },
+  "what needn't be fetched counts as told by the list": {
+    seenIn: 105,
+    path: "sync/round.ts",
+    from: "if (noted?.untold && listed && listed.rev >= noted.rev) {",
+    to: 'if (noted?.untold && listed && listed.rev >= noted.rev && unit.kind !== "skipped") {',
+  },
+  "also on the page that has the deletion": {
+    seenIn: 81,
+    path: "sync/round.ts",
+    from: "keyIn(i.unit) === key &&",
+    to: 'i.unit.kind !== "skipped" && keyIn(i.unit) === key &&',
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
   "a deletion is noted before the file goes": { seenIn: 1 },
+  "what was emptied is fetched, though it keeps its number": { seenIn: 81 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -412,6 +425,10 @@ function simulate(rules, off, run) {
   /** In most runs nobody can choose between passages, as in the first version.
    *  In some all can, and in some only one device, which has a newer app. */
   const whoChooses = Math.floor(run / 7 + 1) % 6;
+  /** Whether what needn't be fetched is left out. */
+  const skips = run % 4 < 2;
+  const takesEmptied =
+    off === "what was emptied is fetched, though it keeps its number";
   let theFile;
   const pickFile = (d) =>
     (often && d.w.docs.find((x) => x.id === theFile)) || pick(d.w.docs);
@@ -578,6 +595,7 @@ function simulate(rules, off, run) {
           rev,
           seq,
           ...(unit.kind === "deleted" && { unit }),
+          isEmptied: unit.kind === "emptied",
         })),
     /** It goes back some days. What was saved since is still in its bucket,
      *  but not that something was deleted, or its name cleared. */
@@ -2033,10 +2051,23 @@ function simulate(rules, off, run) {
           if (!page.length) break;
           letOther(0.1);
           batch(
-            page.map(({ id, rev, seq, unit }) => ({
-              ...(unit ? { unit, rev } : server.get(id)),
-              listed: { rev, seq },
-            })),
+            page.map(({ id, rev, seq, unit, isEmptied }) => {
+              const { key } = rows.get(id);
+              const [file] = key.startsWith("[") ? JSON.parse(key) : [];
+              const doc = d.w.docs.find((x) => x.id === file);
+              const isSkipped =
+                skips &&
+                (!isEmptied || takesEmptied) &&
+                rules.isKnown(d.s, key, rev, doc);
+              return {
+                ...(isSkipped
+                  ? { unit: { kind: "skipped", key }, rev }
+                  : unit
+                    ? { unit, rev }
+                    : server.get(id)),
+                listed: { rev, seq },
+              };
+            }),
           );
         }
         fetchMissing();

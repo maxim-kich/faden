@@ -128,6 +128,59 @@ test("a version the server took after the deletion keeps its file", () => {
   assert.equal(mac.docs.a, undefined);
 });
 
+test("a device fetches nothing of what it sent itself, and a later deletion takes that along", () => {
+  for (const page of [1, 2, Infinity])
+    for (const isSynced of [true, false]) {
+      const server = makeServer(plain);
+      const docs = ["a", "b"].map((id) =>
+        file(id, "One.", { revisions: [named("v1", "Zero.")] }),
+      );
+      const mac = makeDevice("Mac", server, docs);
+      Object.assign(mac, { skips: true, page });
+      const { sends, progress } = plain.planSends(
+        mac.w,
+        mac.s,
+        "Mac",
+        () => "x",
+      );
+      mac.s = progress;
+      for (const out of sends)
+        mac.s = plain.accepted(mac.s, out, server.take(out).rev);
+      if (isSynced) mac.sync();
+      assert.equal(mac.fetched, 0);
+      // Else the deletion is in the same list as what was sent.
+      const iPhone = makeDevice("iPhone", server, []);
+      iPhone.sync();
+      iPhone.delete("a");
+      iPhone.sync();
+      mac.sync();
+      assert.equal(mac.docs.a, undefined);
+      assert.deepEqual(mac.named("b"), ["Draft"]);
+    }
+});
+
+test("what is missing or newer is fetched, also if this device sent it", () => {
+  const { mac, iPhone } = both([
+    file("a", "One.", {
+      revisions: [named("v1", "Zero."), named("v2", "Half.")],
+    }),
+    file("b", "Other."),
+  ]);
+  mac.skips = true;
+  mac.s = { ...mac.s, cursor: 0 };
+  mac.lose("b");
+  mac.change("a", { revisions: [named("v2", "Half.")] });
+  iPhone.write("a", "Two.");
+  iPhone.change("a", {
+    revisions: [named("v1", "Zero."), named("v2", "Half.", "Second")],
+  });
+  iPhone.sync();
+  mac.sync();
+  assert.equal(mac.docs.a.markdown, "Two.");
+  assert.deepEqual(mac.named("a").sort(), ["Draft", "Second"]);
+  assert.equal(mac.docs.b.markdown, "Other.");
+});
+
 test("only versions that whoever deleted the file knew lose their text", () => {
   const { mac, iPhone, server } = both([
     file("a", "One.", { revisions: [named("v1", "Zero.")] }),
