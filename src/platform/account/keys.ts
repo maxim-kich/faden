@@ -22,6 +22,7 @@ import {
   type Kept,
   type Notice,
   type Rule,
+  numberOf,
 } from "../../core/account/kept";
 import {
   accountKeyFrom,
@@ -284,12 +285,25 @@ export const newRecoveryKey = (only?: "first" | "new") =>
     },
   );
 
+/** The one of `codes` without a typing mistake; null for none or several. */
+export async function onlyKeyOf(codes: string[]) {
+  const whole = new Set<string>();
+  for (const code of codes)
+    await checkCode(code).then(
+      () => whole.add(code),
+      () => {},
+    );
+  return whole.size === 1 ? [...whole][0] : null;
+}
+
 /** Opens the account's keys with the recovery key, as the writer typed it. A
- *  typing mistake is told before anything is asked. */
+ *  typing mistake is told before anything is asked. `own`: the number of a newer
+ *  one that was saved in this browser, and that counts now instead. `newer`:
+ *  there is one, and what became of the two isn't known for certain. */
 export const openWithRecoveryKey = (typed: string) =>
   withCrypto(
     async (): Promise<
-      | Standing
+      | (Standing & { own?: number; newer?: true })
       | Problem
       | {
           is:
@@ -310,24 +324,44 @@ export const openWithRecoveryKey = (typed: string) =>
         if (!server) return await checkFor(token);
         const { set, recovery } = server;
         const { account } = await openRecovery(typed, idFromHex(set), recovery);
-        const came = await keep(
-          keysCame(token, set, account.bytesToKeep(), recovery),
-        );
+        const came = await keep((kept) => {
+          const now = keysCame(
+            token,
+            set,
+            account.bytesToKeep(),
+            recovery,
+          )(kept);
+          // The writer has a code that counts, whatever became of another.
+          return now === "changed" ? now : told("refused")(now);
+        });
         if (came.is !== "ok") return came;
+        const before = came.kept.keys.get(set);
         // One saved here may still wait. It is sent now and not later, over the
         // code just typed, without a word.
         const after = await checkFor(token);
         const held = await look();
         const own = held.is === "ok" ? held.kept.keys.get(set) : null;
-        if (after.is !== "ok")
-          return {
-            is: "ok",
-            keys: own?.toSend ? "waiting" : "ready",
-            notice: null,
-          };
-        return own && !same(own.recovery, recovery)
-          ? { ...after, notice: after.notice ?? "replaced" }
-          : after;
+        if (after.is === "signed-out") return after;
+        // Another tab signed out, and the keys went with it.
+        if (held.is === "ok" && !own) return { is: "changed" };
+        const stands: Standing =
+          after.is === "ok"
+            ? after
+            : {
+                is: "ok",
+                keys: own?.toSend ? "waiting" : "ready",
+                notice: null,
+              };
+        if (!own || same(own.recovery, recovery)) return stands;
+        // The server has another one by now than the one that was typed.
+        const mine = !!before?.toSend && same(own.recovery, before.toSend);
+        // Known here before, as after the server was put back: nothing says who
+        // made it.
+        const known = same(own.recovery, before?.recovery ?? null);
+        if (stands.keys !== "ready" || known) return { ...stands, newer: true };
+        return mine
+          ? { ...stands, own: numberOf(own.recovery) }
+          : { ...stands, notice: stands.notice ?? "replaced" };
       } catch (error) {
         const reason = error instanceof KeysError && error.reason;
         switch (reason) {

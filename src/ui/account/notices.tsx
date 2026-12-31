@@ -59,6 +59,25 @@ export const NewerKey = ({ close, unasked }: Notice) => (
   </Step>
 );
 
+/** Not another device: this browser did, before an older one was typed. */
+export const OwnNewerKey = ({
+  number,
+  close,
+  plain,
+}: Notice & { number: number; plain?: boolean }) => (
+  <Step
+    title="You already have a newer key"
+    close={close}
+    main={["OK", close]}
+    plain={plain}
+  >
+    <p>
+      You made it on this device, and it works. It is number {number}. Keep it.
+    </p>
+    <p>The key you just typed no longer works. Destroy it.</p>
+  </Step>
+);
+
 /** Another device made the first keys meanwhile. */
 export const AlreadySetUp = ({ close, unasked }: Notice) => (
   <Step

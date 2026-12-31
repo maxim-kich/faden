@@ -4,33 +4,47 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { missingOfKey } from "../../core/account/typed";
-import { openWithRecoveryKey, toldNotice } from "../../platform/account/keys";
-import { AccountStep } from "./AccountFrame";
+import { keysIn, missingOfKey } from "../../core/account/typed";
+import {
+  onlyKeyOf,
+  openWithRecoveryKey,
+  toldNotice,
+} from "../../platform/account/keys";
+import { AccountStep, useStillSo } from "./AccountFrame";
 import { openRecoveryKey } from "./accounts";
-import { KeysUnsure, NewerKey } from "./notices";
-import { setStanding } from "./who";
+import { KeysUnsure, NewerKey, OwnNewerKey } from "./notices";
+import { lookAgain, saidEnough, setStanding } from "./who";
 import { keyWords } from "./words";
 
 export function UseKey({ leave, email }: { leave: () => void; email: string }) {
   const ids = useId();
   const field = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<
-    "type" | "opened" | "cannot-open" | "newer-key" | "unsure"
+    "type" | "opened" | "cannot-open" | "newer-key" | "own-newer" | "unsure"
   >("type");
   const [typed, setTyped] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** It is known that the key that was typed counts: only then it is to be
+   *  kept. */
+  const [counts, setCounts] = useState(false);
+  const [number, setNumber] = useState(0);
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
     return () => void (open.current = false);
   }, []);
+  const added = () => {
+    setCounts(false);
+    setStep("opened");
+  };
+  useStillSo(["opened", "newer-key", "own-newer"].includes(step), added);
 
   async function use() {
     setProblem(null);
     setBusy(true);
     const answer = await openWithRecoveryKey(typed);
+    const who = await lookAgain();
     if (!open.current) return;
     setBusy(false);
     switch (answer.is) {
@@ -51,7 +65,17 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
     if (answer.keys === "first") openRecoveryKey();
     else if (answer.keys === "needed") leave();
     else if (answer.keys === "unsure") setStep("unsure");
-    else setStep(answer.notice ? "newer-key" : "opened");
+    else if (answer.keys !== "ready" || answer.newer) added();
+    else if (answer.own) {
+      // It needn't be said once more that it works.
+      saidEnough.of = who?.counts;
+      setNumber(answer.own);
+      setStep("own-newer");
+    } else if (answer.notice === "replaced") setStep("newer-key");
+    else {
+      setCounts(!answer.notice);
+      setStep("opened");
+    }
   }
 
   switch (step) {
@@ -80,6 +104,14 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
               translate="no"
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
+              onPaste={(event) => {
+                // Perhaps the whole file, or with quotes around it.
+                const text = event.clipboardData.getData("text");
+                const maybe = keysIn(text);
+                if (!maybe.length) return;
+                event.preventDefault();
+                void onlyKeyOf(maybe).then((key) => setTyped(key ?? text));
+              }}
               aria-invalid={!!problem}
               aria-describedby={`${problem ? `${ids}-problem ` : ""}${ids}-what`}
             />
@@ -100,7 +132,7 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
           plain
         >
           <p>It can now open your writing.</p>
-          <p>Your recovery key stays the same. Keep it.</p>
+          {counts && <p>Your recovery key stays the same. Keep it.</p>}
         </AccountStep>
       );
     case "cannot-open":
@@ -114,7 +146,7 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
         >
           <p>
             It may be an older key or one from another account. If you have
-            several, the one with the highest number is the newest.
+            several, try each of them.
           </p>
           <p>The copy on our server may also be damaged.</p>
           <p className="account-quiet">
@@ -127,10 +159,12 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
         <NewerKey
           close={() => {
             void toldNotice("replaced");
-            leave();
+            added();
           }}
         />
       );
+    case "own-newer":
+      return <OwnNewerKey number={number} close={added} plain />;
     case "unsure":
       return <KeysUnsure close={leave} />;
   }

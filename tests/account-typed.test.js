@@ -58,6 +58,27 @@ test("how many characters of a recovery key are missing, or too many", () => {
   assert.equal(T.missingOfKey(""), 28);
 });
 
+test("a recovery key is found in what is pasted, whatever is around it", async () => {
+  const S = await loadTs("core/account/recoverySheet.ts");
+  const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";
+  const file = S.sheetText({ code: key, number: 12, date: "31 December 2026" });
+  for (const text of [
+    key,
+    `“${key}”.`,
+    `\u200e${key}\u200e`,
+    key.replaceAll("-", "\u200b.\r\n"),
+    file,
+    file.replaceAll("\n", "\r\n"),
+  ])
+    assert.ok(T.keysIn(text).includes(key), text);
+  assert.deepEqual(T.keysIn(key.replaceAll("-", "")), [
+    key.replaceAll("-", ""),
+  ]);
+  assert.equal(T.keysIn(`${key} ${key.slice(0, 4)}`).length, 2, "which one?");
+  for (const text of ["", key.slice(5), "Faden recovery key", `A${key}`])
+    assert.deepEqual(T.keysIn(text), []);
+});
+
 test("the last group of a recovery key, however it is typed", () => {
   const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";
   for (const typed of ["A021", " a021\n", "a0 21", "AO2l", "A-0-2-I", key])

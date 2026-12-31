@@ -40,6 +40,22 @@ export const caretAfter = (digits: number, group: number) =>
 export const missingOfKey = (typed: string) =>
   28 - typed.replace(/[^0-9a-z]/gi, "").length;
 
+/** What may be a recovery key in a longer text, as in the downloaded file: its
+ *  groups, or all of it in one piece, whatever stands between and around. */
+export function keysIn(text: string) {
+  const words = text
+    .replace(/[\p{Cf}]/gu, "")
+    .split(/[^0-9a-z]+/i)
+    .filter(Boolean);
+  const found = words.filter((word) => word.length === 28);
+  for (let i = 0; i + 7 <= words.length; i++) {
+    const groups = words.slice(i, i + 7);
+    if (groups.every((group) => group.length === 4))
+      found.push(groups.join("-"));
+  }
+  return found;
+}
+
 /** Whether what was typed is the last group of a recovery key, or all of it.
  *  Letters that are easily taken for a digit count as that digit. */
 export function isLastGroup(typed: string, key: string) {

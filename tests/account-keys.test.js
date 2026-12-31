@@ -413,9 +413,43 @@ test("a code that waits isn't sent over the one just typed without a word", asyn
   const next = await renew(d);
   assert.deepEqual(await d.openWithRecoveryKey(code), waiting);
   d.net = (_asked, send) => send();
-  const replaced = { ...ready, notice: "replaced" };
-  assert.deepEqual(await d.openWithRecoveryKey(code), replaced);
+  // It was made here, not on another device.
+  assert.deepEqual(await d.openWithRecoveryKey(code), { ...ready, own: 2 });
   assert.ok(await opens(w, next.code));
+});
+
+test("an older code typed after the server was put back: who made the newer one isn't known", async () => {
+  const { w, d } = await start();
+  const { code } = await renew(d);
+  const row = await onServer(w);
+  const next = await renew(d);
+  await restore(w, row);
+  assert.deepEqual(await d.openWithRecoveryKey(code), {
+    ...ready,
+    newer: true,
+  });
+  assert.ok(await opens(w, next.code));
+});
+
+test("another device makes one just after an older code was typed", async () => {
+  for (const waits of [false, true]) {
+    const { w, d } = await start();
+    const other = await device(w);
+    await signIn(w, other);
+    const { code } = await renew(d);
+    await other.openWithRecoveryKey(code);
+    if (waits) {
+      d.net = (asked, send) => (asked.startsWith("PUT") ? lost() : send());
+      await renew(d);
+    }
+    let gets = 0;
+    d.net = async (asked, send) => {
+      if (asked.startsWith("GET") && ++gets === 2) await renew(other);
+      return send();
+    };
+    const notice = waits ? "refused" : "replaced";
+    assert.deepEqual(await d.openWithRecoveryKey(code), { ...ready, notice });
+  }
 });
 
 test("opening with the recovery key", async () => {
@@ -512,4 +546,53 @@ test("nothing of one account goes to another that signs in meanwhile", async () 
     assert.deepEqual(now, done ? ready : instead, `before ${at}`);
     assert.equal((await onServer(w, B)).recovery, null, `before ${at}`);
   }
+});
+
+test("the typed key works: that this device's own was refused is over", async () => {
+  const { w, d } = await start();
+  const mine = await d.newRecoveryKey();
+  d.net = lost;
+  assert.deepEqual(await mine.save(), waiting);
+  const other = await device(w);
+  await signIn(w, other);
+  const { code } = await renew(other);
+  d.net = (_asked, send) => send();
+  assert.deepEqual(await d.checkKeys(), { ...needed, notice: "refused" });
+  assert.deepEqual(await d.openWithRecoveryKey(code), ready);
+  assert.equal((await session(d)).notice, null);
+  assert.deepEqual(await d.checkKeys(), ready);
+});
+
+test("signed out while the typed key is checked: this device isn't called added", async () => {
+  const { w, d: first } = await start();
+  const { code } = await renew(first);
+  const signedOut = async (sign) => {
+    const d = await device(w);
+    await signIn(w, d);
+    let asked = 0;
+    d.net = async (_asked, send) => {
+      if (++asked === 2) await sign(d);
+      return send();
+    };
+    return d.openWithRecoveryKey(code);
+  };
+  // In another tab, and the keys with it; or by the server, and they stay.
+  assert.equal((await signedOut((d) => d.forgetAll())).is, "changed");
+  const byServer = await signedOut(() =>
+    w.db.prepare("DELETE FROM session").run(),
+  );
+  assert.equal(byServer.is, "signed-out");
+});
+
+test("of what was pasted, only the one whole key", async () => {
+  const { d } = await start();
+  const [a, b] = [
+    (await d.newRecoveryKey()).code,
+    (await d.newRecoveryKey()).code,
+  ];
+  const slip = a.slice(0, -1) + (a.endsWith("7") ? "8" : "7");
+  assert.equal(await d.onlyKeyOf([slip, a, a]), a);
+  assert.equal(await d.onlyKeyOf([a, b]), null);
+  assert.equal(await d.onlyKeyOf([slip]), null);
+  assert.equal(await d.onlyKeyOf([]), null);
 });

@@ -79,6 +79,8 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await expect(start).toContainText("Signed in as ada@example.org");
   await expect(start.getByRole("heading")).toBeFocused();
   await fresh.waitForTimeout(1000);
+  // "Use your recovery key" comes first.
+  await fresh.keyboard.press("Tab");
   await fresh.keyboard.press("Tab");
   await expect(
     start.getByRole("button", { name: "Add this device" }),
