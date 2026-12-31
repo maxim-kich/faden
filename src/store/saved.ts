@@ -195,6 +195,10 @@ type Held = {
   revs: Map<string, string>;
   /** Each file's read: moves on with a restore. */
   reads: Map<string, number>;
+  /** Files this tab stored first, from a document without a mark (READ): one
+   *  brought back from the trash. Typing while that save was under way copied
+   *  it, so such a copy is this tab's too. Until it is read again, or goes. */
+  first?: ReadonlySet<string>;
   /** Each day's words of the other writing sessions, as read. */
   others: Map<string, number>;
 };
@@ -203,7 +207,7 @@ type Held = {
  * keep it, as the app copies a document by spreading it; JSON and backups
  * never see it). A file's text is written only from a document of the
  * tab's current read of it: one held from before a restore, or with no
- * mark while its text is stored, is refused.
+ * mark while its text is stored (but by this tab, see `first`), is refused.
  */
 export const READ = Symbol("read");
 /** On a document a command changed whose save is the workspace's though it
@@ -778,7 +782,8 @@ export function recordsBackend(
               const read =
                 !mine?.revs.has(doc) ||
                 !d ||
-                readOf(d) === (mine.reads.get(doc) ?? 0);
+                readOf(d) === (mine.reads.get(doc) ?? 0) ||
+                (readOf(d) === undefined && mine.first?.has(doc));
               if (!read || rev !== mine?.revs.get(doc)) refused.add(doc);
             });
             if (whole && refused.size) throw new Error(SAVED_ELSEWHERE);
@@ -851,6 +856,10 @@ export function recordsBackend(
         for (const [id, read] of asked) reads.set(id, read);
         if (restore === asked) restore = null;
       }
+      const first = new Set(restoring ? [] : mine?.first);
+      for (const d of workspace.docs)
+        if (!restoring && readOf(d) === undefined && !mine?.revs.has(d.id))
+          first.add(d.id);
       // What this tab saved descends from its current read of each file.
       for (const d of workspace.docs)
         if (!result.refused.has(d.id) && (restoring || readOf(d) === undefined))
@@ -860,7 +869,10 @@ export function recordsBackend(
         if (!result.refused.has(doc))
           if (records.has(keys.body(scope, doc)))
             revs.set(doc, result.revs.get(doc)!);
-          else revs.delete(doc);
+          else {
+            revs.delete(doc);
+            first.delete(doc);
+          }
       // What the tab now holds: what it wrote, and, of a file refused,
       // what it held before.
       const kept = (k: string) => result.refused.has(file(k) ?? "");
@@ -885,6 +897,7 @@ export function recordsBackend(
         ]),
         revs,
         reads,
+        first,
         others,
       };
       for (const k of mine?.baseline ?? []) if (kept(k)) held.baseline.add(k);

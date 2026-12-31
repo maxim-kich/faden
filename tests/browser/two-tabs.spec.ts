@@ -11,6 +11,7 @@ import {
 } from "./novel";
 import {
   backUp,
+  holdSaveEnds,
   keepSavesQuiet,
   keys,
   savedWorkspace,
@@ -587,6 +588,37 @@ for (const view of ["the usual view", "Markdown"])
       await expect(alert(p)).toHaveCount(0);
     }
   });
+
+test(`typed in a file while "Keep it" saves it: all of it is saved, and what comes after`, async ({
+  page,
+  context,
+}) => {
+  const { other, text } = await openInBoth(page, context, "the usual view");
+  await deleteOpenFile(other);
+  await expect(deletedLine(page)).toBeVisible();
+  await waitForSave(other);
+  await other.close();
+  // As on a slow disk.
+  const saves = await holdSaveEnds(page);
+  await keepIt(page).click();
+  await expect.poll(async () => (await saves.texts()).length).toBe(1);
+  await expect(text).toBeFocused();
+  await page.keyboard.insertText("y");
+  await expect(text).toContainText("Rainy fell.");
+  // The pause after which typing is in the writing.
+  await page.waitForTimeout(1500);
+  for (const more of ["", " soon"]) {
+    if (more) await page.keyboard.insertText(more);
+    await expect
+      .poll(async () => {
+        for (const text of await saves.texts()) await saves.letEnd(text);
+        return (await stored(page)).Middle.markdown;
+      })
+      .toContain(`Rainy${more} fell.`);
+  }
+  await expect(status(page)).toHaveText("Saved");
+  await expect(alert(page)).toHaveCount(0);
+});
 
 test("a deleted file brought back in the other tab goes on here by itself", async ({
   page,

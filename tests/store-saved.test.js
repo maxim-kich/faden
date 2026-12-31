@@ -1282,6 +1282,162 @@ test("a file with no read mark, its text stored, isn't saved", async () => {
   assert.equal(mem.dump(), dump);
 });
 
+// A file from the trash has no mark: `bringBack` puts it in as it was read.
+const { bringBack } = await loadTs("core/bringBack.ts");
+const { checkTrashed } = await loadTs("workspace.ts");
+/** Brings `doc` back; `during` runs as soon as it is in the writing, before it
+ *  is saved. */
+async function backFromTrash(session, doc, during = () => {}) {
+  const has = () => session.get().docs.some((d) => d.id === doc.id);
+  const back = bringBack(doc.id, {
+    session,
+    trash: {
+      read: async () => ({ id: doc.id, doc: clone(doc) }),
+      remove: async () => {},
+    },
+    check: checkTrashed,
+    makeDoc,
+  });
+  while (!has()) await Promise.resolve();
+  during();
+  return back;
+}
+const remove = (session, id) =>
+  session.set((w) => ({ ...w, docs: w.docs.filter((d) => d.id !== id) }));
+const typeIn = (session, id, text) =>
+  session.set((w) => ({
+    ...w,
+    docs: w.docs.map((d) =>
+      d.id === id ? { ...d, markdown: `${d.markdown} ${text}` } : d,
+    ),
+  }));
+const savedIn = async (mem, id) =>
+  (await tab(mem).load()).docs.find((d) => d.id === id)?.markdown;
+
+test("typed in a file while it is brought back from the trash: it is saved, and so is what comes later", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  // The other tab saved and was taken over: files are read a second time.
+  type(b, "in b", chapter(b.get()));
+  assert.equal(await b.save(), true);
+  assert.equal(await a.adopt(storageA.newer), "adopted");
+  const doc = { ...a.get().docs[chapter(a.get())] };
+  const { id, markdown } = doc;
+  // Brought back, deleted and brought back again.
+  for (let i = 0; i < 2; i++) {
+    remove(a, id);
+    assert.equal(await a.save(), true);
+    await backFromTrash(a, doc, () => typeIn(a, id, `during ${i}`));
+    assert.equal(await a.save(), true);
+    typeIn(a, id, "after");
+    assert.equal(await a.save(), true);
+    assert.equal(await savedIn(mem, id), `${markdown} during ${i} after`);
+  }
+  // Folders go on being saved, too, and the other tab goes on with it.
+  a.set((w) => ({ ...w, folders: [...w.folders, "Added later"] }));
+  assert.equal(await a.save(), true);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  typeIn(b, id, "in b");
+  assert.equal(await b.save(), true);
+  assert.match(await savedIn(mem, id), / during 1 after in b$/);
+});
+
+test("a file brought back and typed in during its save: what another tab saved in it meanwhile is protected", async () => {
+  const { mem, a, b, storageB } = await twoSessions();
+  const doc = { ...a.get().docs[chapter(a.get())] };
+  const { id } = doc;
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, doc);
+  const held = a.get();
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  typeIn(b, id, "in b");
+  assert.equal(await b.save(), true);
+  typeIn(a, id, "in a");
+  assert.equal(await a.save(), false);
+  assert.equal(a.saveFailure(), S.SAVED_ELSEWHERE);
+  assert.match(await savedIn(mem, id), / in b$/);
+  // Folders of another tab, likewise.
+  b.set((w) => ({ ...w, folders: [...w.folders, "Of b"] }));
+  assert.equal(await b.save(), true);
+  a.set({ ...held, folders: [...held.folders, "Of a"] });
+  assert.equal(await a.save(), false);
+  const { folders } = await tab(mem).load();
+  assert.ok(folders.includes("Of b") && !folders.includes("Of a"));
+});
+
+test("that a file was stored here first is over once it is read again, restored or gone", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  const doc = clone(a.get().docs[chapter(a.get())]);
+  const { id } = doc;
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, doc);
+  const stale = () => ({
+    ...a.get(),
+    docs: a
+      .get()
+      .docs.map((d) =>
+        d.id === id ? { ...clone(doc), markdown: "stale" } : d,
+      ),
+  });
+  // Read again, as another tab saved something.
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  typeIn(b, id, "in b");
+  assert.equal(await b.save(), true);
+  assert.equal(await a.adopt(storageA.newer), "adopted");
+  await assert.rejects(storageA.save(stale()), refusedHere);
+  // Brought back once more, and then a backup is restored.
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, doc, () => typeIn(a, id, "during"));
+  assert.equal(await a.save(), true);
+  const backup = validateWorkspace(JSON.parse(JSON.stringify(a.get())));
+  storageA.restoring(backup);
+  a.set(backup);
+  assert.equal(await a.save(), true);
+  await assert.rejects(storageA.save(stale()), refusedHere);
+  // After the restore it can be brought back and typed in again.
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, doc, () => typeIn(a, id, "anew"));
+  assert.equal(await a.save(), true);
+  typeIn(a, id, "and on");
+  assert.equal(await a.save(), true);
+  assert.match(await savedIn(mem, id), / anew and on$/);
+});
+
+test("only a file stored first from a copy without a mark takes such copies", async () => {
+  const { a, storageA } = await twoSessions();
+  const doc = a.get().docs[chapter(a.get())];
+  const { id } = doc;
+  const changed = (text, from = doc) => ({
+    ...a.get(),
+    docs: a
+      .get()
+      .docs.map((d) => (d.id === from.id ? { ...clone(from), ...text } : d)),
+  });
+  const stale = { markdown: "stale" };
+  // Unchanged, one passes, and the next is refused all the same.
+  await storageA.save(changed({}));
+  await assert.rejects(storageA.save(changed(stale)), refusedHere);
+  // A new file has a mark.
+  const made = makeDoc("Made here");
+  a.set((w) => ({ ...w, docs: [...w.docs, made] }));
+  assert.equal(await a.save(), true);
+  await assert.rejects(storageA.save(changed(stale, made)), refusedHere);
+  // So has one that comes back as the tab knew it, after it was brought back
+  // from the trash and deleted.
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  await backFromTrash(a, clone(doc));
+  const known = a.get().docs.find((d) => d.id === id);
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  a.set((w) => ({ ...w, docs: [...w.docs, known] }));
+  assert.equal(await a.save(), true);
+  await assert.rejects(storageA.save(changed(stale)), refusedHere);
+});
+
 test("after another tab restores another workspace, this tab's typing saves are refused and the restore stays", async () => {
   const { a, b, wa, wb, mem } = await twoTabs();
   const backup = validateWorkspace(
