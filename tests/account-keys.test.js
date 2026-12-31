@@ -614,6 +614,12 @@ test("another tab stores a new recovery key just after the answer was read, and 
     for (let i = 0; i < 100; i++) await new Promise(setImmediate);
   };
   const told = [];
+  const answers = async (times) => {
+    const since = performance.now();
+    while (told.length < times && performance.now() - since < 5000)
+      await settled();
+    await settled();
+  };
   const { watchKeys } = await d.watch();
   const stop = watchKeys((found) => {
     told.push(found);
@@ -623,14 +629,12 @@ test("another tab stores a new recovery key just after the answer was read, and 
     stop();
     delete globalThis.window;
   });
-  await settled();
+  await answers(1);
   assert.deepEqual(told, [ready]);
   assert.equal((await d.whoIsHere()).who.waiting, "new");
   assert.equal(await opens(w, code), false);
   t.mock.timers.tick(60_000);
-  const since = performance.now();
-  while (told.length < 2 && performance.now() - since < 5000) await settled();
-  await settled();
+  await answers(2);
   assert.deepEqual(told, [ready, ready]);
   assert.equal((await d.whoIsHere()).who.waiting, null);
   assert.equal(await opens(w, code), true);
