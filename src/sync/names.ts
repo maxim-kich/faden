@@ -44,8 +44,8 @@ export function namesake({
       const was = old.get(d.id);
       if (!isOurs(d.id)) continue;
       const other = same.find((o) => {
-        if (isEmpty(o) && isOurs(o.id)) return false;
-        if (isEmpty(d)) return true;
+        const givesWay = isEmpty(o) && isOurs(o.id);
+        if (isEmpty(d) !== givesWay) return isEmpty(d);
         const there = old.get(o.id);
         // Two that the writer had already are left alone.
         const had =

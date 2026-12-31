@@ -190,9 +190,9 @@ test("which versions stay whole is known from the notes of every set", async () 
   const at = (days) => Date.parse(TIME) + days * 86_400_000;
   const spared = async (now, days) =>
     [...new Set(await d.sparedHere(now, days))].sort();
-  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
-  assert.deepEqual(await spared(at(30), 30), ["s", "t", "u"]);
-  assert.deepEqual(await spared(at(30), 90), ["s", "t", "u", "x"]);
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "v", "x"]);
+  assert.deepEqual(await spared(at(30), 30), ["s", "t", "u", "v"]);
+  assert.deepEqual(await spared(at(30), 90), ["s", "t", "u", "v", "x"]);
   // For the first notes of new keys: only the account's, the later time.
   assert.deepEqual(
     await d.clearedBefore(ACCOUNT),
@@ -203,7 +203,7 @@ test("which versions stay whole is known from the notes of every set", async () 
   const rest = stored.get(`${third}.rest`);
   stored.set(`${third}.rest`, { ...rest, format: 2, titles: 5 });
   stored.set(`${OTHER}.rest`, { cleared: new Map([[1, 2]]), expecting: [] });
-  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "v", "x"]);
 });
 
 test("the account is deleted: the versions its notes spared stay whole", async () => {

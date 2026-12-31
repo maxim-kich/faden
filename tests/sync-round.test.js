@@ -1462,6 +1462,24 @@ test("a name given anew there stays, also in a file that was deleted here and co
   }
 });
 
+test("of two empty files of one name, one gets another name before something is in both", () => {
+  const { mac, iPhone } = both([file("a", "Words.", { title: "Untitled" })]);
+  iPhone.write("a", "", 2);
+  iPhone.sync();
+  mac.delete("a");
+  mac.make(file("b", "", { title: "Untitled" }));
+  // The first one comes back, as it was changed.
+  mac.sync();
+  mac.write("b", "New.", 5);
+  iPhone.write("a", "Other.", 5);
+  for (const d of [mac, iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    const { a, b } = d.docs;
+    assert.deepEqual([a.title, a.markdown], ["Untitled", "Other."]);
+    assert.deepEqual([b.title, b.markdown], ["Untitled 2", "New."]);
+  }
+});
+
 test("a deletion that was only noted never happened", () => {
   const { mac, iPhone } = both([
     file("a", "One.", { revisions: [named("v1", "Old.")] }),

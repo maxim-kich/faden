@@ -605,10 +605,17 @@ function simulate(rules, off, run) {
         if (was && at > since) rows.set(id, { ...was, seq: ++seq });
       range++;
       restored++;
+      // Its list may have a file elsewhere than the device that moved it.
+      const { unit: listed } = rowOf(rules.unitKey({ kind: "list" })) ?? {};
+      const list = listed && rules.readList(listed);
+      const paths = list && rules.pathsIn(list);
+      const placeOf = (id) => paths?.get(list.places.get(id));
       const all = [
         ...devices.flatMap((d) => d.w.docs),
         ...[...rows.values()].flatMap(({ unit }) =>
-          unit.file?.id ? [unit.file] : [],
+          unit.file?.id
+            ? [{ ...unit.file, folder: placeOf(unit.file.id) }]
+            : [],
         ),
       ];
       for (const x of all) {
@@ -2041,8 +2048,16 @@ function simulate(rules, off, run) {
           isTwisted = true;
           // So others know what was brought back there, and may delete it.
           devices.find((x) => x.name === shown.by).back.delete(id);
-          if (shown.unit.kind === "file")
-            arrived.add(words(shown.unit.file.markdown));
+          if (shown.unit.kind === "file") {
+            const { markdown } = shown.unit.file;
+            arrived.add(words(markdown));
+            // What the writer put back here is now nothing they changed: it may
+            // give way, and is an automatic version then.
+            const page = d.w.docs.find((x) => x.id === id)?.markdown ?? "";
+            const noted = d.s.files.get(id)?.markdown ?? "";
+            if (words(page) === words(markdown) && words(noted) !== words(page))
+              for (const x of paragraphs(page)) drop("texts", x);
+          }
           batch([shown]);
         }
         const size = 1 + Math.floor(random() * 5);
