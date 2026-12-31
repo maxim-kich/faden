@@ -27,8 +27,12 @@ import { fetching, type Ids } from "./fetching";
 export type Written = "stored" | "busy" | "behind" | "no-room";
 /** What taking in needs of the app. */
 export type Taking = {
+  /** Waits until the writer pauses; false if they don't for long. */
+  quiet(): Promise<boolean>;
   /** Puts `after` in the place of `before`, the writing it was worked out
-   *  from, and saves it, if nothing was typed meanwhile. */
+   *  from, and saves it, if nothing was typed meanwhile. All of it is stored or
+   *  nothing (src/syncPage.ts): the notes take one file that is there as proof
+   *  of the whole batch. */
   write(before: Workspace, after: Workspace): Promise<Written>;
   nameOf(kept: KeptText): string;
   isKept(markdown: string): boolean;
@@ -65,6 +69,13 @@ type Round = {
   by: Connection;
   stored(): Workspace | null;
   trash(): Promise<readonly InTrash[]>;
+  /** Whether a file was sent without an answer and deleted since, and the
+   *  server wasn't asked about it. */
+  isUnsure(
+    p: Progress,
+    docs: readonly WritingDoc[],
+    trash: readonly InTrash[],
+  ): boolean;
   spare(ids: readonly string[]): void;
   device: string;
   now(): number;
@@ -81,7 +92,7 @@ type Round = {
 /** Takes in all there is. Null if it did, else why not. */
 export async function takeIn(
   round: Round,
-  { write, nameOf, isKept, blank, version }: Taking,
+  { quiet, write, nameOf, isKept, blank, version }: Taking,
   taken: Taken,
 ): Promise<End | null> {
   const { by, stored, spare, device, now, notes, store } = round;
@@ -98,6 +109,8 @@ export async function takeIn(
     const trash = await round.trash().catch(() => null);
     // A file that comes back would lack what was written before it was deleted.
     if (!trash) return { is: "busy" };
+    // Nor may one come back that is only not known to be on the server.
+    if (round.isUnsure(notes().progress, docs, trash)) return { is: "busy" };
     // What the writer deleted here is noted before anything comes.
     const p = withDeletions(settle(notes().progress, docs), docs, trash);
     let got = await from.next(p, docs);
@@ -109,8 +122,13 @@ export async function takeIn(
       );
       if (!asked.length && !again.length) return null;
       const named = await from.named(asked, p, docs, again);
-      if (named.is === "arrived")
+      if (named.is === "arrived") {
         for (const key of named.none) taken.none.add(key);
+        // Once is enough, whatever number it comes with.
+        for (const key of asked)
+          if (named.asked.includes(taken.ids.get(key)!))
+            taken.refused.delete(key);
+      }
       got = named;
     }
     if (got.is !== "arrived") return got;
@@ -128,6 +146,7 @@ export async function takeIn(
       await store((p) => p, also);
       continue;
     }
+    if (!(await quiet())) return { is: "busy" };
     if (stored() !== writing) {
       if (++missed > 2) return { is: "busy" };
       continue;

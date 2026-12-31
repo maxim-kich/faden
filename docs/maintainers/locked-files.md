@@ -144,7 +144,8 @@ sends.
 - **In this order,** for each batch, and each stored before the next: the notes
   with what is expected; the writing, by the app's own save; the notes that it is
   in common. After a stop in between, the next round tells by the writing whether
-  it was saved.
+  it was saved. One file that is there is proof of the whole batch, so a batch is
+  saved whole or not at all (`src/syncPage.ts`).
 - **Never over the writer's typing.** The writing changes in one step, only if it
   is still what the batch was worked out from. Else the batch is worked out
   again, or a minute later.

@@ -283,8 +283,10 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     return { is: "taken" };
   }
 
-  const trash = await here.trash().catch(() => []);
+  let trash = await here.trash().catch(() => []);
+  const asked = new Set<string>();
   for (const file of unsureDeleted(p, docs, trash)) {
+    asked.add(file);
     const key = fileKey(file);
     if (left.has(key, p)) continue;
     const deletion = { sends: [], at: "", device: "" };
@@ -303,12 +305,13 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   let late: End | null = failed.length ? { is: "not-available" } : null;
   // A file that was sent and deleted without an answer would come back.
   if (here.taking && !late) {
-    const { stored, trash, spare, device, now } = here;
+    const { stored, spare, device, now } = here;
     late = await takeIn(
       {
         by,
         stored,
-        trash,
+        trash: here.trash,
+        isUnsure: (...now) => unsureDeleted(...now).some((x) => !asked.has(x)),
         spare,
         device,
         now,
@@ -329,6 +332,8 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     if (!writing) return { is: "behind" };
     ({ docs } = writing);
     p = settle(p, docs);
+    // Something may have been deleted meanwhile.
+    trash = await here.trash().catch(() => trash);
   }
 
   // ---- The plan ----
