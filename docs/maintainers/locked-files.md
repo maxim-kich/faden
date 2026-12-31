@@ -93,6 +93,27 @@ writing on the device, and it is in no backup.
 - **They share their room with the writing.** If saving the writing finds none,
   the texts of what was sent without an answer go first.
 
+## A round of sending
+
+`src/platform/sync/round.ts` sends once what the server lacks: files, folders,
+named versions and deletions. The settings don't go yet, and nothing starts a
+round. It reads the writing as it was last saved and never writes it.
+
+- **One tab at a time,** with a lock of the browser, and only if no other tab
+  saved newer writing.
+- **The first time, the account has to be empty.** Until the server has said so,
+  nothing is stored and nothing sent.
+- **Stored before sent:** the notes with each send, and the item's key. So a
+  round may stop anywhere: the next one finds out what arrived.
+- **`409 newer`:** the item is fetched. If it came from here and only the answer
+  got lost, it is noted. If not, sending stops: this app can't take in yet what
+  another device sent.
+- **A deletion** is known by what is in Trash. A file that is only missing isn't
+  deleted on the server.
+- **What can't go** waits, and the rest goes on: what is too large, what the
+  server failed with three times while it took other things, and new items for 10
+  minutes once the account is full.
+
 ## Numbers
 
 - **`version`** belongs to an item. The device chooses it: one more than the

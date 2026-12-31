@@ -135,6 +135,12 @@ export async function device(w) {
     ...(await load("platform/sync/requests.ts")),
     ...(await load("platform/sync/notes.ts")),
     ...(await load("core/sync/items.ts")),
+    /** The rounds of sync, only for who asks: with all the rules they take
+     *  much memory. */
+    rounds: async () => ({
+      ...(await load("platform/sync/round.ts")),
+      ...(await load("core/sync/sending.ts")),
+    }),
     /** What locks the items, by itself. */
     locks: await load("keys/index.ts"),
     /** The site it asks. */

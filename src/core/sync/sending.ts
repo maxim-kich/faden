@@ -1,0 +1,192 @@
+// What a round of sending goes by (platform/sync/round.ts), as plain rules:
+// what the writer deleted, what is left out for now, and what the server says
+// it has already. Not used by the app yet.
+import {
+  isDeleted,
+  noteDeletion,
+  readVersionKey,
+  versionIn,
+  type Progress,
+} from "../../sync/progress";
+import { isOwnSend, type Outgoing, type Unit } from "../../sync/round";
+import type { WritingDoc } from "../../types";
+import type { TrashEntry } from "../trash";
+
+/** How a round ended. */
+export type End =
+  /** The server has all that is here, but for what can't go (`Left`). */
+  | { is: "done" }
+  /** There is more to send, or to look at once more: at once. */
+  | { is: "again" }
+  | { is: "off" }
+  /** Another tab is sending. */
+  | { is: "elsewhere" }
+  /** Another tab saved newer writing that this one hasn't taken over. */
+  | { is: "behind" }
+  /** The sign-in, the keys or the notes changed: from the beginning. */
+  | { is: "changed" }
+  | { is: "nobody" | "signed-out" | "unconfirmed" | "needed" }
+  /** The account has other keys, or the proof was wrong: `checkKeys`. */
+  | { is: "other-keys" }
+  | { is: "no-crypto" | "not-kept" }
+  | { is: "no-answer" | "not-available" }
+  | { is: "wait"; seconds: number }
+  | { is: "full"; used: number; limit: number }
+  /** This device has no room for the notes. */
+  | { is: "no-room" }
+  /** Something is from a newer Faden. */
+  | { is: "newer" }
+  /** Notes, keys or an item can't be read. */
+  | { is: "damaged" }
+  /** There was something on the server before anything was sent from here. */
+  | { is: "not-empty" }
+  | { is: "another-device" }
+  | { is: "restored" };
+
+// ---- What the writer deleted ----
+
+/** The newest entry of each file in Trash that isn't in the writing. */
+function goneToTrash(
+  docs: readonly WritingDoc[],
+  trash: readonly TrashEntry[],
+) {
+  const here = new Set(docs.map((doc) => doc.id));
+  const gone = new Map<string, number>();
+  for (const { doc, deletedAt } of trash)
+    if (!here.has(doc.id) && deletedAt > (gone.get(doc.id) ?? -Infinity))
+      gone.set(doc.id, deletedAt);
+  return gone;
+}
+/** Files that were sent without an answer and deleted since. Whether the
+ *  server has them has to be asked before a deletion can be sent. */
+export const unsureDeleted = (
+  p: Progress,
+  docs: readonly WritingDoc[],
+  trash: readonly TrashEntry[],
+) => {
+  const gone = goneToTrash(docs, trash);
+  return [...p.sent.keys()].filter((id) => {
+    const noted = p.files.get(id);
+    return gone.has(id) && (!noted || isDeleted(noted));
+  });
+};
+/** `p` with the deletions the writer made. One is known by what is in Trash: a
+ *  file that is only missing was not deleted by anybody. An entry from before
+ *  the file was last written is an older one. */
+export function withDeletions(
+  p: Progress,
+  docs: readonly WritingDoc[],
+  trash: readonly TrashEntry[],
+): Progress {
+  for (const [id, at] of goneToTrash(docs, trash)) {
+    const noted = p.files.get(id);
+    if (
+      noted &&
+      !isDeleted(noted) &&
+      !p.deleting.has(id) &&
+      at >= Date.parse(noted.updated)
+    )
+      p = noteDeletion(p, id, new Date(at).toISOString());
+  }
+  return p;
+}
+
+// ---- What the server has already ----
+
+/**
+ * What to note for `unit`, which the server has in place of `out`, if it came
+ * from here and only its answer got lost; else null.
+ *
+ * A deletion did if this device deleted the file, and whoever sent it knew no
+ * more of the file than is noted here. Also if the writer brought the file
+ * back since: it is sent over the deletion.
+ */
+export function ownOf(p: Progress, out: Outgoing["unit"], unit: Unit) {
+  if (unit.kind === "deleted") {
+    const noted = p.files.get(unit.file);
+    const deletedHere = isDeleted(noted) || p.deleting.has(unit.file);
+    const same =
+      JSON.stringify(noted?.sends) === JSON.stringify(unit.deletion.sends);
+    return deletedHere && same ? unit : null;
+  }
+  // Long after its file was deleted, the server let go of its text. If the
+  // file is back, it is sent anew.
+  if (unit.kind === "emptied") {
+    if (out.kind !== "version") return null;
+    const { file, revision } = out;
+    const deletion = { sends: [], at: "", device: "" };
+    return { kind: "cleared", file, version: revision.id, deletion } as const;
+  }
+  return isOwnSend(p, unit) ? unit : null;
+}
+
+// ---- What is left out ----
+
+/** For how long new items wait once the account is full. */
+const FULL_LASTS = 10 * 60_000;
+/** How often the server may fail with something, while other things go. */
+const TRIES = 3;
+
+export type Why = "too-large" | "refused" | "full";
+/** What this tab doesn't send for now, by the keys of the rules. Each only as
+ *  long as it is as it was. Nothing of this is stored: after a reload each is
+ *  tried once more. */
+export function leftOut() {
+  type Thing = object | undefined;
+  const left = new Map<string, { why: Why; thing: Thing; until: number }>();
+  const failed = new Map<string, { thing: Thing; times: number }>();
+  let fullUntil = 0;
+  let docs: readonly WritingDoc[] = [];
+  const thingOf = (key: string): Thing => {
+    const [file, version] = readVersionKey(key);
+    return version ? versionIn(docs, key) : docs.find((doc) => doc.id === file);
+  };
+  return {
+    /** The writing as it is now, and the time. */
+    look(now: readonly WritingDoc[], at: number) {
+      docs = now;
+      for (const [key, { thing, until }] of left)
+        if (thingOf(key) !== thing || at >= until) left.delete(key);
+      for (const [key, { thing }] of failed)
+        if (thingOf(key) !== thing) failed.delete(key);
+      if (at >= fullUntil) fullUntil = 0;
+    },
+    add(key: string, why: "too-large" | "refused") {
+      left.set(key, { why, thing: thingOf(key), until: Infinity });
+    },
+    /** The account has no room for this one. What is new there waits. */
+    full(key: string, at: number) {
+      fullUntil = at + FULL_LASTS;
+      left.set(key, { why: "full", thing: thingOf(key), until: fullUntil });
+    },
+    /** Something was deleted there. Whether anything waited for that. */
+    hasRoom() {
+      const waited = fullUntil > 0;
+      fullUntil = 0;
+      for (const [key, { why }] of left) if (why === "full") left.delete(key);
+      return waited;
+    },
+    isFull: () => fullUntil > 0,
+    /** The server failed with this one, though it took others. */
+    failed(key: string) {
+      const thing = thingOf(key);
+      const times = (failed.get(key)?.times ?? 0) + 1;
+      failed.set(key, { thing, times });
+      if (times >= TRIES) this.add(key, "refused");
+    },
+    /** The server took it, or has it. */
+    went(key: string) {
+      left.delete(key);
+      failed.delete(key);
+    },
+    has(key: string, p: Progress) {
+      const [file, version] = readVersionKey(key);
+      const isNew = version ? !p.versions.has(key) : !p.files.has(file);
+      return left.has(key) || (fullUntil > 0 && isNew);
+    },
+    /** To be shown. */
+    all: (): ReadonlyMap<string, Why> =>
+      new Map([...left].map(([key, { why }]) => [key, why])),
+  };
+}
+export type LeftOut = ReturnType<typeof leftOut>;
