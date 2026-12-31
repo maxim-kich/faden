@@ -2,6 +2,7 @@
 // the form of what travels.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { loadTs } from "./load-ts.js";
 import {
   at,
   both,
@@ -362,6 +363,26 @@ test("the answer got lost and another device wrote on: put together, if the text
   }
 });
 
+test("the answer got lost and another device deleted the file: it stays deleted, unless it was written in", () => {
+  for (const isFreed of [false, true])
+    for (const goesOn of [false, true]) {
+      const { mac, iPhone } = both([file("a", "One."), file("b", "Two.")]);
+      mac.write("a", "One, new.", 1);
+      mac.sync("before the answers");
+      iPhone.sync();
+      iPhone.delete("a");
+      iPhone.sync();
+      if (isFreed) delete mac.s.sent.get("a")[0].markdown;
+      if (goesOn) mac.write("a", "One, new, and more.", 3);
+      for (const d of [mac, iPhone, mac]) d.sync();
+      for (const d of [mac, iPhone])
+        assert.equal(
+          d.docs.a?.markdown,
+          goesOn ? "One, new, and more." : undefined,
+        );
+    }
+});
+
 test("only fields with a name of their own travel", () => {
   const extra = { secret: "stays here" };
   const comment = {
@@ -438,4 +459,84 @@ test("a unit from a newer app is refused, and one that no app makes", () => {
     assert.throws(() => plain.unitOf(kind, content), refused("newer-format"));
   // A setting it doesn't know is kept (tests/sync-settings.test.js).
   plain.unitOf("settings", { format: 1, entries: { rhythm: [1] } });
+});
+
+test("what would keep the app from opening its writing at the next start isn't taken in", async () => {
+  const comment = {
+    ...{ id: "c", quote: "q", text: "t", author: "You", resolved: false },
+    ...{ created: at(0), updated: at(0), replies: [] },
+    anchor: { text: "q", prefix: "", suffix: "", offset: 0 },
+  };
+  const content = { type: "doc", content: [{ type: "paragraph" }] };
+  const good = file("a", "One.", {
+    ...{ comments: [comment], content, folder: "Notes" },
+    revisions: [named("v", "Zero.")],
+  });
+  const { sends } = plan(alone([good]));
+  const contentOf = (kind) =>
+    plain.contentOf(sends.map((x) => x.unit).find((x) => x.kind === kind));
+  const { initialWorkspace, validateWorkspace } = await loadTs("workspace.ts");
+  const opens = (doc) =>
+    validateWorkspace({
+      ...initialWorkspace(false),
+      docs: [{ ...structuredClone(good), ...doc }],
+    });
+  opens({});
+  for (const bad of [
+    { id: "" },
+    { updated: "yesterday" },
+    { comments: [comment, comment] },
+    ...[
+      { id: "" },
+      { author: "Someone" },
+      { created: "" },
+      { updated: "soon" },
+      { anchor: { ...comment.anchor, offset: -1 } },
+    ].map((change) => ({ comments: [{ ...comment, ...change }] })),
+    { content: { type: "paragraph" } },
+    { content: { type: "doc", content: [{ type: "video" }] } },
+  ]) {
+    assert.throws(() => opens(bad), JSON.stringify(bad));
+    const unit = { ...contentOf("file"), ...bad };
+    assert.throws(() => plain.unitOf("file", unit), { code: "damaged" });
+  }
+  const version = contentOf("version");
+  for (const bad of [{ id: "" }, { at: "then" }, { captured: "x" }]) {
+    const revision = { ...version.revision, ...bad };
+    assert.throws(() => plain.unitOf("version", { ...version, revision }), {
+      code: "damaged",
+    });
+  }
+  assert.throws(() => plain.unitOf("version", { ...version, file: "" }), {
+    code: "damaged",
+  });
+  const list = contentOf("list");
+  const own = list.folders.find((x) => x.id).id;
+  for (const bad of [
+    ...["", ".", "..", "a/b"].map((name) => ({ name })),
+    // In a folder that isn't there, and in itself.
+    { parent: "elsewhere" },
+    { parent: own },
+  ]) {
+    const folders = list.folders.map((x) => (x.id ? { ...x, ...bad } : x));
+    assert.throws(() => plain.unitOf("list", { ...list, folders }), {
+      code: "damaged",
+    });
+  }
+});
+
+test("a text with quotes nested deeper than the app opens again is sent as Markdown", async () => {
+  const { sourceOnlyReason } = await loadTs("markdownPolicy.ts");
+  const markdown = `${"> ".repeat(450)}One.`;
+  let node = { type: "paragraph", content: [{ type: "text", text: "One." }] };
+  for (let i = 0; i < 450; i++) node = { type: "blockquote", content: [node] };
+  const mac = file("a", markdown, {
+    content: { type: "doc", content: [node] },
+  });
+  const { sends } = plan(alone([mac]));
+  const { unit } = sends.find((x) => x.unit.kind === "file");
+  const { file: read } = plain.unitOf("file", plain.contentOf(unit));
+  assert.equal(read.markdown, markdown);
+  assert.equal(read.content, undefined);
+  assert.equal(plain.newDoc(read).sourceOnlyReason, sourceOnlyReason(markdown));
 });

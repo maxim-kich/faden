@@ -541,7 +541,7 @@ export default [
     ALL,
   ],
   [/^src\/useWritingFocus\.tsx$/, [...FOCUS, ...CORE]],
-  [/^src\/workspace\.ts$/, ALL],
+  [/^src\/(validContent|workspace)\.ts$/, ALL],
   [/^src\/WritingGoals\.tsx$/, [...GOALS, ...CORE]],
   // The panels the word count and statistics open, and their look, loaded
   // with them: the specs that open them.

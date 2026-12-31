@@ -488,13 +488,16 @@ export function planBatch(
               versionFingerprint(i.unit.revision) === versionFingerprint(v))),
       );
     };
+    // Without room for it, the notes don't have the text that was sent.
+    const known =
+      common && "print" in common && doc ? withText(common, [doc]) : common;
     // Changed or brought back here since, never in common, or deleted by who
     // didn't know what is: it stays, and is sent again.
     if (
       !doc ||
-      !common ||
-      lacksLast(common, sends) ||
-      !unwritten(fileUnit(doc, common, device), common) ||
+      !known ||
+      lacksLast(known, sends) ||
+      !unwritten(fileUnit(doc, known, device), known) ||
       doc.revisions?.some((v) => v.name && !cameBefore(v))
     )
       return;

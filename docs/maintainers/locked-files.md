@@ -50,7 +50,14 @@ version, the folder list and the settings. Each has **`format`: 1**.
 - **Dropping or reshaping an id, `entries`, `days` or an array of the list**
   needs a new kind, state or outer format byte: `src/keys` refuses the item as
   damaged before `format` is read.
-- The visual form of a text (`content`) isn't looked into.
+- **What would keep an app from opening its writing at the next start is
+  damaged**: no id, a date that isn't one, two comments with one id, a comment
+  by anyone but `You` or `AI`, a visual form of a text (`content`) with parts
+  the editor doesn't know, a folder name that is empty, only dots or has a
+  slash, or a folder in one that isn't there. So a new kind of block or mark, or
+  another author, needs a higher `format` too. The receiver stops at such an
+  item, so nobody may send one: `fileUnit` leaves out a `content` that is nested
+  too deep, and the receiver reads the Markdown.
 - A deletion has [three fixed fields](../development/encryption.md#items) and no
   `format`.
 

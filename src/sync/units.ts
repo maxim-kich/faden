@@ -4,6 +4,7 @@
 import { onlyLinksFollowed } from "../core/followedLinks";
 import { derivedId } from "../id";
 import type { Comment, Revision, WritingDoc } from "../types";
+import { validContent } from "../validContent";
 import { FORMAT, namedComment } from "./format";
 
 /** A file as it travels. Where it lies isn't part of it, nor is what stays
@@ -212,7 +213,9 @@ export const fileUnit = (
   id: doc.id,
   title: doc.title,
   markdown: doc.markdown,
-  ...(doc.content ? { content: doc.content } : {}),
+  // The editor nests quotes and lists deeper than any app opens. The Markdown
+  // says it all.
+  ...(doc.content && validContent(doc.content) ? { content: doc.content } : {}),
   ...(doc.originalMarkdown !== undefined
     ? { originalMarkdown: doc.originalMarkdown }
     : {}),

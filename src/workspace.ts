@@ -19,6 +19,7 @@ import {
   sanitizeFontSize,
 } from "./appearance";
 import { sanitizeGoals } from "./goals";
+import { validContent } from "./validContent";
 import { sanitizeFocusSettings } from "./focusSettings";
 import { sanitizeKeybindings } from "./keybindings";
 import { WELCOME_TITLE, welcomeMarkdown } from "./welcome";
@@ -231,55 +232,6 @@ function validChat(value: unknown): boolean {
   );
 }
 
-const nodeTypes = new Set([
-  "doc",
-  "paragraph",
-  "text",
-  "heading",
-  "bulletList",
-  "orderedList",
-  "listItem",
-  "blockquote",
-  "hardBreak",
-  "horizontalRule",
-  "codeBlock",
-  "image",
-  "table",
-  "tableRow",
-  "tableCell",
-  "tableHeader",
-]);
-/** 400 quotes or 200 levels of a list. Firefox can't draw 675 or 275. */
-const DEEPEST = 400;
-function validContent(value: unknown, depth = 0): boolean {
-  if (!record(value) || depth > DEEPEST || !nodeTypes.has(String(value.type)))
-    return false;
-  if (value.text !== undefined && typeof value.text !== "string") return false;
-  if (value.attrs !== undefined && !record(value.attrs)) return false;
-  if (
-    value.marks !== undefined &&
-    (!Array.isArray(value.marks) ||
-      !value.marks.every(
-        (m) =>
-          record(m) &&
-          [
-            "bold",
-            "italic",
-            "strike",
-            "code",
-            "link",
-            "underline",
-            "comment",
-          ].includes(String(m.type)),
-      ))
-  )
-    return false;
-  return (
-    value.content === undefined ||
-    (Array.isArray(value.content) &&
-      value.content.every((n) => validContent(n, depth + 1)))
-  );
-}
 export function validateWorkspace(value: unknown): Workspace {
   const w = value as Workspace;
   // A later version may save a new format. This one leaves it alone and says

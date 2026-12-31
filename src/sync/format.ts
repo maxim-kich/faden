@@ -4,6 +4,9 @@
 // `FORMAT`: an app that doesn't know it would drop it, and with its next change
 // take it away on every device.
 import type { Comment, CommentAnchor, CommentReply, Revision } from "../types";
+import { validComment } from "../commentAnchors";
+import { validRevisions } from "../history";
+import { validContent } from "../validContent";
 import type { Folder, ListUnit } from "./folders";
 import type { SettingsUnit } from "./settings";
 import type { FileUnit, VersionUnit } from "./units";
@@ -142,6 +145,33 @@ const CONTENT = {
   list: LIST,
   settings: SETTINGS,
 };
+/** What the app asks of its own writing when it opens it: with one file that
+ *  isn't so, it would open none. */
+const isSound: { [K in keyof Content]?: (content: Content[K]) => boolean } = {
+  file: ({ id, updated, content, comments }) =>
+    !!id &&
+    Number.isFinite(Date.parse(updated)) &&
+    (!content || (validContent(content) && content.type === "doc")) &&
+    comments.every(validComment) &&
+    new Set(comments.map((c) => c.id)).size === comments.length,
+  version: ({ file, revision }) =>
+    !!file && !!revision.id && validRevisions([revision]),
+  list: ({ folders }) =>
+    folders.every(({ id, name }) => !id || !/^\.{0,2}$|\//.test(name)) &&
+    areInside(folders),
+};
+/** Whether every folder is somewhere below the top level. */
+function areInside(folders: Folder[]): boolean {
+  const parents = new Map(folders.map((f) => [f.id, f.parent]));
+  return folders.every(({ id }) => {
+    const seen = new Set<string>();
+    for (; id; id = parents.get(id)!) {
+      if (seen.has(id) || !parents.has(id)) return false;
+      seen.add(id);
+    }
+    return true;
+  });
+}
 
 /** The JSON of a unit, as it was opened. Throws `UnitError`, also for a field
  *  it doesn't know: then the unit must be left as it is, and nothing may be
@@ -155,5 +185,7 @@ export function readContent<K extends keyof Content>(
   if ((content.format as number) > FORMAT) throw new UnitError("newer-format");
   if (content.format !== FORMAT || !having(CONTENT[kind])(content))
     throw new UnitError("damaged");
-  return content as Content[K];
+  const read = content as Content[K];
+  if (isSound[kind]?.(read) === false) throw new UnitError("damaged");
+  return read;
 }

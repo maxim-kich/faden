@@ -37,6 +37,7 @@ const core = {
     "src/sourceModel.ts",
     "src/treeOrder.ts",
     "src/types.ts",
+    "src/validContent.ts",
     "src/versions.ts",
     "src/welcome.ts",
     "src/wordCount.ts",

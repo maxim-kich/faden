@@ -30,7 +30,7 @@ export const RULES = {
   "a changed file beats its deletion": {
     seenIn: 12,
     path: "sync/round.ts",
-    from: "!unwritten(fileUnit(doc, common, device), common) ||",
+    from: "!unwritten(fileUnit(doc, known, device), known) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
@@ -243,6 +243,18 @@ export const RULES = {
     from: "(!common || p.sent.has(doc.id) ||",
     to: "(!common ||",
   },
+  "a version whose name another device cleared stays": {
+    seenIn: 12,
+    path: "sync/round.ts",
+    from: "put([rest]);",
+    to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
+  },
+  "so does one that another device has otherwise": {
+    seenIn: 1,
+    path: "sync/round.ts",
+    from: "if (kept.length > 1 || kept[0] !== here) put(kept);",
+    to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
@@ -251,8 +263,6 @@ export const RULES = {
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
 class Crash extends Error {}
-/** Whether the rules made a version: such an id is worked out (`derivedId`). */
-const isCopy = (version) => /^.{8}-.{4}-8/.test(version.id);
 /** The words of a text, without the links some paragraphs have at the end:
  *  those follow a renamed file. */
 const words = (markdown) =>
@@ -1094,14 +1104,13 @@ function simulate(rules, off, run) {
         const doc = pickFile(d);
         if (!doc.markdown) return;
         const title = fresh("Version ");
+        const had = new Set(doc.revisions?.map((v) => v.id));
         change(doc.id, (x) => ({
           ...x,
           revisions: rules
             .saveNamedVersion(x, title, "", clock + skew)
-            // Ids of its own, so that a run is the same each time.
-            .map((v) =>
-              /^v\d/.test(v.id) || isCopy(v) ? v : { ...v, id: fresh("v") },
-            ),
+            // An id of its own, so that a run is the same each time.
+            .map((v) => (had.has(v.id) ? v : { ...v, id: fresh("v") })),
         }));
         const { revisions } = d.w.docs.find((x) => x.id === doc.id);
         const v = revisions.find((x) => x.name === title);
@@ -1304,10 +1313,13 @@ function simulate(rules, off, run) {
             beside.delete(x.id);
       }
     };
-    /** Nobody knows the place of a file that goes before the list was sent. */
-    const forgetUnsent = (doc) => {
-      if (!d.s.list?.unit.places.some(([file]) => file === doc.id))
-        beside.delete(doc.id);
+    /** Nobody knows the place of a file that goes before the list was sent, nor
+     *  does a device that has the file and wasn't told: there it stays where it
+     *  is, if it was changed. */
+    const forgetUnsent = ({ id }) => {
+      const has = (x) => x === d || x.w.docs.some((doc) => doc.id === id);
+      const knows = (x) => x.s.list?.unit.places.some(([file]) => file === id);
+      if (devices.some((x) => has(x) && !knows(x))) beside.delete(id);
     };
     const ownTarget = (w) =>
       w.goals?.targets?.find((t) => t.id === `of ${name}`)?.words;
@@ -1351,13 +1363,23 @@ function simulate(rules, off, run) {
           ),
         );
       const [had, has] = [before, d.w.docs].map(all);
+      // One with a name goes only with its file, or by the writer.
+      const ids = new Set(d.w.docs.map((x) => x.id));
+      for (const [key, v] of had)
+        if (
+          v.name &&
+          !has.has(key) &&
+          ids.has(rules.readVersionKey(key)[0]) &&
+          !d.gone.has(key)
+        )
+          lost.push(`named ${key} vanished on ${name}`);
       for (const [key, v] of has)
         if (v.name) learned.delete(key);
         else if (had.get(key)?.name)
           learned.set(key, { at: clock, markdown: v.markdown });
       for (const [key, { at, markdown }] of learned) {
         const [id] = rules.readVersionKey(key);
-        if (!d.w.docs.some((x) => x.id === id)) continue;
+        if (!ids.has(id)) continue;
         if (has.get(key)?.markdown === markdown) continue;
         // What came back from Trash may be older than the version.
         const wasHere = before.some((x) => x.id === id);
@@ -1366,6 +1388,28 @@ function simulate(rules, off, run) {
         learned.delete(key);
       }
       before = d.w.docs;
+    };
+    /** Without the version from before a link changed, thinned out, dropped
+     *  for lack of room, or never made as one with a name had the text, nobody
+     *  knows when that was written. */
+    const forgetWhen = () => {
+      for (const { id, markdown, updated, revisions = [] } of saved.w.docs) {
+        const text = words(markdown);
+        const followed = d.followed.get(id);
+        const isBefore = (v) =>
+          !v.name &&
+          words(v.markdown) === text &&
+          Date.parse(v.at) <= followed.at &&
+          Date.parse(v.captured ?? v.at) >= Date.parse(updated);
+        // Unless it was in common.
+        const common = words(d.s.files.get(id)?.markdown ?? "");
+        if (
+          followed?.text === text &&
+          common !== text &&
+          !revisions.some(isBefore)
+        )
+          unclear(id, Date.parse(updated));
+      }
     };
     const act = (what) => {
       if (thinning() < 0.2) {
@@ -1384,25 +1428,6 @@ function simulate(rules, off, run) {
       try {
         writer[what]();
         if (/move|Folder|vanish/.test(what)) forgetUnclear();
-        // Without the version from before, thinned out or never made as one
-        // with a name had the text, nobody knows when that was written.
-        for (const { id, markdown, updated, revisions = [] } of d.w.docs) {
-          const text = words(markdown);
-          const followed = d.followed.get(id);
-          const isBefore = (v) =>
-            !v.name &&
-            words(v.markdown) === text &&
-            Date.parse(v.at) <= followed.at &&
-            Date.parse(v.captured ?? v.at) >= Date.parse(updated);
-          // Unless it was in common.
-          const common = words(d.s.files.get(id)?.markdown ?? "");
-          if (
-            followed?.text === text &&
-            common !== text &&
-            !revisions.some(isBefore)
-          )
-            unclear(id, Date.parse(updated));
-        }
         save("w");
         if (what === "setting") d.own = ownTarget(saved.w);
       } catch (e) {
@@ -1425,6 +1450,9 @@ function simulate(rules, off, run) {
           for (const [x, last] of oldLatest) latest.set(x, last);
         }
         throw e;
+      } finally {
+        // Also if it stopped midway: the thinning before it stands.
+        forgetWhen();
       }
     };
     d.write = () => {
