@@ -104,19 +104,21 @@ writing on the device, and it is in no backup.
 
 `src/platform/sync/round.ts` sends once what the server lacks: files, folders,
 named versions and deletions. The settings don't go yet. It reads the writing as
-it was last saved and never writes it.
+it was last saved. Only [taking in](#taking-in), which comes first, changes it.
 
 `src/platform/sync/driver.ts` starts the rounds, only where somebody is signed
 in and sending is switched on; no button does that yet. A round comes as Faden
 opens, once the saves stop for 10 seconds, and else every minute to ask what is
-new; at most one a minute and only while the tab is seen
+new. That is at most once a minute, and only while the tab is seen; only a round
+that left something to do is followed by another at once
 (`src/core/sync/when.ts`). Before the app handles its first edit
 it knows which versions stay whole, or thins out none until it does.
 
 - **One tab at a time,** with a lock of the browser, and only if no other tab
   saved newer writing.
-- **The first time, the account has to be empty, or this Faden.** Until the server
-  has said so, nothing is stored and nothing sent.
+- **The first time, either the account is empty, or nobody has written in this
+  Faden yet:** then all there is comes in first. Until the server has answered,
+  nothing is stored and nothing sent.
 - **Stored before sent:** the notes with each send, and the item's key. So a
   round may stop anywhere: the next one finds out what arrived.
 - **`409 newer`:** the item is fetched. If it came from here and only the answer

@@ -22,19 +22,26 @@ export function changesPage(around: Around) {
   const { session, page, newer, pause = PAUSE } = around;
   let typed = -Infinity;
   let isOurs = false;
+  let isStopped = false;
   const now = () => performance.now();
-  const stop = session.subscribe(() => {
+  const unsubscribe = session.subscribe(() => {
     if (!isOurs) typed = now();
   });
 
+  const stop = () => {
+    isStopped = true;
+    unsubscribe();
+  };
+
   const quiet = async () => {
     const start = now();
-    for (;;) {
+    while (!isStopped) {
       const left = typed + pause - now();
       if (left <= 0 && !session.waiting()) return true;
       if (now() - start >= LONGEST) return false;
       await new Promise((done) => setTimeout(done, Math.max(left, 200)));
     }
+    return false;
   };
 
   const write = async (
@@ -44,6 +51,8 @@ export function changesPage(around: Around) {
     const here = page();
     if (!here) return "busy";
     await here.prepare();
+    // Signed out meanwhile, or the page is gone.
+    if (isStopped || page() !== here) return "busy";
     const show: Page["show"] = (...change) => {
       isOurs = true;
       try {
@@ -76,11 +85,10 @@ export function changesPage(around: Around) {
         show,
       )
       .catch(() => "later" as const);
-    // Another save of it went through.
-    if (back === "current") return "stored";
-    // Typed in meanwhile, it stays on the page, and the notes go on expecting
-    // it: whether it was saved is found out by the next round.
-    return isBehind || back === "later" ? "behind" : "no-room";
+    // "current": another save of it went through, or another tab's writing was
+    // taken over already. "later": typed in meanwhile, it stays on the page. The
+    // notes go on expecting it, and the next round finds out what was saved.
+    return isBehind || back !== "adopted" ? "behind" : "no-room";
   };
   return { quiet, write, stop };
 }

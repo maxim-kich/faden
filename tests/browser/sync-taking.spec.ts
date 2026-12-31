@@ -7,7 +7,7 @@ import {
   type Site,
 } from "./accounts";
 import { site } from "../locked-files-site.js";
-import { keys, savedWorkspace, waitForSave } from "./helpers";
+import { keys, savedWorkspace, viewButton, waitForSave } from "./helpers";
 import { button, folderName, importNovel } from "./novel";
 import { test, expect, type Browser, type Page } from "./test";
 
@@ -284,5 +284,109 @@ test("closed between saving what came in and noting it, it goes on at the next o
   const written = async (page: Page) =>
     (await texts(page)).filter((x) => x && !x.startsWith("Faden is")).sort();
   expect(await written(mac)).toEqual(await written(iPhone));
+  await iPhone.context().close();
+});
+
+test("the page stays where it was scrolled to as text comes in below", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const lines = Array.from({ length: 80 }, (_, i) => `Paragraph ${i}.`);
+  const long = { "Long.md": lines.join("\n\n") };
+  const { iPhone } = await two(mac, browser, long);
+  await openFile(iPhone, "Long");
+  await writing(iPhone).getByText("Paragraph 5.", { exact: true }).click();
+  const scroller = iPhone.locator(".document-scroll");
+  await scroller.evaluate((el) => el.scrollTo({ top: 700 }));
+  const top = () => scroller.evaluate((el) => el.scrollTop);
+  await expect.poll(top).toBe(700);
+  await openFile(mac, "Long");
+  await writing(mac).press(keys.documentEnd);
+  await mac.keyboard.insertText(" The end.");
+  await sendAll(mac);
+  await syncUntil(iPhone, has(iPhone, "The end."));
+  await expect(writing(iPhone)).toContainText("The end.");
+  await iPhone.waitForTimeout(300);
+  expect(await top()).toBe(700);
+  await iPhone.context().close();
+});
+
+test("a version whose name another device cleared stays in every tab, also as one that didn't sync goes on writing", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await waitForSave(iPhone);
+  const other = await iPhone.context().newPage();
+  await reach(other, w as Site);
+  await other.goto("/");
+  await expect(writing(other)).toHaveText("It was a dark night.");
+  await openFile(mac, "Beginning");
+  const history = mac.getByRole("dialog", { name: "Version history" });
+  await viewButton(mac, "Version history");
+  // Older than automatic versions are kept.
+  await mac.evaluate(() => {
+    const { now } = Date;
+    Date.now = () => now() - 40 * 24 * 60 * 60_000;
+    (window as any).today = () => (Date.now = now);
+  });
+  await history.getByRole("button", { name: "Save version" }).click();
+  const title = mac.getByRole("textbox", { name: "Version title" });
+  await title.fill("Draft");
+  await title.press("Enter");
+  await expect(history.getByRole("button", { name: /^Draft/ })).toBeVisible();
+  await mac.evaluate(() => (window as any).today());
+  await sendAll(mac);
+  const versions = async (page: Page) =>
+    (await savedWorkspace(page)).docs
+      .find((x: any) => x.title === "Beginning")
+      .revisions?.map((v: any) => [v.name, v.markdown.trim()]);
+  const draft = ["Draft", "It was a dark night."];
+  await expect.poll(() => versions(mac)).toEqual([draft]);
+  await syncUntil(iPhone, async () => !!(await versions(iPhone))?.length);
+  expect(await versions(iPhone)).toEqual([draft]);
+  // No button clears a name yet: it goes from what the Mac has stored.
+  await mac.evaluate(
+    () =>
+      new Promise<void>((done, failed) => {
+        const opened = indexedDB.open("keyval-store");
+        opened.onsuccess = () => {
+          const tx = opened.result.transaction("keyval", "readwrite");
+          tx.oncomplete = () => (opened.result.close(), done());
+          tx.onabort = () => failed(tx.error);
+          tx.objectStore("keyval").openCursor().onsuccess = (event) => {
+            const at = (event.target as IDBRequest<IDBCursorWithValue>).result;
+            if (!at) return;
+            const text = JSON.stringify(at.value) ?? "";
+            const without = text.replaceAll(/"name":"Draft",?/g, "");
+            if (without !== text)
+              at.update(JSON.parse(without.replaceAll(",}", "}")));
+            at.continue();
+          };
+        };
+      }),
+  );
+  await reload(mac);
+  const cleared = [undefined, "It was a dark night."];
+  await expect.poll(() => versions(mac)).toEqual([cleared]);
+  await writing(mac).fill("It was a bright day.");
+  await sendAll(mac);
+  await syncUntil(iPhone, has(iPhone, "bright day"));
+  await expect(writing(other)).toHaveText("It was a bright day.");
+  // Later, typing makes a version of the text before, and thins out the old.
+  await other.evaluate(() => {
+    const { now } = Date;
+    Date.now = () => now() + 30 * 60_000;
+  });
+  await writing(other).fill("It was noon.");
+  await waitForSave(other);
+  const all = await versions(other);
+  expect(all).toContainEqual([undefined, "It was a bright day."]);
+  expect(all).toContainEqual(cleared);
+  // The one that comes in with the Mac's text has the same words.
+  expect(all).toHaveLength(3);
   await iPhone.context().close();
 });

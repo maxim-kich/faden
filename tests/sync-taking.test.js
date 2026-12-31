@@ -87,6 +87,7 @@ async function app(d, name, { w }) {
         save: (writing) => storage.save(writing),
         slow: () => never,
       });
+      a.newer = storage.newer;
       a.page = changesPage({
         session: a.session,
         page: () => a.shown,
@@ -462,6 +463,66 @@ for (const closes of [false, true])
     assert.match(texts, /One, in a tab\./);
     assert.match(texts, /One, on the Mac\./);
   });
+
+test("another tab's writing, taken over while a batch it refused is being saved, isn't taken for the batch", async () => {
+  const { w, mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  const storage = tab(iPhone.mem);
+  const writing = await storage.load();
+  await mac.change("a", { markdown: "One, on the Mac." });
+  assert.equal(await mac.sync(), "done");
+  // The later text, by another tab of the iPhone.
+  w.now += 60_000;
+  const updated = new Date(w.now).toISOString();
+  const docs = writing.docs.map((doc) =>
+    doc.id === "a" ? { ...doc, updated, markdown: "One, in a tab." } : doc,
+  );
+  let took;
+  iPhone.shown.show = (tell) => {
+    tell();
+    iPhone.shown.show = (tell) => tell();
+    // Its message comes while the batch is being saved.
+    took = iPhone.session.adopt(iPhone.newer);
+  };
+  const { write } = iPhone.here.taking;
+  let how;
+  iPhone.here.taking.write = async (...change) => {
+    iPhone.here.taking.write = write;
+    await storage.save({ ...writing, docs });
+    return (how = await write(...change));
+  };
+  assert.equal(await iPhone.sync(), "behind");
+  assert.equal(await took, "adopted");
+  assert.equal(how, "behind");
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(seen(iPhone), seen(mac));
+  assert.equal(mac.doc("a").markdown, "One, in a tab.");
+});
+
+test("signed out while the page gets ready: nothing is changed any more, and nothing of it goes on listening", async () => {
+  for (const what of ["stopped", "the page is gone"]) {
+    const { mac, iPhone } = await start([file("a", "One.")]);
+    assert.equal(await iPhone.sync(), "done");
+    await mac.change("a", { markdown: "One, on the Mac." });
+    assert.equal(await mac.sync(), "done");
+    const { shown } = iPhone;
+    shown.prepare = async () => {
+      if (what === "stopped") iPhone.page.stop();
+      else iPhone.shown = null;
+    };
+    assert.equal(await iPhone.sync(), "busy", what);
+    assert.equal(iPhone.doc("a").markdown, "One.");
+    iPhone.shown = shown;
+    shown.prepare = async () => {};
+  }
+  let heard = 0;
+  const subscribe = () => (heard++, () => heard--);
+  const page = changesPage({ session: { subscribe, waiting: () => false } });
+  assert.equal(heard, 1);
+  page.stop();
+  assert.equal(heard, 0);
+  assert.equal(await page.quiet(), false);
+});
 
 test("typed in while a batch finds no room: it stays on the page, and once there is room nothing is lost", async () => {
   const { mac, iPhone } = await start([file("a", "One."), file("b", "Two.")]);

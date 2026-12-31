@@ -202,7 +202,7 @@ async function open(docs, { on = true, notes = new Map(), ...more } = {}) {
       },
       days: () => 30,
       spare: (ids) => (s.spared = ids),
-      onRead: (look) => ((s.look = look), () => {}),
+      onRead: (look) => ((s.look = look), () => (s.look = null)),
       ...more,
     },
     {
@@ -402,7 +402,18 @@ test("where other devices' changes are taken in, it asks for them every minute w
   const { length } = s.d.asked;
   await s.pass(5 * MINUTE + SECOND);
   assert.equal(s.d.asked.length - length, 5);
-  assert.deepEqual([...new Set(told)], ["done"]);
+  assert.deepEqual(told, []);
+  // A real problem is told, and that it is over.
+  s.d.net = unanswered;
+  await s.pass(MINUTE);
+  assert.deepEqual(told, ["no-answer"]);
+  s.d.net = (_asked, go) => go();
+  await s.pass(MINUTE);
+  assert.deepEqual(told, ["no-answer", "done"]);
+  s.d.asked.length = 0;
+  await s.pass(5 * MINUTE);
+  assert.equal(s.d.asked.length, 5);
+  s.d.asked.length = length + 5;
   s.see(false);
   await s.pass(5 * MINUTE + SECOND);
   assert.equal(s.d.asked.length - length, 5);
@@ -411,6 +422,33 @@ test("where other devices' changes are taken in, it asks for them every minute w
   assert.equal(s.d.asked.length - length, 6);
   stop();
   s.stop();
+});
+
+test("can't it be looked up what stays whole, or not soon, all does, and nothing waits longer", async () => {
+  const s = await open([file("a", "It was night.")]);
+  const known = async () => {
+    await s.look();
+    return Array.isArray(s.spared);
+  };
+  assert.equal(await known(), true);
+  const db = s.d.syncDb();
+  const { closed } = db;
+  // Its database never answers.
+  db.closed = () => true;
+  let isOver = false;
+  void s.look().then(() => (isOver = true));
+  await s.pass(2 * SECOND);
+  assert.equal(isOver, false);
+  await s.pass(2 * SECOND);
+  assert.equal(isOver, true);
+  assert.equal(s.spared, "all");
+  db.closed = closed;
+  assert.equal(await known(), true);
+  // And that it was in time counts later, too.
+  await s.pass(10 * SECOND);
+  assert.ok(Array.isArray(s.spared));
+  s.stop();
+  assert.equal(s.look, null);
 });
 
 test("before another tab's writing is taken over, it is looked up what stays whole", async () => {

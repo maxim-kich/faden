@@ -31,7 +31,10 @@ export function onSending(tell: () => void) {
   return () => void listeners.delete(tell);
 }
 
-export type Around = Omit<Here, "device"> & {
+export type Around = Omit<Here, "device" | "spare"> & {
+  /** These versions stay whole from now on, by their ids; "all" while that
+   *  isn't known. */
+  spare(ids: readonly string[] | "all"): void;
   /** Calls `tell` after each save of the writing here. */
   onSaved(tell: () => void): () => void;
   /** How many days this device keeps automatic versions. */
@@ -40,6 +43,8 @@ export type Around = Omit<Here, "device"> & {
    *  bring versions that have to stay whole. */
   onRead(look: () => Promise<void>): () => void;
 };
+/** For how long it is looked up which versions stay whole, in ms. */
+const LOOK_LASTS = 3000;
 const timers: Omit<Clock, "now"> = {
   set: (run, ms) => setTimeout(run, ms),
   clear: (timer) => clearTimeout(timer as number),
@@ -88,8 +93,12 @@ export function keepSending(around: Around, { set, clear } = timers) {
     timer = set(() => void round(), Math.max(0, due - now()));
   };
   const tell = (is: Sending["is"]) => {
-    const checked = is.is === "done" ? now() : shown?.checked;
+    const isDone = is.is === "done";
+    const wasDone = shown?.is.is === "done";
+    const checked = isDone ? now() : shown?.checked;
     shown = { is, left: memory.left.all(), ...(checked && { checked }) };
+    // It only asked, and all is as it was.
+    if (isDone && wasDone) return;
     for (const listener of [...listeners]) listener();
   };
 
@@ -167,10 +176,22 @@ export function keepSending(around: Around, { set, clear } = timers) {
   // one that takes something in has to do this again between storing its notes
   // and saving the writing.
   const lookUp = () =>
-    sparedHere(now(), around.days()).then(
-      (ids) => ((isKnown = true), spare(ids)),
-      () => {},
-    );
+    new Promise<void>((done) => {
+      const unknown = () => {
+        isKnown = false;
+        around.spare("all");
+        done();
+      };
+      // Another tab's writing, and every save after it, waits for this.
+      const timer = set(unknown, LOOK_LASTS);
+      sparedHere(now(), around.days())
+        .then((ids) => {
+          isKnown = true;
+          spare(ids);
+          done();
+        }, unknown)
+        .finally(() => clear(timer));
+    });
   const stopLooking = around.onRead(lookUp);
   void lookUp();
   plan(now());
