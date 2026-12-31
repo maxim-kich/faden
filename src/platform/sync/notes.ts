@@ -10,6 +10,7 @@ import {
   goesOn,
   isSpare,
   isSpareText,
+  namedIn,
   namesOf,
   ownerIn,
   restName,
@@ -212,13 +213,33 @@ const allSpares = () =>
       return found;
     },
   );
-/** The ids of the versions that stay whole (`sparedVersions`), by the notes of
- *  every set: once nobody is signed in, nothing says which was in use. `days`:
- *  how long this device keeps automatic versions. */
-export const sparedHere = async (now: number, days: number) =>
-  (await allSpares()).flatMap(({ progress }) =>
-    sparedVersions(progress, now, days),
+/** `namedThere`, by the notes of every set. */
+const allNamed = () =>
+  transaction(
+    "readonly",
+    (s) => [s.getAllKeys()],
+    ([names]: string[][], s) => {
+      const ids: string[] = [];
+      for (const set of setsIn(names))
+        for (const kind of ["prints", "version"]) {
+          const from = `${set}.${kind}.`;
+          const own = names.filter((name) => name.startsWith(from));
+          const all = s.getAll(IDBKeyRange.bound(from, `${set}.${kind}/`));
+          all.onsuccess = () =>
+            own.forEach((name, i) => ids.push(...namedIn(name, all.result[i])));
+        }
+      return ids;
+    },
   );
+/** The ids of the versions that stay whole (`sparedVersions`, `namedThere`), by
+ *  the notes of every set: once nobody is signed in, nothing says which was in
+ *  use. `days`: how long this device keeps automatic versions. */
+export const sparedHere = async (now: number, days: number) => [
+  ...(await allSpares()).flatMap(({ progress }) =>
+    sparedVersions(progress, now, days),
+  ),
+  ...(await allNamed()),
+];
 /** All cleared names that the notes of an account's sets have. Of two times
  *  the later one counts. */
 export async function clearedBefore(account: string) {

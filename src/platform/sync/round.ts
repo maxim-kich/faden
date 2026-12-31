@@ -10,12 +10,13 @@ import {
   leftOut,
   ownOf,
   unsureDeleted,
+  withCleared,
   withDeletions,
 } from "../../core/sync/sending";
 import type { End, InTrash, LeftOut } from "../../core/sync/sending";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import type { Refusal } from "../../core/sync/answers";
-import type { Notes } from "../../core/sync/notes";
+import { namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
 import {
   fileKey,
@@ -72,6 +73,8 @@ export type Here = {
   /** Everything in Trash, and the traces of what was deleted for good. */
   trash(): Promise<readonly InTrash[]>;
   forgetTrace(trace: string): Promise<void>;
+  /** These versions stay whole from now on, by their ids. */
+  spare(ids: readonly string[]): void;
   /** The name of this device. */
   device: string;
   newId(): string;
@@ -229,6 +232,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   // ---- What the server has already ----
 
   let went = 0;
+  let unread = 0;
   /** What didn't go or come though the server is there. The rest goes on. */
   const failed: string[] = [];
   /** After no answer for one item: whether there is one for anything. */
@@ -239,12 +243,14 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   /** Fetches what the server has for `out`, and notes it if it came from here.
    *  Else the round is over, as another device is sending. `lost`: the number
-   *  of a version whose text the server lost; `failed`: not now. */
+   *  of a version whose text the server lost; `failed`: not now;
+   *  `unreadable`: what is there can't be opened, so it is left alone. */
   async function takeOwn(
     out: Outgoing["unit"],
     { least = 0, size }: { least?: number; size?: number } = {},
   ): Promise<
-    { is: "taken" | "gone" | "failed" } | { is: "lost"; version: number }
+    | { is: "taken" | "gone" | "failed" | "unreadable" }
+    | { is: "lost"; version: number }
   > {
     const id = await serverId(by.key, out);
     const got = await fetchItem(by, id, p.restored, size);
@@ -254,9 +260,16 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
       return { is: "failed" };
     if (got.is !== "ok") return over(endOf(got));
     if (got.version < least) return over({ is: "damaged" });
-    const unit = await openUnit(by.key, id, got).catch((error) =>
-      over({ is: whyNot(error) }),
-    );
+    const unit = await openUnit(by.key, id, got).catch((error) => {
+      const is = whyNot(error);
+      // If nothing can be read, it isn't the items.
+      if (is !== "damaged" || (!went && ++unread >= AT_ONCE)) over({ is });
+      return null;
+    });
+    if (!unit) {
+      left.add(unitKey(out), "unreadable");
+      return { is: "unreadable" };
+    }
     const own = ownOf(p, out, unit);
     if (!own) return over({ is: "another-device" });
     // The key it was locked with: it opened the item.
@@ -276,7 +289,11 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   // ---- The plan ----
 
-  const noted = withDeletions(p, docs, trash);
+  const noted = withCleared(
+    withDeletions(p, docs, trash),
+    docs,
+    new Date(here.now()).toISOString(),
+  );
   for (const trace of doneTraces(noted, trash))
     void here.forgetTrace(trace).catch(() => {});
   const texts = docs.flatMap((doc) => [doc, ...(doc.revisions ?? [])]);
@@ -294,6 +311,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     limit,
     leaveOut: (key) => left.has(key, noted) || isThere.has(key),
   });
+  here.spare(namedThere(plan.progress));
   const sends = plan.sends.filter(({ unit }) => unit.kind !== "settings");
   if (!sends.length) {
     // Nothing to rely on: the next round works it out again.
@@ -348,6 +366,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
             on.base = found.version;
             continue;
           }
+          if (found.is === "unreadable") return true;
           if (found.is !== "taken") return missed(key);
           left.went(key);
           // Sent on it in the next round, if it was changed since.

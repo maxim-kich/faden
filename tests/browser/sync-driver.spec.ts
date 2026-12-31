@@ -164,6 +164,48 @@ test("deleted for good: where somebody signed in a trace without words stays", a
   expect(JSON.stringify(left)).not.toContain("night");
 });
 
+test("deleted for good as Trash has no room: the server is told, too", async ({
+  page,
+}) => {
+  const { switchTo } = await ready(page);
+  await page.locator(".tiptap").fill("It was night.");
+  await waitForSave(page);
+  await switchTo(true);
+  await ended(page).toBe("done");
+  expect(await there(page)).toContain("It was night.");
+  // A trace is much smaller than a file.
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (...args) {
+      if (this.transaction.db.name === "faden-trash" && args[0]?.doc)
+        throw new DOMException("Full.", "QuotaExceededError");
+      return put.apply(this, args);
+    };
+  });
+  const { docs, activeId } = await savedWorkspace(page);
+  const { title } = docs.find((doc: any) => doc.id === activeId);
+  const show = page.getByRole("button", { name: "Show files", exact: true });
+  const actions = page.getByRole("button", { name: `File actions: ${title}` });
+  await expect(actions.or(show).first()).toBeVisible();
+  if (!(await actions.isVisible())) await show.click();
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Move to Trash" }).click();
+  await page.getByRole("button", { name: "Delete for good" }).click();
+  await expect
+    .poll(() =>
+      part(page, "/src/platform/trash.ts", async (t) =>
+        (await t.storedInTrash()).flatMap((one: any) => one.gone?.id ?? []),
+      ),
+    )
+    .toEqual([activeId]);
+  expect((await savedWorkspace(page)).docs.map((d: any) => d.id)).not.toContain(
+    activeId,
+  );
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => there(page)).not.toContain("It was night.");
+});
+
 test("switched off in another tab, this one stops", async ({
   page,
   context,

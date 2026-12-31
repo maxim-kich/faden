@@ -3,9 +3,11 @@
 // it has already.
 import {
   isDeleted,
+  noteCleared,
   noteDeletion,
   readVersionKey,
   versionIn,
+  versionKey,
   type Progress,
 } from "../../sync/progress";
 import { isOwnSend, unitKey, type Outgoing, type Unit } from "../../sync/round";
@@ -92,6 +94,23 @@ export function withDeletions(
   return p;
 }
 
+/** `p` with the names the writer cleared: of versions that are here without
+ *  one, while the server has them with one. Until this is stored, they stay
+ *  whole (`namedThere`), so that none is gone before it is noted. */
+export function withCleared(
+  p: Progress,
+  docs: readonly WritingDoc[],
+  now: string,
+): Progress {
+  for (const doc of docs)
+    for (const { id, name } of doc.revisions ?? []) {
+      const key = versionKey(doc.id, id);
+      if (name || p.clearing.has(key)) continue;
+      if (p.versions.get(key)?.named) p = noteCleared(p, doc.id, id, now);
+    }
+  return p;
+}
+
 /** The traces the server needn't be told of any more. */
 export const doneTraces = (p: Progress, trash: readonly InTrash[]) =>
   trash.flatMap(({ doc: { id }, trace }) =>
@@ -141,7 +160,7 @@ const FULL_LASTS = 10 * 60_000;
 /** How often the server may fail with something, while other things go. */
 const TRIES = 3;
 
-export type Why = "too-large" | "refused" | "full";
+export type Why = "too-large" | "refused" | "unreadable" | "full";
 /** What this tab doesn't send for now, by the keys of the rules. Each only as
  *  long as it is as it was. Nothing of this is stored: after a reload each is
  *  tried once more. */
@@ -156,17 +175,20 @@ export function leftOut() {
     const [file, version] = readVersionKey(key);
     return version ? versionIn(docs, key) : docs.find((doc) => doc.id === file);
   };
+  /** Also once the clock was put back: nothing waits longer than it was to. */
+  const isOver = (until: number, at: number) =>
+    at >= until || (until < Infinity && until - at > FULL_LASTS);
   return {
     /** The writing as it is now, and the time. */
     look(now: readonly WritingDoc[], at: number) {
       docs = now;
       for (const [key, { thing, until }] of left)
-        if (thingOf(key) !== thing || at >= until) left.delete(key);
+        if (thingOf(key) !== thing || isOver(until, at)) left.delete(key);
       for (const [key, { thing }] of failed)
         if (thingOf(key) !== thing) failed.delete(key);
-      if (at >= fullUntil) fullUntil = 0;
+      if (isOver(fullUntil, at)) fullUntil = 0;
     },
-    add(key: string, why: "too-large" | "refused") {
+    add(key: string, why: Exclude<Why, "full">) {
       left.set(key, { why, thing: thingOf(key), until: Infinity });
     },
     /** The account has no room for this one. What is new there waits. */

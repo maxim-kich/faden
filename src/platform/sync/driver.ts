@@ -36,8 +36,6 @@ export type Around = Omit<Here, "device"> & {
   onSaved(tell: () => void): () => void;
   /** How many days this device keeps automatic versions. */
   days(): number;
-  /** The ids of versions that stay whole (`setSparedVersions`). */
-  spare(ids: string[]): void;
 };
 const timers: Omit<Clock, "now"> = {
   set: (run, ms) => setTimeout(run, ms),
@@ -47,8 +45,16 @@ const timers: Omit<Clock, "now"> = {
 /** Sends until it is stopped. */
 export function keepSending(around: Around, { set, clear } = timers) {
   const { now, stored } = around;
+  /** All that stay whole: more come while Faden is open, and none goes. */
+  const whole = new Set<string>();
+  let isKnown = false;
+  const spare = (ids: readonly string[]) => {
+    for (const id of ids) whole.add(id);
+    if (isKnown) around.spare([...whole]);
+  };
   const here: Here = {
     ...around,
+    spare,
     device: deviceName(navigator.userAgent, navigator.maxTouchPoints),
   };
   const when = whenToSend();
@@ -102,6 +108,8 @@ export function keepSending(around: Around, { set, clear } = timers) {
       if (!lookedBack) await forget(writing).catch(() => {});
       lookedBack = true;
     }
+    // What that one sent may get its name cleared here.
+    if (end.is === "elsewhere") void lookUp();
     running = false;
     if (over) return;
     // Which keys are right is found out there; it tells if any changed.
@@ -151,10 +159,15 @@ export function keepSending(around: Around, { set, clear } = timers) {
   window.addEventListener("online", online);
 
   // Also where nobody is signed in any more: the notes stay. Until then, and
-  // if they can't be read, all versions stay whole. A round that only sends
-  // changes nothing in it; one that takes something in has to do this again
-  // between storing its notes and saving the writing.
-  void sparedHere(now(), around.days()).then(around.spare, () => {});
+  // if they can't be read, all versions stay whole. A round adds what it sends;
+  // one that takes something in has to do this again between storing its notes
+  // and saving the writing.
+  const lookUp = () =>
+    sparedHere(now(), around.days()).then(
+      (ids) => ((isKnown = true), spare(ids)),
+      () => {},
+    );
+  void lookUp();
   plan(now());
   return () => {
     over = true;

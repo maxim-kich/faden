@@ -142,7 +142,7 @@ import {
   planRename,
 } from "./core/files";
 import { TRASH_DAYS, moveToTrash } from "./core/trash";
-import { trash, emptyExpired } from "./platform/trash";
+import { trash, emptyExpired, leaveTrace } from "./platform/trash";
 import { FOLDER_WORDS, folderWords } from "./core/folderWords";
 import { isScrollFolder, setScrollFolder } from "./core/scrollMarks";
 import { FolderIcon, FolderWordsProvider } from "./ui/folderWords";
@@ -2740,7 +2740,12 @@ export default function App() {
    *  take it and the writer agreed, for good. Closing the dialog while the
    *  copy is being stored calls it off. */
   async function deleteAsked(asked: Dialog) {
-    if (asked.forGood) return removeFile(asked.id!);
+    if (asked.forGood) {
+      const doc = session.get()?.docs.find((d) => d.id === asked.id);
+      removeFile(asked.id!);
+      if (doc) void leaveTrace(doc, session.save());
+      return;
+    }
     if (trashing.current === asked) return;
     trashing.current = asked;
     const wanted = () => dialogShown.current === asked;

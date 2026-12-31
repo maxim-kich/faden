@@ -74,6 +74,7 @@ async function make() {
       trash: async () => deletedFiles(s.trash),
       forgetTrace: async (id) =>
         void (s.trash = s.trash.filter((x) => x.id !== id)),
+      spare: (ids) => (s.whole = ids),
       device: "Mac, Safari",
       newId: () => `send-${++count}`,
       now: () => w.now,
@@ -678,6 +679,113 @@ test("a cleared name whose answer is lost is this device's own", async () => {
     revisions: x.revisions.map((v) => ({ ...v, name: "Anew" })),
   }));
   assert.equal((await t.send()).is, "another-device");
+});
+
+test("a deletion goes though the text was written by a clock put back since", async () => {
+  const s = await start(chapters());
+  s.w.now += 60 * MINUTE;
+  s.write("a", "By a clock that is ahead.");
+  await s.send();
+  s.w.now -= 90 * MINUTE;
+  s.write("a", "By one put right.");
+  await s.send();
+  s.delete("a");
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted, ["a"]);
+});
+
+test("a name cleared here is noted by the round, and until then its version stays whole", async () => {
+  const s = await start(chapters());
+  const clear = () =>
+    s.change("a", (x) => ({
+      ...x,
+      revisions: x.revisions.map(({ name: _, ...v }) => v),
+    }));
+  // It may have arrived.
+  s.d.net = once("PUT", unanswered);
+  await s.once();
+  s.d.net = (_asked, go) => go();
+  assert.deepEqual(s.whole, ["v1"]);
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual(s.whole, ["v1"]);
+  const before = s.w.now;
+  clear();
+  assert.equal((await s.send()).is, "done");
+  const { progress } = await s.d.openNotes(s.by.set);
+  const at = new Date(before).toISOString();
+  assert.deepEqual(progress.cleared, new Map([['["a","v1"]', at]]));
+  assert.deepEqual(progress.clearing, new Map());
+  assert.equal((await s.there()).versions.v1.name, undefined);
+  // Thinned out later: nobody asks for it any more, and it isn't noted anew.
+  s.w.now += MINUTE;
+  s.write("a", "On it goes.");
+  s.d.asked.length = 0;
+  assert.equal((await s.send()).is, "done");
+  assert.equal(s.d.asked.length, 1);
+  const { progress: then } = await s.d.openNotes(s.by.set);
+  assert.deepEqual(then.cleared, progress.cleared);
+});
+
+test("a name cleared while it isn't known whether the version arrived is noted, too", async () => {
+  const s = await start(chapters());
+  s.d.net = (asked, go) =>
+    asked.startsWith("PUT") ? unanswered(asked, go) : go();
+  await s.send();
+  s.d.net = (_asked, go) => go();
+  s.change("a", (x) => ({
+    ...x,
+    revisions: x.revisions.map(({ name: _, ...v }) => v),
+  }));
+  assert.equal((await s.send()).is, "done");
+  const { progress } = await s.d.openNotes(s.by.set);
+  assert.deepEqual([...progress.cleared.keys()], ['["a","v1"]']);
+  await s.same();
+});
+
+test("an item that can't be read stops only itself, and is left as it is", async () => {
+  const s = await start(chapters());
+  await s.send();
+  const { a } = (await s.there()).files;
+  await sentElsewhere(s, { kind: "file", file: { ...a, title: 5 } });
+  s.write("a", "Not to be sent.");
+  s.write("b", "It was noon.");
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual([...s.memory.left.all()], [['["a"]', "unreadable"]]);
+  const idA = await idOf(s, aFile("a"));
+  const row = (await s.w.rows("item")).find(({ id }) => id === idA);
+  assert.equal(row.version, 2);
+  // It isn't asked for again before it was changed here.
+  s.write("c", "It snowed.");
+  s.d.asked.length = 0;
+  assert.equal((await s.send()).is, "done");
+  assert.equal(s.d.asked.length, 1);
+  s.write("a", "Nor this.");
+  s.d.asked.length = 0;
+  assert.equal((await s.send()).is, "done");
+  assert.ok(s.d.asked.some((asked) => asked.startsWith("GET")));
+});
+
+test("if nothing can be read, it isn't the items: the round stops", async () => {
+  const docs = ["a", "b", "c", "d", "e"].map((id) => file(id, `Text ${id}.`));
+  const s = await start(docs);
+  await s.send();
+  const { files } = await s.there();
+  for (const one of Object.values(files))
+    await sentElsewhere(s, { kind: "file", file: { ...one, title: 5 } });
+  for (const { id } of docs) s.write(id, "Not to be sent.");
+  assert.equal((await s.send()).is, "damaged");
+});
+
+test("what waits for room in the account doesn't wait longer after the clock was put back", async () => {
+  const { leftOut } = await loadTs("core/sync/sending.ts");
+  const left = leftOut();
+  const said = { is: "full", used: 1, limit: 1 };
+  left.full('["a"]', 600 * MINUTE, said);
+  left.look([], 605 * MINUTE);
+  assert.equal(left.isFull(), said);
+  left.look([], 5 * MINUTE);
+  assert.equal(left.isFull(), null);
+  assert.equal(left.all().size, 0);
 });
 
 /** What stops a round, and with it all that comes after. */

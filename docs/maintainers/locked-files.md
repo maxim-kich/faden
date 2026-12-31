@@ -117,10 +117,15 @@ it knows which versions stay whole, or thins out none until it does.
 - **A deletion** is known by what is in Trash, if that is no older than what the
   server has. A file that is only missing isn't deleted on the server. Deleted
   for good where somebody signed in, a file leaves only its id and times there
-  (`src/core/trashTrace.ts`), until the server knows.
+  (`src/core/trashTrace.ts`), until the server knows. The same if Trash had no
+  room for it.
+- **The name of a version that was cleared** is noted by the next round. Until
+  then every version the server has with a name stays whole here, so that the
+  round finds it.
 - **What can't go** waits, and the rest goes on: what is too large, what the
   server failed with three times while it took other things, and new items for 10
-  minutes once the account is full. The folder list always goes.
+  minutes once the account is full. An item on the server that can't be read is
+  left as it is. The folder list always goes.
 
 ## Numbers
 

@@ -233,6 +233,24 @@ export function sparesIn(rest: unknown): Progress {
   };
 }
 
+/** The ids of versions that the server has with a name, or may have. They stay
+ *  whole too: if the writer clears one's name, a round has to find it still
+ *  there, to note that (`withCleared`). */
+export const namedThere = (p: Pick<Progress, "versions" | "sentVersions">) =>
+  [
+    ...[...p.versions].flatMap(([key, { named }]) => (named ? [key] : [])),
+    ...p.sentVersions.keys(),
+  ].map((key) => readVersionKey(key)[1]);
+/** The part of `namedThere` that a record says, without the others. `value`
+ *  needn't be readable: one too many harms nothing. */
+export function namedIn(name: string, value: unknown) {
+  const [, kind, key] =
+    /^\.(version|prints)\.(.*)$/s.exec(name.slice(32)) ?? [];
+  if (!kind || (kind === "version" && isObject(value) && !value.named))
+    return [];
+  return [readVersionKey(key)[1]];
+}
+
 /** The record `SPARED` once `gone` go as well, or null if nothing is left to
  *  spare. `before` is the one from before. */
 export function stillSpared(

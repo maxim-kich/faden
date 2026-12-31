@@ -11,6 +11,8 @@ import {
   type TrashEntry,
   type TrashedFile,
 } from "../core/trash";
+import { uid } from "../id";
+import type { WritingDoc } from "../types";
 
 // New names: see tests/kept-names.test.js.
 export const TRASH_DATABASE = "faden-trash";
@@ -106,6 +108,23 @@ export async function removeForGood(id: string) {
     return entry;
   });
   changed();
+}
+
+/** Notes that `doc` was deleted without the trash, which couldn't take it. Once
+ *  that is saved: before, a round could find the file still there, and forget
+ *  the note. Without one, sync takes the file for lost and brings it back. */
+export async function leaveTrace(doc: WritingDoc, saved: Promise<boolean>) {
+  const trace = await traces().catch(() => null);
+  if (!trace || !(await saved)) return;
+  const entry: TrashEntry = {
+    version: 1,
+    id: uid(),
+    deletedAt: Date.now(),
+    doc,
+  };
+  await transaction("readwrite", (s) => s.put(trace(entry), entry.id)).catch(
+    () => {},
+  );
 }
 
 /** Everything stored in the trash, for its size. */

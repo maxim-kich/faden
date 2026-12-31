@@ -21,12 +21,22 @@ export function whenToSend() {
   let until = 0;
   let stopped = false;
   const wait = (now: number, ms: number) => (until = now + ms);
+  let seen = -Infinity;
+  /** If the clock was put back, the times here go back with it. */
+  const look = (now: number) => {
+    const back = Math.max(0, seen - now);
+    last -= back;
+    until -= back;
+    seen = now;
+  };
   return {
     began(now: number) {
+      seen = now;
       last = now;
       until = 0;
     },
     ended(end: End, now: number): number | null {
+      look(now);
       const missed = misses;
       misses = 0;
       switch (end.is) {
@@ -61,17 +71,21 @@ export function whenToSend() {
       }
     },
     /** The writing was saved. */
-    saved: (now: number) =>
-      stopped ? null : Math.max(now, until, last + MINUTE),
+    saved(now: number) {
+      look(now);
+      return stopped ? null : Math.max(now, until, last + MINUTE);
+    },
     /** Faden is in front again, or online. Only what the server said to wait
      *  for has to be waited for then. */
     back(now: number, online: boolean) {
+      look(now);
       if (stopped) return null;
       if (misses) until = 0;
       return Math.max(now, until, online ? 0 : last + MINUTE);
     },
     /** Sending was switched on or off, or the sign-in or its keys changed. */
     changed(now: number, switched: boolean) {
+      look(now);
       stopped = false;
       if (misses || switched) until = 0;
       if (switched) misses = 0;

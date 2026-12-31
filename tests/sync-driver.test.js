@@ -7,7 +7,7 @@ import { ADA, codeIn } from "./account-site.js";
 import { device, unanswered } from "./account-app.js";
 import { loadTs } from "./load-ts.js";
 import { site } from "./locked-files-site.js";
-import { file } from "./sync-devices.js";
+import { file, named } from "./sync-devices.js";
 
 const { whenToSend } = await loadTs("core/sync/when.ts");
 const { fingerprint } = await loadTs("sync/units.ts");
@@ -49,6 +49,22 @@ test("online again, or in front again: no more waiting for a server that was awa
   assert.equal(when.saved(10), 15 * MINUTE);
   assert.equal(when.back(10, false), MINUTE);
   assert.equal(when.back(10, true), 10);
+});
+
+test("a clock that was put back holds up nothing", () => {
+  const when = whenToSend();
+  const day = 24 * 60 * MINUTE;
+  when.began(day);
+  assert.equal(when.ended({ is: "done" }, day), null);
+  assert.equal(when.saved(1000), 1000 + MINUTE);
+  for (const next of ["saved", "back", "changed"]) {
+    const when = whenToSend();
+    when.began(day);
+    when.ended({ is: "wait", seconds: 600 }, day);
+    assert.equal(when[next](1000, false), 1000 + 10 * MINUTE, next);
+    // And goes on as usual.
+    assert.equal(when.saved(1000 + MINUTE), 1000 + 10 * MINUTE, next);
+  }
 });
 
 test("what only the writer can change stops it, whatever is saved", () => {
@@ -332,6 +348,31 @@ test("the notes of earlier keys go after a round, once: what is in Trash counts 
   const again = await open(docs, { on: false, notes: stored });
   assert.deepEqual(again.spared, ["v9"]);
   again.stop();
+});
+
+test("versions the server has with a name stay whole, also where another tab sent them", async () => {
+  const s = await open([
+    file("a", "It was night.", { revisions: [named("v1", "Night.")] }),
+  ]);
+  assert.deepEqual(s.spared, ["v1"]);
+  // Another tab is sending, and stores its notes.
+  const { request } = navigator.locks;
+  navigator.locks.request = async (_name, _how, run) => run(null);
+  const from = await s.d.openNotes(s.by.set);
+  const versions = new Map(from.progress.versions)
+    .set('["a","v2"]', { rev: 1, print: "x", named: true })
+    .set('["a","v3"]', { rev: 1, print: "x", named: false });
+  const sentVersions = new Map([['["a","v.4"]', ["x"]]]);
+  await s.d.saveNotes(from, {
+    progress: { ...from.progress, versions, sentVersions },
+    keys: from.keys,
+  });
+  s.write("a", "It was day.");
+  await s.pass(2 * MINUTE);
+  navigator.locks.request = request;
+  await s.settle();
+  assert.deepEqual([...s.spared].sort(), ["v.4", "v1", "v2"]);
+  s.stop();
 });
 const common = ({ title, updated }) => ({
   ...{ rev: 0, title, updated, editedOn: "", comments: [], sends: ["x"] },
