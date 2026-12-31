@@ -1,0 +1,70 @@
+name: Long sync simulation
+# Many more runs of tests/sync-sim.js than `npm test` does: devices that write
+# and sync in random order. Only started by hand, from the Actions tab or with
+#   gh workflow run simulation.yml -f branch=<branch> -f runs=300000
+# Each of 15 jobs takes a part of the runs and lists the bad ones in the
+# summary. One of them alone: node tests/sync-sim.js 1 <run>
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch, tag or commit to try; empty: the one chosen above"
+        type: string
+      runs:
+        description: "How many runs"
+        type: string
+        default: "300000"
+      first:
+        description: "The first run"
+        type: string
+        default: "0"
+run-name: Sync simulation, ${{ inputs.runs }} runs of ${{ inputs.branch || github.ref_name }}
+# Read-only, and no secrets: it runs the code of any branch.
+permissions:
+  contents: read
+jobs:
+  simulate:
+    name: Part ${{ matrix.part }} of 15
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.branch }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Simulate
+        shell: bash
+        env:
+          RUNS: ${{ inputs.runs }}
+          FIRST: ${{ inputs.first }}
+          PART: ${{ matrix.part }}
+        run: |
+          for number in "$RUNS" "$FIRST"; do
+            [[ "$number" =~ ^(0|[1-9][0-9]{0,8})$ ]] || { echo "Not a number: $number"; exit 1; }
+          done
+          from=$((FIRST + RUNS * (PART - 1) / 15))
+          to=$((FIRST + RUNS * PART / 15))
+          echo "$(git rev-parse --short HEAD), runs $from to $((to - 1))" | tee part.txt
+          node tests/sync-sim.js $((to - from)) "$from" | tee result.txt
+      # Also if it ran out of time: then without the last line.
+      - name: Summary
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          touch part.txt result.txt
+          bad=$(sed -nE 's/^Run ([0-9]+):.*/\1/p' result.txt | head -n 200 | paste -sd ' ')
+          {
+            echo "$(cat part.txt): **$(tail -n 1 result.txt | grep ' runs: ' || echo "didn't finish")**"
+            echo
+            [ -z "$bad" ] || echo "Bad: $bad"
+          } >> "$GITHUB_STEP_SUMMARY"

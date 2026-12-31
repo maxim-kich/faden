@@ -7,6 +7,7 @@
 // A short run is part of `npm test` (tests/sync-round.test.js). A long one by
 // hand, with the number of runs and the first one:
 //   node tests/sync-sim.js 30000 0
+// Or on GitHub, split over many machines (docs/maintainers/ci.md).
 import { pathToFileURL } from "node:url";
 import { loadChanged } from "./load-ts.js";
 
@@ -1799,12 +1800,20 @@ function simulate(rules, off, run) {
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [runs = 30000, first = 0, off] = process.argv.slice(2);
   const simulate = await simulation(off);
+  let bad = 0;
   for (let run = +first; run < +first + +runs; run++) {
-    const lost = simulate(run);
-    if (lost.length) {
-      console.log(`Run ${run}:`, lost.join(", "));
-      process.exit(1);
+    let lost;
+    try {
+      lost = simulate(run);
+    } catch (e) {
+      lost = [`it stopped with ${e.stack}`];
     }
+    if (!lost.length) continue;
+    bad++;
+    console.log(`Run ${run}:`, lost.join(", "));
   }
-  console.log(`${runs} runs: nothing lost, all devices the same`);
+  console.log(
+    `${runs} runs: ${bad ? `${bad} bad` : "nothing lost, all devices the same"}`,
+  );
+  process.exitCode = bad ? 1 : 0;
 }
