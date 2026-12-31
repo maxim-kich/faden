@@ -322,6 +322,8 @@ export type BatchInput = {
   /** Whether settings travel (`planSends`). If not, what came in of them is
    *  passed over: once they do, the server has it still. */
   hasSettings?: boolean;
+  /** Whether the writer can choose between passages (`Meeting`). */
+  hasChoices?: boolean;
 };
 export type Batch = {
   /** To be kept in Trash first. */
@@ -419,6 +421,7 @@ export function planBatch(
       now,
       nameOf,
       isKept,
+      hasChoices: input.hasChoices,
       keptAt: p.keptAt.get(id),
     });
     if (renamed.get(id) === there.title) {

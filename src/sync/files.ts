@@ -53,6 +53,10 @@ export type Meeting = {
   nameOf: (kept: KeptText) => string;
   /** Whether the app reads a text and writes it again as it is. */
   isKept: (markdown: string) => boolean;
+  /** Whether the writer can choose between passages here. Not in the first
+   *  version: then two texts are put together only if nothing is left to
+   *  choose. Else the later one stands whole. */
+  hasChoices?: boolean;
   /** When two texts of this file were kept last (`Met.keptAt`). */
   keptAt?: string;
 };
@@ -88,6 +92,7 @@ export function meet({
   now,
   nameOf,
   isKept,
+  hasChoices,
   keptAt,
 }: Meeting): Met {
   const here = {
@@ -114,7 +119,7 @@ export function meet({
     text === "here" || (text === "both" && hereIsLater) ? "here" : "there";
   const stands = textFrom === "here" ? here : there;
   const other = textFrom === "here" ? there : here;
-  const merged =
+  const joined =
     text === "both" && common?.markdown !== undefined
       ? mergeTexts({
           common: common.markdown,
@@ -124,6 +129,7 @@ export function meet({
           isKept,
         })
       : undefined;
+  const merged = hasChoices || !joined?.choices.length ? joined : undefined;
   const isStretch =
     !!keptAt &&
     Math.abs(Date.parse(stands.updated) - Date.parse(keptAt)) < STRETCH;

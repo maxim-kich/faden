@@ -111,6 +111,8 @@ export function makeDevice(name, server, docs, rules = plain) {
     leaveOut: undefined,
     /** Whether settings travel: not in the first version. */
     hasSettings: true,
+    /** Whether the writer can choose between passages: likewise. */
+    hasChoices: true,
     get docs() {
       return Object.fromEntries(d.w.docs.map((x) => [x.id, x]));
     },
@@ -215,6 +217,7 @@ export function makeDevice(name, server, docs, rules = plain) {
           isKept: d.isKept,
           blank: () => file("blank", "", { title: "Untitled" }),
           hasSettings: d.hasSettings,
+          hasChoices: d.hasChoices,
         });
         for (const entry of plan.trash)
           if (!d.t.some((x) => x.id === entry.id)) d.t.push(entry);

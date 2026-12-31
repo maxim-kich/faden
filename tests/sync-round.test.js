@@ -629,6 +629,40 @@ test("the same paragraph changed on both is to choose on the device where they m
   assert.deepEqual(plain.openClashes(mac.s, mac.docs.a), []);
 });
 
+test("as long as nobody can choose, a text with a passage changed on both stands whole, and the other is a version", () => {
+  const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
+  mac.hasChoices = false;
+  const earlier = text("Eva shut it.", "It rained for four days.", THREE);
+  const later = text(ONE, "It rained for five days.", "They knew the way.");
+  mac.write("a", earlier, 1);
+  iPhone.write("a", later, 2);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone]) {
+    // The first paragraph was changed only on the Mac. It is in the version.
+    assert.equal(d.docs.a.markdown, later);
+    assert.deepEqual(
+      d.docs.a.revisions.map((v) => [v.name, v.markdown]),
+      [
+        ["From Mac", earlier],
+        ["From iPhone", later],
+      ],
+    );
+  }
+  // It can still be chosen later, between the whole texts.
+  const [clash] = plain.openClashes(mac.s, mac.docs.a);
+  assert.equal(clash.choices, undefined);
+  assert.equal(clash.other.editedOn, "Mac");
+  // Changes in different paragraphs are put together all the same.
+  mac.write("a", text("Eva shut it.", ...later.split("\n\n").slice(1)), 60);
+  iPhone.write("a", `${later}\n\nThe end.`, 61);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const d of [mac, iPhone])
+    assert.equal(
+      d.docs.a.markdown,
+      `${later.replace(ONE, "Eva shut it.")}\n\nThe end.`,
+    );
+});
+
 test("a choice answered while another text is being saved stays answered", () => {
   const { mac, iPhone } = both([file("a", text(ONE, TWO, THREE))]);
   mac.write("a", text(ONE, "It rained for four days.", THREE), 1);

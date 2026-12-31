@@ -267,6 +267,12 @@ export const RULES = {
     from: "if (kept.length > 1 || kept[0] !== here) put(kept);",
     to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
   },
+  "nothing is put together that leaves a choice nobody can answer": {
+    seenIn: 192,
+    path: "sync/files.ts",
+    from: "hasChoices || !joined?.choices.length ? joined : undefined;",
+    to: "joined;",
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
@@ -403,6 +409,9 @@ function simulate(rules, off, run) {
     ...["typeTheSame", "emptyPage", "editReply", "resolve"],
     ...["nameOlder", "emptyTrash", "bringBackBeside"],
   ];
+  /** In most runs nobody can choose between passages, as in the first version.
+   *  In some all can, and in some only one device, which has a newer app. */
+  const whoChooses = Math.floor(run / 7 + 1) % 6;
   let theFile;
   const pickFile = (d) =>
     (often && d.w.docs.find((x) => x.id === theFile)) || pick(d.w.docs);
@@ -671,12 +680,18 @@ function simulate(rules, off, run) {
     rules.allFolders(d.w).some((x) => x.toLowerCase() === path.toLowerCase());
   const devices = ["Mac", "iPhone", "iPad"]
     .slice(0, often ? 3 : 2 + (run % 2))
-    .map((name) => device(name, (Math.floor(random() * 7) - 3) * 6e5));
+    .map((name, i) =>
+      device(
+        name,
+        (Math.floor(random() * 7) - 3) * 6e5,
+        whoChooses === 0 || (whoChooses === 1 && i === 0),
+      ),
+    );
   let nested = false;
   /** Not if the server was restored since. */
   const deliver = ([out, by, then]) => then === restored && server.put(out, by);
 
-  function device(name, skew) {
+  function device(name, skew, hasChoices) {
     const w = { ...rules.initialWorkspace(false), docs: [], folders: [] };
     w.docs = [blankDoc({})];
     w.activeId = w.docs[0].id;
@@ -1817,6 +1832,7 @@ function simulate(rules, off, run) {
         isKept: () => true,
         blank: () => blankDoc({}),
         hasSettings: true,
+        hasChoices,
       });
       checkMerges(incoming, plan.workspace.docs);
       if (
@@ -1829,7 +1845,14 @@ function simulate(rules, off, run) {
       for (const [id, list] of asks) {
         const doc = plan.workspace.docs.find((x) => x.id === id);
         const page = paragraphs(doc?.markdown);
-        for (const { other, choices } of list) {
+        for (const { stands, other, choices } of list) {
+          if (!hasChoices) {
+            // The later text is on the page as it was written.
+            const kept = doc?.revisions?.find((x) => x.id === stands.version);
+            if (choices) lost.push(`${id} has a choice nobody can answer`);
+            else if (doc && words(kept?.markdown ?? "") !== words(doc.markdown))
+              lost.push(`${id} was put together, with a choice left`);
+          }
           const v = doc?.revisions?.find((x) => x.id === other.version);
           const gave = choices
             ? choices.flatMap((x) => paragraphs(x.other))
