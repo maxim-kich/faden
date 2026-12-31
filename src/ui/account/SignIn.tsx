@@ -95,6 +95,13 @@ export default function SignIn({
     setDigits("");
     setStep("code");
   };
+  /** The same address was sent another code: that one counts now. What was
+   *  typed stays, it may be it. */
+  const newer = (awaited: typeof sent) => {
+    setSent(awaited);
+    if (over) setProblem(null);
+    setOver(false);
+  };
   /** Another tab, or a late answer to a window that was closed. What this
    *  window does itself, it follows itself. */
   const changed = async () => {
@@ -102,12 +109,12 @@ export default function SignIn({
     const now = await whoIsHere();
     if (now.is !== "ok") return;
     const signedIn = now.who && !now.who.signedOut;
-    // Digits stay if they may still be right: `enterCode` finds out.
-    const other =
-      step === "code" &&
-      now.awaited?.attempt !== sent.attempt &&
-      !(digits && now.awaited && sameAddress(sent.email, now.awaited.email));
-    if (signedIn || other) await follow(step === "code" ? sent.email : email);
+    const { awaited } = now;
+    const other = step === "code" && awaited?.attempt !== sent.attempt;
+    if (!signedIn && other && awaited && sameAddress(sent.email, awaited.email))
+      newer(awaited);
+    else if (signedIn || other)
+      await follow(step === "code" ? sent.email : email);
   };
   const latest = useRef({ follow, changed });
   latest.current = { follow, changed };
@@ -152,9 +159,16 @@ export default function SignIn({
   async function enter() {
     if (busy) return;
     if (!isWholeCode(digits)) return setProblem(EIGHT_DIGITS);
-    const answer: { is: "ok" } | Problem = await run(() =>
-      enterCode(digits, undefined, sent.attempt),
-    );
+    const answer: { is: "ok" } | Problem = await run(async () => {
+      const first = await enterCode(digits, undefined, sent.attempt);
+      if (first.is !== "changed") return first;
+      // Nothing was sent. Perhaps this tab wasn't told of a newer code.
+      const now = await whoIsHere();
+      const awaited = now.is === "ok" ? now.awaited : null;
+      if (!awaited || !sameAddress(sent.email, awaited.email)) return first;
+      newer(awaited);
+      return enterCode(digits, undefined, awaited.attempt);
+    });
     if (answer.is === "ok" || answer.is === "changed")
       return follow(sent.email);
     if (

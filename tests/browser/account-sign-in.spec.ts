@@ -105,7 +105,12 @@ test.describe("with accounts on", () => {
     const address = dialog(page, "Sign in");
     const email = address.getByLabel("Email");
     await expect(email).toBeFocused();
-    await expect(dialog(page, "Accounts are coming")).toHaveCount(0);
+    // Not under it either, where a role doesn't find it.
+    await expect(page.locator(".dialog-panel")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.locator(".dialog-panel")).toHaveCount(0);
+    await account(page).press("Enter");
+    await way.press("Enter");
     await email.press("Enter");
     await expect(address.getByRole("alert")).toHaveText(
       "Add your email address.",
@@ -391,6 +396,45 @@ test.describe("with accounts on", () => {
       .fill((await lastCode(w))!);
     await page.keyboard.press("Enter");
     await expect(account(page)).toHaveText("Aada");
+  });
+
+  test("two tabs, one address: the code asked for last signs in, also if it was typed before", async ({
+    page,
+    context,
+  }) => {
+    const { w } = await invited(page);
+    const other = await context.newPage();
+    await reach(other, w);
+    await other.addInitScript(
+      ([key]) => localStorage.setItem(key, "accounts"),
+      [FLAGS_KEY],
+    );
+    await open(page, `/#sign-in=${ADA}`);
+    await dialog(page, "Sign in")
+      .getByRole("button", { name: "Send code" })
+      .click();
+    const here = dialog(page, "Check your email");
+    await here.getByLabel("Code").fill("1234");
+    await open(other, `/#sign-in=${ADA}`);
+    const there = dialog(other, "Check your email");
+    const again = there.getByRole("button", { name: "Send a new code" });
+    const field = there.getByLabel("Code");
+    await field.fill("1");
+    await again.click();
+    await expect(field).toHaveValue("");
+    // This tab isn't told of the next one.
+    await other.evaluate(() => {
+      BroadcastChannel.prototype.postMessage = () => {};
+    });
+    await field.fill("1");
+    await again.click();
+    await expect(field).toHaveValue("");
+    await expect(here.getByLabel("Code")).toHaveValue("1234");
+    await here.getByLabel("Code").fill((await lastCode(w))!);
+    await here.getByRole("button", { name: "Sign in" }).click();
+    await expect(here).toHaveCount(0);
+    await expect(account(page)).toHaveText("Aada");
+    expect(await w.rows("session")).toHaveLength(1);
   });
 
   test("the menu can't be loaded: the button stays, says so, and tries again", async ({

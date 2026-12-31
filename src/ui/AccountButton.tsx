@@ -180,7 +180,13 @@ export function WaitlistButton({
           close={close}
           joined={joined}
           onMissing={() => setOpen(false)}
-          signIn={signIn}
+          signIn={
+            signIn &&
+            (() => {
+              setOpen(false);
+              signIn();
+            })
+          }
         />
       )}
     </>
