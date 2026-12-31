@@ -80,6 +80,9 @@ writing on the device, and it is in no backup.
 
 - **The names of its records begin with the set of keys** they belong to. So
   another account on this device, or new keys, get notes of their own.
+- **Every later form of the record `about` must keep `account`**, as it is. It
+  says whose notes they are, also to an app that can't read the rest, when the
+  account is deleted.
 - **Each write looks first** whether anybody else wrote since, or switched
   sending off. Then it stores nothing.
 - **All notes of an account go** when it is deleted on this device, also those

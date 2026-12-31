@@ -5,6 +5,7 @@
 import {
   isDeleted,
   noProgress,
+  openClashes,
   type DeletedFile,
   type Progress,
   type VersionProgress,
@@ -268,7 +269,8 @@ export const firstCounter = () => Math.floor(Math.random() * 2 ** 40);
 
 /** Whether the notes of a set that isn't used any more may go. Not if
  *  - something came in that isn't stored in the writing yet;
- *  - a title gave way or passages are to be chosen, and the writer wasn't told;
+ *  - a title gave way and the writer wasn't told, or can still choose between
+ *    passages (`openClashes`);
  *  - the text of a send without an answer is neither in its file nor in one of
  *    its versions;
  *  - a file isn't in the writing, the writer didn't delete it, and its text is
@@ -276,7 +278,7 @@ export const firstCounter = () => Math.floor(Math.random() * 2 ** 40);
  *  A text that was in common and that the writer has changed since is no
  *  reason, and folders aren't looked at. */
 export function isSpare({ progress: p }: Notes, docs: readonly WritingDoc[]) {
-  if (p.expecting || p.titles.length || p.clashes.size) return false;
+  if (p.expecting || p.titles.length) return false;
   const here = new Map(docs.map((doc) => [doc.id, doc]));
   const isHere = (id: string, print: string) => {
     const doc = here.get(id);
@@ -285,6 +287,7 @@ export function isSpare({ progress: p }: Notes, docs: readonly WritingDoc[]) {
     );
   };
   return (
+    !docs.some((doc) => openClashes(p, doc).length) &&
     [...p.files].every(
       ([id, file]) => isDeleted(file) || here.has(id) || p.deleting.has(id),
     ) &&

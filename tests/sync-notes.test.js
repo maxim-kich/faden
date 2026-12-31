@@ -300,9 +300,31 @@ test("what the notes of old keys know and the writing doesn't", () => {
   assert.equal(says({ sent, deleting }), true);
   const gone = { rev: 2, deleted: true, sends: [], trashed: true };
   assert.equal(says({ files: new Map([["a", gone]]) }), true);
-  const { titles, clashes } = full();
+  const { titles } = full();
+  const clashes = new Map([["a", [{ stands: {}, other: {} }]]]);
   assert.equal(says({ titles }, [doc]), false, "a title that gave way");
-  assert.equal(says({ clashes }, [doc]), false, "passages to choose");
+  assert.equal(says({ clashes }, [doc]), false, "whole texts to choose");
+});
+
+test("passages to choose keep the notes of old keys only while they are open", () => {
+  const text = (two) => `It was night.\n\n${two}\n\nThe end.`;
+  const server = makeServer(plain);
+  const mac = makeDevice("Mac", server, [file("a", text("It rained."))]);
+  const iPhone = makeDevice("iPhone", server, []);
+  for (const d of [mac, iPhone]) d.sync();
+  mac.write("a", text("It rained for four days."), 1);
+  iPhone.write("a", text("It rained for five days."), 2);
+  for (const d of [iPhone, mac]) d.sync();
+  const doc = mac.docs.a;
+  const [clash] = N.openClashes(mac.s, doc);
+  assert.ok(clash.choices.length);
+  const isSpare = (progress, doc) => N.isSpare({ progress }, [doc]);
+  assert.equal(isSpare(mac.s, doc), false);
+  const chosen = N.noteChoice(mac.s, doc, clash);
+  assert.equal(chosen.clashes.size, 1, "an entry with nothing in it");
+  assert.equal(isSpare(chosen, doc), true);
+  const edited = { ...doc, markdown: text("Nothing of it is left.") };
+  assert.equal(isSpare(mac.s, edited), true);
 });
 
 test("the account is deleted: also notes go whose owner can't be read", async () => {
