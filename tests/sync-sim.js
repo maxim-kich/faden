@@ -27,6 +27,12 @@ export const RULES = {
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
+  "a reply changed on one device beats its deletion on another": {
+    seenIn: 7515,
+    path: "sync/comments.ts",
+    from: "if (was !== fingerprint(only.text)) joined.push(only);",
+    to: "if (was === undefined) joined.push(only);",
+  },
   "a changed file beats its deletion": {
     seenIn: 12,
     path: "sync/round.ts",
@@ -386,6 +392,11 @@ function simulate(rules, off, run) {
   /** In some runs the writer often takes back what was sent without an answer.
    *  In none that `RULES` names, so that those stay as they are. */
   const takesBack = [11, 13, 16].includes(run % 25);
+  /** In some others the writer also does what is rarer. */
+  const rarely = run % 14 === 11 && [
+    ...["typeTheSame", "emptyPage", "editReply", "resolve"],
+    ...["nameOlder", "emptyTrash", "bringBackBeside"],
+  ];
   let theFile;
   const pickFile = (d) =>
     (often && d.w.docs.find((x) => x.id === theFile)) || pick(d.w.docs);
@@ -444,12 +455,20 @@ function simulate(rules, off, run) {
         if (!stays[kind].includes(x) && drop(kind, x, name))
           inTrash[kind].add(x);
   };
+  /** Without the versions whose name was cleared, be it on another device. */
+  const withoutCleared = (doc) => ({
+    ...doc,
+    revisions: doc.revisions?.filter(
+      (v) => !cleared.has(rules.versionKey(doc.id, v.id)),
+    ),
+  });
   /** Its Trash ran out. If the file is there again (`isBack`), it has what
    *  was never sent. The rest may have been deleted on another device too. */
   const giveUp = (doc, isBack) => {
+    const left = entries().map((y) => partsOf(withoutCleared(y.doc)));
     for (const [kind, list] of Object.entries(partsOf(doc)))
       for (const x of list) {
-        if (!entries().some((y) => partsOf(y.doc)[kind].includes(x)))
+        if (!left.some((parts) => parts[kind].includes(x)))
           inTrash[kind].delete(x);
         if (!isBack || sentParts[kind]?.has(x)) need[kind].delete(x);
       }
@@ -721,9 +740,9 @@ function simulate(rules, off, run) {
      *  clock here, and with ids of its own. */
     const follow = (next) => {
       const old = new Map(d.w.docs.map((x) => [x.id, x]));
-      // Not known to be new once this device hears of a restore: the file may
-      // get its old name or place back.
-      if (d.s.restored !== restored)
+      // Not known to be new once this device hears of a restore, until it has
+      // the list again: the file may get its old name or place back.
+      if (d.s.restored !== restored || (restored && !d.s.list))
         for (const x of next.docs) {
           const { title, folder } = old.get(x.id);
           if (x.title !== title || x.folder !== folder)
@@ -818,6 +837,33 @@ function simulate(rules, off, run) {
       }
       putBack(doc, markdown);
     };
+    const throwAway = (entry) => {
+      d.t = new Map(d.t);
+      d.t.delete(entry.id);
+      const { id } = entry.doc;
+      giveUp(
+        entry.doc,
+        d.w.docs.some((x) => x.id === id),
+      );
+    };
+    /** The writer has these words on the page of `doc` now. */
+    const type = (doc, markdown) => {
+      writeOver(doc, markdown);
+      change(doc.id, (x) => ({
+        ...x,
+        markdown,
+        originalMarkdown: x.originalMarkdown ?? x.markdown,
+        updated: now(),
+        revisions: rules.autosaveRevisions(x, markdown, clock + skew),
+      }));
+    };
+    const changeComment = (doc, chosen, extra) =>
+      change(doc.id, (x) => ({
+        ...x,
+        comments: x.comments.map((c) =>
+          c === chosen ? { ...c, ...extra, updated: now() } : c,
+        ),
+      }));
     const writer = {
       create() {
         const folder = pick(["", ...rules.allFolders(d.w)]);
@@ -958,15 +1004,32 @@ function simulate(rules, off, run) {
           list.splice(Math.floor(random() * (list.length + 1)), 0, moving);
         }
         const markdown = list.join("\n\n");
-        if (markdown === doc.markdown) return;
-        writeOver(doc, markdown);
-        change(doc.id, (x) => ({
-          ...x,
-          markdown,
-          originalMarkdown: x.originalMarkdown ?? x.markdown,
-          updated: now(),
-          revisions: rules.autosaveRevisions(x, markdown, clock + skew),
-        }));
+        if (markdown !== doc.markdown) type(doc, markdown);
+      },
+      /** A paragraph that another device has in this file, word for word. */
+      typeTheSame() {
+        const all = d.w.docs.flatMap((doc) => {
+          const here = paragraphs(doc.markdown);
+          return devices
+            .flatMap((x) => x.w.docs.filter((y) => y.id === doc.id))
+            .flatMap((x) => paragraphs(x.markdown))
+            .filter((text) => !here.includes(text))
+            .map((text) => ({ doc, text }));
+        });
+        if (!all.length) return;
+        const { doc, text } = pick(all);
+        const list = doc.markdown.split("\n\n").filter(Boolean);
+        list.splice(Math.floor(random() * (list.length + 1)), 0, text);
+        type(doc, list.join("\n\n"));
+        // Once they meet, these words are as old as they are there. Or they are
+        // on the page twice, one of them with a link: then each may be written
+        // over on another device, while the other one is still there.
+        unclear(doc.id, clock + skew);
+        replaced.add(text);
+      },
+      emptyPage() {
+        const doc = pick(d.w.docs);
+        if (doc.markdown) type(doc, "");
       },
       /** A choice is answered. */
       choose() {
@@ -1089,6 +1152,27 @@ function simulate(rules, off, run) {
                 }),
         }));
       },
+      /** One reply gets other words, or goes. */
+      editReply() {
+        const all = d.w.docs.flatMap((doc) =>
+          doc.comments.flatMap((c) => c.replies.map((r) => ({ doc, c, r }))),
+        );
+        if (!all.length) return;
+        const { doc, c, r: reply } = pick(all);
+        const text = chance(0.5) ? fresh("note ") : "";
+        drop("notes", reply.text, name);
+        if (text) need.notes.add(text);
+        const replies = c.replies.flatMap((r) =>
+          r !== reply ? [r] : text ? [{ ...r, text }] : [],
+        );
+        changeComment(doc, c, { replies });
+      },
+      resolve() {
+        const doc = pick(d.w.docs.filter((x) => x.comments.length));
+        if (!doc) return;
+        const c = pick(doc.comments);
+        changeComment(doc, c, { resolved: !c.resolved });
+      },
       uncomment() {
         const doc = pick(d.w.docs);
         const chosen = pick(doc.comments);
@@ -1116,6 +1200,34 @@ function simulate(rules, off, run) {
         const v = revisions.find((x) => x.name === title);
         need.named.add(rules.versionKey(doc.id, v.id));
         names.set(rules.versionKey(doc.id, v.id), title);
+      },
+      /** An automatic version gets a name. */
+      nameOlder() {
+        const all = d.w.docs.flatMap((doc) =>
+          (doc.revisions ?? []).map((v) => ({
+            doc,
+            v,
+            key: rules.versionKey(doc.id, v.id),
+          })),
+        );
+        const older = pick(
+          all.filter(({ v, key }) => !v.name && !cleared.has(key)),
+        );
+        if (!older) return;
+        const { doc, v, key } = older;
+        const title = fresh("Version ");
+        need.named.add(key);
+        names.set(key, title);
+        change(doc.id, (x) => ({
+          ...x,
+          revisions: rules.renameVersion(
+            x.revisions,
+            v.id,
+            title,
+            "",
+            clock + skew,
+          ),
+        }));
       },
       renameVersion() {
         const doc = pick(d.w.docs);
@@ -1213,12 +1325,7 @@ function simulate(rules, off, run) {
           );
         // A version whose name was cleared, be it on another device, goes: what
         // only it has isn't brought back.
-        const comes = {
-          ...entry.doc,
-          revisions: entry.doc.revisions?.filter(
-            (v) => !cleared.has(rules.versionKey(entry.doc.id, v.id)),
-          ),
-        };
+        const comes = withoutCleared(entry.doc);
         for (const [kind, list] of Object.entries(partsOf(comes)))
           for (const x of list) {
             const stands = never && gaveUp.get(x) !== name;
@@ -1240,6 +1347,45 @@ function simulate(rules, off, run) {
         d.t.delete(entry.id);
         save("t");
         settle();
+      },
+      /** The writer throws an entry of Trash away. */
+      emptyTrash() {
+        const entry = pick([...d.t.values()]);
+        if (!entry) return;
+        throwAway(entry);
+        save("t");
+      },
+      /** An entry is brought back while its file is there: as a file beside it,
+       *  unless that has all of it. */
+      bringBackBeside() {
+        const entry = pick(
+          [...d.t.values()].filter(({ doc }) =>
+            d.w.docs.some((x) => x.id === doc.id),
+          ),
+        );
+        if (!entry) return;
+        if (!rules.inWriting(d.w.docs, entry)) {
+          const { workspace, doc } = rules.withFileBack(
+            d.w,
+            entry.doc,
+            rules.makeDoc,
+            entry.id,
+          );
+          for (const [kind, list] of Object.entries(partsOf(doc)))
+            for (const x of list)
+              if (kind !== "titles" || x.startsWith("File")) need[kind].add(x);
+          for (const v of doc.revisions ?? [])
+            if (v.name) names.set(rules.versionKey(doc.id, v.id), v.name);
+          d.w = workspace;
+          save("w");
+        }
+        d.t = new Map(d.t);
+        d.t.delete(entry.id);
+        for (const [kind, list] of Object.entries(partsOf(entry.doc)))
+          for (const x of list)
+            if (!entries().some((y) => partsOf(y.doc)[kind].includes(x)))
+              inTrash[kind].delete(x);
+        save("t");
       },
       /** A file or a version goes by itself, once the server has it. Not with
        *  a dishonest one, which may have shown others something else. */
@@ -1456,6 +1602,7 @@ function simulate(rules, off, run) {
       }
     };
     d.write = () => {
+      if (rarely && chance(0.4)) return act(pick(rarely));
       if (often && chance(0.85)) return act(pick(often));
       if (chance(0.3))
         return act(
@@ -1885,13 +2032,7 @@ function simulate(rules, off, run) {
         // The clocks are up to half an hour off.
         if (clock - since.get(entry) < 30 * DAY - 31 * 60_000)
           lost.push(`${entry.doc.id} left Trash early`);
-        d.t = new Map(d.t);
-        d.t.delete(entry.id);
-        const { id } = entry.doc;
-        giveUp(
-          entry.doc,
-          d.w.docs.some((x) => x.id === id),
-        );
+        throwAway(entry);
       }
       saved.t = d.t;
     };
