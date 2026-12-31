@@ -168,20 +168,23 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
 
   /** Whether the list, from `page` to its end, says that more files that are here
    *  were deleted than may go without a question. All of it is looked at before
-   *  the first one goes: they may come in several batches. */
+   *  the first one goes: they may come in several batches. One that was never in
+   *  common stays anyway. */
   async function areMany(
     page: Page,
     p: Progress,
     docs: readonly WritingDoc[],
   ): Promise<End | null> {
     const known = await knownBy(p, docs);
-    const byId = new Map(docs.map((doc) => [doc.id, doc]));
+    const byKey = new Map(docs.map((doc) => [fileKey(doc.id), doc]));
     const deleted = new Set<string>();
     for (;;) {
       for (const { id, seq, state, version } of page.changes) {
-        const key = known.get(id);
-        const doc = key && byId.get(readVersionKey(key)[0]);
-        if (state !== "deleted" || seq <= p.cursor || !key || !doc) continue;
+        const key = known.get(id) ?? "";
+        const doc = byKey.get(key);
+        if (state !== "deleted" || seq <= p.cursor || !doc) continue;
+        const noted = p.files.get(doc.id);
+        if ((!noted || isDeleted(noted)) && !p.sent.has(doc.id)) continue;
         if (!isKnown(p, key, version, doc)) deleted.add(id);
       }
       if (deleted.size > DELETED) return { is: "many-deleted" };

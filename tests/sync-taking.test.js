@@ -1055,6 +1055,45 @@ test("more than 10 files deleted elsewhere: none goes, and nothing comes in or i
   assert.equal(iPhone.doc("a").markdown, "One, on the Mac.");
 });
 
+test("files deleted elsewhere that were never in common, as from a backup, are no reason to ask: they stay, and are sent again", async () => {
+  const all = Array.from({ length: 12 }, (_, i) =>
+    file(`d${i}`, `Text of d${i}.`),
+  );
+  const { mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.put([mac.doc("a"), ...all]);
+  assert.equal(await mac.sync(), "done");
+  await mac.remove(...all.map(({ id }) => id));
+  assert.equal(await mac.sync(), "done");
+  await iPhone.put([iPhone.doc("a"), ...clone(all)]);
+  for (const x of [iPhone, mac]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(iPhone.trash, []);
+  assert.equal(seen(iPhone).files.length, 13);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("names of versions cleared elsewhere are no deleted files, however many", async () => {
+  const revisions = Array.from({ length: 12 }, (_, i) =>
+    named(`v${i}`, `Earlier, ${i}.`, `Draft ${i}`),
+  );
+  const { mac, iPhone } = await start([file("a", "One.", { revisions })]);
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(seen(iPhone).files[0].versions.length, 12);
+  await mac.change("a", {
+    revisions: mac.doc("a").revisions.map((v) => ({ ...v, name: undefined })),
+  });
+  // They are gone before the server hears of it.
+  mac.d.net = (asked, send) =>
+    asked.startsWith("PUT") ? new Response("", { status: 503 }) : send();
+  assert.equal(await mac.sync(), "not-available");
+  mac.d.net = (_asked, send) => send();
+  await mac.change("a", { revisions: [] });
+  assert.equal(await mac.sync(), "done");
+  assert.equal(await iPhone.sync(), "done");
+  assert.deepEqual(seen(iPhone).files[0].versions, []);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
 test("a deleted file that was changed on the other device comes back with what was written here; not while Trash can't be read", async () => {
   const { w, mac, iPhone } = await start([
     file("a", "One."),
@@ -1244,6 +1283,12 @@ test("the versions that prove a batch, and those whose name another device clear
   await mac.change("a", {
     revisions: mac.doc("a").revisions.map((v) => ({ ...v, name: undefined })),
   });
+  // They are gone before the server hears of it.
+  mac.d.net = (asked, send) =>
+    asked.startsWith("PUT") ? new Response("", { status: 503 }) : send();
+  assert.equal(await mac.sync(), "not-available");
+  mac.d.net = (_asked, send) => send();
+  await mac.change("a", { revisions: [] });
   assert.equal(await mac.sync(), "done");
   iPhone.spared.length = 0;
   let sparedThen;

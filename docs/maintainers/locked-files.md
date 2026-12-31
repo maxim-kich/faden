@@ -172,9 +172,9 @@ sent, before the round sends anything. What it needs of the app it gets from
   again. The open file stays on the page, with a line that says on which device
   it was deleted.
 - **More than 10 files deleted elsewhere** stop the round: nothing comes in and
-  nothing is sent. The list of changes is read to its end before the first one
-  goes. The question to the writer is still to come; until then it asks again
-  every 15 minutes.
+  nothing is sent. Only files that both devices had count: any other one stays.
+  The list of changes is read to its end before the first one goes. The question
+  to the writer is still to come; until then it asks again every 15 minutes.
 
 ## Numbers
 
