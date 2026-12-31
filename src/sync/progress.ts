@@ -78,9 +78,16 @@ export type TitleGaveWay = { file: string; gaveWay: string; stands: string };
 export type ListProgress = { rev: number; unit: ListUnit };
 /** The settings, likewise. */
 export type SettingsProgress = { rev: number; unit: SettingsUnit };
+/** What the writer answered when other devices had deleted so many files that
+ *  they are asked (`ManyDeleted`, core/sync/sending.ts). It goes for all that
+ *  the list of changes has up to this place, and for nothing deleted later.
+ *  `back`: those files stay, and are sent again. */
+export type Answered = { upTo: number; is: "delete" | "back" };
 export type Progress = {
   /** The server's number of the last change read. */
   cursor: number;
+  /** Until all it goes for was read. */
+  answered?: Answered;
   /** The server's own number of the backup it was last restored from, as far
    *  as this device knows (`afterRestore`). */
   restored: number;
@@ -314,11 +321,13 @@ function withoutLeftovers(p: Progress, docs: readonly WritingDoc[]): Progress {
 
 /** `p` once the writing of the batch it expects is stored: `docs`. */
 export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
-  const { expecting: e, ...rest } = p;
+  const { expecting: e, answered, ...rest } = p;
   if (!e) return p;
+  const cursor = Math.max(p.cursor, e.cursor);
   const next: Progress = {
     ...rest,
-    cursor: Math.max(p.cursor, e.cursor),
+    cursor,
+    ...(answered && cursor < answered.upTo && { answered }),
     files: new Map([...p.files, ...e.files]),
     versions: new Map([...p.versions, ...e.versions]),
     sent: new Map(p.sent),

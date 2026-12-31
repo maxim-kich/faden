@@ -173,8 +173,16 @@ sent, before the round sends anything. What it needs of the app it gets from
   it was deleted.
 - **More than 10 files deleted elsewhere** stop the round: nothing comes in and
   nothing is sent. Only files that both devices had count: any other one stays.
-  The list of changes is read to its end before the first one goes. The question
-  to the writer is still to come; until then it asks again every 15 minutes.
+  The list of changes is read to its end before the first one goes. The round
+  ends with the question (`ManyDeleted`): which files, on which devices they were
+  deleted, and up to which place in the list. The screen that asks is still to
+  come; until then it looks again every 15 minutes.
+- **The answer** (`answerDeletions`) is in the notes before anything changes, so
+  it holds after a stop as well. It goes for what the list has up to that place.
+  "Delete": those files go to Trash as few would. "Bring back": they stay, with
+  their folders and versions, and are sent again, so every device gets them back.
+  If two devices answer differently, "bring back" wins. What is deleted later is
+  counted anew.
 
 ## Numbers
 

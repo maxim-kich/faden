@@ -69,7 +69,7 @@ function unitOf({ item, ...state }: { item: Item } & State): Sent {
   }
 }
 
-const bytesOf = (hex: string) =>
+export const bytesOf = (hex: string) =>
   Uint8Array.from(hex.match(/../g)!, (pair) => parseInt(pair, 16));
 
 /** The id the server has for a unit. */

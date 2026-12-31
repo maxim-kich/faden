@@ -22,11 +22,16 @@ import {
   setsIn,
   filesAtOnce,
   stored,
+  withAnswer,
   type About,
   type Notes,
   type Unread,
 } from "../../core/sync/notes";
-import { sparedVersions, type Progress } from "../../sync/progress";
+import {
+  sparedVersions,
+  type Answered,
+  type Progress,
+} from "../../sync/progress";
 import type { WritingDoc } from "../../types";
 import { forSync } from "../../core/account/kept";
 import { readStore } from "../account/store";
@@ -40,9 +45,9 @@ const { transaction, changed, onChange } = ownDatabase(
   SYNC_DATABASE,
   SYNC_STORE,
 );
-/** Calls `tell` once sending was switched on or off or the notes were deleted,
- *  here or in another tab. What a round stores isn't told: whoever goes on from
- *  the notes finds that by their counter. */
+/** Calls `tell` once sending was switched on or off, the writer answered or the
+ *  notes were deleted, here or in another tab. What a round stores isn't told:
+ *  whoever goes on from the notes finds that by their counter. */
 export const onNotesChange = onChange;
 
 const allOf = (set: string) => IDBKeyRange.bound(...namesOf(set), false, true);
@@ -88,6 +93,28 @@ export async function switchSending(set: string, account: string, on: boolean) {
   );
   changed();
   return result;
+}
+
+/** Stores the writer's answer to `many-deleted`, and the next round, which
+ *  starts at once, goes by it. One that is under way stores nothing more.
+ *  False if nothing was stored: whoever asked looks at the question again.
+ *  Nobody calls it before there is a screen that asks. */
+export async function answerDeletions(set: string, answered: Answered) {
+  const isStored = await transaction(
+    "readwrite",
+    (s) => [s.get(aboutName(set)), s.get(restName(set))],
+    ([value, rest], s) => {
+      const about = readAbout(value);
+      const record = withAnswer(rest, answered);
+      if (typeof about === "string" || !about.on || !record) return false;
+      s.put(record, restName(set));
+      const counter = about.counter + 1;
+      s.put(stored({ ...about, counter }), aboutName(set));
+      return true;
+    },
+  );
+  if (isStored) changed();
+  return isStored;
 }
 
 /** Stores what became of `from`, all of it or nothing, and gives the notes to

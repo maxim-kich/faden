@@ -527,10 +527,15 @@ export function planBatch(
     // Without room for it, the notes don't have the text that was sent.
     const known =
       common && "print" in common && doc ? withText(common, [doc]) : common;
+    const { answered } = p;
+    const isWanted =
+      answered?.is === "back" && (listed?.seq ?? 0) <= answered.upTo;
     // Changed or brought back here since, never in common, or deleted by who
-    // didn't know what is: it stays, and is sent again.
+    // didn't know what is, or the writer wants it back: it stays, and is sent
+    // again.
     if (
       !doc ||
+      isWanted ||
       !known ||
       lacksLast(known, sends) ||
       !unwritten(fileUnit(doc, known, device), known) ||

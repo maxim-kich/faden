@@ -33,6 +33,7 @@ const folders = { rev: 4, unit: list("one") };
 const full = () => ({
   ...N.noProgress(),
   cursor: 7,
+  answered: { upTo: 12, is: "back" },
   restored: 1,
   files: new Map([
     ["a", common(3, "Chapter 1", { markdown: "It was night." })],
@@ -709,4 +710,32 @@ test("the notes leave the room that saving the writing may need", () => {
   assert.equal(N.filesAtOnce({ quota: 100, usage: 60 }, 20), 20);
   assert.equal(N.filesAtOnce({ quota: 100, usage: 61 }, 20), 0);
   assert.equal(N.filesAtOnce({}, 20), 5, "the browser doesn't say");
+});
+
+test("an answer is stored with the notes, and stops who goes on from the ones before", async () => {
+  const { d, notes } = await sending();
+  let told = 0;
+  const stop = d.onNotesChange(() => told++);
+  const answered = { upTo: 14, is: "delete" };
+  assert.equal(await d.answerDeletions(SET, answered), true);
+  await Promise.resolve();
+  assert.equal(told, 1);
+  assert.equal(await d.saveNotes(notes, { progress: full(), keys }), "changed");
+  const now = await d.openNotes(SET);
+  assert.deepEqual(now.progress, { ...full(), answered });
+
+  // Too late, of a set without notes, switched off, or from a newer Faden.
+  const before = stored(d);
+  const isLeft = async (set, answered) => {
+    assert.equal(await d.answerDeletions(set, answered), false);
+    assert.deepEqual(stored(d), before);
+  };
+  await isLeft(SET, { upTo: 7, is: "back" });
+  await isLeft(OTHER, answered);
+  before.set(`${SET}.rest`, { ...before.get(`${SET}.rest`), format: 2 });
+  d.syncDb().stored = new Map(before);
+  await isLeft(SET, answered);
+  stop();
+  await d.switchSending(SET, ACCOUNT, false);
+  assert.equal(await d.answerDeletions(SET, answered), false);
 });

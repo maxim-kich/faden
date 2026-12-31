@@ -1608,6 +1608,41 @@ test("the same batch worked out twice gives the same", () => {
   assert.deepEqual(mac.w.docs, docs);
 });
 
+test("what several devices answer about deleted files: one that wants them back brings them back everywhere", () => {
+  for (const [first, second] of [
+    ["back", "delete"],
+    ["delete", "back"],
+    ["back", "back"],
+    ["delete", "delete"],
+  ]) {
+    const { server, mac, iPhone } = both([
+      file("a", "It was raining.", { revisions: [named("v1", "It rained.")] }),
+      file("b", "It was night."),
+      file("c", "It snowed."),
+    ]);
+    const iPad = makeDevice("iPad", server, []);
+    iPad.sync();
+    mac.delete("a");
+    mac.delete("b");
+    mac.sync();
+    iPhone.answer(first);
+    iPad.answer(second);
+    for (const d of [iPhone, iPad, mac, iPhone, iPad, mac]) d.sync();
+    const isBack = [first, second].includes("back");
+    for (const d of [mac, iPhone, iPad]) {
+      const says = `${first}, ${second}: ${d.name}`;
+      assert.equal(
+        d.docs.a?.markdown,
+        isBack ? "It was raining." : undefined,
+        says,
+      );
+      assert.equal(!!d.docs.b, isBack, says);
+      if (isBack) assert.deepEqual(d.named("a"), ["Draft"], says);
+      assert.equal(d.s.answered, undefined, says);
+    }
+  }
+});
+
 test("simulation: two and three devices in random order lose nothing and end the same", async () => {
   const simulate = await simulation();
   for (let run = 0; run < 80; run++)

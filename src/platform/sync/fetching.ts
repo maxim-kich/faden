@@ -2,8 +2,8 @@
 // take in (`planBatch`, src/sync/round.ts). It only asks and opens: it stores
 // nothing and changes nothing here.
 import type { Listed, Page } from "../../core/sync/answers";
-import { openUnit, serverId } from "../../core/sync/items";
-import type { End } from "../../core/sync/sending";
+import { bytesOf, openUnit, serverId } from "../../core/sync/items";
+import type { End, ManyDeleted } from "../../core/sync/sending";
 import {
   fileKey,
   isDeleted,
@@ -166,10 +166,24 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
     return known;
   }
 
-  /** Whether the list, from `page` to its end, says that more files that are here
-   *  were deleted than may go without a question. All of it is looked at before
-   *  the first one goes: they may come in several batches. One that was never in
-   *  common stays anyway. */
+  /** On which device it was deleted, as the list has it. */
+  async function deletedOn({ id, version, state, key, locked = "" }: Listed) {
+    try {
+      const item = { version, state, key, locked: bytesOf(locked) };
+      const unit = await openUnit(by.key, id, item);
+      return unit.kind === "deleted" ? unit.deletion.device : undefined;
+    } catch {
+      // It is only said which one.
+      return undefined;
+    }
+  }
+
+  /** The question to the writer, if the list, from `page` to its end, says that
+   *  more files that are here were deleted than may go without one. All of it is
+   *  looked at before the first one goes: they may come in several batches. What
+   *  was answered isn't asked again. If there is more, the question is about all
+   *  that is still to come, as its answer goes for all of that. A
+   *  file that was never in common stays anyway. */
   async function areMany(
     page: Page,
     p: Progress,
@@ -177,22 +191,36 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
   ): Promise<End | null> {
     const known = await knownBy(p, docs);
     const byKey = new Map(docs.map((doc) => [fileKey(doc.id), doc]));
-    const deleted = new Set<string>();
+    const deleted = new Map<string, { file: string; entry: Listed }>();
     for (;;) {
-      for (const { id, seq, state, version } of page.changes) {
+      for (const entry of page.changes) {
+        const { id, seq, state, version } = entry;
+        // It may be back, or deleted again, since an earlier page was read.
+        deleted.delete(id);
         const key = known.get(id) ?? "";
         const doc = byKey.get(key);
         if (state !== "deleted" || seq <= p.cursor || !doc) continue;
         const noted = p.files.get(doc.id);
         if ((!noted || isDeleted(noted)) && !p.sent.has(doc.id)) continue;
-        if (!isKnown(p, key, version, doc)) deleted.add(id);
+        if (!isKnown(p, key, version, doc))
+          deleted.set(id, { file: doc.id, entry });
       }
-      if (deleted.size > DELETED) return { is: "many-deleted" };
-      if (!deleted.size || !page.more) return null;
+      if (!deleted.size || !page.more) break;
       const said = await askChanges(by, page.next, p.restored);
       if (said.is !== "ok") return endOf(said);
       page = said;
     }
+    const all = [...deleted.values()];
+    const answered = p.answered?.upTo ?? 0;
+    if (all.filter(({ entry }) => entry.seq > answered).length <= DELETED)
+      return null;
+    const files: ManyDeleted["files"] = [];
+    for (const { file, entry } of all) {
+      const device = await deletedOn(entry);
+      files.push({ file, ...(device && { device }) });
+    }
+    const upTo = Math.max(...all.map(({ entry }) => entry.seq));
+    return { is: "many-deleted", upTo, files };
   }
 
   return {

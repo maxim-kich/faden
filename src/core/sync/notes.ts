@@ -7,6 +7,7 @@ import {
   openClashes,
   readVersionKey,
   versionKey,
+  type Answered,
   type DeletedFile,
   type Expecting,
   type Progress,
@@ -193,12 +194,15 @@ const isExpecting = (v: unknown) =>
   [v.proof, v.titles].every(Array.isArray) &&
   isIn(isList)(v.list) &&
   isIn(isSettings)(v.settings);
+const isAnswered = (v: unknown) =>
+  isObject(v) && isNumber(v.upTo) && (v.is === "delete" || v.is === "back");
 const isRest = (v: Stored) =>
   isNumber(v.cursor) &&
   isNumber(v.restored) &&
   [v.deleting, v.clearing, v.cleared, v.clashes, v.keptAt].every(isMap) &&
   [v.unplaced, v.namedHere].every(isSet) &&
   Array.isArray(v.titles) &&
+  maybe(isAnswered)(v.answered) &&
   maybe(isExpecting)(v.expecting);
 const isAbout = (v: Stored) =>
   isHex(v.account, 16) &&
@@ -353,6 +357,16 @@ export const goesOn = (from: Notes, now: About | Unread | "nothing") =>
   now.on &&
   now.account === from.about.account &&
   now.counter === from.about.counter;
+
+/** The record `restName` with the writer's answer. Null if it can't be read, or
+ *  if all that was asked about was read meanwhile: then it is too late. */
+export function withAnswer(rest: unknown, answered: Answered) {
+  if (numberOf(rest) !== FORMAT) return null;
+  const { format: _, ...record } = rest as Stored;
+  if (!isRest(record) || (record.cursor as number) >= answered.upTo)
+    return null;
+  return stored({ ...record, answered });
+}
 
 /** Another one each time: once the notes were deleted and begun anew, what
  *  goes on from the old ones changes nothing in them. */

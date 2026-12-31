@@ -24,6 +24,8 @@ export type Listed = {
   /** The item's own key, locked. */
   key: string;
   size: number;
+  /** A deletion is in the list whole, locked. */
+  locked?: string;
 };
 
 export type Refusal =
@@ -123,6 +125,7 @@ const isListed = (value: unknown): value is Listed => {
     isNumber(v.seq) &&
     isHex(v.key, 61) &&
     isNumber(v.size) &&
+    (v.locked === undefined || typeof v.locked === "string") &&
     (v.state === "there" || v.state === "deleted" || v.state === "emptied")
   );
 };

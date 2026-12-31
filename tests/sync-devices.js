@@ -192,6 +192,11 @@ export function makeDevice(name, server, docs, rules = plain) {
             : [(parent ? `${parent}/` : "") + x.doc.title],
         );
     },
+    /** The writer is asked about all that others deleted by now. */
+    answer(is) {
+      const upTo = Math.max(...server.after(0).map((x) => x.listed.seq));
+      d.s = { ...d.s, answered: { upTo, is } };
+    },
     /** Without the writer having done anything. */
     lose(id) {
       d.w = { ...d.w, docs: d.w.docs.filter((x) => x.id !== id) };

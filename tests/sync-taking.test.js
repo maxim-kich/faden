@@ -1055,6 +1055,132 @@ test("more than 10 files deleted elsewhere: none goes, and nothing comes in or i
   assert.equal(iPhone.doc("a").markdown, "One, on the Mac.");
 });
 
+/** A Mac that deleted 12 files, with a folder and a named version, and an
+ *  iPhone that is asked about them. It takes in 5 at once. */
+async function asked() {
+  const ids = Array.from({ length: 12 }, (_, i) => `d${i}`);
+  const revisions = [named("v1", "Earlier.")];
+  const { w, mac, iPhone } = await start(
+    [
+      file("a", "One."),
+      ...ids.map((id) =>
+        file(id, `Text of ${id}.`, {
+          folder: "Notes",
+          ...(id === "d7" && { revisions }),
+        }),
+      ),
+    ],
+    ["Notes"],
+  );
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(await mac.sync(), "done");
+  const all = seen(iPhone);
+  await mac.remove(...ids);
+  assert.equal(await mac.sync(), "done");
+  quota = undefined;
+  const { set } = await iPhone.notes();
+  const question = await iPhone.round();
+  assert.equal(question.is, "many-deleted");
+  const answer = (is, { upTo } = question) =>
+    iPhone.d.answerDeletions(set, { upTo, is });
+  return { w, mac, iPhone, ids, all, question, answer };
+}
+
+test("many deleted elsewhere: the question names the files and the device, and an answer that comes too late isn't taken", async () => {
+  try {
+    const { iPhone, ids, question, answer } = await asked();
+    const files = question.files.map(({ file }) => file);
+    assert.deepEqual(files.sort(), [...ids].sort());
+    for (const { device } of question.files)
+      assert.equal(device, "Mac, Safari");
+    assert.equal(await answer("delete"), true);
+    assert.equal(await iPhone.sync(), "done");
+    assert.equal(iPhone.trash.length, 12);
+    assert.equal(await answer("back"), false);
+    assert.equal((await iPhone.notes()).progress.answered, undefined);
+  } finally {
+    quota = 1e12;
+  }
+});
+
+for (const is of ["back", "delete"])
+  test(`many deleted elsewhere, answered with "${is}": all of them alike, also if the page is closed in between`, async () => {
+    try {
+      let isOver = false;
+      for (let n = 1; !isOver; n += 5) {
+        assert.ok(n < 250, "every moment was tried");
+        const { mac, iPhone, all, answer } = await asked();
+        assert.equal(await answer(is), true);
+        iPhone.moments = 0;
+        iPhone.closeAt = n;
+        const end = await iPhone.sync();
+        isOver = end === "done";
+        assert.ok(isOver || end === "closed", end);
+        const where = `closed at moment ${n}, ${iPhone.at}`;
+        await iPhone.open();
+        for (const x of [iPhone, mac, iPhone])
+          assert.equal(await x.sync(), "done", where);
+        assert.deepEqual(seen(iPhone), seen(mac), where);
+        if (is === "back") {
+          // With their folder and their versions.
+          assert.deepEqual(seen(iPhone), all, where);
+          assert.deepEqual(iPhone.trash, [], where);
+        } else {
+          assert.equal(seen(iPhone).files.length, 1, where);
+          assert.equal(iPhone.trash.length, 12, where);
+        }
+        const { progress } = await iPhone.notes();
+        assert.equal(progress.answered, undefined, where);
+      }
+    } finally {
+      quota = 1e12;
+    }
+  });
+
+test("an answer goes only for what was asked: what is deleted later counts anew, and a new question is about all that is still to come", async () => {
+  try {
+    const { w, mac, iPhone, ids, answer } = await asked();
+    const more = Array.from({ length: 11 }, (_, i) => `e${i}`);
+    // Few are deleted later: they go, and the others come back.
+    await mac.restore("d0");
+    assert.equal(await mac.sync(), "done");
+    await mac.remove("d0");
+    assert.equal(await mac.sync(), "done");
+    assert.equal(await answer("back"), true);
+    assert.equal(await iPhone.sync(), "done");
+    assert.deepEqual(
+      iPhone.trash.map(({ doc }) => doc.id),
+      ["d0"],
+    );
+    assert.equal(seen(iPhone).files.length, 12);
+
+    // Many are.
+    w.now += 60_000;
+    await iPhone.put(
+      [...iPhone.writing.docs, ...more.map((id) => file(id, `Text of ${id}.`))],
+      ["Notes"],
+    );
+    for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+    await mac.remove(...ids.slice(1));
+    assert.equal(await mac.sync(), "done");
+    const first = await iPhone.round();
+    assert.equal(first.files.length, 11);
+    assert.equal(await answer("back", first), true);
+    await mac.remove(...more);
+    assert.equal(await mac.sync(), "done");
+    const second = await iPhone.round();
+    assert.equal(second.is, "many-deleted");
+    assert.equal(second.files.length, 22);
+    assert.ok(second.upTo > first.upTo);
+    assert.equal(await answer("delete", second), true);
+    assert.equal(await iPhone.sync(), "done");
+    assert.equal(iPhone.trash.length, 23);
+    assert.deepEqual(seen(iPhone), seen(mac));
+  } finally {
+    quota = 1e12;
+  }
+});
+
 test("files deleted elsewhere that were never in common, as from a backup, are no reason to ask: they stay, and are sent again", async () => {
   const all = Array.from({ length: 12 }, (_, i) =>
     file(`d${i}`, `Text of d${i}.`),

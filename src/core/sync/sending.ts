@@ -13,6 +13,16 @@ import {
 import { isOwnSend, unitKey, type Outgoing, type Unit } from "../../sync/round";
 import type { WritingDoc } from "../../types";
 
+/** What the writer is asked before many files go that other devices deleted.
+ *  The answer (`answerDeletions`, platform/sync/notes.ts) goes for all of
+ *  them, so it needs `upTo`: what is deleted later is another question. */
+export type ManyDeleted = {
+  is: "many-deleted";
+  upTo: number;
+  /** By their ids. `device`: the name of the one it was deleted on, if that can
+   *  be read. */
+  files: { file: string; device?: string }[];
+};
 /** The account has no room for something new. */
 type Full = { is: "full"; used: number; limit: number };
 /** How a round ended. */
@@ -40,7 +50,7 @@ export type End =
   | { is: "no-room"; toTake?: true }
   /** So many files here were deleted on other devices that the writer has to be
    *  asked first. Nothing is taken in or sent until then. */
-  | { is: "many-deleted" }
+  | ManyDeleted
   /** Something came in and has to wait a moment: the writer is in the middle of
    *  something, or Trash can't be read. */
   | { is: "busy" }

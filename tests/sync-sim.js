@@ -285,6 +285,18 @@ export const RULES = {
     from: "keyIn(i.unit) === key &&",
     to: 'i.unit.kind !== "skipped" && keyIn(i.unit) === key &&',
   },
+  "what the writer wants back stays": {
+    seenIn: 18,
+    path: "sync/round.ts",
+    from: "      isWanted ||\n",
+    to: "",
+  },
+  "an answer lasts until all it goes for was read": {
+    seenIn: 273,
+    path: "sync/progress.ts",
+    from: "cursor < answered.upTo && { answered }",
+    to: "false && { answered }",
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
@@ -352,6 +364,7 @@ function simulate(rules, off, run) {
   const random = numbers(run * 7919 + 1);
   // Of its own, so that the rest of a run is the same without it.
   const thinning = numbers(run * 7919 + 2);
+  const answering = numbers(run * 7919 + 3);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (p) => random() < p;
   let clock = START;
@@ -536,6 +549,9 @@ function simulate(rules, off, run) {
    *  as the version it would have been. */
   const isDishonest = run % 4 === 3;
   const refused = [];
+  /** In some runs the writer is asked now and then about what other devices
+   *  deleted, however few. In none that `RULES` names, but for its own. */
+  const isAsked = !isDishonest && [3, 14].includes(run % 15);
   /** Files the writer deleted at some time. */
   const removed = new Set();
   /** Whether it did: then two devices may have different things as the same
@@ -569,7 +585,9 @@ function simulate(rules, off, run) {
       }
       if (unit.kind === "deleted") told.add(`${unit.file} ${rev}`);
       if (unit.kind === "file") {
-        devices.find((d) => d.name === by).back.delete(unit.file.id);
+        const { back, wanted } = devices.find((d) => d.name === by);
+        back.delete(unit.file.id);
+        wanted.delete(unit.file.id);
         arrived.add(words(unit.file.markdown));
         for (const x of notesIn(unit.file)) sentParts.notes.add(x);
         sentParts.titles.add(unit.file.title);
@@ -732,6 +750,9 @@ function simulate(rules, off, run) {
       gone: new Set(),
       /** Files the writer brought back here, not on the server yet. */
       back: new Set(),
+      /** Files the writer wanted back when asked, not on the server yet, and up
+       *  to which place in its list that goes. */
+      wanted: new Map(),
       /** The words of files whose links followed a renamed file here, and when
        *  they were written. */
       followed: new Map(),
@@ -1329,6 +1350,7 @@ function simulate(rules, off, run) {
         const doc = pickFile(d);
         deletedWithout(doc.id);
         d.back.delete(doc.id);
+        d.wanted.delete(doc.id);
         removed.add(doc.id);
         const entry = { version: 1, id: fresh("t"), deletedAt: clock, doc };
         d.t = new Map(d.t).set(entry.id, entry);
@@ -1712,6 +1734,15 @@ function simulate(rules, off, run) {
           lost.push(`${id} was brought back, and went again`);
           d.back.delete(id);
         }
+      for (const [id, upTo] of d.wanted) {
+        // It was back meanwhile, and deleted once more.
+        if (rowOf(rules.fileKey(id)).seq > upTo) d.wanted.delete(id);
+        else if (
+          d.w.docs.some((x) => x.id === id) &&
+          !next.some((x) => x.id === id)
+        )
+          lost.push(`${id} was wanted back, and went`);
+      }
       // And whole: with every version, comment and the title.
       const isSame = (x, y) =>
         x.id === y.id &&
@@ -1790,6 +1821,8 @@ function simulate(rules, off, run) {
           continue;
         // What came before it is known only from the list.
         if (listed?.rev !== rev) continue;
+        const { is, upTo } = d.s.answered ?? {};
+        if (is === "back" && listed.seq <= upTo) continue;
         const doc = d.w.docs.find((x) => x.id === unit.file);
         if (!doc) continue;
         const printOf = (v) =>
@@ -1893,7 +1926,10 @@ function simulate(rules, off, run) {
       checkDeletions(plan.workspace.docs, plan.trash);
       checkKnown(incoming, plan.workspace.docs);
       for (const { unit } of incoming)
-        if (unit.kind === "file") d.back.delete(unit.file.id);
+        if (unit.kind === "file") {
+          d.back.delete(unit.file.id);
+          d.wanted.delete(unit.file.id);
+        }
       if (plan.trash.length) {
         d.t = new Map(d.t);
         for (const entry of plan.trash) d.t.set(entry.id, entry);
@@ -2010,6 +2046,26 @@ function simulate(rules, off, run) {
       save("s");
       return plan.sends.length ? refused : null;
     };
+    /** The writer answers what becomes of the files here that others deleted,
+     *  as far as the list goes now. */
+    const answer = () => {
+      const gone = [...rows.values()].filter(
+        ({ unit, seq }) =>
+          unit.kind === "deleted" &&
+          seq > d.s.cursor &&
+          d.w.docs.some((x) => x.id === unit.file),
+      );
+      if (d.s.answered || !gone.length || answering() < 0.4) return;
+      const upTo = Math.max(...gone.map(({ seq }) => seq));
+      const is = answering() < 0.5 ? "back" : "delete";
+      d.s = { ...d.s, answered: { upTo, is } };
+      try {
+        save("s");
+      } finally {
+        if (saved.s === d.s && is === "back")
+          for (const { unit } of gone) d.wanted.set(unit.file, upTo);
+      }
+    };
     d.sync = () => {
       let newer = new Map();
       const fetchMissing = () => {
@@ -2070,6 +2126,7 @@ function simulate(rules, off, run) {
         for (;;) {
           const page = server.list(d.s.cursor, size);
           if (!page.length) break;
+          if (isAsked) answer();
           letOther(0.1);
           batch(
             page.map(({ id, rev, seq, unit, isEmptied }) => {
