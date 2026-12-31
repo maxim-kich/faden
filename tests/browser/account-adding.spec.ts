@@ -4,10 +4,17 @@ import {
   dialog,
   invited,
   keysCall,
-  press,
+  lastCode,
+  notNow,
+  open,
+  press as pressNow,
+  pressRead as press,
+  reach,
+  signIn,
   signInLater,
   type Site,
 } from "./accounts";
+import { FLAGS_KEY } from "../../src/flags";
 import { test, expect, type Browser, type Page } from "./test";
 
 // Adding a device: both of its screens, side by side, with the server's own
@@ -70,6 +77,9 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   const { fresh } = await two(page, browser);
   const start = dialog(fresh, "Add this device");
   await expect(start).toContainText("Signed in as ada@example.org");
+  await expect(start.getByRole("heading")).toBeFocused();
+  await fresh.waitForTimeout(1000);
+  await fresh.keyboard.press("Tab");
   await expect(
     start.getByRole("button", { name: "Add this device" }),
   ).toBeFocused();
@@ -90,6 +100,7 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await expect(dialog(page, "Type the six digits")).toContainText(
     /The new device calls itself \w+, \w+Account: ada@example\.org/,
   );
+  await page.waitForTimeout(1000);
   // Too few don't count.
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
@@ -114,14 +125,14 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   const question = dialog(fresh, `Was ${digits} added?`);
   await expect(question).toBeVisible(SOON);
   await expect(question.getByRole("button")).toHaveText([
-    "No, stop",
     "Yes",
+    "No, stop",
     "",
   ]);
   await expect(question.getByRole("heading")).toBeFocused();
   await fresh.keyboard.press("Enter");
   await expect(question).toBeVisible();
-  await fresh.keyboard.press("Tab");
+  await fresh.waitForTimeout(1000);
   await fresh.keyboard.press("Tab");
   await expect(question.getByRole("button", { name: "Yes" })).toBeFocused();
   await fresh.keyboard.press("Enter");
@@ -278,7 +289,8 @@ test("it ends as the keys are being stored: what is said is what is true", async
   await fresh.keyboard.press("Escape");
   await expect(moment).toBeVisible();
   expect(await keysCall(fresh, "open", code)).toMatchObject({ keys: "ready" });
-  await fresh.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+  // It takes long: the writer may leave, and then hears how it ended.
+  await press(fresh, "One moment", "Close");
   answer();
   await says(fresh, "This device is added");
   await fresh.context().close();
@@ -306,3 +318,289 @@ test("a device whose keys aren't confirmed can't add another, and one without ke
   await press(page, "Not possible yet", "OK");
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+/** The middle of a button. */
+async function middle(page: Page, window: string, button: string) {
+  const box = await dialog(page, window)
+    .getByRole("button", { name: button, exact: true })
+    .boundingBox();
+  return [box!.x + box!.width / 2, box!.y + box!.height / 2] as const;
+}
+
+for (const width of [1280, 390])
+  test(`the question comes under a finger that is on Cancel, ${width} pixels wide: that never adds the device`, async ({
+    page,
+    browser,
+  }) => {
+    const { fresh } = await two(page, browser);
+    await fresh.setViewportSize({ width, height: 720 });
+    const digits = await begin(page, fresh);
+    const cancel = await middle(fresh, "Type these digits there", "Cancel");
+    // Whatever stands there is pressed as the question comes, and then Yes.
+    await fresh.evaluate((at) => {
+      const clicked: string[] = [];
+      Object.assign(window, { clicked });
+      const press = (button: Element | null | undefined) => {
+        clicked.push(button?.closest("button")?.textContent ?? "nothing");
+        button?.closest("button")?.click();
+      };
+      const look = () => {
+        const yes = [...document.querySelectorAll("button")].find(
+          (button) => button.textContent === "Yes",
+        );
+        if (!yes) return void requestAnimationFrame(look);
+        press(document.elementFromPoint(...at));
+        press(yes);
+      };
+      look();
+    }, cancel);
+    await type(page, digits);
+    const question = `Was ${digits} added?`;
+    await says(fresh, question);
+    await expect
+      .poll(() =>
+        fresh.evaluate(() => (window as { clicked?: string[] }).clicked),
+      )
+      // On a phone the buttons stand elsewhere, as the window's height changes.
+      .toEqual([width < 640 ? "nothing" : "No, stop", "Yes"]);
+    await fresh.waitForTimeout(1000);
+    await expect(
+      dialog(fresh, question).getByRole("button", { name: "Yes" }),
+    ).toBeEnabled();
+    // And once it can have been read, it stops.
+    if (width < 640) await press(fresh, question, "No, stop");
+    else await fresh.mouse.click(...cancel);
+    await says(fresh, "Not added");
+    expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
+    await fresh.context().close();
+  });
+
+test("a double-click doesn't press what comes under it", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  await fresh.waitForTimeout(1000);
+  await dialog(fresh, "Add this device")
+    .getByRole("button", { name: "Add this device" })
+    .dblclick();
+  await says(fresh, "Go to your other device");
+  await addAnother(page);
+  await says(page, "Type the six digits");
+  await field(page).fill(await shown(fresh));
+  await page.waitForTimeout(1000);
+  await dialog(page, "Type the six digits")
+    .getByRole("button", { name: "Add", exact: true })
+    .dblclick();
+  await expect(page.getByRole("dialog", { name: "was added" })).toBeVisible(
+    SOON,
+  );
+  await fresh.context().close();
+});
+
+test("an Enter that is still held after the code starts nothing", async ({
+  page,
+  browser,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await keysCall(page, "make");
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+  });
+  const fresh = await context.newPage();
+  await fresh.addInitScript(
+    ([key]) => localStorage.setItem(key, "accounts"),
+    [FLAGS_KEY],
+  );
+  await reach(fresh, w);
+  await open(fresh, "/#sign-in=ada%40example.org");
+  await pressNow(fresh, "Sign in", "Send code");
+  const code = dialog(fresh, "Check your email");
+  await expect(code).toBeVisible();
+  await code.getByLabel("Code").fill((await lastCode(w))!);
+  const start = dialog(fresh, "Add this device");
+  const held = async (times: number) => {
+    for (let i = 0; i < times; i++) {
+      await fresh.keyboard.down("Enter");
+      await fresh.waitForTimeout(33);
+    }
+  };
+  while (!(await start.isVisible())) await held(1);
+  await held(35);
+  await fresh.keyboard.up("Enter");
+  await expect(start).toBeVisible();
+  await context.close();
+});
+
+test("no connection after Yes: the writer can leave, and nothing is stored later", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  const digits = await begin(page, fresh);
+  await type(page, digits);
+  const lost = (route: { abort(): Promise<void> }) => route.abort();
+  await fresh.route("**/api/account", lost);
+  await press(fresh, `Was ${digits} added?`, "Yes");
+  await press(fresh, "One moment", "Close");
+  await expect(fresh.getByRole("dialog")).toHaveCount(0);
+  await fresh.unroute("**/api/account", lost);
+  await fresh.waitForTimeout(3000);
+  expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
+  await fresh.context().close();
+});
+
+test("another tab got the keys meanwhile: it isn't called not added", async ({
+  page,
+  browser,
+}) => {
+  const { fresh, code } = await two(page, browser);
+  await fresh.clock.install();
+  await press(fresh, "Add this device", "Add this device");
+  await says(fresh, "Go to your other device");
+  expect(await keysCall(fresh, "open", code)).toMatchObject({ keys: "ready" });
+  await fresh.clock.fastForward("10:01");
+  await says(fresh, "This device is added");
+  await fresh.context().close();
+});
+
+test("somebody else signs in meanwhile and has keys: this device isn't called added", async ({
+  page,
+  browser,
+}) => {
+  const { w, fresh } = await two(page, browser);
+  // What it hears next comes after all of it.
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await fresh.route("**/api/account/pairing/*", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await press(fresh, "Add this device", "Add this device");
+  await says(fresh, "Go to your other device");
+  const other = await fresh.context().newPage();
+  await reach(other, w);
+  await open(other);
+  await other.evaluate(async () => {
+    const path = "/src/platform/account/account.ts";
+    await (await import(/* @vite-ignore */ path)).signOut();
+  });
+  await w.invite("bob@example.org");
+  await signIn(other, w, "bob@example.org");
+  await notNow(other);
+  await keysCall(other, "make");
+  await fresh.bringToFront();
+  go();
+  await says(fresh, "Not added");
+  await expect(dialog(fresh, "Not added")).toContainText(
+    "Your sign-in or your keys changed in the meantime.",
+  );
+  await fresh.context().close();
+});
+
+test("a message is altered on the way: neither device blames its sign-in", async ({
+  page,
+  browser,
+}) => {
+  const { w, fresh } = await two(page, browser);
+  await press(fresh, "Add this device", "Add this device");
+  const first = () =>
+    w.db.prepare("SELECT message_1 AS m FROM pairing").first<{ m: string }>();
+  await expect.poll(async () => (await first())?.m, SOON).toBeTruthy();
+  const { m } = (await first())!;
+  await w.db
+    .prepare("UPDATE pairing SET message_1 = ?1")
+    .bind(m.slice(0, -1) + (m.endsWith("0") ? "1" : "0"))
+    .run();
+  await addAnother(page);
+  await expect(dialog(page, "Not added")).toContainText(
+    "Start again on both devices.",
+    SOON,
+  );
+  for (const one of [page, fresh]) {
+    await says(one, "Not added");
+    await expect(dialog(one, "Not added")).not.toContainText("changed");
+  }
+  await fresh.context().close();
+});
+
+test("the time is over once the digits were right: it isn't said that no device was added", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  await page.clock.install();
+  const digits = await begin(page, fresh);
+  await page.route(/pairing\/\w+\/4$/, (route) => route.abort());
+  await type(page, digits);
+  await says(page, "Please wait");
+  await page.clock.fastForward("10:01");
+  await says(page, "Look at the new device");
+  // The new one hears of it.
+  await says(fresh, "Not added");
+  // The field is empty again.
+  await press(page, "Look at the new device", "Start again");
+  await says(page, "Add a device");
+  await press(fresh, "Not added", "Start again");
+  await says(page, "Type the six digits");
+  await expect(field(page)).toHaveValue("");
+  await fresh.context().close();
+});
+
+test("what was checked is named, whatever is in the field by then", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  const digits = await begin(page, fresh);
+  await field(page).fill(digits);
+  await page.waitForTimeout(1000);
+  await field(page).evaluate((input: HTMLInputElement) => {
+    input.form!.requestSubmit();
+    const set = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!;
+    set.call(input, "999999");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await says(page, `${digits} was added`);
+  await fresh.context().close();
+});
+
+for (const side of ["new", "other"] as const)
+  test(`started twice at once on the ${side} device: only one goes on, and the first is silent`, async ({
+    page,
+    browser,
+  }) => {
+    const { fresh } = await two(page, browser);
+    await begin(page, fresh);
+    const [one, other] = side === "new" ? [fresh, page] : [page, fresh];
+    // Its own end: the other one gives up.
+    await press(
+      other,
+      side === "new" ? "Type the six digits" : "Type these digits there",
+      "Cancel",
+    );
+    const ended = side === "new" ? "Not added" : "Look at the new device";
+    await says(one, ended);
+    await one.waitForTimeout(1000);
+    const begun: string[] = [];
+    one.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (/pairing$/.test(pathname)) begun.push(request.method());
+    });
+    await dialog(one, ended)
+      .getByRole("button", { name: "Start again" })
+      .evaluate((button: HTMLButtonElement) => {
+        button.click();
+        button.click();
+      });
+    const waits = side === "new" ? "Go to your other device" : "Add a device";
+    await says(one, waits);
+    await one.waitForTimeout(1500);
+    await expect(dialog(one, waits)).toBeVisible();
+    expect(begun.length).toBe(1);
+    await fresh.context().close();
+  });

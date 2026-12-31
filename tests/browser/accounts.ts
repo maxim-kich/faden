@@ -52,12 +52,42 @@ export const press = (page: Page, window: string, button: string) =>
   dialog(page, window)
     .getByRole("button", { name: button, exact: true })
     .click();
-/** The same, once the window was there long enough to be read: a press before
+/** The same, once the button was there long enough to be read: a press before
  *  that doesn't count in every window. */
 export async function pressRead(page: Page, window: string, button: string) {
-  await expect(dialog(page, window)).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(750);
+  await expect(
+    dialog(page, window).getByRole("button", { name: button, exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(1000);
   await press(page, window, button);
+}
+/** Clicks that come too soon, as a window with `title` comes: the second one of
+ *  a double click, and an Enter that is still held, for 300 ms. In the page
+ *  itself, because a click from here may take longer than reading does. Gives
+ *  what waits until they were made. */
+export async function tooSoon(page: Page, title: string) {
+  await page.evaluate((title) => {
+    const its = window as { over?: boolean };
+    its.over = false;
+    let since = 0;
+    const look = () => {
+      const buttons = [...document.querySelectorAll('[role="dialog"]')]
+        .find((window) => window.textContent?.startsWith(title))
+        ?.querySelectorAll<HTMLElement>(".panel-footer button");
+      if (buttons?.length) {
+        since ||= performance.now();
+        [...buttons].at(-1)!.click();
+        (document.activeElement as HTMLElement).click();
+      }
+      if (since && performance.now() - since > 300) its.over = true;
+      else requestAnimationFrame(look);
+    };
+    look();
+  }, title);
+  return () =>
+    expect
+      .poll(() => page.evaluate(() => (window as { over?: boolean }).over))
+      .toBe(true);
 }
 export async function open(page: Page, address = "/") {
   await page.goto(address);

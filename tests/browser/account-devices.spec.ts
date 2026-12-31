@@ -8,6 +8,7 @@ import {
   pressRead as press,
   signIn,
   signInLater,
+  tooSoon,
   type Site,
 } from "./accounts";
 import { test, expect, type Page } from "./test";
@@ -128,7 +129,7 @@ test("the list: this one first, another one is signed out, and what goes wrong i
   );
   await expect(list.getByRole("listitem")).toHaveCount(2);
   expect(await names(w)).not.toContain("iPhone, Safari");
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(1000);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(account(page)).toBeFocused();
@@ -151,11 +152,9 @@ test("a double click in the list signs nothing out: the question has to be read"
       .nth(row)
       .getByRole("button");
     const { x, y, width, height } = (await button.boundingBox())!;
-    // The second click lands on what is there by then, all over the window.
+    const pressed = await tooSoon(page, title);
     await page.mouse.click(x + width / 2, y + height / 2);
-    await expect(dialog(page, title)).toBeVisible();
-    await answers(page, title).last().click();
-    await page.keyboard.press("Enter");
+    await pressed();
     await page.waitForTimeout(300);
     expect(await names(w)).toHaveLength(4);
     await expect(dialog(page, title)).toBeVisible();
@@ -398,7 +397,7 @@ test("signing out while the first recovery key waits: better not now", async ({
     "Your recovery key isn’t confirmed yet. Keep it, but it may not work.",
   ]);
   await expect(ask.getByRole("button", { name: "Wait" })).toBeFocused();
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(1000);
   await page.keyboard.press("Enter");
   await expect(ask).toHaveCount(0);
   await expect(account(page)).toHaveText("Aada");
@@ -433,7 +432,7 @@ test("signing out while a new recovery key waits, and with keys that don't fit: 
   await expect(words).toHaveText(NEW_WAITS);
   await expect(answers(page, title)).toHaveText(["Cancel", "Sign out"]);
   // Found out while it is asked: other buttons, which have to be read too.
-  await page.waitForTimeout(750);
+  await page.waitForTimeout(1000);
   await standing(page, "unsure");
   await expect(words).toHaveText(DONT_FIT);
   await expect(answers(page, title)).toHaveText(["Sign out anyway", "Cancel"]);

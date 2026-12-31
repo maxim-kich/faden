@@ -91,10 +91,15 @@ test.describe("with accounts on", () => {
     await expect(page.locator(".dialog-panel")).toHaveCount(0);
     await account(page).press("Enter");
     await way.press("Enter");
-    await email.press("Enter");
-    await expect(address.getByRole("alert")).toHaveText(
-      "Add your email address.",
-    );
+    // Again if need be: under the tests' server React looks twice whether a code
+    // is awaited, and the second look takes the message away.
+    await expect(async () => {
+      await email.press("Enter");
+      await expect(address.getByRole("alert")).toHaveText(
+        "Add your email address.",
+        { timeout: 1000 },
+      );
+    }).toPass();
     await email.fill("ada@example");
     await email.press("Enter");
     await expect(address.getByRole("alert")).toHaveText(
@@ -144,7 +149,7 @@ test.describe("with accounts on", () => {
       leaving.getByRole("button", { name: "Cancel" }),
       "a key that is still pressed answers nothing",
     ).toBeFocused();
-    await page.waitForTimeout(750);
+    await page.waitForTimeout(1000);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(leaving).toHaveCount(0);
@@ -189,6 +194,8 @@ test.describe("with accounts on", () => {
     await dialog(page, "Check your email")
       .getByRole("button", { name: "Use another address" })
       .click();
+    // The code is forgotten by then.
+    await expect(address).toBeVisible();
     await page.keyboard.press("Escape");
 
     await signInLater(page, w);

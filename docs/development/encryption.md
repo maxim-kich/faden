@@ -355,6 +355,9 @@ account; a press, a look and the words are the screens':
   old device. Never do it by itself because the handover has arrived: without
   the writer's look, a server that plays the old device could give the new one
   a key of its own.
+- The question comes when the server says so, perhaps just as the writer presses
+  Cancel. So no press counts before it can have been read, and where Cancel was
+  stands the no.
 - Start a side only when the writer presses the button for it. Each new device
   needs a new press and a new pairing on the old one.
 - Show the digits once the reveal has reached the server. This isn't for

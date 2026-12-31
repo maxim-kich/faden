@@ -1,7 +1,14 @@
 // Adding a device: what each of the two shows (platform/account/adding.ts).
 // Loads on demand. Every pairing starts with a press of its own, and closing
 // the window ends it.
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Label } from "@/components/ui/label";
 import { ADDING_GROUP, spaced } from "../../core/account/typed";
 import {
@@ -11,6 +18,7 @@ import {
   type OldView,
 } from "../../platform/account/adding";
 import { checkNow } from "../../platform/account/watch";
+import { whoIsHere } from "../../platform/account/who";
 import { AccountStep } from "./AccountFrame";
 import { openSignInAgain } from "./accounts";
 import { DigitsField } from "./DigitsField";
@@ -32,24 +40,34 @@ export default function Adding({
     focusAccountButton(opener.current);
   };
   const Side = side === "add-this" ? NewDevice : OldDevice;
-  return <Side leave={leave} email={useWho()?.email ?? ""} />;
+  const who = useWho();
+  return <Side leave={leave} email={who?.email ?? ""} device={who?.device} />;
 }
 
-type Side = { leave: () => void; email: string };
+/** Most of these windows come by themselves, or under a button that was just
+ *  pressed. */
+const Step = (props: ComponentProps<typeof AccountStep>) => (
+  <AccountStep readFirst {...props} />
+);
+/** After Yes the server may take longer: then the writer may leave. */
+const LONG = 8_000;
+/** And so long for whether the keys fit, once they are here. */
+const SOON = 3_000;
+
+type Side = { leave: () => void; email: string; device?: string };
 
 /** The side that runs, if one does: one at a time, and none once the window is
  *  gone. */
 function useSide<S extends { stop(): void }>() {
   const side = useRef<S | null>(null);
-  useEffect(
-    () => () => {
-      const last = side.current;
-      side.current = null;
-      last?.stop();
-    },
-    [],
-  );
-  return side;
+  /** What it says after this isn't listened to. */
+  const stop = useRef(() => {
+    const last = side.current;
+    side.current = null;
+    last?.stop();
+  }).current;
+  useEffect(() => stop, [stop]);
+  return [side, stop] as const;
 }
 const SameAccount = ({ email }: { email: string }) => (
   <p className="account-quiet">
@@ -63,47 +81,74 @@ const START_BOTH = <p>Start again on both devices.</p>;
 const CHANGED = <p>Your sign-in or your keys changed in the meantime.</p>;
 
 /** This device gets the keys. */
-function NewDevice({ leave, email }: Side) {
-  const side = useSide<ReturnType<typeof addThisDevice>>();
+function NewDevice({ leave, email, device }: Side) {
+  const [side, stop] = useSide<ReturnType<typeof addThisDevice>>();
   const [view, setView] = useState<
     NewView | { is: "start" } | { is: "wait" } | { is: "unsure" }
   >({ is: "start" });
   const [digits, setDigits] = useState("");
   const [answered, setAnswered] = useState(false);
+  /** The sign-in that it began with. */
+  const begun = useRef(device);
+  /** Close was pressed while it took long. */
+  const leaving = useRef(false);
+  const [long, setLong] = useState(false);
+  const finishing = view.is === "finishing";
+  useEffect(() => {
+    setLong(false);
+    if (!finishing) return;
+    const timer = setTimeout(() => setLong(true), LONG);
+    return () => clearTimeout(timer);
+  }, [finishing]);
 
   function start() {
-    side.current?.stop();
+    stop();
+    begun.current = device;
+    leaving.current = false;
     setAnswered(false);
     setView({ is: "wait" });
-    let finishing = false;
     const mine = addThisDevice((next) => {
       // Not what an earlier one says, nor after the window is gone.
       if (side.current !== mine) return;
       if (next.is === "digits") setDigits(spaced(next.digits, ADDING_GROUP));
-      if (next.is === "finishing") finishing = true;
-      if (next.is === "ended" && finishing) void afterAll(next);
+      if (next.is === "ended") void ended(next);
       else setView(next);
     });
     side.current = mine;
   }
-  /** It ended as the key was being stored: perhaps it was. */
-  async function afterAll(ended: NewView) {
+  /** Not added, unless the keys are here all the same: it ended as they were
+   *  being stored, or another tab was first. */
+  async function ended(how: NewView & { is: "ended" }) {
     const mine = side.current;
-    const stands = await checkNow();
-    if (side.current !== mine) return;
-    const keys = stands.is === "ok" && stands.keys;
-    if (keys === "unsure") setView({ is: keys });
-    else if (keys === "ready" || keys === "waiting") setView({ is: "added" });
-    else setView(ended);
+    if (how.why !== "signed-out") {
+      const here = await whoIsHere();
+      if (side.current !== mine) return;
+      const same = here.is === "ok" && here.who?.device === begun.current;
+      if (same && here.who?.taken) {
+        const stands = await Promise.race([
+          checkNow(),
+          new Promise<null>((late) => setTimeout(late, SOON, null)),
+        ]);
+        if (side.current !== mine) return;
+        const keys = stands?.is === "ok" ? stands.keys : "ready";
+        if (keys === "unsure") return setView({ is: keys });
+        if (keys === "ready" || keys === "waiting")
+          return setView({ is: "added" });
+      }
+    }
+    if (leaving.current) leave();
+    else setView(how);
   }
 
   switch (view.is) {
     case "start":
       return (
-        <AccountStep
+        <Step
           title="Add this device"
           close={leave}
           main={["Add this device", start]}
+          // It comes after the code: an Enter that is still held starts nothing.
+          unasked
         >
           <p>
             Your writing is locked. A device that already opens it can add this
@@ -112,11 +157,11 @@ function NewDevice({ leave, email }: Side) {
           <p className="account-quiet">
             Signed in as <b>{email}</b>
           </p>
-        </AccountStep>
+        </Step>
       );
     case "wait":
       return (
-        <AccountStep
+        <Step
           title="Go to your other device"
           close={leave}
           quiet={["Cancel", leave]}
@@ -127,11 +172,11 @@ function NewDevice({ leave, email }: Side) {
           </p>
           <p>Six digits will then appear here.</p>
           <SameAccount email={email} />
-        </AccountStep>
+        </Step>
       );
     case "digits":
       return (
-        <AccountStep
+        <Step
           title="Type these digits there"
           close={leave}
           quiet={["Cancel", leave]}
@@ -146,16 +191,15 @@ function NewDevice({ leave, email }: Side) {
           <p className="account-quiet">
             Signed in as <b>{email}</b>
           </p>
-        </AccountStep>
+        </Step>
       );
     case "question":
       return (
-        <AccountStep
+        <Step
           title={`Was ${digits} added?`}
           close={leave}
           busy={answered}
           answers={[
-            ["No, stop", () => side.current?.stop()],
             [
               "Yes",
               () => {
@@ -163,30 +207,41 @@ function NewDevice({ leave, email }: Side) {
                 void side.current?.yes();
               },
             ],
+            // Where Cancel was: who meant that one stops it too.
+            ["No, stop", () => side.current?.stop()],
           ]}
         >
           <p>
             Does your other device say that <Said digits={digits} /> was added?
           </p>
           <p>If it says to wait, wait.</p>
-        </AccountStep>
+        </Step>
       );
-    case "finishing":
+    case "finishing": {
+      // Nothing is stored after it, and `ended` says if it was before.
+      const giveUp = () => {
+        leaving.current = true;
+        side.current?.stop();
+      };
       return (
-        <AccountStep title="One moment">
+        <Step
+          title="One moment"
+          {...(long && { close: giveUp, quiet: ["Close", giveUp] })}
+        >
           <p>This device is being added.</p>
-        </AccountStep>
+        </Step>
       );
+    }
     case "added":
       return (
-        <AccountStep
+        <Step
           title="This device is added"
           close={leave}
           main={["OK", leave]}
           unasked
         >
           <p>It can now open your writing.</p>
-        </AccountStep>
+        </Step>
       );
     case "unsure":
       return <KeysUnsure close={leave} unasked />;
@@ -216,17 +271,12 @@ function NewDevice({ leave, email }: Side) {
           );
         case "not-kept":
           return (
-            <AccountStep
-              title="Not added"
-              close={leave}
-              main={["OK", leave]}
-              unasked
-            >
+            <Step title="Not added" close={leave} main={["OK", leave]} unasked>
               <p>
                 This browser can’t keep your keys, so this device wasn’t added.
                 It may be a private window.
               </p>
-            </AccountStep>
+            </Step>
           );
         default:
           return (
@@ -248,7 +298,7 @@ function NewDevice({ leave, email }: Side) {
 /** This device has the keys, and hands them to another one. */
 function OldDevice({ leave, email }: Side) {
   const ids = useId();
-  const side = useSide<ReturnType<typeof addAnotherDevice>>();
+  const [side, stop] = useSide<ReturnType<typeof addAnotherDevice>>();
   const field = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<OldView | { is: "wait" } | { is: "unsure" }>(
     { is: "wait" },
@@ -256,19 +306,22 @@ function OldDevice({ leave, email }: Side) {
   const [digits, setDigits] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  /** The digits were right: the new device may have the keys. */
-  const [right, setRight] = useState(false);
+  /** The digits that are being checked, whatever is in the field by now. */
+  const checked = useRef("");
+  /** Those that were right: the new device may have the keys. */
+  const [right, setRight] = useState("");
 
   function start() {
-    side.current?.stop();
+    stop();
     setDigits("");
     setProblem(null);
     setBusy(false);
-    setRight(false);
+    setRight("");
     setView({ is: "wait" });
     const mine = addAnotherDevice((next) => {
       if (side.current !== mine) return;
-      if (next.is === "finishing") setRight(true);
+      if (next.is === "finishing")
+        setRight(spaced(checked.current, ADDING_GROUP));
       if (next.is === "ended" && next.why === "not-ready") void notReady(next);
       else setView(next);
     });
@@ -297,6 +350,7 @@ function OldDevice({ leave, email }: Side) {
     setProblem(null);
     setBusy(true);
     const mine = side.current;
+    checked.current = digits;
     const wrong = await mine.type(digits);
     if (side.current !== mine) return;
     setBusy(false);
@@ -306,23 +360,18 @@ function OldDevice({ leave, email }: Side) {
     else if (wrong.is === "not-six") setProblem(SIX_DIGITS);
   }
 
-  const shown = spaced(digits, ADDING_GROUP);
   switch (view.is) {
     case "wait":
       return (
-        <AccountStep
-          title="Add a device"
-          close={leave}
-          quiet={["Cancel", leave]}
-        >
+        <Step title="Add a device" close={leave} quiet={["Cancel", leave]}>
           <p>On the new device, sign in to Faden and press Add this device.</p>
           <p>Then come back here.</p>
           <SameAccount email={email} />
-        </AccountStep>
+        </Step>
       );
     case "ready":
       return (
-        <AccountStep
+        <Step
           title="Type the six digits"
           close={leave}
           quiet={["Cancel", leave]}
@@ -361,26 +410,22 @@ function OldDevice({ leave, email }: Side) {
               Account: <b>{email}</b>
             </p>
           )}
-        </AccountStep>
+        </Step>
       );
     case "finishing":
       return (
-        <AccountStep
-          title="Please wait"
-          close={leave}
-          quiet={["Cancel", leave]}
-        >
+        <Step title="Please wait" close={leave} quiet={["Cancel", leave]}>
           <p>
-            The digits <Said digits={shown} /> are right. The device is being
+            The digits <Said digits={right} /> are right. The device is being
             added.
           </p>
           <p>Don’t answer on the new device yet.</p>
-        </AccountStep>
+        </Step>
       );
     case "added":
       return (
-        <AccountStep
-          title={`${shown} was added`}
+        <Step
+          title={`${right} was added`}
           close={leave}
           main={["Done", leave]}
           unasked
@@ -392,7 +437,7 @@ function OldDevice({ leave, email }: Side) {
           <p className="account-quiet">
             Account: <b>{email}</b>
           </p>
-        </AccountStep>
+        </Step>
       );
     case "unsure":
       return <KeysUnsure close={leave} unasked />;
@@ -407,7 +452,7 @@ function OldDevice({ leave, email }: Side) {
           );
         case "not-ready":
           return (
-            <AccountStep
+            <Step
               title="Not possible yet"
               close={leave}
               main={["OK", leave]}
@@ -418,7 +463,7 @@ function OldDevice({ leave, email }: Side) {
                 it can’t add another one.
               </p>
               <p>Faden tries again by itself.</p>
-            </AccountStep>
+            </Step>
           );
         case "signed-out":
           return (
@@ -431,6 +476,13 @@ function OldDevice({ leave, email }: Side) {
                 on both devices.
               </p>
             </SignedOut>
+          );
+        // Nothing was handed over by then.
+        case "altered":
+          return (
+            <Over title="Not added" leave={leave} again={start}>
+              {START_BOTH}
+            </Over>
           );
         case "changed":
         case "overtaken":
@@ -471,7 +523,7 @@ const Over = ({
   again: () => void;
   children: ReactNode;
 }) => (
-  <AccountStep
+  <Step
     title={title}
     close={leave}
     quiet={["Close", leave]}
@@ -479,7 +531,7 @@ const Over = ({
     unasked
   >
     {children}
-  </AccountStep>
+  </Step>
 );
 const SignedOut = ({
   title,
@@ -492,7 +544,7 @@ const SignedOut = ({
   email: string;
   children: ReactNode;
 }) => (
-  <AccountStep
+  <Step
     title={title}
     close={leave}
     quiet={["Close", leave]}
@@ -500,5 +552,5 @@ const SignedOut = ({
     unasked
   >
     {children}
-  </AccountStep>
+  </Step>
 );
