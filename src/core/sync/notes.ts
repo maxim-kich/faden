@@ -3,6 +3,7 @@
 // of keys never mix with those of another. platform/sync/notes.ts stores them.
 // Not used by the app yet.
 import {
+  isDeleted,
   noProgress,
   type DeletedFile,
   type Progress,
@@ -189,6 +190,11 @@ export function readAbout(value: unknown): About | Unread | "nothing" {
   return format === FORMAT && isAbout(record) ? (record as About) : "damaged";
 }
 
+/** Whose notes they are, also if a newer Faden wrote that or some of it is
+ *  damaged. */
+export const ownerIn = (about: unknown) =>
+  isObject(about) && isHex(about.account, 16) ? about.account : undefined;
+
 /** Reads all records of a set. */
 export function readNotes(
   set: string,
@@ -256,23 +262,37 @@ export const goesOn = (from: Notes, now: About | Unread | "nothing") =>
   now.account === from.about.account &&
   now.counter === from.about.counter;
 
-/** Whether nothing is lost if the notes of a set go that isn't used any more:
- *  all the words in them are in the writing as well. What came in and isn't
- *  stored there yet may be nowhere else, and so may the text of a send that
- *  wasn't answered, if the file has other words by now. */
-export function isSpare({ progress }: Notes, docs: readonly WritingDoc[]) {
-  if (progress.expecting) return false;
+/** Another one each time: once the notes were deleted and begun anew, what
+ *  goes on from the old ones changes nothing in them. */
+export const firstCounter = () => Math.floor(Math.random() * 2 ** 40);
+
+/** Whether the notes of a set that isn't used any more may go. Not if
+ *  - something came in that isn't stored in the writing yet;
+ *  - a title gave way or passages are to be chosen, and the writer wasn't told;
+ *  - the text of a send without an answer is neither in its file nor in one of
+ *    its versions;
+ *  - a file isn't in the writing, the writer didn't delete it, and its text is
+ *    known here.
+ *  A text that was in common and that the writer has changed since is no
+ *  reason, and folders aren't looked at. */
+export function isSpare({ progress: p }: Notes, docs: readonly WritingDoc[]) {
+  if (p.expecting || p.titles.length || p.clashes.size) return false;
   const here = new Map(docs.map((doc) => [doc.id, doc]));
-  return [...progress.sent].every(([id, sent]) => {
-    const { markdown, print } = sent.at(-1) ?? {};
+  const isHere = (id: string, print: string) => {
     const doc = here.get(id);
-    return (
-      markdown === undefined ||
-      (doc ? [doc, ...(doc.revisions ?? [])] : []).some(
-        (text) => fingerprint(text.markdown) === print,
-      )
+    return (doc ? [doc, ...(doc.revisions ?? [])] : []).some(
+      (text) => fingerprint(text.markdown) === print,
     );
-  });
+  };
+  return (
+    [...p.files].every(
+      ([id, file]) => isDeleted(file) || here.has(id) || p.deleting.has(id),
+    ) &&
+    [...p.sent].every(([id, sent]) => {
+      const { markdown, print } = sent.at(-1) ?? {};
+      return markdown === undefined || p.deleting.has(id) || isHere(id, print!);
+    })
+  );
 }
 
 /** How many files a plan may have, so that its texts take no room that saving

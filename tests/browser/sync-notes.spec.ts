@@ -44,16 +44,21 @@ const start = (page: Page) =>
     const { sync } = window as any;
     await sync.switchSending(sync.set, sync.account, true);
     const from = await sync.openNotes(sync.set);
+    sessionStorage.setItem("first", from.about.counter);
     (window as any).notes = await sync.saveNotes(from, sync.next(from, "One."));
   });
-/** The text that is noted, and the counter; or why there is none. */
+/** The text that is noted, and how often anything was since it was switched
+ *  on; or why there is none. */
 const noted = (page: Page) =>
   page.evaluate(async () => {
     const { sync } = window as any;
     const all = await sync.openNotes(sync.set);
     return typeof all === "string"
       ? all
-      : [all.progress.sent.get("a")?.[0].markdown ?? null, all.about.counter];
+      : [
+          all.progress.sent.get("a")?.[0].markdown ?? null,
+          all.about.counter - Number(sessionStorage.getItem("first")),
+        ];
   });
 const writing = async (page: Page) => JSON.stringify(await storedEntries(page));
 
@@ -68,10 +73,10 @@ test("the notes come back after a reload, and the writing stays as it was", asyn
   await start(page);
   await page.reload();
   await load(page);
-  expect(await noted(page)).toEqual(["One.", 2]);
+  expect(await noted(page)).toEqual(["One.", 1]);
   await page.evaluate(() => {
     const { sync } = window as any;
-    return sync.forgetNotes(sync.set, sync.account);
+    return sync.forgetNotes(sync.account, new Map());
   });
   expect(await noted(page)).toBe("nothing");
   expect(await writing(page)).toBe(before);
@@ -101,7 +106,7 @@ test("switched off in one tab, another that is sending stores nothing more", asy
     return sync.saveNotes(notes, sync.next(notes, "Two."));
   });
   expect(late).toBe("changed");
-  expect(await noted(page)).toEqual(["One.", 3]);
+  expect(await noted(page)).toEqual(["One.", 2]);
 });
 
 test("of two tabs that store at once, one does", async ({ page, context }) => {
@@ -125,7 +130,7 @@ test("of two tabs that store at once, one does", async ({ page, context }) => {
   );
   const [stored, ...more] = results.filter((r) => r !== "changed");
   expect(more).toEqual([]);
-  expect(await noted(page)).toEqual([stored, 3]);
+  expect(await noted(page)).toEqual([stored, 2]);
 });
 
 test("without room nothing is half stored, and texts of sends can go", async ({
@@ -148,9 +153,9 @@ test("without room nothing is half stored, and texts of sends can go", async ({
       .catch((error: unknown) => String(error));
   });
   expect(failed).toContain("Full.");
-  expect(await noted(page)).toEqual(["One.", 2]);
+  expect(await noted(page)).toEqual(["One.", 1]);
   const freed = () => page.evaluate(() => (window as any).sync.freeTexts());
   expect(await freed()).toBe(true);
-  expect(await noted(page)).toEqual([null, 2]);
+  expect(await noted(page)).toEqual([null, 1]);
   expect(await freed()).toBe(false);
 });

@@ -82,9 +82,11 @@ writing on the device, and it is in no backup.
   another account on this device, or new keys, get notes of their own.
 - **Each write looks first** whether anybody else wrote since, or switched
   sending off. Then it stores nothing.
-- **All notes of an account go** when it is deleted on this device. Those of
+- **All notes of an account go** when it is deleted on this device, also those
+  that can't be read, unless they are known to be another account's. Those of
   earlier keys go once something was sent with the new ones, except where they
-  have words that the writing hasn't. Signing out leaves them.
+  may have words that the writing hasn't (`isSpare` in
+  `src/core/sync/notes.ts`). Signing out leaves them.
 - **They share their room with the writing.** If saving the writing finds none,
   the texts of what was sent without an answer go first.
 

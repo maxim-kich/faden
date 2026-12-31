@@ -307,6 +307,8 @@ test("the writing and what is kept of an account don't know each other", () => {
       const says = `${file} imports ${name}`;
       if (part) assert.match(name, part === "sync" ? ofSync : allowed, says);
       else assert.doesNotMatch(name, /\/(account|sync)\//, says);
+      // What both use reaches nothing else, so not the writing either.
+      if (/ownDatabase\.ts$/.test(file)) assert.equal(name, "idb-keyval", says);
     }
   }
 });

@@ -4,10 +4,12 @@
 import {
   aboutName,
   changesOf,
+  firstCounter,
   goesOn,
   isSpare,
   isSpareText,
   namesOf,
+  ownerIn,
   readAbout,
   readNotes,
   setsIn,
@@ -18,6 +20,8 @@ import {
   type Unread,
 } from "../../core/sync/notes";
 import type { WritingDoc } from "../../types";
+import { forSync } from "../../core/account/kept";
+import { readStore } from "../account/store";
 import { ownDatabase } from "../ownDatabase";
 
 // New names: see tests/kept-names.test.js.
@@ -28,7 +32,9 @@ const { transaction, changed, onChange } = ownDatabase(
   SYNC_DATABASE,
   SYNC_STORE,
 );
-/** Calls `tell` after each change, here or in another tab. */
+/** Calls `tell` once sending was switched on or off or the notes were deleted,
+ *  here or in another tab. What a round stores isn't told: whoever goes on from
+ *  the notes finds that by their counter. */
 export const onNotesChange = onChange;
 
 const allOf = (set: string) => IDBKeyRange.bound(...namesOf(set), false, true);
@@ -66,7 +72,7 @@ export async function switchSending(set: string, account: string, on: boolean) {
       if (typeof before === "object" && before.on === on) return before;
       const about: About =
         before === "nothing"
-          ? { account, on, started: false, counter: 1 }
+          ? { account, on, started: false, counter: firstCounter() }
           : { ...before, on, counter: before.counter + 1 };
       s.put(stored(about), aboutName(set));
       return about;
@@ -106,81 +112,86 @@ export function saveNotes(
   );
 }
 
-/** Deletes the notes of each other set of `account` that `isOver` says yes to,
- *  as part of a transaction in which `names` are all there are. */
-function forgetOthers(
-  s: IDBObjectStore,
-  names: string[],
-  { set, account }: { set: string; account: string },
-  isOver: (old: Notes | Unread | "nothing") => boolean = () => true,
+/** For deleting the account on this device: all its notes go. What another tab
+ *  is in the middle of can't bring them back. `keys`: those that are kept here,
+ *  as they say whose a set is where its notes can't be read. If nothing says
+ *  that, they go too: no words may stay behind that the writer deleted. */
+export async function forgetNotes(
+  account: string,
+  keys: ReadonlyMap<string, { account: string }>,
 ) {
-  for (const other of setsIn(names)) {
-    if (other === set) continue;
-    const asked = s.get(aboutName(other));
-    asked.onsuccess = () => {
-      const about = readAbout(asked.result);
-      if (typeof about === "string" || about.account !== account) return;
-      const values = s.getAll(allOf(other));
-      values.onsuccess = () => {
-        const own = names.filter((name) => setsIn([name])[0] === other).sort();
-        const all = new Map(own.map((name, i) => [name, values.result[i]]));
-        if (isOver(readNotes(other, all))) s.delete(allOf(other));
-      };
-    };
-  }
-}
-
-/** For deleting the account: all its notes go, those of `set` also if this
- *  Faden can't read them. What another tab is in the middle of can't bring
- *  them back. */
-export async function forgetNotes(set: string, account: string) {
   await transaction(
     "readwrite",
     (s) => [s.getAllKeys()],
     ([names], s) => {
-      s.delete(allOf(set));
-      forgetOthers(s, names, { set, account });
+      for (const set of setsIn(names)) {
+        const asked = s.get(aboutName(set));
+        asked.onsuccess = () => {
+          const owner = ownerIn(asked.result) ?? keys.get(set)?.account;
+          if ((owner ?? account) === account) s.delete(allOf(set));
+        };
+      }
     },
   );
   changed();
 }
+
 /** Once something was sent with a new set of keys: the notes of the account's
- *  earlier sets go, except those that have words the writing hasn't
- *  (`isSpare`). `docs`: the writing as it is stored. */
-export const forgetEarlier = (
-  set: string,
-  account: string,
-  docs: readonly WritingDoc[],
-): Promise<void> =>
-  transaction(
+ *  earlier sets go, except those with words that the writing hasn't
+ *  (`isSpare`), and those this Faden can't read. Which set is in use is looked
+ *  up here: a tab that still has the old keys must not take the new ones'
+ *  notes away. `docs`: the writing as it is stored. */
+export async function forgetEarlier(docs: readonly WritingDoc[]) {
+  const kept = await readStore();
+  const now = typeof kept === "object" ? forSync(kept) : null;
+  if (now?.is !== "ok") return;
+  await transaction(
     "readwrite",
-    (s) => [s.getAllKeys(), s.get(aboutName(set))],
+    (s) => [s.getAllKeys(), s.get(aboutName(now.set))],
     ([names, value], s) => {
       const about = readAbout(value);
       if (typeof about === "string" || !about.started) return;
-      forgetOthers(
-        s,
-        names,
-        { set, account },
-        (old) => typeof old === "object" && isSpare(old, docs),
-      );
+      for (const set of setsIn(names)) {
+        if (set === now.set) continue;
+        const values = s.getAll(allOf(set));
+        values.onsuccess = () => {
+          const own = names.filter((name: string) => setsIn([name])[0] === set);
+          const old = readNotes(
+            set,
+            new Map(
+              own.map((name: string, i: number) => [name, values.result[i]]),
+            ),
+          );
+          if (
+            typeof old === "object" &&
+            old.about.account === now.account &&
+            isSpare(old, docs)
+          )
+            s.delete(allOf(set));
+        };
+      }
     },
   );
+}
 
 /** Deletes the texts of what was sent and isn't answered, of every set, for a
  *  save of the writing that has no room. Everything else about them stays, and
  *  the counter too: whoever goes on from the notes only knows more. Whether
  *  there were any. */
-export const freeTexts = (): Promise<boolean> =>
-  transaction(
-    "readwrite",
-    (s) => [s.getAllKeys()],
-    ([names]: string[][], s) => {
-      const texts = names.filter(isSpareText);
-      for (const name of texts) s.delete(name);
-      return texts.length > 0;
-    },
-  );
+export async function freeTexts(): Promise<boolean> {
+  const free = () =>
+    transaction(
+      "readwrite",
+      (s) => [s.getAllKeys()],
+      ([names]: string[][], s) => {
+        const texts = names.filter(isSpareText);
+        for (const name of texts) s.delete(name);
+        return texts.length > 0;
+      },
+    );
+  // On a full disk Firefox may refuse this too, and then take it.
+  return free().catch(free);
+}
 
 /** How many files may be planned at once (`filesAtOnce`). */
 export async function roomForFiles(library: number) {

@@ -376,6 +376,7 @@ export default [
       "account-sign-in",
       "account-recovery-key",
       "sync-notes",
+      "sync-notes-full",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps

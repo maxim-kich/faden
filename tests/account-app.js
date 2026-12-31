@@ -22,6 +22,8 @@ globalThis.indexedDB = {
     const d = {
       stored: new Map(),
       refused: false,
+      /** A full disk may refuse to delete, once. */
+      refusesOnce: false,
       turn: Promise.resolve(),
       /** What another tab does before each of the next transactions. */
       before: [],
@@ -57,6 +59,11 @@ globalThis.indexedDB = {
           },
           delete: (which) =>
             request(() => {
+              if (d.refusesOnce) {
+                d.refusesOnce = false;
+                tx.error = new DOMException("Full.", "QuotaExceededError");
+                return tx.abort();
+              }
               if (typeof which === "string") copy.delete(which);
               else for (const n of namesIn(copy, which)) copy.delete(n);
             }),

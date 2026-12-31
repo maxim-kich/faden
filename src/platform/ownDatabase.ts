@@ -32,7 +32,7 @@ export function ownDatabase(database: string, name: string) {
      *  browser says that what it wrote is on the disk: only then may something
      *  be sent that relies on it. Rejects if it can't be, also where the
      *  browser throws at once. */
-    transaction: <T>(
+    transaction: async <T>(
       mode: IDBTransactionMode,
       ask: (s: IDBObjectStore) => IDBRequest[],
       body: (found: any[], s: IDBObjectStore) => T,
