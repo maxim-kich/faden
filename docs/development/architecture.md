@@ -83,7 +83,9 @@ writes.
 a load reads everything in one transaction. A save goes ahead only if the
 stored writing is still what this tab last read or wrote, so an older tab
 can't overwrite what a newer one saved. Each file's text saves on its own, so
-two tabs can each edit a different file.
+two tabs can each edit a different file. It counts as saved only once the
+browser says it is on the disk (`strict` durability), so that a power cut
+doesn't take a text that the app said was saved.
 
 **Checked before written.** Records are checked for damage (a file without
 its text, a folder in a loop, a record that can't be read) before a save

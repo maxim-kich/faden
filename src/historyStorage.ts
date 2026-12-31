@@ -22,7 +22,7 @@
  * Workspaces from before this split carry versions inline; loading one
  * moves them out the same way, in one commit.
  */
-import { createStore, type UseStore } from "idb-keyval";
+import { createStore } from "idb-keyval";
 import type { DesktopBridge } from "./desktop";
 import type { Newer } from "./core/session";
 import { uid } from "./id";
@@ -251,14 +251,30 @@ export function createStorage(
 }
 
 // The same database and store idb-keyval uses by default, opened on first
-// use.
-let opened: UseStore | undefined;
-const store: UseStore = (mode, callback) =>
-  (opened ??= createStore("keyval-store", "keyval"))(mode, callback);
+// use, and again if the browser closes it.
+const STORE = "keyval";
+let opened: Promise<IDBDatabase> | undefined;
+function open() {
+  const opening = createStore("keyval-store", STORE)("readonly", (s) => {
+    const { db } = s.transaction;
+    db.addEventListener("close", forget);
+    return db;
+  });
+  const forget = () => {
+    if (opened === opening) opened = undefined;
+  };
+  opening.catch(forget);
+  return (opened = opening);
+}
 /**
  * Runs `body` in one IndexedDB transaction and resolves with what it hands
  * to `done` once the transaction completes. `all` waits for requests; a
  * throw anywhere aborts the whole transaction.
+ *
+ * `strict`: it completes only once the browser says that what it wrote is on
+ * the disk. Without it, Chromium keeps a large text in a file of its own and
+ * takes the old one away before the new one is on the disk. A browser that
+ * doesn't know the option leaves it aside.
  */
 export const transaction = <T>(
   mode: IDBTransactionMode,
@@ -268,11 +284,11 @@ export const transaction = <T>(
     all: (requests: IDBRequest[], then: (results: unknown[]) => void) => void,
   ) => void,
 ) =>
-  store(
-    mode,
-    (s) =>
+  (opened ?? open()).then(
+    (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = s.transaction;
+        const tx = db.transaction(STORE, mode, { durability: "strict" });
+        const s = tx.objectStore(STORE);
         let value: T;
         let thrown: unknown;
         tx.oncomplete = () => resolve(value);
