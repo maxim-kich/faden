@@ -320,6 +320,8 @@ export default function FindBar({
     const { field, touched } = standIn;
     return {
       waited: !!field,
+      // Something else took the focus, and it was just about to take it back.
+      unfocused: standIn.opening && field !== document.activeElement,
       n: request.n,
       typed: field && touched ? field.value : null,
       // The field that has the focus when it opens.
@@ -387,7 +389,8 @@ export default function FindBar({
     // Find is only Find, even when Replace was showing; what was typed in
     // it is kept.
     setShowReplace(request.replace);
-    if (request.quiet || (waited && request.n === early.n)) return;
+    if (request.quiet) return;
+    if (waited && !early.unfocused && request.n === early.n) return;
     // After the bar renders: Replace when asked for, else Find.
     const timer = setTimeout(() => {
       const input =

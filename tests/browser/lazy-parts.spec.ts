@@ -232,6 +232,62 @@ test("find takes over the caret and the selection as they are", async ({
   await expect(findIn(page)).toHaveValue("har-bour");
 });
 
+test("Find keeps the focus while it loads, also from a panel that comes back with it", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const load = await holdFind(page);
+  await page.keyboard.press("ControlOrMeta+Alt+Shift+h");
+  const history = page.locator(".history-panel");
+  await expect(history).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(history).toHaveCount(0);
+  // This ends focus mode, and version history is shown again.
+  await page.keyboard.press("ControlOrMeta+f");
+  await expect(history).toBeVisible();
+  await expect(findIn(page)).toBeFocused();
+  await page.keyboard.type("harb");
+  load();
+  await expect(page.locator(".find-status")).toBeAttached();
+  await page.keyboard.type("our");
+  await expect(findIn(page)).toHaveValue("harbour");
+  await expect(findIn(page)).toBeFocused();
+});
+
+// In the same moment as it opens, before Find takes the focus once more.
+for (const what of ["presses in the text", "closes Find"])
+  test(`Find leaves the focus alone if the writer ${what} at once`, async ({
+    page,
+  }) => {
+    const load = await holdFind(page);
+    await page.evaluate((presses) => {
+      const text = document.querySelector<HTMLElement>(".tiptap")!;
+      document.addEventListener("focusin", function at({ target }) {
+        const field = target as HTMLElement;
+        if (!field.closest(".document-find")) return;
+        document.removeEventListener("focusin", at);
+        queueMicrotask(() => {
+          const init = { bubbles: true, cancelable: true };
+          if (presses) {
+            text.dispatchEvent(new PointerEvent("pointerdown", init));
+            text.focus();
+          } else
+            field.dispatchEvent(
+              new KeyboardEvent("keydown", { ...init, key: "Escape" }),
+            );
+          setTimeout(() => (document.body.dataset.done = "yes"), 50);
+        });
+      });
+    }, what === "presses in the text");
+    await page.keyboard.press("ControlOrMeta+f");
+    await expect(page.locator("body")).toHaveAttribute("data-done", "yes");
+    await expect(text(page)).toBeFocused();
+    load();
+    if (what === "closes Find") await expect(findIn(page)).toHaveCount(0);
+    else await expect(page.locator(".find-status")).toBeAttached();
+    await expect(text(page)).toBeFocused();
+  });
+
 test("what was typed for Find and taken away again stays away", async ({
   page,
 }) => {

@@ -8,10 +8,16 @@ import type FindBar from "./FindBar";
 import { lazyPart } from "./lazyPart";
 
 /** The field that stands in for Find until it is there, and whether anything was
- *  typed in it: emptied again isn't untouched. */
-export const standIn: { field: HTMLInputElement | null; touched: boolean } = {
+ *  typed in it: emptied again isn't untouched. `opening`: it is about to take
+ *  the focus, whoever has it now. */
+export const standIn: {
+  field: HTMLInputElement | null;
+  touched: boolean;
+  opening: boolean;
+} = {
   field: null,
   touched: false,
+  opening: false,
 };
 
 export const findField = (inScroll?: boolean) => ({
@@ -41,7 +47,23 @@ function FindOpening({
     return () => void (standIn.field = null);
   }, []);
   useEffect(() => {
-    if (!request.quiet) field.current!.focus();
+    if (request.quiet) return;
+    const focus = () => field.current!.focus();
+    focus();
+    standIn.opening = true;
+    // Once more, as Find does: a panel that comes with it takes the focus to its
+    // heading. But not from a writer who has pressed somewhere since.
+    const stop = () => {
+      clearTimeout(timer);
+      standIn.opening = false;
+      window.removeEventListener("pointerdown", stop, true);
+    };
+    const timer = setTimeout(() => {
+      stop();
+      focus();
+    });
+    window.addEventListener("pointerdown", stop, true);
+    return stop;
   }, [request.n]);
   return (
     <form
