@@ -52,41 +52,58 @@ export const press = (page: Page, window: string, button: string) =>
   dialog(page, window)
     .getByRole("button", { name: button, exact: true })
     .click();
-/** The same, once the button was there long enough to be read: a press before
+/** Until what just came can have been read. Counted by the page's own clock,
+ *  as the app does: on a machine that stands still, a pause here may be over
+ *  sooner than there. */
+export const readIt = (page: Page) =>
+  page.evaluate(() => new Promise<void>((done) => setTimeout(done, 1000)));
+/** `press`, once the button was there long enough to be read: a press before
  *  that doesn't count in every window. */
 export async function pressRead(page: Page, window: string, button: string) {
   await expect(
     dialog(page, window).getByRole("button", { name: button, exact: true }),
   ).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await press(page, window, button);
 }
 /** Clicks that come too soon, as a window with `title` comes: the second one of
  *  a double click, and an Enter that is still held, for 300 ms. In the page
- *  itself, because a click from here may take longer than reading does. Gives
- *  what waits until they were made. */
+ *  itself, because a click from here may take longer than reading does. On a
+ *  busy machine it may stand still for that long too: then there are no more.
+ *  Gives what waits until they were made. */
 export async function tooSoon(page: Page, title: string) {
   await page.evaluate((title) => {
     const its = window as { over?: boolean };
     its.over = false;
     let since = 0;
-    const look = () => {
+    const click = () => {
       const buttons = [...document.querySelectorAll('[role="dialog"]')]
         .find((window) => window.textContent?.startsWith(title))
         ?.querySelectorAll<HTMLElement>(".panel-footer button");
-      if (buttons?.length) {
-        since ||= performance.now();
-        [...buttons].at(-1)!.click();
-        (document.activeElement as HTMLElement).click();
-      }
-      if (since && performance.now() - since > 300) its.over = true;
-      else requestAnimationFrame(look);
+      if (!buttons?.length) return;
+      since ||= performance.now();
+      [...buttons].at(-1)!.click();
+      (document.activeElement as HTMLElement).click();
     };
-    look();
+    const again = () => {
+      if (performance.now() - since > 300) return void (its.over = true);
+      click();
+      requestAnimationFrame(again);
+    };
+    // The first ones at once, before anything else can happen.
+    const coming = new MutationObserver(() => {
+      click();
+      if (!since) return;
+      coming.disconnect();
+      requestAnimationFrame(again);
+    });
+    coming.observe(document, { childList: true, subtree: true });
   }, title);
   return () =>
     expect
-      .poll(() => page.evaluate(() => (window as { over?: boolean }).over))
+      .poll(() => page.evaluate(() => (window as { over?: boolean }).over), {
+        timeout: 20_000,
+      })
       .toBe(true);
 }
 export async function open(page: Page, address = "/") {
@@ -161,6 +178,23 @@ export const keysCall = (
     },
     [what, code],
   );
+/** What the writer wasn't told yet, as it is kept. */
+export const notice = (page: Page) =>
+  page.evaluate(async () => {
+    const path = "/src/platform/account/who.ts";
+    const { whoIsHere } = await import(/* @vite-ignore */ path);
+    return (await whoIsHere()).who.notice;
+  });
+/** Until the page has asked for nothing for a while. */
+export async function quiet(page: Page) {
+  let last = Date.now();
+  const heard = () => void (last = Date.now());
+  page.on("request", heard);
+  await expect
+    .poll(() => Date.now() - last, { timeout: 20_000 })
+    .toBeGreaterThan(1500);
+  page.off("request", heard);
+}
 /** The groups of the key as it stands there; `make`: from "Why" on. */
 export async function showKey(
   page: Page,

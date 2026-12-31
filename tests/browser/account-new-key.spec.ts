@@ -13,6 +13,8 @@ import {
   sleeper,
   tooSoon,
   typeLast,
+  notice,
+  readIt,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { test, expect, type Browser, type Page } from "./test";
@@ -95,7 +97,7 @@ test("a new recovery key, with the keyboard: the old one works until the new one
   await expect(dialog(page, "Your new recovery key works")).toContainText(
     "It is number 2. Number 1 no longer works in Faden. Destroy it.",
   );
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await page.keyboard.press("Enter");
   await expect(row(page)).toContainText("Number 2");
   await expect(again(page)).toBeFocused();
@@ -173,7 +175,7 @@ test("another device made a newer one: that is told there, and to who saved one 
     timeout: 10_000,
   });
   await pressRead(phone, "There is a newer key", "OK");
-  await phone.waitForTimeout(500);
+  await expect.poll(() => notice(phone)).toBe(null);
   await phone.reload();
   await expect(account(phone)).toHaveText("Aada");
   await phone.waitForTimeout(4000);
@@ -204,7 +206,7 @@ test("another device was first, and another tab has told it: the new key isn't s
   await open(tab);
   await pressRead(tab, "There is a newer key", "OK");
   await expect(tab.getByRole("dialog")).toHaveCount(0);
-  await tab.waitForTimeout(500);
+  await expect.poll(() => notice(tab)).toBe(null);
   await sleeping.wake();
   // Longer than a window waits that opens by itself.
   await page.waitForTimeout(5000);

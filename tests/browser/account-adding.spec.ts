@@ -13,6 +13,9 @@ import {
   signIn,
   signInLater,
   type Site,
+  quiet,
+  readIt,
+  tooSoon,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { test, expect, type Browser, type Page } from "./test";
@@ -78,7 +81,7 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   const start = dialog(fresh, "Add this device");
   await expect(start).toContainText("Signed in as ada@example.org");
   await expect(start.getByRole("heading")).toBeFocused();
-  await fresh.waitForTimeout(1000);
+  await readIt(fresh);
   // "Use your recovery key" comes first.
   await fresh.keyboard.press("Tab");
   await fresh.keyboard.press("Tab");
@@ -102,7 +105,7 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await expect(dialog(page, "Type the six digits")).toContainText(
     /The new device calls itself \w+, \w+Account: ada@example\.org/,
   );
-  await page.waitForTimeout(1000);
+  await readIt(page);
   // Too few don't count.
   await page.keyboard.type("12");
   await page.keyboard.press("Enter");
@@ -134,7 +137,7 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await expect(question.getByRole("heading")).toBeFocused();
   await fresh.keyboard.press("Enter");
   await expect(question).toBeVisible();
-  await fresh.waitForTimeout(1000);
+  await readIt(fresh);
   await fresh.keyboard.press("Tab");
   await expect(question.getByRole("button", { name: "Yes" })).toBeFocused();
   await fresh.keyboard.press("Enter");
@@ -206,7 +209,7 @@ test("wrong three times, and cancelled: both start again", async ({
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(account(page)).toBeFocused();
-  await page.waitForTimeout(500);
+  await quiet(page);
   asked.length = 0;
   await page.waitForTimeout(3000);
   expect(asked).toEqual([]);
@@ -342,19 +345,31 @@ for (const width of [1280, 390])
     await fresh.evaluate((at) => {
       const clicked: string[] = [];
       Object.assign(window, { clicked });
-      const press = (button: Element | null | undefined) => {
-        clicked.push(button?.closest("button")?.textContent ?? "nothing");
-        button?.closest("button")?.click();
-      };
-      const look = () => {
+      let since = 0;
+      const press = () => {
         const yes = [...document.querySelectorAll("button")].find(
           (button) => button.textContent === "Yes",
         );
-        if (!yes) return void requestAnimationFrame(look);
-        press(document.elementFromPoint(...at));
-        press(yes);
+        if (!yes) return;
+        const under = document.elementFromPoint(...at)?.closest("button");
+        if (!since) clicked.push(under?.textContent ?? "nothing", "Yes");
+        since ||= performance.now();
+        under?.click();
+        yes.click();
       };
-      look();
+      // For 300 ms, and no more if the page stood still for longer.
+      const again = () => {
+        if (performance.now() - since > 300) return;
+        press();
+        requestAnimationFrame(again);
+      };
+      const coming = new MutationObserver(() => {
+        press();
+        if (!since) return;
+        coming.disconnect();
+        requestAnimationFrame(again);
+      });
+      coming.observe(document, { childList: true, subtree: true });
     }, cancel);
     await type(page, digits);
     const question = `Was ${digits} added?`;
@@ -365,7 +380,7 @@ for (const width of [1280, 390])
       )
       // On a phone the buttons stand elsewhere, as the window's height changes.
       .toEqual([width < 640 ? "nothing" : "No, stop", "Yes"]);
-    await fresh.waitForTimeout(1000);
+    await readIt(fresh);
     await expect(
       dialog(fresh, question).getByRole("button", { name: "Yes" }),
     ).toBeEnabled();
@@ -382,18 +397,17 @@ test("a double-click doesn't press what comes under it", async ({
   browser,
 }) => {
   const { fresh } = await two(page, browser);
-  await fresh.waitForTimeout(1000);
-  await dialog(fresh, "Add this device")
-    .getByRole("button", { name: "Add this device" })
-    .dblclick();
+  // The second click is made in the page, as soon as something else is there.
+  const cancels = await tooSoon(fresh, "Go to your other device");
+  await press(fresh, "Add this device", "Add this device");
+  await cancels();
   await says(fresh, "Go to your other device");
   await addAnother(page);
   await says(page, "Type the six digits");
-  await field(page).fill(await shown(fresh));
-  await page.waitForTimeout(1000);
-  await dialog(page, "Type the six digits")
-    .getByRole("button", { name: "Add", exact: true })
-    .dblclick();
+  const digits = await shown(fresh);
+  const closes = await tooSoon(page, `${digits} was added`);
+  await type(page, digits);
+  await closes();
   await expect(page.getByRole("dialog", { name: "was added" })).toBeVisible(
     SOON,
   );
@@ -557,7 +571,7 @@ test("what was checked is named, whatever is in the field by then", async ({
   const { fresh } = await two(page, browser);
   const digits = await begin(page, fresh);
   await field(page).fill(digits);
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await field(page).evaluate((input: HTMLInputElement) => {
     input.form!.requestSubmit();
     const set = Object.getOwnPropertyDescriptor(
@@ -587,7 +601,7 @@ for (const side of ["new", "other"] as const)
     );
     const ended = side === "new" ? "Not added" : "Look at the new device";
     await says(one, ended);
-    await one.waitForTimeout(1000);
+    await readIt(one);
     const begun: string[] = [];
     one.on("request", (request) => {
       const { pathname } = new URL(request.url());

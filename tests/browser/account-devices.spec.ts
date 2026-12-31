@@ -10,6 +10,7 @@ import {
   signInLater,
   tooSoon,
   type Site,
+  readIt,
 } from "./accounts";
 import { test, expect, type Page } from "./test";
 
@@ -129,7 +130,7 @@ test("the list: this one first, another one is signed out, and what goes wrong i
   );
   await expect(list.getByRole("listitem")).toHaveCount(2);
   expect(await names(w)).not.toContain("iPhone, Safari");
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(account(page)).toBeFocused();
@@ -397,7 +398,7 @@ test("signing out while the first recovery key waits: better not now", async ({
     "Your recovery key isn’t confirmed yet. Keep it, but it may not work.",
   ]);
   await expect(ask.getByRole("button", { name: "Wait" })).toBeFocused();
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await page.keyboard.press("Enter");
   await expect(ask).toHaveCount(0);
   await expect(account(page)).toHaveText("Aada");
@@ -432,7 +433,7 @@ test("signing out while a new recovery key waits, and with keys that don't fit: 
   await expect(words).toHaveText(NEW_WAITS);
   await expect(answers(page, title)).toHaveText(["Cancel", "Sign out"]);
   // Found out while it is asked: other buttons, which have to be read too.
-  await page.waitForTimeout(1000);
+  await readIt(page);
   await standing(page, "unsure");
   await expect(words).toHaveText(DONT_FIT);
   await expect(answers(page, title)).toHaveText(["Sign out anyway", "Cancel"]);

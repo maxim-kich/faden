@@ -9,6 +9,8 @@ import {
   pressRead,
   reach,
   signInLater,
+  quiet,
+  readIt,
 } from "./accounts";
 import { test, expect, type Browser, type Page, type Route } from "./test";
 
@@ -89,7 +91,7 @@ test("the recovery key adds a device, with the keyboard, and typing mistakes are
       ].join(" "),
     ),
   );
-  await fresh.waitForTimeout(1000);
+  await readIt(fresh);
   await fresh.keyboard.press("Tab");
   await expect(
     dialog(fresh, "Add this device").getByRole("button", { name: WINDOW }),
@@ -250,9 +252,9 @@ test("the fifth time in a row that it wasn't added, the recovery key is offered 
   browser,
 }) => {
   const { fresh } = await two(page, browser);
-  await pressRead(fresh, "Add this device", "Add this device");
-  await expect(dialog(fresh, "Go to your other device")).toBeVisible();
+  // Before the ten minutes begin: this clock starts a little behind the real one.
   await fresh.clock.install();
+  await pressRead(fresh, "Add this device", "Add this device");
   for (let time = 1; time <= 5; time++) {
     await expect(dialog(fresh, "Go to your other device")).toBeVisible();
     await fresh.clock.fastForward("10:01");
@@ -321,12 +323,10 @@ test("this browser has made a newer key itself: that one is to be kept, and the 
   const keys = "**/api/account/keys";
   for (const one of [tab, fresh])
     await one.route(keys, (route) => route.abort());
-  // This tab tries to send it once too, and then not for a minute.
-  const tried = fresh.waitForEvent("requestfailed", (one) =>
-    one.url().endsWith("/api/account/keys"),
-  );
   const next: string = await keysCall(tab, "make");
-  await tried;
+  // This tab may try to send it too, more than once. Then not for a minute.
+  await keysCall(fresh, "check");
+  await quiet(fresh);
   await fresh.bringToFront();
   await fresh.unroute(keys);
 

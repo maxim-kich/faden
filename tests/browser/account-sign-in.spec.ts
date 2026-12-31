@@ -9,6 +9,7 @@ import {
   reach,
   notNow,
   signInLater,
+  readIt,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { defaultAppearance } from "../../src/appearance";
@@ -149,7 +150,7 @@ test.describe("with accounts on", () => {
       leaving.getByRole("button", { name: "Cancel" }),
       "a key that is still pressed answers nothing",
     ).toBeFocused();
-    await page.waitForTimeout(1000);
+    await readIt(page);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(leaving).toHaveCount(0);

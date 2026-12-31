@@ -15,6 +15,7 @@ import {
   signInLater,
   sleeper,
   typeLast,
+  notice,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
 import { test, expect, type Page } from "./test";
@@ -132,6 +133,13 @@ test("leaving on the way: nothing is kept or sent, and the next key is another",
   expect(await showKey(page)).not.toEqual(first);
 });
 
+/** Which recovery key waits for the server, as it is kept. */
+const waits = (page: Page) =>
+  page.evaluate(async () => {
+    const path = "/src/platform/account/who.ts";
+    const { whoIsHere } = await import(/* @vite-ignore */ path);
+    return (await whoIsHere()).who.waiting;
+  });
 test("the server doesn't answer: the key is kept, and once it works that is told, also after a reload", async ({
   page,
 }) => {
@@ -159,20 +167,29 @@ test("the server doesn't answer: the key is kept, and once it works that is told
 
   await page.unroute(all);
   await page.locator(".tiptap").click();
+  // From here on time only passes as this test says.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  const sent = page.waitForResponse(all);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await sent;
+  await expect.poll(() => waits(page)).toBe(null);
   // Not while the writer types.
   const works = dialog(page, "Your recovery key works");
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 20; i++) {
     await page.keyboard.type("a ");
-    await page.waitForTimeout(250);
+    await page.clock.runFor(1000);
   }
   await expect(works).toHaveCount(0);
-  await expect(works).toBeVisible({ timeout: 10_000 });
+  await page.clock.runFor(3000);
+  await expect(works).toBeVisible();
   // A key pressed as it opens answers nothing.
   await page.keyboard.press("Enter");
   await expect(works).toBeVisible();
-  await pressRead(page, "Your recovery key works", "OK");
+  await page.clock.runFor(1000);
+  await press(page, "Your recovery key works", "OK");
   await expect(works).toHaveCount(0);
+  await page.clock.resume();
   await page.reload();
   await expect(account(page)).toHaveText("Aada");
 });
@@ -274,13 +291,6 @@ test("somebody else signs in in another tab: the key shown here goes to nobody",
   await expect(account(page)).toHaveText("EeveNot set up yet");
 });
 
-/** What the writer wasn't told yet, as it is kept. */
-const notice = (page: Page) =>
-  page.evaluate(async () => {
-    const path = "/src/platform/account/who.ts";
-    const { whoIsHere } = await import(/* @vite-ignore */ path);
-    return (await whoIsHere()).who.notice;
-  });
 test("already set up, read at once: it isn't told again", async ({
   page,
   browser,
