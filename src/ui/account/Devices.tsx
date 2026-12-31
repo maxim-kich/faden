@@ -1,6 +1,12 @@
 // The plain windows about devices: the list, signing one out, and forgetting
 // the account on this one. Loads on demand.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import { Button } from "@/components/ui/button";
 import type { Device, Problem } from "../../core/account/answers";
 import { inOrder, lastSeen } from "../../core/account/devices";
@@ -23,14 +29,13 @@ const SOON = 800;
 
 type View =
   /** Nothing to see until the list has come, or takes its time. */
-  | { is: "opening" | "list" | "untold" | "forget" }
-  | {
-      is: "this";
-      text: ReactNode;
-      /** Better not now: the main button waits. */
-      wait: boolean;
-    }
+  | { is: "opening" | "list" | "this" | "untold" | "forget" }
   | { is: "other"; device: Device };
+
+/** The questions come where something was just pressed, in the list too. */
+const Step = (props: ComponentProps<typeof AccountStep>) => (
+  <AccountStep readFirst plain {...props} />
+);
 
 export default function Devices({
   start,
@@ -46,6 +51,7 @@ export default function Devices({
   email?: string;
   close: () => void;
 }) {
+  const now = { who: useWho(), standing: useStanding() };
   const opener = useRef(document.activeElement);
   const cancel = useRef<HTMLButtonElement>(null);
   const [view, setView] = useState<View>({
@@ -55,53 +61,62 @@ export default function Devices({
   /** Why there is no list. */
   const [noList, setNoList] = useState<Problem | null>(null);
   const [gone, setGone] = useState("");
-  const [busy, setBusy] = useState(false);
+  /** What was here at the press that is under way: the words and the buttons
+   *  stay as they were read, though the sign-in goes first. */
+  const [pressed, setPressed] = useState<typeof now | null>(null);
+  const busy = !!pressed;
   const [problem, setProblem] = useState<string | null>(null);
   const [turn, setTurn] = useState(0);
-  const who = useWho();
-  const standing = useStanding();
+  const { who, standing } = pressed ?? now;
 
+  const open = useRef(true);
   const leave = () => {
+    open.current = false;
     close();
     focusAccountButton(opener.current);
   };
-  /** What it says stays as it was when the writer was asked. */
-  const askThis = (all: Device[] | null) => {
-    const text =
-      who?.waiting === "new"
-        ? NEW_KEY_WAITS
-        : who?.waiting === "first"
-          ? FIRST_KEY_WAITS
-          : // There is no key to come back with, and nothing to come back to.
-            standing?.is === "ok" && standing.keys === "first"
-            ? KEEPS
-            : all?.length === 1
-              ? LAST
-              : USUAL;
-    setProblem(null);
-    setView({ is: "this", text, wait: who?.waiting === "first" });
-  };
+  /** Another tab is in the way of signing out: it goes on by itself. */
+  const [waits, setWaits] = useState(false);
+
+  /** All of it is about one sign-in: the window goes with it. */
+  const here = now.who && `${now.who.device} ${now.who.signedOut}`;
+  const first = useRef(here);
+  const changed = first.current !== undefined && here !== first.current;
+  const ended = view.is === "untold";
+  useEffect(() => {
+    if (first.current === undefined) first.current = here;
+    if (changed && !busy && !ended) latest.current.leave();
+  }, [here, changed, busy, ended]);
+  /** What it takes to come back, as things stand now. */
+  const keys = standing?.is === "ok" && standing.keys;
+  const unsure = keys === "unsure";
+  const comeBack = unsure
+    ? DONT_FIT
+    : who?.waiting === "new"
+      ? NEW_KEY_WAITS
+      : who?.waiting === "first"
+        ? FIRST_KEY_WAITS
+        : COME_BACK;
   const opening = useRef(start !== "forget");
   /** Opens with the list, or without it, and only once. */
-  const show = (all: Device[] | null) => {
+  const show = () => {
     if (!opening.current) return;
     opening.current = false;
-    if (start === "sign-out") askThis(all);
-    else setView({ is: "list" });
+    setView({ is: start === "sign-out" ? "this" : "list" });
   };
   const latest = useRef({ show, leave });
   latest.current = { show, leave };
   useEffect(() => {
     if (start === "forget") return;
     let waits = true;
-    const late = setTimeout(() => latest.current.show(null), SOON);
+    const late = setTimeout(() => latest.current.show(), SOON);
     void listDevices().then((found) => {
       if (!waits) return;
       if (over(found)) return latest.current.leave();
       const all = found.is === "ok" ? inOrder(found.devices) : null;
       setDevices(all);
       setNoList(found.is === "ok" ? null : found);
-      latest.current.show(all);
+      latest.current.show();
     });
     return () => {
       waits = false;
@@ -111,13 +126,15 @@ export default function Devices({
 
   /** One answer at a time, and none is taken back under way. */
   async function run(does: () => Promise<string | null>) {
+    if (busy) return;
     setProblem(null);
-    setBusy(true);
+    setPressed(now);
     const wrong = await does();
-    setBusy(false);
+    setPressed(null);
     setProblem(wrong);
   }
   const back = () => {
+    if (waits) return leave();
     if (busy) return;
     setProblem(null);
     if (start === "devices") setView({ is: "list" });
@@ -129,7 +146,6 @@ export default function Devices({
     </p>
   );
   const question = {
-    plain: true,
     close: back,
     quiet: ["Cancel", back] as [string, () => void],
     quietRef: cancel,
@@ -137,27 +153,40 @@ export default function Devices({
     first: cancel,
     busy,
   };
+  /** Buttons for what is better not done now. */
+  const better = (
+    not: [string, () => void],
+    anyway: [string, () => void],
+  ): Partial<typeof question> & { main: [string, () => void] } => ({
+    quiet: anyway,
+    quietRef: undefined,
+    main: not,
+    first: undefined,
+  });
+  const out = () => signOut(who?.device || undefined, () => setWaits(true));
 
   switch (view.is) {
     case "opening":
       return null;
-    case "forget":
+    case "forget": {
+      const forget = () =>
+        void run(async () => {
+          const answer = await out();
+          if (!open.current) return null;
+          if (answer.is === "changed") leave();
+          else if (answer.is !== "ok")
+            return problemWords({ is: "not-available" });
+          else if (email === undefined) leave();
+          else openSignInAgain(email);
+          return null;
+        });
       return (
-        <AccountStep
+        <Step
           {...question}
           title="Forget on this device?"
-          main={[
-            "Forget",
-            () =>
-              void run(async () => {
-                const answer = await signOut();
-                if (answer.is !== "ok")
-                  return problemWords({ is: "not-available" });
-                if (email === undefined) leave();
-                else openSignInAgain(email);
-                return null;
-              }),
-          ]}
+          {...(unsure
+            ? better(["Cancel", back], ["Forget anyway", forget])
+            : { main: ["Forget", forget] })}
         >
           {damaged && (
             <p>
@@ -169,56 +198,56 @@ export default function Devices({
             This removes the account and its keys from this device. Your writing
             stays here.
           </p>
-          {COME_BACK}
+          {comeBack}
           {said}
-        </AccountStep>
+        </Step>
       );
+    }
     case "this": {
-      const out = () =>
+      const signOutHere = () =>
         void run(async () => {
-          const answer = await signOut();
-          if (answer.is !== "ok") return NOT_SIGNED_OUT;
-          if (answer.told) leave();
+          const answer = await out();
+          if (!open.current) return null;
+          if (answer.is === "changed") leave();
+          else if (answer.is !== "ok") return NOT_SIGNED_OUT;
+          else if (answer.told) leave();
           else setView({ is: "untold" });
           return null;
         });
+      const anyway: [string, () => void] = ["Sign out anyway", signOutHere];
       return (
-        <AccountStep
+        <Step
           {...question}
           title="Sign out this device?"
-          {...(view.wait
-            ? {
-                quiet: ["Sign out anyway", out],
-                quietRef: undefined,
-                main: ["Wait", back],
-                first: undefined,
-              }
-            : { main: ["Sign out", out] })}
+          {...(unsure
+            ? better(["Cancel", back], anyway)
+            : who?.waiting === "first"
+              ? better(["Wait", back], anyway)
+              : { main: ["Sign out", signOutHere] })}
         >
-          {view.text}
+          {!unsure && who?.waiting !== "new" && KEEPS}
+          {comeBack !== COME_BACK
+            ? comeBack
+            : // There is no key to come back with, and nothing to come back to.
+              keys !== "first" && (devices?.length === 1 ? LAST : COME_BACK)}
           {said}
-        </AccountStep>
+        </Step>
       );
     }
     case "untold":
       return (
-        <AccountStep
-          plain
-          title="Signed out here"
-          close={leave}
-          main={["OK", leave]}
-        >
+        <Step title="Signed out here" close={leave} main={["OK", leave]}>
           <p>Your writing is still on this device.</p>
           <p>
             Our server couldn’t be reached, so this device stays in your list.
             You can sign it out there from another one.
           </p>
-        </AccountStep>
+        </Step>
       );
     case "other": {
       const { id, name } = view.device;
       return (
-        <AccountStep
+        <Step
           {...question}
           title={
             <>
@@ -229,7 +258,7 @@ export default function Devices({
             "Sign out",
             () =>
               void run(async () => {
-                const answer = await signOutDevice(id);
+                const answer = await signOutDevice(id, who?.device);
                 if (over(answer)) {
                   leave();
                   return null;
@@ -242,6 +271,9 @@ export default function Devices({
               }),
           ]}
         >
+          {devices?.some((d) => d.id !== id && d.name === name) && (
+            <p className="account-quiet">{lastSeen(view.device)}</p>
+          )}
           <p>
             Once signed out, it can’t get or send your writing. What is already
             on it stays there, for anyone who can unlock it.
@@ -251,14 +283,13 @@ export default function Devices({
             email can sign in again.
           </p>
           {said}
-        </AccountStep>
+        </Step>
       );
     }
     case "list":
       if (noList)
         return (
-          <AccountStep
-            plain
+          <Step
             title="Your devices"
             close={leave}
             quiet={["Close", leave]}
@@ -269,15 +300,10 @@ export default function Devices({
                 ? "The list can’t be shown while you’re offline."
                 : problemWords(noList)}
             </p>
-          </AccountStep>
+          </Step>
         );
       return (
-        <AccountStep
-          plain
-          title="Your devices"
-          close={leave}
-          main={["Done", leave]}
-        >
+        <Step title="Your devices" close={leave} main={["Done", leave]}>
           {gone && (
             <p role="status">
               <bdi>{gone}</bdi> is signed out.
@@ -298,7 +324,7 @@ export default function Devices({
                   onClick={() => {
                     setGone("");
                     setProblem(null);
-                    if (device.this) askThis(devices);
+                    if (device.this) setView({ is: "this" });
                     else setView({ is: "other", device });
                   }}
                 >
@@ -307,7 +333,7 @@ export default function Devices({
               </li>
             ))}
           </ul>
-        </AccountStep>
+        </Step>
       );
   }
 }
@@ -320,19 +346,8 @@ const KEEPS = (
 const COME_BACK = (
   <p>To come back, you need your recovery key or another of your devices.</p>
 );
-const USUAL = (
-  <>
-    {KEEPS}
-    {COME_BACK}
-  </>
-);
 const LAST = (
-  <>
-    {KEEPS}
-    <p>
-      No other device is signed in. To come back, you need your recovery key.
-    </p>
-  </>
+  <p>No other device is signed in. To come back, you need your recovery key.</p>
 );
 const NEW_KEY_WAITS = (
   <>
@@ -345,4 +360,13 @@ const NEW_KEY_WAITS = (
 );
 const FIRST_KEY_WAITS = (
   <p>Your recovery key isn’t confirmed yet. Keep it, but it may not work.</p>
+);
+const DONT_FIT = (
+  <>
+    <p>
+      The keys here and on our server don’t fit together. This device may be the
+      only one that can open what is on our server.
+    </p>
+    <p>If you go on, that may be lost. Your writing stays on this device.</p>
+  </>
 );

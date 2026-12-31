@@ -5,6 +5,8 @@ import {
   invited,
   lastCode,
   open,
+  pressRead as press,
+  signIn,
   signInLater,
   type Site,
 } from "./accounts";
@@ -34,10 +36,6 @@ const choose = async (page: Page, item: string) => {
   await account(page).click();
   await page.getByRole("menuitem", { name: item, exact: true }).click();
 };
-const press = (page: Page, window: string, button: string) =>
-  dialog(page, window)
-    .getByRole("button", { name: button, exact: true })
-    .click();
 /** Opens the account's database, and puts `records` in. Gives all of it. */
 const put = (page: Page, records: Record<string, unknown> = {}) =>
   page.evaluate(
@@ -72,6 +70,16 @@ const makeKeys = (page: Page) =>
     const keys = await import(/* @vite-ignore */ path);
     await (await keys.newRecoveryKey()).save();
   });
+/** As if the server had just been asked how the keys stand. */
+const standing = (page: Page, keys: string) =>
+  page.evaluate(async (keys) => {
+    const path = "/src/ui/account/who.ts";
+    const { setStanding } = await import(/* @vite-ignore */ path);
+    setStanding({ is: "ok", keys });
+  }, keys);
+/** The buttons' words, in their order. */
+const answers = (page: Page, window: string) =>
+  dialog(page, window).locator(".panel-footer").getByRole("button");
 const offline = (page: Page) =>
   page.route("**/api/account/**", (route) => route.abort());
 
@@ -120,9 +128,146 @@ test("the list: this one first, another one is signed out, and what goes wrong i
   );
   await expect(list.getByRole("listitem")).toHaveCount(2);
   expect(await names(w)).not.toContain("iPhone, Safari");
+  await page.waitForTimeout(750);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(account(page)).toBeFocused();
+});
+
+test("a double click in the list signs nothing out: the question has to be read", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await others(w, ["iPhone, Safari", 1], ["iPad, Safari", 2], ["Mac", 3]);
+  for (const [row, title] of [
+    [0, "Sign out this device?"],
+    [2, "Sign out iPad, Safari?"],
+    [3, "Sign out Mac?"],
+  ] as const) {
+    await choose(page, "Devices");
+    const button = dialog(page, "Your devices")
+      .getByRole("listitem")
+      .nth(row)
+      .getByRole("button");
+    const { x, y, width, height } = (await button.boundingBox())!;
+    // The second click lands on what is there by then, all over the window.
+    await page.mouse.click(x + width / 2, y + height / 2);
+    await expect(dialog(page, title)).toBeVisible();
+    await answers(page, title).last().click();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(300);
+    expect(await names(w)).toHaveLength(4);
+    await expect(dialog(page, title)).toBeVisible();
+    await press(page, title, "Cancel");
+    await press(page, "Your devices", "Done");
+  }
+});
+
+test("two devices with one name: the question says which", async ({ page }) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await others(w, ["iPhone, Safari", 1], ["iPhone, Safari", 0], ["Mac", 0]);
+  await choose(page, "Devices");
+  const rows = dialog(page, "Your devices").getByRole("listitem");
+  const ask = dialog(page, "Sign out iPhone, Safari?");
+  await rows.filter({ hasText: "yesterday" }).getByRole("button").click();
+  await expect(ask).toContainText("Seen yesterday");
+  await press(page, "Sign out iPhone, Safari?", "Cancel");
+  await press(page, "Your devices", "Sign out Mac");
+  await expect(dialog(page, "Sign out Mac?")).not.toContainText("Seen");
+});
+
+test("closing doesn't take back what is under way", async ({ page }) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await others(w, ["Mac", 1]);
+  await choose(page, "Devices");
+  await press(page, "Your devices", "Sign out Mac");
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route("**/api/account/devices/*", async (route) => {
+    await held;
+    await route.fallback();
+  });
+  await press(page, "Sign out Mac?", "Sign out");
+  await page.keyboard.press("Escape");
+  await press(page, "Sign out Mac?", "Cancel");
+  await expect(dialog(page, "Sign out Mac?")).toBeVisible();
+  go();
+  await expect(dialog(page, "Your devices").getByRole("status")).toHaveText(
+    "Mac is signed out.",
+  );
+});
+
+test("another sign-in here by now: the window goes, and signs nothing out", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await others(w, ["Mac", 1]);
+  await choose(page, "Devices");
+  await press(page, "Your devices", "Sign out Mac");
+  await expect(dialog(page, "Sign out Mac?")).toBeVisible();
+  const { session } = await put(page);
+  await put(page, { session: { ...session, device: "e".repeat(32) } });
+  // Not told yet: the answer finds it out.
+  await press(page, "Sign out Mac?", "Sign out");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await names(w)).toHaveLength(2);
+
+  await page.reload();
+  await choose(page, "Sign out");
+  await expect(dialog(page, "Sign out this device?")).toBeVisible();
+  await put(page, { session: { ...session, device: "f".repeat(32) } });
+  await page.evaluate(async () => {
+    const path = "/src/ui/account/who.ts";
+    await (await import(/* @vite-ignore */ path)).lookAgain();
+  });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await names(w)).toHaveLength(2);
+  expect((await put(page)).session.token).toBeTruthy();
+});
+
+test("another tab that hangs is in the way: signed out all the same, and the window closes", async ({
+  page,
+  context,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const opening = indexedDB.open("faden-account");
+        opening.onsuccess = () => {
+          (window as any).held = opening.result;
+          done();
+        };
+      }),
+  );
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.clear = () => {
+      throw new DOMException("No.", "UnknownError");
+    };
+  });
+  await choose(page, "Sign out");
+  await press(page, "Sign out this device?", "Sign out");
+  await expect.poll(() => names(w), { timeout: 15_000 }).toEqual([]);
+  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(dialog(page, "Sign out this device?")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await other.close();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await indexedDB.databases()).map(({ name }) => name),
+      ),
+    )
+    .not.toContain("faden-account");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("the list while offline, and once the connection is back", async ({
@@ -248,10 +393,12 @@ test("signing out while the first recovery key waits: better not now", async ({
   await makeKeys(page);
   await choose(page, "Sign out");
   const ask = dialog(page, "Sign out this device?");
-  await expect(ask).toContainText(
+  await expect(ask.locator("p")).toHaveText([
+    "Once signed out, this device keeps your writing but no longer sends changes.",
     "Your recovery key isn’t confirmed yet. Keep it, but it may not work.",
-  );
+  ]);
   await expect(ask.getByRole("button", { name: "Wait" })).toBeFocused();
+  await page.waitForTimeout(750);
   await page.keyboard.press("Enter");
   await expect(ask).toHaveCount(0);
   await expect(account(page)).toHaveText("Aada");
@@ -259,6 +406,111 @@ test("signing out while the first recovery key waits: better not now", async ({
   await press(page, "Sign out this device?", "Sign out anyway");
   await expect(account(page)).toHaveText("Join waitlist");
   await expect.poll(() => names(w)).toEqual([]);
+});
+
+const NEW_WAITS = [
+  "Your new recovery key isn’t confirmed yet. Keep both keys, the new one and the one before.",
+  "To come back, you need one of them or another of your devices.",
+];
+const DONT_FIT = [
+  "The keys here and on our server don’t fit together. This device may be the only one that can open what is on our server.",
+  "If you go on, that may be lost. Your writing stays on this device.",
+];
+const REMOVES =
+  "This removes the account and its keys from this device. Your writing stays here.";
+
+test("signing out while a new recovery key waits, and with keys that don't fit: the words follow", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await makeKeys(page);
+  await page.route("**/api/account/keys", (route) => route.abort());
+  await makeKeys(page);
+  await choose(page, "Sign out");
+  const title = "Sign out this device?";
+  const words = dialog(page, title).locator("p");
+  await expect(words).toHaveText(NEW_WAITS);
+  await expect(answers(page, title)).toHaveText(["Cancel", "Sign out"]);
+  // Found out while it is asked: other buttons, which have to be read too.
+  await page.waitForTimeout(750);
+  await standing(page, "unsure");
+  await expect(words).toHaveText(DONT_FIT);
+  await expect(answers(page, title)).toHaveText(["Sign out anyway", "Cancel"]);
+  await answers(page, title).first().click();
+  await expect(dialog(page, title)).toBeVisible();
+  expect(await names(w)).toHaveLength(1);
+  await press(page, title, "Cancel");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await choose(page, "Sign out");
+  await expect(dialog(page, title).getByText("Cancel")).toBeFocused();
+  await press(page, title, "Sign out anyway");
+  await expect.poll(() => names(w)).toEqual([]);
+});
+
+test("signing out takes long: the words and the buttons stay as they were read", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await makeKeys(page);
+  await page.route("**/api/account/keys", (route) => route.abort());
+  await makeKeys(page);
+  const title = "Sign out this device?";
+  const words = dialog(page, title).locator("p");
+  let go = () => {};
+  for (const [keys, says, buttons, name] of [
+    ["", NEW_WAITS, ["Cancel", "Sign out"], "Sign out"],
+    ["unsure", DONT_FIT, ["Sign out anyway", "Cancel"], "Sign out anyway"],
+  ] as const) {
+    const held = new Promise<void>((done) => (go = done));
+    await page.route(
+      "**/api/account/devices/this",
+      async (route) => {
+        await held;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    await choose(page, "Sign out");
+    if (keys) await standing(page, keys);
+    await expect(words).toHaveText([...says]);
+    await press(page, title, name);
+    await expect(account(page)).toHaveText("Join waitlist");
+    await page.waitForTimeout(500);
+    await expect(words).toHaveText([...says]);
+    await expect(answers(page, title)).toHaveText([...buttons]);
+    go();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    if (!keys) await signIn(page, w);
+    await page.keyboard.press("Escape");
+  }
+});
+
+test("forgetting while a recovery key waits, and with keys that don't fit", async ({
+  page,
+}) => {
+  const { w } = await invited(page);
+  await signInLater(page, w);
+  await page.route("**/api/account/keys", (route) => route.abort());
+  await makeKeys(page);
+  await w.db.prepare("DELETE FROM session").run();
+  await choose(page, "Devices");
+  await expect(account(page)).toHaveText("AadaSigned out");
+  await choose(page, "Forget on this device");
+  const title = "Forget on this device?";
+  const words = dialog(page, title).locator("p");
+  await expect(words).toHaveText([
+    REMOVES,
+    "Your recovery key isn’t confirmed yet. Keep it, but it may not work.",
+  ]);
+  await expect(answers(page, title)).toHaveText(["Cancel", "Forget"]);
+  await standing(page, "unsure");
+  await expect(words).toHaveText([REMOVES, ...DONT_FIT]);
+  await expect(answers(page, title)).toHaveText(["Forget anyway", "Cancel"]);
+  await press(page, title, "Forget anyway");
+  await expect(account(page)).toHaveText("Join waitlist");
+  expect(await put(page)).toEqual({});
 });
 
 test("signed out by the server: Forget on this device, from Settings and the menu", async ({

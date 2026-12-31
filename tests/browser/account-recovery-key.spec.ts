@@ -6,6 +6,8 @@ import {
   lastCode,
   notNow,
   open,
+  press,
+  pressRead,
   reach,
   signIn,
   signInLater,
@@ -17,10 +19,6 @@ import { test, expect, type Browser, type Page } from "./test";
 // The account's first recovery key, with the server's own code answering.
 test.use({ flags: "accounts" });
 
-const press = (page: Page, window: string, button: string) =>
-  dialog(page, window)
-    .getByRole("button", { name: button, exact: true })
-    .click();
 /** The groups of the key as it stands there; `make`: from "Why" on. */
 async function showKey(page: Page, make = true) {
   if (make) await press(page, "Locked before it leaves", "Show my key");
@@ -291,7 +289,7 @@ test("somebody else signs in in another tab: the key shown here goes to nobody",
   await press(other, "Locked before it leaves", "Not now");
   await account(other).click();
   await other.getByRole("menuitem", { name: "Sign out" }).click();
-  await press(other, "Sign out this device?", "Sign out");
+  await pressRead(other, "Sign out this device?", "Sign out");
   await expect(account(other)).toHaveText("Join waitlist");
   await signIn(other, w, "eve@example.org");
   await notNow(other);
@@ -444,7 +442,7 @@ for (const where of ["here", "in another tab"])
     }
     await account(tab).click();
     await tab.getByRole("menuitem", { name: "Sign out" }).click();
-    await press(tab, "Sign out this device?", "Sign out");
+    await pressRead(tab, "Sign out this device?", "Sign out");
     await expect(account(tab)).toHaveText("Join waitlist");
     await tab.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
     await press(tab, "Sign in", "Send code");
@@ -490,7 +488,7 @@ test("keys that don't fit together: that stays on the button when the server can
   await page.unroute("**/api/account");
   await account(page).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
-  await press(page, "Sign out this device?", "Sign out");
+  await pressRead(page, "Sign out this device?", "Sign out anyway");
   await expect(account(page)).toHaveText("Join waitlist");
   await page.route("**/api/account", (route) => route.abort());
   await w.invite("eve@example.org");

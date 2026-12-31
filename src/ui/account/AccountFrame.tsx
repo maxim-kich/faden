@@ -3,6 +3,7 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   type FormEvent,
   type ReactNode,
@@ -116,6 +117,29 @@ export function AccountFrame({
   );
 }
 
+/** How long something has to be on screen before anybody can have read it. */
+const READ = 700;
+/** Says whether `step` was. It counts again once a hidden page is seen. */
+function useRead(step: string) {
+  const read = useRef(false);
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const look = () => {
+      clearTimeout(timer);
+      read.current = false;
+      if (!document.hidden)
+        timer = setTimeout(() => (read.current = true), READ);
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", look);
+    };
+  }, [step]);
+  return read;
+}
+
 /** One of several steps in a window, or something it has to say: its words, and
  *  one or two buttons. The next step takes the place of the one before in the
  *  same window. */
@@ -128,6 +152,7 @@ export function AccountStep({
   busy,
   first,
   unasked,
+  readFirst,
   plain,
   children,
 }: {
@@ -142,6 +167,9 @@ export function AccountStep({
   first?: RefObject<HTMLElement | null>;
   /** It opens by itself: a key that is just pressed answers nothing. */
   unasked?: boolean;
+  /** It may come under a finger that is about to press what was there before:
+   *  a button counts only once its words can have been read. */
+  readFirst?: boolean;
   plain?: boolean;
   children: ReactNode;
 }) {
@@ -149,6 +177,11 @@ export function AccountStep({
   const button = useRef<HTMLButtonElement>(null);
   const focus = first ?? button;
   const step = typeof title === "string" ? title : "";
+  // Also when other buttons take the place of these.
+  const read = useRead([step, quiet?.[0], main[0]].join());
+  const press = (does: () => void) => () => {
+    if (!readFirst || read.current) does();
+  };
   useEffect(() => {
     if (!unasked) focus.current?.focus();
     // With each step.
@@ -157,7 +190,7 @@ export function AccountStep({
     <AccountFrame
       title={title}
       close={close}
-      submit={() => busy || main[1]()}
+      submit={busy ? () => {} : press(main[1])}
       first={unasked ? undefined : focus}
       about={about}
       tall
@@ -171,7 +204,7 @@ export function AccountStep({
               variant="ghost"
               size="sm"
               aria-describedby={quietRef && about}
-              onClick={quiet[1]}
+              onClick={press(quiet[1])}
             >
               {quiet[0]}
             </Button>

@@ -27,6 +27,11 @@ export function ownDatabase(database: string, name: string) {
     return channel;
   };
 
+  let removing: Promise<void> | null = null;
+  /** Another tab holds the database that is being deleted. */
+  let held = false;
+  const waiting = new Set<() => void>();
+
   return {
     /** Runs `body` with what `ask` asked for, in one transaction. Done once the
      *  browser says that what it wrote is on the disk: only then may something
@@ -36,8 +41,10 @@ export function ownDatabase(database: string, name: string) {
       mode: IDBTransactionMode,
       ask: (s: IDBObjectStore) => IDBRequest[],
       body: (found: any[], s: IDBObjectStore) => T,
-    ): Promise<T> =>
-      store(
+    ): Promise<T> => {
+      // It would wait until the other tab lets go.
+      if (held) throw new DOMException("Being deleted.", "InvalidStateError");
+      return store(
         "readonly",
         (opened) =>
           new Promise<T>((resolve, reject) => {
@@ -62,18 +69,35 @@ export function ownDatabase(database: string, name: string) {
             tx.oncomplete = () => resolve(result);
             tx.onabort = () => reject(failed ?? tx.error);
           }),
-      ),
-    /** Deletes the whole database. */
-    remove: () =>
-      new Promise<void>((done, failed) => {
+      );
+    },
+    /** Deletes the whole database. The other tabs make way. One that hangs may
+     *  not: then `waits` is called, and it is deleted once that tab is gone,
+     *  as nobody can take that back. */
+    remove(waits: () => void) {
+      let late: ReturnType<typeof setTimeout>;
+      if (held) waits();
+      waiting.add(waits);
+      return (removing ??= new Promise<void>((done, failed) => {
         const asked = indexedDB.deleteDatabase(database);
-        // The other tabs make way. One that hangs may not.
-        asked.onblocked = () => setTimeout(failed, 5000);
+        const blocked = () => {
+          clearTimeout(late);
+          held = true;
+          waiting.forEach((tell) => tell());
+        };
+        asked.onblocked = blocked;
+        // Firefox doesn't always say so.
+        late = setTimeout(blocked, 3000);
         asked.onerror = () => failed(asked.error);
         asked.onsuccess = () => done();
       }).finally(() => {
+        clearTimeout(late);
+        removing = null;
+        held = false;
+        waiting.clear();
         store = createStore(database, name);
-      }),
+      }));
+    },
     /** What was stored is stored, whether or not anybody can be told. */
     changed() {
       tellHere();

@@ -47,6 +47,17 @@ export const account = (page: Page) =>
   page.locator(".sidebar-footer .account-button");
 export const dialog = (page: Page, name: string) =>
   page.getByRole("dialog", { name, exact: true });
+export const press = (page: Page, window: string, button: string) =>
+  dialog(page, window)
+    .getByRole("button", { name: button, exact: true })
+    .click();
+/** The same, once the window was there long enough to be read: a press before
+ *  that doesn't count in every window. */
+export async function pressRead(page: Page, window: string, button: string) {
+  await expect(dialog(page, window)).toBeVisible({ timeout: 20_000 });
+  await page.waitForTimeout(750);
+  await press(page, window, button);
+}
 export async function open(page: Page, address = "/") {
   await page.goto(address);
   await expect(page.locator(".tiptap")).toBeVisible();

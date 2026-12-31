@@ -5,6 +5,7 @@ import {
   invited,
   lastCode,
   open,
+  pressRead,
   reach,
   notNow,
   signInLater,
@@ -143,6 +144,7 @@ test.describe("with accounts on", () => {
       leaving.getByRole("button", { name: "Cancel" }),
       "a key that is still pressed answers nothing",
     ).toBeFocused();
+    await page.waitForTimeout(750);
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expect(leaving).toHaveCount(0);
@@ -330,9 +332,7 @@ test.describe("with accounts on", () => {
     await expect(account(other)).toHaveText(ADAS);
     await account(other).click();
     await other.getByRole("menuitem", { name: "Sign out" }).click();
-    await dialog(other, "Sign out this device?")
-      .getByRole("button", { name: "Sign out" })
-      .click();
+    await pressRead(other, "Sign out this device?", "Sign out");
     await expect(account(page)).toHaveText("Join waitlist");
   });
 

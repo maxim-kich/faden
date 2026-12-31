@@ -259,7 +259,7 @@ test("a database that can't be changed, or not even opened, is deleted to forget
       throw new DOMException("No.", "UnknownError");
     };
   });
-  expect(await forget()).toEqual({ token: TOKEN, sure: true });
+  expect(await forget()).toEqual({ token: TOKEN, sure: true, kept: false });
   expect(await databases(page)).not.toContain("faden-account");
   expect(await kept(page)).toEqual([null, []]);
 
@@ -274,8 +274,102 @@ test("a database that can't be changed, or not even opened, is deleted to forget
       throw new DOMException("No.", "UnknownError");
     };
   });
-  expect(await forget()).toEqual({ token: null, sure: false });
+  expect(await forget()).toEqual({ token: null, sure: false, kept: false });
   expect(await databases(page)).not.toContain("faden-account");
   expect(await mark(page)).toBeNull();
   expect(await writing(page)).toBe(before);
+});
+
+/** Nothing in the account's database can be taken away, only all of it. */
+const cantClear = (page: Page) =>
+  page.evaluate(() => {
+    IDBObjectStore.prototype.clear = () => {
+      throw new DOMException("No.", "UnknownError");
+    };
+  });
+
+test("forgetting one account never takes another's keys, also where it fails", async ({
+  page,
+}) => {
+  await load(page);
+  await signIn(page);
+  await addKeys(page);
+  const forget = (account: string) =>
+    page.evaluate(
+      (account) =>
+        (window as any).account.forgetAll(account).then(
+          ({ kept }: { kept: boolean }) => kept,
+          () => "failed",
+        ),
+      account,
+    );
+  expect(await forget("b2".repeat(16))).toBe(true);
+  await cantClear(page);
+  expect(await forget("b2".repeat(16))).toBe(true);
+  expect(await forget("a1".repeat(16))).toBe("failed");
+  expect(await kept(page)).toEqual([TOKEN, [SET]]);
+  expect(await mark(page)).toBe("1");
+});
+
+test("another sign-in is here, and the browser fails: nothing is deleted", async ({
+  page,
+}) => {
+  await load(page);
+  await signIn(page);
+  await addKeys(page);
+  const left = await page.evaluate(() => {
+    const own = IDBObjectStore.prototype.getAll;
+    IDBObjectStore.prototype.getAll = function (...given) {
+      const asked = own.apply(this, given);
+      const { mode } = this.transaction;
+      // After the store has looked at it.
+      if (mode === "readwrite")
+        queueMicrotask(() =>
+          asked.addEventListener("success", () => asked.transaction!.abort()),
+        );
+      return asked;
+    };
+    const device = "e1".repeat(16);
+    return (window as any).account.forgetAll(undefined, { device });
+  });
+  expect(left.kept).toBe(true);
+  expect(await kept(page)).toEqual([TOKEN, [SET]]);
+  expect(await databases(page)).toContain("faden-account");
+});
+
+test("another tab holds the database that is deleted: gone at once, and a second time doesn't hang", async ({
+  page,
+  context,
+}) => {
+  await load(page);
+  await signIn(page);
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.evaluate(() =>
+    new Promise((done) => {
+      const opening = indexedDB.open("faden-account");
+      opening.onsuccess = () => done(((window as any).held = opening.result));
+    }).then(() => null),
+  );
+  await cantClear(page);
+  const forget = () =>
+    page.evaluate(
+      () =>
+        new Promise((waits) => {
+          const { forgetAll } = (window as any).account;
+          const done = forgetAll(undefined, { waits });
+          ((window as any).done ??= []).push(done);
+        }),
+    );
+  expect(await forget()).toEqual({ token: TOKEN, sure: true });
+  expect(await mark(page)).toBeNull();
+  expect(await forget()).toEqual({ token: null, sure: false });
+  expect(await signIn(page).catch((error) => String(error))).toContain(
+    "Being deleted.",
+  );
+  await other.close();
+  await page.evaluate(() => Promise.all((window as any).done));
+  expect(await kept(page)).toEqual([null, []]);
+  await signIn(page);
+  expect(await kept(page)).toEqual([TOKEN, []]);
 });

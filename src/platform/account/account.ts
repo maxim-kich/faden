@@ -105,28 +105,53 @@ export async function listDevices(): Promise<Done<{ devices: Device[] }>> {
   return devices ? { is: "ok", devices } : notOurs;
 }
 
-/** Signs out another device. For this one there is `signOut`. */
-export async function signOutDevice(id: string): Promise<Done> {
-  const answer = await askSignedIn("DELETE", `/devices/${id}`);
+/** Signs out another device. For this one there is `signOut`. `here`: the
+ *  sign-in whose list it was in, and no other. */
+export async function signOutDevice(id: string, here?: string): Promise<Done> {
+  const now = await look();
+  if (now.is !== "ok") return now;
+  const { session } = now.kept;
+  if (here && session?.device !== here) return { is: "changed" };
+  const only = session?.token ?? undefined;
+  const answer = await askSignedIn("DELETE", `/devices/${id}`, undefined, only);
   return answer.is === "ok" ? { is: "ok" } : answer;
 }
 
 /**
- * Signs this device out, or forgets what is left of an account on it. All its
- * keys go, so the writer has to be told before: what was synced can then only
- * be opened with the recovery key, or on a device that was already added.
+ * Signs this device out, or forgets what is left of an account on it. All the
+ * keys of that account go, so the writer has to be told before: what was synced
+ * can then only be opened with the recovery key, or on a device that was
+ * already added.
  *
  * It goes here first. `told`: whether the server knows, or has nothing to be
  * told. If not, nobody has the token any more, and the device only stays in the
  * account's list.
+ *
+ * With `here`, only that sign-in goes: `changed` if there is another by now.
+ * `waits`: another tab is in the way, perhaps for long. It goes all the same,
+ * and the server is told already.
  */
-export async function signOut(): Promise<Done<{ told: boolean }>> {
-  const before = await forgetAll().catch(() => null);
-  if (!before) return { is: "not-kept" };
-  const { token, sure } = before;
-  if (!token) return { is: "ok", told: sure };
-  const { is } = await ask("DELETE", "/devices/this", { token });
-  return { is: "ok", told: is === "ok" || is === "signed-out" };
+export async function signOut(
+  here?: string,
+  waits?: () => void,
+): Promise<Done<{ told: boolean }>> {
+  type Left = { token: string | null; sure: boolean };
+  const tell = async ({ token, sure }: Left) => {
+    if (!token) return sure;
+    const { is } = await ask("DELETE", "/devices/this", { token });
+    return is === "ok" || is === "signed-out";
+  };
+  let telling = null as Promise<boolean> | null;
+  const left = await forgetAll(undefined, {
+    device: here,
+    waits(left) {
+      telling = tell(left);
+      waits?.();
+    },
+  }).catch(() => null);
+  if (!left) return { is: "not-kept" };
+  if (left.kept) return { is: "changed" };
+  return { is: "ok", told: await (telling ?? tell(left)) };
 }
 
 /**

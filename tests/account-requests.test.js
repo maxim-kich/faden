@@ -382,6 +382,55 @@ test("deleting on a device that was signed out: it says so, and keeps the keys",
   assert.deepEqual(await d.deleteAccount(), { is: "signed-out" });
 });
 
+/** Ada's keys are here, her sign-in is over, and somebody else has signed in and
+ *  has keys. */
+async function twoAccounts() {
+  const { w, d } = await start();
+  await (await d.newRecoveryKey()).save();
+  const hers = [...(await d.readStore()).keys];
+  // The server ends the sign-in: that alone takes no keys.
+  const end = async () => {
+    await w.db.prepare("DELETE FROM session").run();
+    assert.deepEqual(await d.listDevices(), { is: "signed-out" });
+  };
+  await end();
+  await signIn(w, d, "b@example.com");
+  await (await d.newRecoveryKey()).save();
+  assert.equal((await d.readStore()).keys.size, 2);
+  return { w, d, hers, end };
+}
+
+test("signing out and forgetting leave the keys of another account", async () => {
+  for (const forgotten of [false, true]) {
+    const { w, d, hers, end } = await twoAccounts();
+    if (forgotten) await end();
+    assert.equal((await d.signOut()).is, "ok");
+    const left = await d.readStore();
+    assert.deepEqual([left.session, left.asked], [null, null]);
+    assert.deepEqual([...left.keys], hers);
+    // They are in use again once she is back.
+    await signIn(w, d);
+    assert.equal((await d.checkKeys()).keys, "ready");
+  }
+});
+
+test("signing out where the browser refuses: another account's keys don't go with the database", async () => {
+  const { d } = await twoAccounts();
+  const { session: before, keys } = await d.readStore();
+  let deleted = 0;
+  globalThis.indexedDB.deleteDatabase = () => {
+    deleted++;
+    throw new Error("not asked for");
+  };
+  d.db().refusesOnce = true;
+  assert.deepEqual(await d.signOut(), { is: "not-kept" });
+  delete globalThis.indexedDB.deleteDatabase;
+  assert.equal(deleted, 0);
+  assert.deepEqual(await session(d), before);
+  assert.equal((await d.readStore()).keys.size, keys.size);
+  assert.equal((await d.signOut()).is, "ok");
+});
+
 test("a device without contact for long is signed out", async () => {
   const { w, d } = await start();
   w.now += 181 * DAY;

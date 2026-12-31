@@ -83,35 +83,70 @@ export async function change<No extends string>(
 }
 
 /** For signing out, deleting the account and Forget on this device, and only
- *  for the writer's press: everything goes, also the keys of an account that
- *  was signed in before, and what this Faden can't read. Gives the token that
- *  was there, so that the server can be told which sign-in is over, and whether
- *  that is `sure`: if not, there may have been one. With `only`, nothing goes
- *  unless that account is the one signed in, or signed out by the server. */
-export async function forgetAll(only?: string) {
+ *  for the writer's press: the sign-in goes, and its account's keys. Those of
+ *  another account that was signed in here before stay: they may be its last.
+ *  What this Faden can't read goes as a whole. Gives the token that was there,
+ *  so that the server can be told which sign-in is over, and whether that is
+ *  `sure`: if not, there may have been one. With `only`, nothing goes
+ *  unless that account is the one signed in, or signed out by the server; with
+ *  `device`, unless it is that sign-in. `kept`: nothing went.
+ *
+ *  Another tab may be in the way for long. Then `waits` gets the token, and it
+ *  counts as gone from there: nothing stops it any more. */
+export async function forgetAll(
+  only?: string,
+  {
+    device,
+    waits,
+  }: {
+    device?: string;
+    waits?: (left: { token: string | null; sure: boolean }) => void;
+  } = {},
+) {
   let kept = false;
   let token: string | null = null;
   let sure = false;
+  let others: Kept["keys"] = new Map();
   try {
     await withAll("readwrite", (all, s) => {
       const there = readKept(all);
       sure = typeof there === "object";
       ({ token } = leftOf(all));
+      const session = typeof there === "object" ? there.session : null;
       kept =
-        !!only &&
-        !(typeof there === "object" && there.session?.account === only);
-      if (!kept) s.clear();
+        (!!only && session?.account !== only) ||
+        (!!device && session?.device !== device);
+      if (kept) return;
+      if (typeof there === "object" && session)
+        others = new Map(
+          [...there.keys].filter(([, k]) => k.account !== session.account),
+        );
+      if (!others.size) return void s.clear();
+      const stay = recordsOf({ session: null, keys: others, asked: null });
+      for (const name of all.keys()) if (!stay.has(name)) s.delete(name);
     });
   } catch (error) {
-    if (only) throw error;
+    // There was nothing to change.
+    if (kept) return { token, sure, kept };
+    if (only || others.size) throw error;
     // Nothing can be changed in it, or it can't even be opened.
-    await remove();
+    const gone = (is: boolean) => {
+      mark(!is);
+      changed();
+    };
+    await remove(() => {
+      gone(true);
+      waits?.({ token, sure });
+    }).catch((failed) => {
+      gone(false);
+      throw failed;
+    });
   }
   if (!kept) {
     mark(false);
     changed();
   }
-  return { token, sure };
+  return { token, sure, kept };
 }
 
 /** Takes away a sign-in that can't be read if every key can be: they are found

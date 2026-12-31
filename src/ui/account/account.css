@@ -86,6 +86,9 @@
 .account-plain .panel-body p {
   margin: 0;
 }
+.account-plain .panel-body .account-quiet {
+  color: var(--muted-foreground);
+}
 .account-plain bdi {
   overflow-wrap: anywhere;
 }
