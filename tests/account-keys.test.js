@@ -628,6 +628,8 @@ test("another tab stores a new recovery key just after the answer was read, and 
   assert.equal((await d.whoIsHere()).who.waiting, "new");
   assert.equal(await opens(w, code), false);
   t.mock.timers.tick(60_000);
+  const since = performance.now();
+  while (told.length < 2 && performance.now() - since < 5000) await settled();
   await settled();
   assert.deepEqual(told, [ready, ready]);
   assert.equal((await d.whoIsHere()).who.waiting, null);

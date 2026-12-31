@@ -5,10 +5,11 @@ import module from "node:module";
 import ts from "typescript";
 const plain = new Map();
 const transpiled = new Map();
-/** The modules by the short addresses they are imported by. An address with all
- *  of a module in it holds those of its imports too, and gets very long. Before
- *  Node 22.15 there is only that one. */
+/** Changed modules by the short addresses they are imported by, the same one for
+ *  the same text. An address with all of a module in it holds those of its
+ *  imports too, and gets very long. Before Node 22.15 there is only that one. */
 const sources = new Map();
+const addresses = new Map();
 const PREFIX = "faden-test:";
 module.registerHooks?.({
   resolve: (name, context, next) =>
@@ -24,12 +25,14 @@ module.registerHooks?.({
         }
       : next(url, context),
 });
-function addressOf(source) {
-  if (!module.registerHooks)
+function addressOf(source, isChanged) {
+  if (!isChanged || !module.registerHooks)
     return `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-  const url = `${PREFIX}${sources.size}`;
-  sources.set(url, source);
-  return url;
+  if (!addresses.has(source)) {
+    addresses.set(source, `${PREFIX}${sources.size}`);
+    sources.set(addresses.get(source), source);
+  }
+  return addresses.get(source);
 }
 function transpile(code) {
   if (!transpiled.has(code))
@@ -69,7 +72,7 @@ function url(file, changes = [], cache = plain) {
         ? `import(${JSON.stringify(url(target, changes, cache))})`
         : call;
     });
-  const result = addressOf(source);
+  const result = addressOf(source, changes.length > 0);
   cache.set(file.href, result);
   return result;
 }
