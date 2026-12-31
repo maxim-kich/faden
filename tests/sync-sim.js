@@ -178,7 +178,7 @@ export const RULES = {
     to: "merged",
   },
   "a paragraph changed here and deleted there stays": {
-    seenIn: 3579,
+    seenIn: 4285,
     path: "sync/merge.ts",
     from: "result.push(left);",
     to: "",
@@ -236,6 +236,12 @@ export const RULES = {
     path: "sync/progress.ts",
     from: "new Map(p.cleared).set(key, now)",
     to: "p.cleared",
+  },
+  "what was sent without an answer and taken back is sent again": {
+    seenIn: 113,
+    path: "sync/round.ts",
+    from: "(!common || p.sent.has(doc.id) ||",
+    to: "(!common ||",
   },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
@@ -367,6 +373,9 @@ function simulate(rules, off, run) {
       ...["choose", "vanish"],
     ],
   }[run % 7];
+  /** In some runs the writer often takes back what was sent without an answer.
+   *  In none that `RULES` names, so that those stay as they are. */
+  const takesBack = [11, 13, 16].includes(run % 25);
   let theFile;
   const pickFile = (d) =>
     (often && d.w.docs.find((x) => x.id === theFile)) || pick(d.w.docs);
@@ -979,6 +988,22 @@ function simulate(rules, off, run) {
         save("w");
         d.s = rules.noteChoice(d.s, doc, clash, choices);
         save("s");
+      },
+      /** The page is as it was when device and server last had the same. */
+      takeBack() {
+        for (const id of d.s.sent.keys()) {
+          const doc = d.w.docs.find((x) => x.id === id);
+          const markdown = d.s.files.get(id)?.markdown;
+          if (!doc || markdown === undefined || markdown === doc.markdown)
+            continue;
+          writeOver(doc, markdown);
+          change(id, (x) => ({
+            ...x,
+            markdown,
+            updated: now(),
+            revisions: rules.autosaveRevisions(x, markdown, clock + skew),
+          }));
+        }
       },
       /** A version is restored: its text is the file's again. */
       restore() {
@@ -1684,6 +1709,22 @@ function simulate(rules, off, run) {
       for (const [id, list] of asks)
         if (d.w.docs.some((x) => x.id === id)) checkAsked(id, list);
     };
+    /** Nothing is left to send: then nothing that is here may have been sent
+     *  without its fate being known. The server could have it otherwise. */
+    const checkSettled = () => {
+      const { sent, sentVersions, sentLists, versions } = d.s;
+      if (sentLists.length) lost.push("the list may be another one there");
+      for (const { id, revisions = [] } of d.w.docs) {
+        if (sent.has(id)) lost.push(`${id} may be otherwise there`);
+        for (const v of revisions) {
+          const key = rules.versionKey(id, v.id);
+          const known = versions.get(key);
+          // One with a name that has to be asked for first isn't sent.
+          if (sentVersions.has(key) && !(known?.named && !known.print))
+            lost.push(`${key} may be otherwise there`);
+        }
+      }
+    };
     /** What the server refused to replace; null if nothing was to be sent. */
     const send = () => {
       const limit = chance(0.5) ? 1 + Math.floor(random() * 3) : undefined;
@@ -1692,6 +1733,7 @@ function simulate(rules, off, run) {
         d.s = plan.progress;
         save("s");
       }
+      if (!plan.sends.length) checkSettled();
       const refused = new Map();
       for (const out of plan.sends) {
         if (d.crashing && chance(0.1)) return null;
@@ -1840,6 +1882,10 @@ function simulate(rules, off, run) {
           for (const doc of d.w.docs) beside.delete(doc.id);
         d.crashing = false;
         settle();
+        if (takesBack) {
+          act("takeBack");
+          save("w");
+        }
       } finally {
         d.crashing = false;
       }

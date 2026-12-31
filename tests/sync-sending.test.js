@@ -242,6 +242,10 @@ const MEANWHILE = {
       ...x,
       revisions: x.revisions.map((v) => ({ ...v, name: "First" })),
     })),
+  "takes all of it back": (s) => {
+    s.w.now += MINUTE;
+    Object.assign(s, s.before);
+  },
   "deletes it": (s) => s.delete("a"),
   "deletes it and brings it back": (s) => (s.delete("a"), s.bringBack("a")),
 };
@@ -255,12 +259,17 @@ for (const [what, meanwhile] of Object.entries(MEANWHILE))
       const s = await start(chapters(), ["Part 1"]);
       const begin = async () => {
         await s.anew(chapters(), ["Part 1"]);
+        s.before = { writing: s.writing, trash: [] };
         if (isFirst) return;
         assert.equal((await s.send()).is, "done");
+        s.change("b", (x) => ({ ...x, folder: "" }));
         s.write("a", "It was late.");
         s.change("a", (x) => ({
           ...x,
-          revisions: [...x.revisions, named("v2", "Late.", "Second")],
+          revisions: [
+            { ...x.revisions[0], name: "First of all" },
+            named("v2", "Late.", "Second"),
+          ],
         }));
         s.delete("c");
       };

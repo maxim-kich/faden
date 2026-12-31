@@ -37,6 +37,48 @@ test("twenty tries without an answer leave one copy of the text, one list and on
   assert.equal(d.s.sentVersions.size, 1);
 });
 
+test("what was sent without an answer and then taken back is sent again", () => {
+  const started = (docs) => {
+    const d = alone(docs);
+    d.addFolder("Part 1");
+    d.sync();
+    assert.deepEqual(plan(d).sends, []);
+    return d;
+  };
+  const docs = () => [
+    file("a", "It rained.", { revisions: [named("v", "Before.")] }),
+  ];
+  const version = (name) => ({
+    revisions: [{ ...named("v", "Before."), name }],
+  });
+  for (const [kind, change, back] of [
+    ["file", { markdown: "" }, { markdown: "It rained." }],
+    ["file", { title: "New" }, { title: "Title of a" }],
+    ["version", version("New"), version("Draft")],
+    ["version", version(undefined), version("Draft")],
+    ["list", { folder: "Part 1" }, { folder: "" }],
+  ]) {
+    const d = started(docs());
+    d.change("a", change);
+    assert.deepEqual(kinds(plan(d)), [kind]);
+    d.change("a", back);
+    const again = plan(d);
+    assert.deepEqual(kinds(again), [kind]);
+    // Also for as long as nobody answers, and under one id.
+    assert.deepEqual(plan(d).sends, again.sends);
+    d.sync();
+    assert.deepEqual(plan(d).sends, []);
+  }
+  // A new file that is empty again: the server may have its words.
+  const d = started(docs());
+  d.make(file("b", "Words.", { title: "Untitled" }));
+  assert.deepEqual(kinds(plan(d)), ["file", "list"]);
+  d.write("b", "");
+  assert.deepEqual(kinds(plan(d)), ["file", "list"]);
+  d.sync();
+  assert.equal(d.docs.b.markdown, "");
+});
+
 test("only the newest text sent stays in the notes, and an earlier one keeps its id", () => {
   const d = alone([file("a", "First text.")]);
   const [{ unit: first }] = plan(d).sends;

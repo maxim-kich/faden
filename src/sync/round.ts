@@ -747,7 +747,9 @@ export const isUntouched = (doc: WritingDoc) =>
  *
  * It covers `limit` files at most. If there are `more`, they are all it covers,
  * and the next plan follows once these are answered. What was sent before and
- * is as it was goes again under its old id. `leaveOut`: files and versions, by
+ * is as it was goes again under its old id. What was sent and then taken back
+ * goes too, though it is as last in common: the server may have it by now.
+ * `leaveOut`: files and versions, by
  * their keys, that can't be sent, as they are too large. They don't count, and
  * nothing waits for them.
  *
@@ -777,7 +779,7 @@ export function planSends(
   );
   for (const doc of newestFirst) {
     const noted = p.files.get(doc.id);
-    if (!noted && isUntouched(doc)) continue;
+    if (!noted && !p.sent.has(doc.id) && isUntouched(doc)) continue;
     const before = sends.length;
     for (const revision of doc.revisions ?? []) {
       const key = versionKey(doc.id, revision.id);
@@ -785,9 +787,12 @@ export function planSends(
       if (leaveOut(key)) continue;
       // To be asked for first (`missing`).
       if (known?.named && !known.print && !p.clearing.has(key)) continue;
-      // The server may have the name of one whose answer got lost.
-      const mayBeNamed = known?.named || p.sentVersions.has(key);
-      if (revision.name ? !isSent(p, doc.id, revision) : mayBeNamed)
+      // The server may have it otherwise, as an answer got lost.
+      const isUnsure = p.sentVersions.has(key);
+      const isSame = revision.name
+        ? isSent(p, doc.id, revision)
+        : !known?.named;
+      if (isUnsure || !isSame)
         sends.push({
           unit: { kind: "version", ...versionUnit(doc.id, revision) },
           base: known?.rev ?? 0,
@@ -799,7 +804,8 @@ export function planSends(
     const base = noted?.rev ?? 0;
     if (noted && isDeleted(noted)) file.back = noted.rev;
     const isNew =
-      !leaveOut(fileKey(doc.id)) && (!common || !unchanged(file, common));
+      !leaveOut(fileKey(doc.id)) &&
+      (!common || p.sent.has(doc.id) || !unchanged(file, common));
     if (isNew) sends.push({ unit: { kind: "file", file }, base });
     if (sends.length === before) continue;
     if (++files > limit) {
@@ -877,7 +883,7 @@ export function planSends(
   // With itself: a folder that is gone stays if something missing is in it.
   const { list } = joinLists(common, said, common, isGone);
   const sentLists = [...p.sentLists];
-  if (!more && !sameList(list, common)) {
+  if (!more && (sentLists.length || !sameList(list, common))) {
     const again = sentLists.find((s) => sameList(readList(s), list));
     const unit =
       again ??

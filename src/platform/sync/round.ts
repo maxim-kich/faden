@@ -8,11 +8,10 @@
 //
 // Not used by the app yet.
 import { ownOf, unsureDeleted, withDeletions } from "../../core/sync/sending";
-import type { End, LeftOut } from "../../core/sync/sending";
+import type { End, InTrash, LeftOut } from "../../core/sync/sending";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import type { Refusal } from "../../core/sync/answers";
 import type { Notes } from "../../core/sync/notes";
-import type { TrashEntry } from "../../core/trash";
 import { KeysError } from "../../keys/index";
 import {
   fileKey,
@@ -52,7 +51,7 @@ export type Here = {
   /** The writing as it was last saved. */
   stored(): Workspace | null;
   /** Everything in Trash. */
-  trash(): Promise<readonly TrashEntry[]>;
+  trash(): Promise<readonly InTrash[]>;
   /** The name of this device. */
   device: string;
   newId(): string;

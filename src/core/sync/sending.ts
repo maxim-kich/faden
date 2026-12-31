@@ -10,7 +10,6 @@ import {
 } from "../../sync/progress";
 import { isOwnSend, type Outgoing, type Unit } from "../../sync/round";
 import type { WritingDoc } from "../../types";
-import type { TrashEntry } from "../trash";
 
 /** How a round ended. */
 export type End =
@@ -45,11 +44,10 @@ export type End =
 
 // ---- What the writer deleted ----
 
+/** What a round has to know of a file in Trash. */
+export type InTrash = { doc: WritingDoc; deletedAt: number };
 /** The newest entry of each file in Trash that isn't in the writing. */
-function goneToTrash(
-  docs: readonly WritingDoc[],
-  trash: readonly TrashEntry[],
-) {
+function goneToTrash(docs: readonly WritingDoc[], trash: readonly InTrash[]) {
   const here = new Set(docs.map((doc) => doc.id));
   const gone = new Map<string, number>();
   for (const { doc, deletedAt } of trash)
@@ -62,7 +60,7 @@ function goneToTrash(
 export const unsureDeleted = (
   p: Progress,
   docs: readonly WritingDoc[],
-  trash: readonly TrashEntry[],
+  trash: readonly InTrash[],
 ) => {
   const gone = goneToTrash(docs, trash);
   return [...p.sent.keys()].filter((id) => {
@@ -76,7 +74,7 @@ export const unsureDeleted = (
 export function withDeletions(
   p: Progress,
   docs: readonly WritingDoc[],
-  trash: readonly TrashEntry[],
+  trash: readonly InTrash[],
 ): Progress {
   for (const [id, at] of goneToTrash(docs, trash)) {
     const noted = p.files.get(id);
