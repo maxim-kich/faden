@@ -35,6 +35,11 @@ export const spaced = (digits: string, group: number) =>
 export const caretAfter = (digits: number, group: number) =>
   digits + (digits > group ? 1 : 0);
 
+/** How many characters what was typed lacks of a whole recovery key, below 0
+ *  if it has too many. */
+export const missingOfKey = (typed: string) =>
+  28 - typed.replace(/[^0-9a-z]/gi, "").length;
+
 /** Whether what was typed is the last group of a recovery key, or all of it.
  *  Letters that are easily taken for a digit count as that digit. */
 export function isLastGroup(typed: string, key: string) {

@@ -1,6 +1,6 @@
 // The keys of the signed-in account: the first ones, a new recovery key,
 // opening them with the recovery key, and putting them back if the server lost
-// them. The app makes the first ones; the rest isn't used yet.
+// them.
 //
 // The code of a recovery key is made here and shown to the writer, and what it
 // opens stays in memory with it. Only once the writer has saved the code are

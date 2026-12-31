@@ -86,11 +86,35 @@
 .account-plain .panel-body p {
   margin: 0;
 }
+.account-plain bdi,
+.account-plain b {
+  font-weight: inherit;
+  overflow-wrap: anywhere;
+}
 .account-plain .panel-body .account-quiet {
   color: var(--muted-foreground);
 }
-.account-plain bdi {
-  overflow-wrap: anywhere;
+/* The whole recovery key on one line, on the narrowest phone too: 34 characters
+   of one width. */
+:root .account-plain .account-whole-key.account-whole-key {
+  height: 40px;
+  font-family: var(--font-source);
+  font-size: 18px !important;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+@media (max-width: 639px) {
+  :root .account-plain .account-whole-key.account-whole-key {
+    padding-inline: 0;
+    font-size: 16px !important;
+    letter-spacing: -0.03em;
+  }
+}
+@media (max-width: 389px) {
+  :root .account-plain .account-whole-key.account-whole-key {
+    font-size: min(16px, calc((100vw - 66px) / 18.9)) !important;
+    letter-spacing: -0.05em;
+  }
 }
 .account-devices {
   display: grid;

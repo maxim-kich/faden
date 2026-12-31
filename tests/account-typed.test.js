@@ -49,6 +49,15 @@ test("digits are taken however they are typed or pasted", () => {
   assert.deepEqual([0, 4, 5, 8].map(caret), [0, 4, 6, 9]);
 });
 
+test("how many characters of a recovery key are missing, or too many", () => {
+  const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";
+  assert.equal(T.missingOfKey(key), 0);
+  assert.equal(T.missingOfKey(key.toLowerCase().replaceAll("-", " ")), 0);
+  assert.equal(T.missingOfKey(key.slice(5)), 4);
+  assert.equal(T.missingOfKey(`${key} 5`), -1);
+  assert.equal(T.missingOfKey(""), 28);
+});
+
 test("the last group of a recovery key, however it is typed", () => {
   const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";
   for (const typed of ["A021", " a021\n", "a0 21", "AO2l", "A-0-2-I", key])

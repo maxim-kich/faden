@@ -25,7 +25,8 @@ import { DigitsField } from "./DigitsField";
 import { focusAccountButton } from "./focus";
 import { KeysUnsure } from "./notices";
 import { setStanding, useWho } from "./who";
-import { SIX_DIGITS, wrongDigits } from "./words";
+import { UseKey } from "./UseKey";
+import { NOT_ADDED, SIX_DIGITS, wrongDigits } from "./words";
 
 export default function Adding({
   side,
@@ -84,7 +85,12 @@ const CHANGED = <p>Your sign-in or your keys changed in the meantime.</p>;
 function NewDevice({ leave, email, device }: Side) {
   const [side, stop] = useSide<ReturnType<typeof addThisDevice>>();
   const [view, setView] = useState<
-    NewView | { is: "start" } | { is: "wait" } | { is: "unsure" }
+    | NewView
+    | { is: "start" }
+    | { is: "wait" }
+    | { is: "unsure" }
+    | { is: "fifth" }
+    | { is: "key" }
   >({ is: "start" });
   const [digits, setDigits] = useState("");
   const [answered, setAnswered] = useState(false);
@@ -100,6 +106,9 @@ function NewDevice({ leave, email, device }: Side) {
     const timer = setTimeout(() => setLong(true), LONG);
     return () => clearTimeout(timer);
   }, [finishing]);
+  /** How often it ended without adding this device, one after the other. */
+  const failed = useRef(0);
+  const withKey = () => setView({ is: "key" });
 
   function start() {
     stop();
@@ -136,8 +145,11 @@ function NewDevice({ leave, email, device }: Side) {
           return setView({ is: "added" });
       }
     }
-    if (leaving.current) leave();
-    else setView(how);
+    if (leaving.current) return leave();
+    if (how.why !== "signed-out" && how.why !== "not-kept") failed.current++;
+    if (failed.current < 5) return setView(how);
+    failed.current = 0;
+    setView({ is: "fifth" });
   }
 
   switch (view.is) {
@@ -146,6 +158,7 @@ function NewDevice({ leave, email, device }: Side) {
         <Step
           title="Add this device"
           close={leave}
+          quiet={[USE_KEY, withKey]}
           main={["Add this device", start]}
           // It comes after the code: an Enter that is still held starts nothing.
           unasked
@@ -154,6 +167,7 @@ function NewDevice({ leave, email, device }: Side) {
             Your writing is locked. A device that already opens it can add this
             one.
           </p>
+          <p>No such device at hand? Use your recovery key.</p>
           <p className="account-quiet">
             Signed in as <b>{email}</b>
           </p>
@@ -245,11 +259,34 @@ function NewDevice({ leave, email, device }: Side) {
       );
     case "unsure":
       return <KeysUnsure close={leave} unasked />;
+    case "key":
+      return <UseKey leave={leave} email={email} />;
+    case "fifth":
+      return (
+        <Step
+          title="Not added again"
+          close={leave}
+          quiet={["Start again", start]}
+          main={[USE_KEY, withKey]}
+          unasked
+        >
+          <p>
+            That was the fifth time. Your recovery key adds this device without
+            the other one.
+          </p>
+          <p>Or try again later.</p>
+        </Step>
+      );
     case "ended":
       switch (view.why) {
         case "late":
           return (
-            <Over title="Ten minutes are over" leave={leave} again={start}>
+            <Over
+              title="Ten minutes are over"
+              leave={leave}
+              quiet={[USE_KEY, withKey]}
+              again={start}
+            >
               <p>This device wasn’t added, and the digits no longer work.</p>
               {START_BOTH}
             </Over>
@@ -264,7 +301,12 @@ function NewDevice({ leave, email, device }: Side) {
         case "changed":
         case "overtaken":
           return (
-            <Over title="Not added" leave={leave} again={start}>
+            <Over
+              title="Not added"
+              leave={leave}
+              quiet={[USE_KEY, withKey]}
+              again={start}
+            >
               {CHANGED}
               {START_BOTH}
             </Over>
@@ -272,15 +314,17 @@ function NewDevice({ leave, email, device }: Side) {
         case "not-kept":
           return (
             <Step title="Not added" close={leave} main={["OK", leave]} unasked>
-              <p>
-                This browser can’t keep your keys, so this device wasn’t added.
-                It may be a private window.
-              </p>
+              <p>{NOT_ADDED}</p>
             </Step>
           );
         default:
           return (
-            <Over title="Not added" leave={leave} again={start}>
+            <Over
+              title="Not added"
+              leave={leave}
+              quiet={[USE_KEY, withKey]}
+              again={start}
+            >
               <p>
                 Start again on both devices: here, and on the other one with Add
                 a device.
@@ -510,23 +554,26 @@ function OldDevice({ leave, email }: Side) {
   }
 }
 const LOOK = "Look at the new device";
+const USE_KEY = "Use your recovery key";
 
 /** It ended, and takes another press on both devices. */
 const Over = ({
   title,
   leave,
+  quiet = ["Close", leave],
   again,
   children,
 }: {
   title: string;
   leave: () => void;
+  quiet?: [name: string, does: () => void];
   again: () => void;
   children: ReactNode;
 }) => (
   <Step
     title={title}
     close={leave}
-    quiet={["Close", leave]}
+    quiet={quiet}
     main={["Start again", again]}
     unasked
   >

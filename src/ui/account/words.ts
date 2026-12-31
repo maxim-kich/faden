@@ -17,6 +17,8 @@ const WORDS = {
 export const EIGHT_DIGITS = "The code has 8 digits.";
 export const KEY_NOT_KEPT =
   "This browser can’t keep your key, so nothing was sent. It may be a private window.";
+export const NOT_ADDED =
+  "This browser can’t keep your keys, so this device wasn’t added. It may be a private window.";
 export const SIX_DIGITS = "There are six digits.";
 export const NOT_SIGNED_OUT = "Signing out didn’t work. Try again.";
 
@@ -25,6 +27,28 @@ export const wrongCode = (left: number) =>
 
 export const wrongDigits = (left: number) =>
   `Those aren’t the digits. Check what the new device shows now. ${left === 1 ? "1 try" : `${left} tries`} left.`;
+
+/** Under the field for the recovery key. `missing`: how many characters. */
+export function keyWords({ is }: { is: string }, missing: number) {
+  switch (is) {
+    case "code-short":
+      return missing === 1
+        ? "1 character is missing."
+        : `${missing} characters are missing.`;
+    case "code-long":
+      return missing === -1
+        ? "1 character too many."
+        : `${-missing} characters too many.`;
+    case "code-character":
+      return "A recovery key has only letters and digits, and never a U.";
+    case "code-mistyped":
+      return "There’s a typing mistake. Compare each group with your copy.";
+    case "not-kept":
+      return NOT_ADDED;
+    default:
+      return problemWords({ is } as Problem);
+  }
+}
 
 export function problemWords({ is }: Problem) {
   switch (is) {

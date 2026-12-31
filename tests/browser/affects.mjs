@@ -380,6 +380,7 @@ export default [
       "account-devices",
       "account-adding",
       "account-new-key",
+      "account-use-key",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -445,6 +446,7 @@ export default [
       "account-devices",
       "account-adding",
       "account-new-key",
+      "account-use-key",
     ],
   ],
   [
@@ -456,6 +458,7 @@ export default [
       "account-devices",
       "account-adding",
       "account-new-key",
+      "account-use-key",
     ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.
