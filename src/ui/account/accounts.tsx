@@ -90,6 +90,9 @@ const Devices = lazyPart(() => import("./Devices"), {
   name: "The account window",
   idle: true,
 });
+const Adding = lazyPart(() => import("./Adding"), {
+  name: "The account window",
+});
 /** The section in Settings. */
 export const AccountSettings = lazyPart(() => import("./AccountSettings"), {
   idle: true,
@@ -106,6 +109,7 @@ type Opened =
       email?: string;
     }
   | { is: "recovery-key" | "devices" | "sign-out" }
+  | { is: "add-this" | "add-another" }
   | {
       is: "forget";
       /** The sign-in can't be read; the address was typed to sign in again. */
@@ -126,6 +130,8 @@ export const openSignIn = () => set({ is: "sign-in" });
 export const openSignInAgain = (email: string) => set({ is: "sign-in", email });
 export const openRecoveryKey = () => set({ is: "recovery-key" });
 export const openDevices = () => set({ is: "devices" });
+export const openAddThisDevice = () => set({ is: "add-this" });
+export const openAddAnotherDevice = () => set({ is: "add-another" });
 export const openSignOut = () => set({ is: "sign-out" });
 export const openForget = (email?: string) =>
   set({ is: "forget", damaged: email !== undefined, email });
@@ -147,6 +153,7 @@ export function act(
 ) {
   if (does === "sign-in") openSignInAgain(email);
   else if (does === "first-key") openRecoveryKey();
+  else if (does === "add-this") openAddThisDevice();
   else void startUpdate(app.prepare);
 }
 
@@ -191,6 +198,14 @@ export function AccountWindow() {
       )}
       {window?.is === "recovery-key" && (
         <RecoveryKey close={close} onMissing={close} />
+      )}
+      {(window?.is === "add-this" || window?.is === "add-another") && (
+        <Adding
+          key={window.is}
+          side={window.is}
+          close={close}
+          onMissing={close}
+        />
       )}
       {(window?.is === "devices" ||
         window?.is === "sign-out" ||

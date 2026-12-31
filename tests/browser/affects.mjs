@@ -378,6 +378,7 @@ export default [
       "sync-notes",
       "sync-notes-full",
       "account-devices",
+      "account-adding",
     ],
   ],
   // The keys: each browser has its own cryptography. What a device keeps
@@ -437,7 +438,12 @@ export default [
   // The account's button and screens, only where accounts are on.
   [
     /^src\/ui\/account\//,
-    ["account-sign-in", "account-recovery-key", "account-devices"],
+    [
+      "account-sign-in",
+      "account-recovery-key",
+      "account-devices",
+      "account-adding",
+    ],
   ],
   [
     /^tests\/browser\/accounts\.ts$/,
@@ -446,6 +452,7 @@ export default [
       "account-sign-in",
       "account-recovery-key",
       "account-devices",
+      "account-adding",
     ],
   ],
   // The waitlist's dialog and form, loaded when the account button is pressed.

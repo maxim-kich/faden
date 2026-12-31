@@ -17,10 +17,14 @@ const WORDS = {
 export const EIGHT_DIGITS = "The code has 8 digits.";
 export const KEY_NOT_KEPT =
   "This browser can’t keep your key, so nothing was sent. It may be a private window.";
+export const SIX_DIGITS = "There are six digits.";
 export const NOT_SIGNED_OUT = "Signing out didn’t work. Try again.";
 
 export const wrongCode = (left: number) =>
   left === 1 ? WORDS.oneLeft : `That isn’t the code. ${left} tries left.`;
+
+export const wrongDigits = (left: number) =>
+  `Those aren’t the digits. Check what the new device shows now. ${left === 1 ? "1 try" : `${left} tries`} left.`;
 
 export function problemWords({ is }: Problem) {
   switch (is) {

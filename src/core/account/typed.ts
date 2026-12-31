@@ -17,16 +17,23 @@ export function linkedAddress(link: string) {
 export const sameAddress = (a: string, b: string) =>
   a.toLowerCase() === b.toLowerCase();
 
-const CODE_LENGTH = 8;
-/** The digits of a code, however they were typed or pasted. */
-export const codeDigits = (typed: string) =>
-  typed.replace(/\D/g, "").slice(0, CODE_LENGTH);
-export const isWholeCode = (digits: string) => digits.length === CODE_LENGTH;
-/** As in the email: two groups of four. */
-export const spacedCode = (digits: string) =>
-  digits.length > 4 ? `${digits.slice(0, 4)} ${digits.slice(4)}` : digits;
-/** Where the caret stands in the spaced code, after so many digits. */
-export const caretAfter = (digits: number) => digits + (digits > 4 ? 1 : 0);
+/** The code from the email has two groups of four digits, and what adds a
+ *  device two of three. */
+export const CODE_GROUP = 4;
+export const ADDING_GROUP = 3;
+/** The digits, however they were typed or pasted. */
+export const digitsOf = (typed: string, group: number) =>
+  typed.replace(/\D/g, "").slice(0, 2 * group);
+export const isWhole = (digits: string, group: number) =>
+  digits.length === 2 * group;
+/** In two groups, as they are shown. */
+export const spaced = (digits: string, group: number) =>
+  digits.length > group
+    ? `${digits.slice(0, group)} ${digits.slice(group)}`
+    : digits;
+/** Where the caret stands in what is spaced, after so many digits. */
+export const caretAfter = (digits: number, group: number) =>
+  digits + (digits > group ? 1 : 0);
 
 /** Whether what was typed is the last group of a recovery key, or all of it.
  *  Letters that are easily taken for a digit count as that digit. */

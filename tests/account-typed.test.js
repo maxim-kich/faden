@@ -35,14 +35,18 @@ test("a link that brings anything else fills in nothing", () => {
     );
 });
 
-test("a code is taken however it is typed or pasted", () => {
-  assert.equal(T.codeDigits("4821 7308"), "48217308");
-  assert.equal(T.codeDigits("Your code: 4821-73081"), "48217308");
-  assert.ok(T.isWholeCode("48217308"));
-  assert.ok(!T.isWholeCode("4821730"));
-  assert.equal(T.spacedCode("4821"), "4821");
-  assert.equal(T.spacedCode("48217"), "4821 7");
-  assert.deepEqual([0, 4, 5, 8].map(T.caretAfter), [0, 4, 6, 9]);
+test("digits are taken however they are typed or pasted", () => {
+  const { CODE_GROUP, ADDING_GROUP } = T;
+  assert.equal(T.digitsOf("4821 7308", CODE_GROUP), "48217308");
+  assert.equal(T.digitsOf("Your code: 4821-73081", CODE_GROUP), "48217308");
+  assert.equal(T.digitsOf("123 4567", ADDING_GROUP), "123456");
+  assert.ok(T.isWhole("48217308", CODE_GROUP));
+  assert.ok(!T.isWhole("4821730", CODE_GROUP));
+  assert.equal(T.spaced("4821", CODE_GROUP), "4821");
+  assert.equal(T.spaced("48217", CODE_GROUP), "4821 7");
+  assert.equal(T.spaced("123456", ADDING_GROUP), "123 456");
+  const caret = (digits) => T.caretAfter(digits, CODE_GROUP);
+  assert.deepEqual([0, 4, 5, 8].map(caret), [0, 4, 6, 9]);
 });
 
 test("the last group of a recovery key, however it is typed", () => {

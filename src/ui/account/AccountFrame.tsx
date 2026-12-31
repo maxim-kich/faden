@@ -30,6 +30,7 @@ export const Quiet = (props: React.ComponentProps<"button">) => (
 
 export function AccountFrame({
   title,
+  heading,
   close,
   submit,
   first,
@@ -40,7 +41,10 @@ export function AccountFrame({
   children,
 }: {
   title: ReactNode;
-  close: () => void;
+  /** The title itself, if it may get the focus. */
+  heading?: RefObject<HTMLHeadingElement | null>;
+  /** Without it the window can't be closed. */
+  close?: () => void;
   submit: () => void;
   /** What has the focus as the window opens. Without it, the window. */
   first?: RefObject<HTMLElement | null>;
@@ -80,14 +84,14 @@ export function AccountFrame({
   );
   if (plain)
     return (
-      <Dialog open onOpenChange={(open) => !open && close()}>
+      <Dialog open onOpenChange={(open) => !open && close?.()}>
         <Panel {...own} title={title} className="account-plain">
           {form}
         </Panel>
       </Dialog>
     );
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
+    <Dialog open onOpenChange={(open) => !open && close?.()}>
       <DialogContent
         panel
         showCloseButton={false}
@@ -96,22 +100,31 @@ export function AccountFrame({
       >
         <div className="waitlist-sheet">
           <div className="panel-title">
-            <DialogTitle>{title}</DialogTitle>
+            {/* Another element for each step: only then it is read out. */}
+            <DialogTitle
+              key={typeof title === "string" ? title : ""}
+              ref={heading}
+              tabIndex={heading && -1}
+            >
+              {title}
+            </DialogTitle>
           </div>
           {form}
         </div>
         <WindowPhoto />
-        <DialogClose asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="panel-close"
-            aria-label="Close dialog"
-          >
-            <X size={18} />
-          </Button>
-        </DialogClose>
+        {close && (
+          <DialogClose asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="panel-close"
+              aria-label="Close dialog"
+            >
+              <X size={18} />
+            </Button>
+          </DialogClose>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -141,7 +154,7 @@ function useRead(step: string) {
 }
 
 /** One of several steps in a window, or something it has to say: its words, and
- *  one or two buttons. The next step takes the place of the one before in the
+ *  its buttons. The next step takes the place of the one before in the
  *  same window. */
 export function AccountStep({
   title,
@@ -149,6 +162,7 @@ export function AccountStep({
   quiet,
   quietRef,
   main,
+  answers,
   busy,
   first,
   unasked,
@@ -157,15 +171,18 @@ export function AccountStep({
   children,
 }: {
   title: ReactNode;
-  /** The X and Escape. */
-  close: () => void;
+  /** The X and Escape. Without it they do nothing. */
+  close?: () => void;
   quiet?: [name: string, does: () => void];
   quietRef?: RefObject<HTMLButtonElement | null>;
-  main: [name: string, does: () => void];
+  main?: [name: string, does: () => void];
+  /** Buttons that are alike, in place of the others. None is for Enter. */
+  answers?: [name: string, does: () => void][];
   busy?: boolean;
-  /** What has the focus, if not the main button. */
+  /** What has the focus, if not the main button. The title without one. */
   first?: RefObject<HTMLElement | null>;
-  /** It opens by itself: a key that is just pressed answers nothing. */
+  /** It comes by itself: a key that is just pressed answers nothing. The title
+   *  has the focus. */
   unasked?: boolean;
   /** It may come under a finger that is about to press what was there before:
    *  a button counts only once its words can have been read. */
@@ -175,23 +192,25 @@ export function AccountStep({
 }) {
   const about = useId();
   const button = useRef<HTMLButtonElement>(null);
-  const focus = first ?? button;
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focus = first ?? (main && !unasked ? button : heading);
   const step = typeof title === "string" ? title : "";
   // Also when other buttons take the place of these.
-  const read = useRead([step, quiet?.[0], main[0]].join());
-  const press = (does: () => void) => () => {
-    if (!readFirst || read.current) does();
+  const read = useRead([step, quiet?.[0], main?.[0]].join());
+  const press = (does?: () => void) => () => {
+    if (!readFirst || read.current) does?.();
   };
   useEffect(() => {
-    if (!unasked) focus.current?.focus();
+    focus.current?.focus();
     // With each step.
-  }, [step, focus, unasked]);
+  }, [step, focus]);
   return (
     <AccountFrame
       title={title}
+      heading={heading}
       close={close}
-      submit={busy ? () => {} : press(main[1])}
-      first={unasked ? undefined : focus}
+      submit={busy ? () => {} : press(main?.[1])}
+      first={focus}
       about={about}
       tall
       plain={plain}
@@ -209,15 +228,31 @@ export function AccountStep({
               {quiet[0]}
             </Button>
           )}
-          <Button
-            ref={button}
-            type="submit"
-            size="sm"
-            disabled={busy}
-            aria-describedby={about}
-          >
-            {main[0]}
-          </Button>
+          {main && (
+            <Button
+              ref={button}
+              type="submit"
+              size="sm"
+              disabled={busy}
+              aria-describedby={about}
+            >
+              {main[0]}
+            </Button>
+          )}
+          {answers?.map(([name, does]) => (
+            <Button
+              key={name}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="account-answer"
+              disabled={busy}
+              aria-describedby={about}
+              onClick={press(does)}
+            >
+              {name}
+            </Button>
+          ))}
         </>
       }
     >

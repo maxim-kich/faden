@@ -3,7 +3,8 @@
 import { account as handle } from "../../cloudflare/account/index.js";
 import { isSyncPath, sync } from "../../cloudflare/sync/index.js";
 import { codeIn, site } from "../account-site.js";
-import { expect, type Page } from "./test";
+import { FLAGS_KEY } from "../../src/flags";
+import { expect, test, type Browser, type Page } from "./test";
 
 export type Site = ReturnType<typeof site>;
 /** The page's requests go to `w`. Gives their headers. */
@@ -97,3 +98,36 @@ export async function signInLater(page: Page, w: Site) {
   await signIn(page, w);
   await notNow(page);
 }
+/** Another device of ADA's, signed in, with nothing made there. */
+export async function another(browser: Browser, w: Site) {
+  const context = await browser.newContext({
+    baseURL: test.info().project.use.baseURL,
+  });
+  const page = await context.newPage();
+  await page.addInitScript(
+    ([key]) => localStorage.setItem(key, "accounts"),
+    [FLAGS_KEY],
+  );
+  await reach(page, w);
+  await signIn(page, w);
+  return page;
+}
+/** What the app's own code does: makes a recovery key and gives its code, opens
+ *  the keys with one, or asks how they stand. */
+export const keysCall = (
+  page: Page,
+  what: "make" | "open" | "check",
+  code = "",
+) =>
+  page.evaluate(
+    async ([what, code]) => {
+      const path = "/src/platform/account/keys.ts";
+      const keys = await import(/* @vite-ignore */ path);
+      if (what === "open") return keys.openWithRecoveryKey(code);
+      if (what === "check") return keys.checkKeys();
+      const made = await keys.newRecoveryKey();
+      await made.save();
+      return made.code;
+    },
+    [what, code],
+  );

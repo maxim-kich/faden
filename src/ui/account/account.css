@@ -152,3 +152,45 @@
     font-size: 14px;
   }
 }
+
+/* Adding a device: the digits to compare, the field for them, and two answers
+   that are alike. */
+.account-window .panel-body .account-digits {
+  justify-self: start;
+  padding: 8px 18px;
+  background: var(--toggle-on);
+  font-family: var(--font-source);
+  font-size: 30px;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+}
+:root .account-window .account-six.account-six {
+  width: 11rem;
+  height: 40px;
+  font-family: var(--font-source);
+  font-size: 22px !important;
+  letter-spacing: 0.08em;
+}
+.account-window .panel-body .account-said {
+  font-weight: 600;
+}
+/* What the new device calls itself: whatever it is, one line. */
+.account-window .account-device {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+:root .account-window [data-slot="button"].account-answer {
+  min-width: 84px;
+  border: 1px solid var(--foreground);
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+}
+.account-window [data-slot="dialog-title"]:focus {
+  outline: none;
+}

@@ -1,23 +1,14 @@
 // Signing in: the address, then the code from the email. Loads on demand.
-import {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Problem } from "../../core/account/answers";
 import {
-  caretAfter,
-  codeDigits,
-  isWholeCode,
+  CODE_GROUP,
+  isWhole,
   linkedAddress,
   sameAddress,
-  spacedCode,
 } from "../../core/account/typed";
 import { EMAIL_MAX, emailProblem } from "../../core/waitlistForm";
 import {
@@ -28,9 +19,10 @@ import {
 import { onKeptChange } from "../../platform/account/store";
 import { checkNow } from "../../platform/account/watch";
 import { whoIsHere } from "../../platform/account/who";
-import { openForget, openRecoveryKey } from "./accounts";
+import { openAddThisDevice, openForget, openRecoveryKey } from "./accounts";
 import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
+import { DigitsField } from "./DigitsField";
 import { focusAccountButton } from "./focus";
 import {
   CODE_OVER,
@@ -67,7 +59,6 @@ export default function SignIn({
   const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const caret = useRef<number | null>(null);
   const opener = useRef(document.activeElement);
   const open = useRef(true);
   useEffect(() => {
@@ -136,11 +127,6 @@ export default function SignIn({
   useEffect(() => {
     if (step === "address") field.current?.select();
   }, [step]);
-  useLayoutEffect(() => {
-    if (caret.current !== null)
-      field.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  }, [digits]);
 
   /** Runs one request at a time. */
   async function run<T>(ask: () => Promise<T>) {
@@ -166,7 +152,7 @@ export default function SignIn({
   }
   async function enter() {
     if (busy) return;
-    if (!isWholeCode(digits)) return setProblem(EIGHT_DIGITS);
+    if (!isWhole(digits, CODE_GROUP)) return setProblem(EIGHT_DIGITS);
     const answer: { is: "ok" } | Problem = await run(async () => {
       const first = await enterCode(digits, undefined, sent.attempt);
       if (first.is !== "changed") return first;
@@ -179,8 +165,8 @@ export default function SignIn({
     });
     if (answer.is === "changed") return follow(sent.email);
     if (answer.is === "ok") {
-      // An account without keys gets its first ones now. If the server takes
-      // its time, the menu offers it later.
+      // An account without keys gets its first ones now, and a device without
+      // them is added. If the server takes its time, the menu offers it later.
       setBusy(true);
       const stands = await Promise.race([
         checkNow(),
@@ -190,6 +176,8 @@ export default function SignIn({
       if (!open.current) return;
       if (stands?.is === "ok") setStanding(stands);
       if (stands?.is === "ok" && stands.keys === "first") openRecoveryKey();
+      else if (stands?.is === "ok" && stands.keys === "needed")
+        openAddThisDevice();
       else leave();
       return;
     }
@@ -285,20 +273,15 @@ export default function SignIn({
       )}
       <div className="grid gap-1.5">
         <Label htmlFor={`${ids}-code`}>Code</Label>
-        <Input
+        <DigitsField
           key="code"
           ref={field}
+          group={CODE_GROUP}
           id={`${ids}-code`}
           className="account-code"
-          inputMode="numeric"
           autoComplete="one-time-code"
-          spellCheck={false}
-          value={spacedCode(digits)}
-          onChange={({ target }) => {
-            const upTo = target.value.slice(0, target.selectionStart ?? 99);
-            caret.current = caretAfter(codeDigits(upTo).length);
-            setDigits(codeDigits(target.value));
-          }}
+          digits={digits}
+          onDigits={setDigits}
           aria-invalid={!!problem}
           aria-describedby={describedBy || undefined}
         />

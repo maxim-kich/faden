@@ -1,6 +1,7 @@
 // What the writer has to be told about their recovery key, in the window of the
 // account.
 import { AccountStep } from "./AccountFrame";
+import { openAddThisDevice } from "./accounts";
 
 type Notice = {
   close: () => void;
@@ -24,7 +25,14 @@ export const AlreadySetUp = ({ close, unasked }: Notice) => (
   <AccountStep
     title="Already set up"
     close={close}
-    main={["OK", close]}
+    quiet={["Not now", close]}
+    main={[
+      "Add this device",
+      () => {
+        close();
+        openAddThisDevice();
+      },
+    ]}
     unasked={unasked}
   >
     <p>Your account was set up on another device in the meantime.</p>

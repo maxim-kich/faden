@@ -1,5 +1,5 @@
 // Adding a device: carries the messages between the two sides of it
-// (src/keys) and the server. Not used by the app yet.
+// (src/keys) and the server. The screens are in src/ui/account/Adding.tsx.
 // docs/development/encryption.md, "Adding a device", says what has to hold and
 // what is left to the screens.
 //

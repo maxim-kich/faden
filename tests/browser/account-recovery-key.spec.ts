@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import {
   account,
+  another,
   dialog,
   invited,
   lastCode,
@@ -11,10 +12,9 @@ import {
   reach,
   signIn,
   signInLater,
-  type Site,
 } from "./accounts";
 import { FLAGS_KEY } from "../../src/flags";
-import { test, expect, type Browser, type Page } from "./test";
+import { test, expect, type Page } from "./test";
 
 // The account's first recovery key, with the server's own code answering.
 test.use({ flags: "accounts" });
@@ -46,20 +46,6 @@ const run = (page: Page, what: "new" | "open", code = "") =>
     },
     [what, code],
   );
-/** Another device of ADA's, signed in, with nothing made there. */
-async function another(browser: Browser, w: Site) {
-  const context = await browser.newContext({
-    baseURL: test.info().project.use.baseURL,
-  });
-  const page = await context.newPage();
-  await page.addInitScript(
-    ([key]) => localStorage.setItem(key, "accounts"),
-    [FLAGS_KEY],
-  );
-  await reach(page, w);
-  await signIn(page, w);
-  return page;
-}
 const READY = { is: "ok", keys: "ready", notice: null };
 
 test("the first recovery key, with the keyboard: seen, saved, its last group typed", async ({
@@ -113,6 +99,7 @@ test("the first recovery key, with the keyboard: seen, saved, its last group typ
   // On another device it opens the account's keys.
   const other = await another(browser, w);
   await expect(account(other)).toHaveText("AadaNot added yet");
+  await dialog(other, "Add this device").press("Escape");
   expect(await run(other, "open", code)).toEqual(READY);
   await expect(account(other)).toHaveText("Aada");
   await other.context().close();
@@ -322,7 +309,7 @@ test("already set up, read at once: it isn't told again", async ({
     });
   await expect(dialog(page, "Already set up")).toBeVisible();
   expect(await notice()).toBe("refused");
-  await press(page, "Already set up", "OK");
+  await press(page, "Already set up", "Not now");
   await expect.poll(notice).toBe(null);
 });
 
@@ -347,7 +334,7 @@ test("another device was first: the key saved here isn't valid, and that is told
   // Closed without having been read: told again.
   await page.reload();
   await expect(already).toBeVisible({ timeout: 10_000 });
-  await press(page, "Already set up", "OK");
+  await press(page, "Already set up", "Not now");
   await expect(already).toHaveCount(0);
   await expect(account(page)).toHaveText("AadaNot added yet");
   await page.reload();
@@ -397,7 +384,7 @@ test("another device was first, and another tab has told it: the key saved here 
   );
   await reach(tab, w);
   await open(tab);
-  await press(tab, "Already set up", "OK");
+  await press(tab, "Already set up", "Not now");
   await expect(tab.getByRole("dialog")).toHaveCount(0);
   await expect(account(tab)).toHaveText("AadaNot added yet");
   await page.evaluate(() => {

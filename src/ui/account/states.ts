@@ -8,7 +8,10 @@ export type AccountState = {
   title: string;
   line: string;
   bad?: boolean;
-  action?: { name: string; does: "sign-in" | "first-key" | "update" };
+  action?: {
+    name: string;
+    does: "sign-in" | "first-key" | "add-this" | "update";
+  };
 };
 
 /** Null while there is nothing to say: also until the server has answered. */
@@ -54,6 +57,7 @@ export function stateOf(
         title: "Not added yet",
         line: "This device can’t open your writing yet.",
         bad: true,
+        action: { name: "Add this device", does: "add-this" },
       };
     default:
       return null;

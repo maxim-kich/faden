@@ -15,7 +15,7 @@ import {
   signOut,
   signOutDevice,
 } from "../../platform/account/account";
-import { openSignInAgain } from "./accounts";
+import { openAddAnotherDevice, openSignInAgain } from "./accounts";
 import { AccountStep } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
 import { useStanding, useWho } from "./who";
@@ -303,7 +303,17 @@ export default function Devices({
           </Step>
         );
       return (
-        <Step title="Your devices" close={leave} main={["Done", leave]}>
+        <Step
+          title="Your devices"
+          close={leave}
+          quiet={
+            // Without the keys it can't.
+            standing?.is === "ok" && ["first", "needed"].includes(standing.keys)
+              ? undefined
+              : ["Add a device", openAddAnotherDevice]
+          }
+          main={["Done", leave]}
+        >
           {gone && (
             <p role="status">
               <bdi>{gone}</bdi> is signed out.

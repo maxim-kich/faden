@@ -5,8 +5,9 @@ it between a writer's own devices without being able to read it.
 
 **No writing is sent yet.** There is no sync, and accounts are behind a flag
 that is off. Where it is on, the first device makes the account key and its
-first recovery key (`src/platform/account/keys.ts`), and nothing else. Adding a
-device (`adding.ts` there), what sends an item (`connection.ts` there, and
+first recovery key (`src/platform/account/keys.ts`), and hands the key to
+another device (`adding.ts` there, with its screens in
+`src/ui/account/Adding.tsx`). What sends an item (`connection.ts` there, and
 `src/platform/sync/`) and the rest of `src/keys/` are tested and not called by
 the app. This page says exactly what it does, so that anybody can check it, or
 write their own.
