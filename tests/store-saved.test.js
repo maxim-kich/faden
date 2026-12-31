@@ -1406,6 +1406,28 @@ test("that a file was stored here first is over once it is read again, restored 
   assert.match(await savedIn(mem, id), / anew and on$/);
 });
 
+test("brought back here just after another tab did: the save is refused, and once the other's is taken over, only what is written on that is saved", async () => {
+  const { mem, a, b, storageA, storageB } = await twoSessions();
+  const doc = clone(a.get().docs[chapter(a.get())]);
+  const { id } = doc;
+  remove(a, id);
+  assert.equal(await a.save(), true);
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  await backFromTrash(b, doc, () => typeIn(b, id, "in b"));
+  assert.equal(await b.save(), true);
+  await assert.rejects(backFromTrash(a, doc));
+  assert.equal(a.unsaved(), true);
+  const stale = clone(doc);
+  // Taken over by hand: the session waits until nothing here is unsaved.
+  const newer = await storageA.newer();
+  a.set(newer(a.get()));
+  const docs = a.get().docs.map((d) => (d.id === id ? stale : d));
+  await assert.rejects(storageA.save({ ...a.get(), docs }), refusedHere);
+  typeIn(a, id, "in a");
+  assert.equal(await a.save(), true);
+  assert.match(await savedIn(mem, id), / in b in a$/);
+});
+
 test("only a file stored first from a copy without a mark takes such copies", async () => {
   const { a, storageA } = await twoSessions();
   const doc = a.get().docs[chapter(a.get())];
