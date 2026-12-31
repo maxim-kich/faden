@@ -52,7 +52,12 @@ const reply = (id, text, minute = 1) => ({
   created: at(minute),
 });
 const nameOf = (kept) =>
-  kept.why === "original text" ? "Original" : `From ${kept.device}, ${kept.at}`;
+  kept.why === "original text"
+    ? { name: "Original" }
+    : {
+        name: `From ${kept.device}, ${kept.at}`,
+        description: "Changed on both devices",
+      };
 
 /** The Mac's file and the iPhone's meet on the Mac, after both had `before`. */
 function meetOnMac(before, mac, iPhone, extra = {}) {
@@ -219,6 +224,7 @@ test("two different original texts: the server's stays, the other is a named ver
   const kept = doc.revisions.find((v) => v.name === "Original");
   assert.equal(kept.markdown, "Mac draft");
   assert.equal(kept.at, at(-60));
+  assert.ok(!("description" in kept));
 });
 
 test("an original text only one of them has stays", () => {

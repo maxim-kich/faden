@@ -39,7 +39,7 @@ import {
   meetVersion,
   newDoc,
   versionFingerprint,
-  type KeptText,
+  type NameOf,
 } from "./files";
 import { readContent, versionUnit, type Content } from "./format";
 import {
@@ -344,7 +344,7 @@ export type BatchInput = {
   trashed: (file: string) => WritingDoc | undefined;
   device: string;
   now: string;
-  nameOf: (kept: KeptText) => string;
+  nameOf: NameOf;
   /** Whether the app reads a text and writes it again as it is. */
   isKept: (markdown: string) => boolean;
   /** An empty file, for when the last one goes. */

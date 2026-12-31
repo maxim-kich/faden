@@ -220,7 +220,12 @@ export function makeDevice(name, server, docs, rules = plain) {
           device: name,
           now: at(d.minute),
           nameOf: (kept) =>
-            kept.why === "original text" ? "Original" : `From ${kept.device}`,
+            kept.why === "original text"
+              ? { name: "Original" }
+              : {
+                  name: `From ${kept.device}`,
+                  description: "Changed on both devices",
+                },
           isKept: d.isKept,
           blank: () => file("blank", "", { title: "Untitled" }),
           hasSettings: d.hasSettings,
