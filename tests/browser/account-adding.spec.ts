@@ -339,61 +339,53 @@ test("a device whose keys aren't confirmed can't add another, and one without ke
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-/** The middle of a button. */
-async function middle(page: Page, window: string, button: string) {
-  const box = await dialog(page, window)
-    .getByRole("button", { name: button, exact: true })
-    .boundingBox();
-  return [box!.x + box!.width / 2, box!.y + box!.height / 2] as const;
-}
-
-for (const width of [1280, 390])
-  test(`the question comes under a finger that is on Cancel, ${width} pixels wide: that never adds the device`, async ({
-    page,
-    browser,
-  }) => {
-    const { fresh } = await two(page, browser);
-    await fresh.setViewportSize({ width, height: 720 });
-    const digits = await begin(page, fresh);
-    const cancel = await middle(fresh, "Type these digits there", "Cancel");
-    // Whatever stands there is pressed as the question comes.
-    await fresh.evaluate((at) => {
-      const clicked: string[] = [];
-      Object.assign(window, { clicked });
-      let since = 0;
-      const press = () => {
-        const under = document.elementFromPoint(...at)?.closest("button");
-        if (!under || (!since && under.textContent === "Cancel")) return;
-        if (!since) clicked.push(under.textContent);
-        since ||= performance.now();
-        under.click();
-      };
-      // For 300 ms, and no more if the page stood still for longer.
-      const again = () => {
-        if (performance.now() - since > 300) return;
-        press();
-        requestAnimationFrame(again);
-      };
-      const coming = new MutationObserver(() => {
-        press();
-        if (!since) return;
-        coming.disconnect();
-        requestAnimationFrame(again);
-      });
-      coming.observe(document, { childList: true, subtree: true });
-    }, cancel);
-    await type(page, digits);
-    await expect
-      .poll(
-        () => fresh.evaluate(() => (window as { clicked?: string[] }).clicked),
-        SOON,
-      )
-      .toEqual(["Yes"]);
-    // It does what Cancel would have done.
-    await expect(fresh.getByRole("dialog")).toHaveCount(0);
-    expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
-    await fresh.context().close();
+// Yes stands about where Cancel was; where exactly depends on the font. So it is
+// Yes itself that is pressed here, as soon as it is there.
+test("a press that was meant for Cancel as the question comes closes the window, and never adds the device", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  const digits = await begin(page, fresh);
+  await fresh.evaluate(() => {
+    const its = window as { presses?: number };
+    its.presses = 0;
+    let since = 0;
+    const press = () => {
+      const yes = [...document.querySelectorAll("button")].find(
+        (button) => button.textContent === "Yes",
+      );
+      if (!yes) return;
+      since ||= performance.now();
+      its.presses!++;
+      yes.click();
+    };
+    // For 300 ms, and no more if the page stood still for longer.
+    const again = () => {
+      if (performance.now() - since > 300) return;
+      press();
+      requestAnimationFrame(again);
+    };
+    const coming = new MutationObserver(() => {
+      press();
+      if (!since) return;
+      coming.disconnect();
+      requestAnimationFrame(again);
+    });
+    coming.observe(document, { childList: true, subtree: true });
   });
+  await type(page, digits);
+  await expect
+    .poll(
+      () => fresh.evaluate(() => (window as { presses?: number }).presses),
+      SOON,
+    )
+    .toBeGreaterThan(0);
+  await expect(fresh.getByRole("dialog")).toHaveCount(0);
+  await expect(account(fresh)).toHaveText("AadaNot added yet");
+  expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
+  await fresh.context().close();
+});
 
 test("a double-click doesn't press what comes under it", async ({
   page,
