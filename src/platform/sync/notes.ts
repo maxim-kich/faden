@@ -87,6 +87,8 @@ export async function switchSending(set: string, account: string, on: boolean) {
         before === "nothing"
           ? { account, on, started: false, counter: firstCounter() }
           : { ...before, on, counter: before.counter + 1 };
+      // Another day it is another question.
+      if (!about.started) delete about.joins;
       s.put(stored(about), aboutName(set));
       return about;
     },
@@ -117,19 +119,42 @@ export async function answerDeletions(set: string, answered: Answered) {
   return isStored;
 }
 
+/** Stores that the writer agrees to `join`, and the next round, which starts at
+ *  once, joins. `copy`: the id for the copy of the writing from before. False if
+ *  nothing was stored, as nobody is asked any more.
+ *  Nobody calls it before there is a screen that asks. */
+export async function answerJoin(set: string, copy: string) {
+  const isStored = await transaction(
+    "readwrite",
+    (s) => [s.get(aboutName(set))],
+    ([value], s) => {
+      const about = readAbout(value);
+      if (typeof about === "string" || !about.on || about.started) return false;
+      const counter = about.counter + 1;
+      s.put(stored({ ...about, joins: copy, counter }), aboutName(set));
+      return true;
+    },
+  );
+  if (isStored) changed();
+  return isStored;
+}
+
 /** Stores what became of `from`, all of it or nothing, and gives the notes to
  *  go on with. `changed`: they aren't those of `from` any more, or sending was
  *  switched off. Nothing is stored then, and what follows from them may not be
- *  sent. Throws if it can't be stored: that goes for this too. */
+ *  sent. Throws if it can't be stored: that goes for this too. `joined`:
+ *  nothing of `joins` is left to do. */
 export function saveNotes(
   from: Notes,
   next: Pick<Notes, "progress" | "keys"> & Partial<Notes>,
+  joined = false,
 ): Promise<Notes | "changed"> {
-  const about = {
+  const about: About = {
     ...from.about,
     started: true,
     counter: from.about.counter + 1,
   };
+  if (joined) delete about.joins;
   const to = { ...from, ...next, about };
   // Notes that were never stored have nothing to leave out.
   const changes = changesOf(from.about.started ? from : null, to);

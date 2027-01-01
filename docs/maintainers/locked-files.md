@@ -116,9 +116,10 @@ it knows which versions stay whole, or thins out none until it does.
 
 - **One tab at a time,** with a lock of the browser, and only if no other tab
   saved newer writing.
-- **The first time, either the account is empty, or nobody has written in this
-  Faden yet:** then all there is comes in first. Until the server has answered,
-  nothing is stored and nothing sent.
+- **The first time,** nothing is stored and nothing sent until the server has
+  answered. If the account is empty, all there is goes there. If nobody has
+  written in this Faden yet, what the account has comes in first. With writing on
+  both sides, the writer is asked first (see [Taking in](#taking-in)).
 - **Stored before sent:** the notes with each send, and the item's key. So a
   round may stop anywhere: the next one finds out what arrived.
 - **`409 newer`:** the item is fetched. If it came from here and only the answer
@@ -164,7 +165,17 @@ sent, before the round sends anything. What it needs of the app it gets from
   after 15 minutes. Sending goes on.
 - **What can't be read here** is noted by the server's id with the version of
   Faden that couldn't. The next version asks for it once more.
-- **The first time,** only into a Faden nobody has written in.
+- **Writing on both sides, the first time:** the round ends with the question
+  (`Join`): how many files are here, how many the account has, and how many are
+  the same ones. The last two come from the folder list, and are missing while the
+  other device is still sending. The screen that asks is still to come. The
+  answer (`answerJoin`) is in the notes until something here has changed.
+- **Joining** first keeps a copy of all the writing here, just before the first
+  change, beside those a restore keeps. If nothing here has to change, there is
+  none. Then it takes in as always, and sends what the account lacks. A file that
+  is new to the account stays, also one with the name of another, and one that
+  was deleted there comes back. If there is no room for the copy or the first
+  files, nothing has changed and nothing is sent.
 - **What another device deleted** goes to Trash here, for 30 days from then on.
   Without a copy in Trash it stays. If the batch isn't saved, only copies it put
   there itself are taken out again, and none if the page may have gone on

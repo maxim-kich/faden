@@ -46,6 +46,15 @@ export type Taking = {
     keep(entries: readonly Copy[]): Promise<readonly string[]>;
     remove(id: string): Promise<void>;
   };
+  /** Copies of the whole writing, as a restore keeps them. */
+  copies: {
+    has(id: string): Promise<boolean>;
+    /** Done once it is stored, in place of one with that id. */
+    keep(id: string, writing: Workspace): Promise<void>;
+    /** It is needed: listed from now on, among the newest few. */
+    count(id: string): Promise<unknown>;
+    drop(id: string): Promise<unknown>;
+  };
   nameOf: NameOf;
   isKept(markdown: string): boolean;
   /** An empty file, for when the last one goes. */
@@ -77,8 +86,13 @@ export const noRoom = (taken: Taken, now: number): End => {
   return { is: "no-room", toTake: true };
 };
 
+const isFull = (error: unknown) =>
+  (error as Error | null)?.name === "QuotaExceededError";
+
 type Round = {
   by: Connection;
+  /** What the notes expected is in the writing since the last round. */
+  hasTaken: boolean;
   stored(): Workspace | null;
   trash(): Promise<readonly InTrash[]>;
   /** Whether a file was sent without an answer and deleted since, and the
@@ -96,6 +110,7 @@ type Round = {
   store(
     next: (p: Progress) => Progress,
     also?: Partial<Pick<Notes, "keys" | "unread">>,
+    joined?: boolean,
   ): Promise<void>;
   /** How many files may come at once beside this writing; 0 without room. */
   room(docs: readonly WritingDoc[]): Promise<number>;
@@ -104,12 +119,23 @@ type Round = {
 /** Takes in all there is. Null if it did, else why not. */
 export async function takeIn(
   round: Round,
-  { quiet, write, trash: bin, nameOf, isKept, blank, version }: Taking,
+  { quiet, write, trash: bin, copies, ...taking }: Taking,
   taken: Taken,
 ): Promise<End | null> {
+  const { nameOf, isKept, blank, version } = taking;
   const { by, stored, spare, device, now, notes, store } = round;
+  /** The writer agreed to join, and nothing here has changed by it yet. */
+  let { joins } = notes().about;
+  if (joins && round.hasTaken && (await copies.has(joins).catch(() => true))) {
+    await copies.count(joins);
+    await store((p) => p, {}, true);
+    joins = undefined;
+  }
+  const full = (): End =>
+    joins ? { is: "no-room", toJoin: true } : noRoom(taken, now());
   const left = taken.until - now();
-  if (left > 0 && left <= NO_ROOM_LASTS) return { is: "no-room", toTake: true };
+  if (!joins && left > 0 && left <= NO_ROOM_LASTS)
+    return { is: "no-room", toTake: true };
   const most = await round.room(stored()?.docs ?? []);
   const from = fetching(by, taken.ids, most || 1);
   /** How often in a row the writer was faster. */
@@ -132,7 +158,11 @@ export async function takeIn(
       const again = [...(notes().unread ?? [])].flatMap(([id, by]) =>
         by === version ? [] : [id],
       );
-      if (!asked.length && !again.length) return null;
+      if (!asked.length && !again.length) {
+        // All of it was here already.
+        if (joins) await store((p) => p, {}, true);
+        return null;
+      }
       const named = await from.named(asked, p, docs, again);
       if (named.is === "arrived") {
         for (const key of named.none) taken.none.add(key);
@@ -181,17 +211,35 @@ export async function takeIn(
     });
     const isChange = batch.workspace !== writing;
     // Without room for what comes in, the writer's next sentence has none.
-    if (isChange && !(await round.room(batch.workspace.docs)))
-      return noRoom(taken, now());
+    if (isChange && !(await round.room(batch.workspace.docs))) return full();
+    // Just before the first change, so that it has all that was written. One
+    // that is there already stays: the last round may have changed something
+    // after all.
+    const copy = isChange ? joins : undefined;
+    /** Made for this batch, so it goes if nothing changes. */
+    let isMade = false;
+    try {
+      if (copy && !(await copies.has(copy))) {
+        await copies.keep(copy, writing);
+        isMade = true;
+      }
+    } catch (error) {
+      return isFull(error) ? full() : { is: "busy" };
+    }
     // Without a copy in Trash nothing goes.
     let copied: readonly string[] = [];
     try {
       if (batch.trash.length) copied = await bin.keep(batch.trash);
     } catch (error) {
-      const isFull = (error as Error | null)?.name === "QuotaExceededError";
-      return isFull ? noRoom(taken, now()) : { is: "busy" };
+      if (copy && isMade) await copies.drop(copy);
+      return isFull(error) ? full() : { is: "busy" };
     }
-    await store(() => batch.progress, also);
+    try {
+      await store(() => batch.progress, also);
+    } catch (error) {
+      if (copy && isMade) await copies.drop(copy);
+      throw error;
+    }
     if (isChange) {
       spare(sparedVersions(batch.progress, now(), 0));
       const gone = new Set(batch.trash.map(({ doc }) => doc.id));
@@ -210,10 +258,13 @@ export async function takeIn(
         // with these ids, and only one runs at a time, whatever the tab.
         if (how !== "behind")
           for (const id of copied) await bin.remove(id).catch(() => {});
-        return how === "no-room" ? noRoom(taken, now()) : { is: how };
+        if (copy && isMade && how !== "behind") await copies.drop(copy);
+        return how === "no-room" ? full() : { is: how };
       }
+      if (copy) await copies.count(copy);
     }
-    await store((p) => finish(p, batch.workspace.docs));
+    await store((p) => finish(p, batch.workspace.docs), {}, isChange);
+    if (isChange) joins = undefined;
     missed = 0;
   }
 }

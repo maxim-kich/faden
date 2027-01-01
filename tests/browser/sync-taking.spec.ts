@@ -84,6 +84,17 @@ async function deleteFile(page: Page) {
 }
 /** A Mac with a folder "Novel", and an iPhone that got it. */
 async function two(mac: Page, browser: Browser, extra = {}) {
+  const both = await apart(mac, browser, extra);
+  await syncUntil(both.iPhone, has(both.iPhone, "Dawn came."));
+  return both;
+}
+/** The two before anything came. `own`: what is written on the iPhone first. */
+async function apart(
+  mac: Page,
+  browser: Browser,
+  extra = {},
+  own?: (iPhone: Page) => Promise<void>,
+) {
   const { w } = await invited(mac, await site());
   await signInLater(mac, w);
   const code = await keysCall(mac, "make");
@@ -95,8 +106,8 @@ async function two(mac: Page, browser: Browser, extra = {}) {
   const iPhone = await another(browser, w);
   await keysCall(iPhone, "open", code);
   await reload(iPhone);
+  await own?.(iPhone);
   await switchOn(iPhone);
-  await syncUntil(iPhone, has(iPhone, "Dawn came."));
   return { w, iPhone };
 }
 async function openFile(page: Page, title: string) {
@@ -548,7 +559,81 @@ test("an old backup is restored: sync is off in every tab, and newer text stays 
   await ends(iPhone, "off");
   // Once it is on again, it has nothing in common with the server.
   await switchOn(iPhone);
-  await ends(iPhone, "not-empty");
+  await ends(iPhone, "join");
+  await iPhone.context().close();
+});
+
+test("both devices have writing: nothing changes before the writer agrees, then both have all of it, in every tab, with a safety copy from before", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await apart(mac, browser, {}, async (iPhone) => {
+    await writing(iPhone).fill("Only on the iPhone.");
+    await waitForSave(iPhone);
+    await importNovel(iPhone, { "Beginning.md": "Another beginning.\n" });
+    await waitForSave(iPhone);
+  });
+  await ends(iPhone, "join");
+  const before = (await texts(iPhone)).sort();
+  const other = await iPhone.context().newPage();
+  await reach(other, w as Site);
+  await other.goto("/");
+  await expect(writing(other)).toBeVisible();
+  await ends(other, "join");
+  expect((await texts(iPhone)).sort()).toEqual(before);
+  await sendAll(mac);
+  expect(await texts(mac)).not.toContain("Only on the iPhone.");
+
+  await iPhone.evaluate(async () => {
+    const part = (path: string) => import(/* @vite-ignore */ path);
+    const { readStore } = await part("/src/platform/account/store.ts");
+    const { set } = (await readStore()).session;
+    const { newRestoreCopyId } = await part("/src/platform/storage.ts");
+    const notes = await part("/src/platform/sync/notes.ts");
+    await notes.answerJoin(set, newRestoreCopyId());
+  });
+  await syncUntil(iPhone, has(iPhone, "It was a dark night."));
+  await sendAll(iPhone);
+  await syncUntil(mac, has(mac, "Only on the iPhone."));
+  await syncUntil(mac, has(mac, "Another beginning."));
+  // Each has a file of its own that nobody has written in: it stays there.
+  const written = async (page: Page) =>
+    (await texts(page)).filter((x) => x && !x.startsWith("Faden is")).sort();
+  const all = await written(iPhone);
+  expect(await written(mac)).toEqual(all);
+  for (const text of before.filter((x) => x && !x.startsWith("Faden is")))
+    expect(all).toContain(text);
+  // Of two files with one name, one gives way once both have been on a device.
+  const names = async (page: Page): Promise<string[]> =>
+    (await savedWorkspace(page)).docs.map((doc: any) => doc.title).sort();
+  for (const page of [mac, iPhone])
+    await syncUntil(page, async () =>
+      (await names(page)).join().includes("Beginning,Beginning 2"),
+    );
+  // Of a folder with one name on both, there is one, with the files of both.
+  for (const page of [mac, iPhone, other]) {
+    await expect(folderName(page, "Novel")).toHaveCount(1);
+    const folder = button(page, "Novel");
+    if ((await folder.getAttribute("aria-expanded")) !== "true")
+      await folder.click();
+    await expect(button(page, "Beginning 2")).toBeVisible();
+    await expect(button(page, "Beginning")).toHaveCount(1);
+  }
+
+  const copies = await iPhone.evaluate(async () => {
+    const path = "/src/platform/storage.ts";
+    const storage = await import(/* @vite-ignore */ path);
+    const listed = await storage.listRestoreCopies();
+    return Promise.all(listed.map((x: any) => storage.readRestoreCopy(x.id)));
+  });
+  expect(copies).toHaveLength(1);
+  expect(
+    copies[0].workspace.docs.map((x: any) => x.markdown.trim()).sort(),
+  ).toEqual(before);
+  await iPhone.keyboard.press("ControlOrMeta+,");
+  await iPhone.getByRole("tab", { name: "Storage and backup" }).click();
+  await expect(iPhone.locator(`[data-row="Safety copies"]`)).toBeVisible();
   await iPhone.context().close();
 });
 

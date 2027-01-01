@@ -32,6 +32,10 @@ export type About = {
   started: boolean;
   /** Goes up with each change. Who read an older one changes nothing. */
   counter: number;
+  /** The writer agreed to join the writing here with that of the account, and
+   *  nothing here has changed by it yet: the id that the copy of the writing
+   *  from before gets. */
+  joins?: string;
 };
 export type Notes = {
   /** The name of the set of keys they belong to. */
@@ -208,7 +212,8 @@ const isAbout = (v: Stored) =>
   isHex(v.account, 16) &&
   typeof v.on === "boolean" &&
   typeof v.started === "boolean" &&
-  isNumber(v.counter);
+  isNumber(v.counter) &&
+  maybe(isText)(v.joins);
 
 /** Read, or why it can't be. Neither may be written over. */
 export type Unread = "newer" | "damaged";

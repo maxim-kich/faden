@@ -14,7 +14,7 @@ import {
   withCleared,
   withDeletions,
 } from "../../core/sync/sending";
-import type { End, InTrash, LeftOut } from "../../core/sync/sending";
+import type { End, InTrash, Join, LeftOut } from "../../core/sync/sending";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import { namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
@@ -168,6 +168,31 @@ async function lookAtVersions(
     }
 }
 
+/** The question to the writer. The folder list alone says which files the
+ *  account has: it is sent last. */
+async function askToJoin(
+  by: Connection,
+  restored: number,
+  docs: readonly WritingDoc[],
+): Promise<End> {
+  const here = docs.filter((doc) => !isUntouched(doc));
+  const question: Join = { is: "join", here: here.length };
+  const list = { kind: "list", folders: [], places: [], sends: [] } as const;
+  const id = await serverId(by.key, list as unknown as Outgoing["unit"]);
+  const got = await fetchItem(by, id, restored);
+  if (got.is === "gone" || got.is === "lost") return question;
+  if (got.is !== "ok") return endOf(got);
+  try {
+    const unit = await openUnit(by.key, id, got);
+    if (unit.kind !== "list") return question;
+    const there = new Set(unit.places.map(([file]) => file));
+    const same = here.filter((doc) => there.has(doc.id)).length;
+    return { ...question, there: there.size, same };
+  } catch (error) {
+    return { is: whyNot(error) };
+  }
+}
+
 async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   const { left } = memory;
   let notes = await notesNow(by, memory.notes).catch((error) =>
@@ -179,22 +204,28 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (!writing) return { is: "behind" };
   let { docs } = writing;
   let p = settle(notes.progress, docs);
+  /** The last round stopped just after the writing had taken something in. */
+  const hasTaken = notes.progress.expecting?.cursor === p.cursor;
   const keys = new Map(notes.keys);
 
   /** Stores `next`, one after the other. */
   let storing: Promise<void> = Promise.resolve();
+  let isJoined = false;
   const store = (
     next: (p: Progress) => Progress,
     also: Partial<Pick<Notes, "keys" | "unread">> = {},
+    joined = false,
   ) => {
+    isJoined ||= joined;
     storing = storing.then(async () => {
       const progress = next(p);
       for (const [id, key] of also.keys ?? []) keys.set(id, key);
-      const saved = await saveNotes(notes, {
+      const to = {
         progress,
         unread: also.unread ?? notes.unread,
         keys: new Map(keys),
-      }).catch((error) =>
+      };
+      const saved = await saveNotes(notes, to, isJoined).catch((error) =>
         over({
           is: error?.name === "QuotaExceededError" ? "no-room" : "not-kept",
         }),
@@ -209,13 +240,16 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   // ---- Is anybody there? ----
 
   if (!notes.about.started) {
-    // What was there before came from somewhere else: this app can't take it in
-    // yet. Nothing at all is stored before that is known.
+    // What was there before came from somewhere else, and is joined with what is
+    // here only if the writer agrees. Nothing at all is stored before that.
     const page = await askChanges(by, 0, null);
     if (page.is !== "ok") return endOf(page);
     const isEmpty = docs.every(isUntouched) && !writing.folders.length;
-    if ((page.changes.length || page.more) && !(here.taking && isEmpty))
-      return { is: "not-empty" };
+    const isNew = !page.changes.length && !page.more;
+    if (!isNew && !here.taking) return { is: "not-empty" };
+    if (!isNew && !isEmpty && !notes.about.joins)
+      return askToJoin(by, page.restored, docs);
+    isJoined = isNew || isEmpty;
     // The first notes of new keys go on sparing what the earlier ones did.
     const cleared = await clearedBefore(by.account).catch(() => p.cleared);
     p = { ...p, restored: page.restored, cleared };
@@ -309,6 +343,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     late = await takeIn(
       {
         by,
+        hasTaken,
         stored,
         trash: here.trash,
         isUnsure: (...now) => unsureDeleted(...now).some((x) => !asked.has(x)),
@@ -325,9 +360,13 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
       if (!(error instanceof Over) || error.end.is !== "no-room") throw error;
       // The notes of what is sent take less.
       storing = Promise.resolve();
+      if (notes.about.joins) return { is: "no-room", toJoin: true } as const;
       return noRoom(memory.taken, now());
     });
     if (late && !/^(busy|no-room|not-available)$/.test(late.is)) return late;
+    // Until something is joined, all that is here would be sent as if the
+    // account had nothing.
+    if (late && notes.about.joins) return late;
     writing = here.stored();
     if (!writing) return { is: "behind" };
     ({ docs } = writing);

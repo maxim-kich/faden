@@ -23,6 +23,17 @@ export type ManyDeleted = {
    *  be read. */
   files: { file: string; device?: string }[];
 };
+/** What the writer is asked before writing from here is joined with that of the
+ *  account: `answerJoin` (platform/sync/notes.ts) says yes. Files that nobody
+ *  wrote in don't count. */
+export type Join = {
+  is: "join";
+  here: number;
+  /** In the account, and how many of them are here too. Missing while the device
+   *  that has them is still sending. */
+  there?: number;
+  same?: number;
+};
 /** The account has no room for something new. */
 type Full = { is: "full"; used: number; limit: number };
 /** How a round ended. */
@@ -46,8 +57,9 @@ export type End =
   | { is: "wait"; seconds: number }
   | Full
   /** This device has no room for the notes. `toTake`: only what came in finds
-   *  none, and sending goes on. */
-  | { is: "no-room"; toTake?: true }
+   *  none, and sending goes on. `toJoin`: there is none for joining, also for
+   *  the copy from before. Nothing was changed or sent. */
+  | { is: "no-room"; toTake?: true; toJoin?: true }
   /** So many files here were deleted on other devices that the writer has to be
    *  asked first. Nothing is taken in or sent until then. */
   | ManyDeleted
@@ -58,8 +70,11 @@ export type End =
   | { is: "newer" }
   /** Notes, keys or an item can't be read. */
   | { is: "damaged" }
-  /** There was something on the server before anything was sent from here. */
+  /** There was something on the server before anything was sent from here, and
+   *  this app takes nothing in. */
   | { is: "not-empty" }
+  /** The same where it does. Nothing is taken in or sent without an answer. */
+  | Join
   | { is: "another-device" }
   | { is: "restored" };
 

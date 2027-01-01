@@ -6,7 +6,16 @@ import { setSparedVersions, versionRetention } from "./history";
 import { uid } from "./id";
 import { markdownEquivalent } from "./markdownPolicy";
 import { onRead, pageHere } from "./platform/otherTabs";
-import { newerSaved, outOfSpace, saveWith } from "./platform/storage";
+import {
+  discardRestoreCopy,
+  keepRestoreCopy,
+  markRestoreCopyKept,
+  newerSaved,
+  outOfSpace,
+  pruneRestoreCopies,
+  readRestoreCopy,
+  saveWith,
+} from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
 import { onDevice } from "./core/account/answers";
 import { hasNotes } from "./platform/syncHere";
@@ -69,6 +78,12 @@ export function syncWriting(session: Session) {
           new Map([...deleted].map(([id, name]) => [id, onDevice(name)])),
         ),
       trash: { keep: keepAll, remove: trash.remove },
+      copies: {
+        has: async (id) => !!(await readRestoreCopy(id)),
+        keep: keepRestoreCopy,
+        count: (id) => markRestoreCopyKept(id).then(pruneRestoreCopies),
+        drop: discardRestoreCopy,
+      },
       // Only by what is kept: every device has to say the same.
       nameOf: (kept) =>
         kept.why === "original text"
