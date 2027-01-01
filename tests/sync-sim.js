@@ -2756,8 +2756,16 @@ function simulate(rules, off, run) {
         .filter((entry) => !rules.inWriting(d.w.docs, entry))
         .flatMap(({ doc }) => partsOf(doc)[kind]),
     );
+    // Or in the file that was brought back beside the one it was of.
+    const isBeside = (key) =>
+      kind === "named" &&
+      docs.some((doc) =>
+        doc.revisions?.some(
+          (v) => v.name && v.id === rules.readVersionKey(key)[1],
+        ),
+      );
     for (const x of inTrash[kind])
-      if (!list.includes(x) && !shown.includes(x))
+      if (!list.includes(x) && !shown.includes(x) && !isBeside(x))
         lost.push(`${x} isn't in Trash any more`);
   }
   return lost;
