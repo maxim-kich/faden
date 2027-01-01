@@ -371,11 +371,14 @@ Constants in `cloudflare/sync/limits.js`.
 - **The whole site** writes at most 60,000 rows a day for sync. That leaves
   enough of the free plan's 100,000 for signing in. The hourly run may go on up
   to 75,000.
-- **Requests:** Cloudflare's own counters take 1,200 a minute from one network
-  (`SYNC_NETWORK`) and 600 from one account (`SYNC_LIMIT`). The list of changes
+- **Requests:** Cloudflare's own counters take 2,400 a minute from one network
+  (`SYNC_NETWORK`) and 1,200 from one account (`SYNC_LIMIT`). The list of changes
   counts apart, 60 a minute (`SYNC_LIST`), because a full page reads about 200
   rows and the free plan has 5 million reads a day for everything. That is
-  enough for a first download of 12,000 items in one minute.
+  enough to list 12,000 items in one minute. Each item is then fetched or sent with
+  a request of its own. So a device that joins 1,000 files with the
+  account's 1,000, each with three versions, takes about 7,400 requests and at
+  least 6 minutes. A round that is refused goes on a minute later.
 
 ## Closing it
 
