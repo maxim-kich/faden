@@ -610,31 +610,37 @@ test("another tab stores a new recovery key just after the answer was read, and 
 
   globalThis.window = new EventTarget();
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const settled = async () => {
-    for (let i = 0; i < 100; i++) await new Promise(setImmediate);
-  };
+  /** Comes once it is planned to ask again, a minute later. */
+  const planned = new Promise((done) => {
+    const { setTimeout } = globalThis;
+    globalThis.setTimeout = (run, ms, ...more) => {
+      if (ms === 60_000) {
+        globalThis.setTimeout = setTimeout;
+        done();
+      }
+      return setTimeout(run, ms, ...more);
+    };
+  });
   const told = [];
-  const answers = async (times) => {
-    const since = performance.now();
-    while (told.length < times && performance.now() - since < 5000)
-      await settled();
-    await settled();
-  };
   const { watchKeys } = await d.watch();
-  const stop = watchKeys((found) => {
-    told.push(found);
-    if (told.length === 1) d.db().before.push(() => (d.db().stored = after));
+  let stop;
+  const second = new Promise((done) => {
+    stop = watchKeys((found) => {
+      told.push(found);
+      if (told.length === 1) d.db().before.push(() => (d.db().stored = after));
+      else done();
+    });
   });
   t.after(() => {
     stop();
     delete globalThis.window;
   });
-  await answers(1);
+  await planned;
   assert.deepEqual(told, [ready]);
   assert.equal((await d.whoIsHere()).who.waiting, "new");
   assert.equal(await opens(w, code), false);
   t.mock.timers.tick(60_000);
-  await answers(2);
+  await second;
   assert.deepEqual(told, [ready, ready]);
   assert.equal((await d.whoIsHere()).who.waiting, null);
   assert.equal(await opens(w, code), true);
