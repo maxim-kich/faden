@@ -325,7 +325,7 @@ test("the start loads accounts only where they are on, and then not their keys",
   const flagged = read("flagged.ts");
   assert.deepEqual(
     [...flagged.matchAll(/^import .*"(.*account.*)";$/gm)].map((m) => m[1]),
-    ["./platform/account/on"],
+    ["./platform/account/on", "./platform/account/start"],
   );
   assert.match(
     flagged,
@@ -362,6 +362,7 @@ test("the start loads accounts only where they are on, and then not their keys",
 
 test("accounts are on by their flag, an invitation's link or a sign-in, and never in the desktop app", async (t) => {
   globalThis.window ??= {};
+  window.addEventListener ??= () => {};
   const before = ["location", "history", "localStorage"].map((name) => [
     name,
     Object.getOwnPropertyDescriptor(globalThis, name),

@@ -3,6 +3,7 @@ import { traceOf } from "./core/trashTrace";
 import { flagOn } from "./flags";
 import { offerCommands } from "./keybindings";
 import { accountsOn, onAccountsUsed } from "./platform/account/on";
+import { signedInHere } from "./platform/account/start";
 import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
 import { hasNotes, usesNotes } from "./platform/syncHere";
 import { leaveTraces } from "./platform/trash";
@@ -100,7 +101,7 @@ export function loadFlagged(): Promise<void> | null {
   onAccountsUsed(usesNotes, () => void loadAccounts().catch(console.error));
   // Also where accounts are hidden: sync may go on one day.
   leaveTraces(async () => {
-    const unsure = !!flagged.accounts;
+    const unsure = !!loadingAccounts || signedInHere();
     // No deletion waits for a browser that doesn't answer.
     const notes = inTime(hasNotes(unsure), 1000).catch(() => unsure);
     return (await notes) ? traceOf : null;

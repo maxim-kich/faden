@@ -462,4 +462,38 @@ test.describe("where accounts are hidden", () => {
     });
     expect(kept).toBe(0);
   });
+
+  // Where the browser can't tell whether sync has notes, or never says so.
+  for (const says of ["can't", "doesn't"])
+    test(`a browser that ${says} say: a file deleted for good leaves a trace where somebody signed in, and only there`, async ({
+      page,
+    }) => {
+      await page.addInitScript((says) => {
+        // On the prototype: WebKit may make `indexedDB` anew.
+        Object.defineProperty(IDBFactory.prototype, "databases", {
+          value: says === "doesn't" ? () => new Promise(() => {}) : undefined,
+        });
+      }, says);
+      await open(page);
+      await page.locator(".tiptap").fill("Words.");
+      await waitForSave(page);
+      const left = async () =>
+        part(
+          page,
+          "/src/platform/trash.ts",
+          async (t, doc) => {
+            const one = { version: 1, id: "t", deletedAt: Date.now(), doc };
+            await t.trash.keep(one);
+            await t.removeForGood("t");
+            const all = await t.storedInTrash();
+            return all.filter((one: any) => one.id === "t").length;
+          },
+          (await savedWorkspace(page)).docs[0],
+        );
+      expect(await left()).toBe(0);
+      await page.evaluate(() => localStorage.setItem("faden.account", "1"));
+      await page.reload();
+      await expect(page.locator(".tiptap")).toBeVisible();
+      expect(await left()).toBe(1);
+    });
 });

@@ -37,7 +37,10 @@ const isUsed = () => invited && (linkOpened() || signedInHere());
 export const accountsOn = (!desktop && flagOn("accounts")) || isUsed();
 const isHidden = !accountsOn && !invited;
 // Whose address it is doesn't stay in sight, though nothing opens.
-if (isHidden) takeLink();
+if (isHidden) {
+  takeLink();
+  window.addEventListener("hashchange", takeLink);
+}
 
 /** Calls `turnOn` once they are used after all: by a link opened in this tab, a
  *  sign-in in another one, or where sync has `notes`. */

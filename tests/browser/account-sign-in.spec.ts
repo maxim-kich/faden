@@ -55,6 +55,10 @@ test("with accounts off nothing of them is there: no way in, no request, no data
     "",
     null,
   ]);
+  // Also in a tab that is open.
+  await page.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe("");
+  await expect(page.getByRole("dialog")).toHaveCount(1);
   expect(asked).toEqual([]);
   expect(await databases(page)).not.toContain("faden-account");
   expect(await page.evaluate(() => localStorage.getItem("faden.account"))).toBe(
@@ -127,7 +131,13 @@ test.describe("where they come by themselves", () => {
     ]);
     await signInShown(tab, true);
 
-    // A tab that was open before goes on as it was, and has them too.
+    // A tab that was open before goes on as it was, and has them too. So have
+    // its Settings, though they were open before.
+    await other.keyboard.press("ControlOrMeta+,");
+    await expect(other.getByRole("tab", { name: "Storage" })).toBeVisible();
+    await expect(other.getByRole("tab", { name: "Account" })).toHaveCount(0);
+    await other.keyboard.press("Escape");
+    await expect(other.getByRole("dialog")).toHaveCount(0);
     await other.locator(".tiptap").click();
     await other.keyboard.type("Written ");
     await signInLater(tab, w);
