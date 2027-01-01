@@ -758,6 +758,11 @@ function simulate(rules, off, run) {
     },
     /** Whether a device has it, or its Trash: then it can send it again. */
     isHere({ kind, file, revision }) {
+      // What went by itself on a device may be nowhere else.
+      const id = kind === "file" ? file.id : file;
+      const isGone = (key) => rules.readVersionKey(key)[0] === id;
+      if (/^(file|version)$/.test(kind))
+        if (devices.some((d) => [...d.gone].some(isGone))) return false;
       const docs = devices.flatMap((d) => [
         ...d.disk().w.docs,
         ...[...d.disk().t.values()].map((x) => x.doc),
@@ -767,7 +772,10 @@ function simulate(rules, off, run) {
         return docs.some(
           (x) =>
             x.id === file &&
-            x.revisions?.some((v) => rules.versionFingerprint(v) === print),
+            x.revisions?.some(
+              (v) =>
+                v.id === revision.id && rules.versionFingerprint(v) === print,
+            ),
         );
       }
       const said = (x) => JSON.stringify(partsOf({ ...x, revisions: [] }));
@@ -898,6 +906,10 @@ function simulate(rules, off, run) {
       followed: new Map(),
     };
     const saved = { w: d.w, s: d.s, t: d.t };
+    /** What is left of an entry that went from Trash for good, until the server
+     *  knows of the deletion (src/core/trashTrace.ts). */
+    let traces = [];
+    const allInTrash = () => [...d.t.values(), ...traces];
     d.disk = () => saved;
     /** The id of the last batch that was stored, as it is on the disk. */
     let stored;
@@ -935,10 +947,14 @@ function simulate(rules, off, run) {
           : rules.settle(d.s, d.w.docs, d.hasBatch());
       // Of a restore it hears first (`notesAfterRestore`).
       if (hearsLate && !isSoon && d.s.restored === restored)
-        next = rules.withDeletions(next, d.w.docs, [...d.t.values()]);
-      if (next === d.s) return;
-      d.s = next;
-      save("s");
+        next = rules.withDeletions(next, d.w.docs, allInTrash());
+      if (next !== d.s) {
+        d.s = next;
+        save("s");
+      }
+      if (isSoon || d.s.restored !== restored) return;
+      const done = new Set(rules.doneTraces(d.s, traces));
+      traces = traces.filter((x) => !done.has(x.trace));
     };
     const setDocs = (docs) => {
       if (!docs.length) docs = [blankDoc({})];
@@ -1092,7 +1108,9 @@ function simulate(rules, off, run) {
     const throwAway = (entry) => {
       d.t = new Map(d.t);
       d.t.delete(entry.id);
-      const { id } = entry.doc;
+      const { id, updated } = entry.doc;
+      const { deletedAt } = entry;
+      traces.push({ trace: entry.id, deletedAt, doc: { id, updated } });
       giveUp(
         entry.doc,
         d.w.docs.some((x) => x.id === id),
@@ -1612,6 +1630,15 @@ function simulate(rules, off, run) {
           entries().some(
             (y) => y !== entry && partsOf(y.doc)[kind].includes(x),
           );
+        // From before a version got its name: that is as if it was cleared.
+        for (const v of entry.doc.revisions ?? []) {
+          const key = rules.versionKey(entry.doc.id, v.id);
+          if (v.name || !names.has(key) || cleared.has(key)) continue;
+          cleared.add(key);
+          for (const x of paragraphs(v.markdown)) inCleared.add(x);
+          need.named.delete(key);
+          inTrash.named.delete(key);
+        }
         // A version whose name was cleared, be it on another device, goes: what
         // only it has isn't brought back.
         const comes = withoutCleared(entry.doc);
@@ -2415,7 +2442,7 @@ function simulate(rules, off, run) {
           const asks = d.s.clashes;
           d.s = hearsLate
             ? rules.notesAfterRestore(
-                ...[d.s, d.w.docs, [...d.t.values()], restored, now()],
+                ...[d.s, d.w.docs, allInTrash(), restored, now()],
               )
             : rules.afterRestore(d.s, restored, now());
           for (const [id, list] of asks) checkAsked(id, list);
@@ -2591,8 +2618,14 @@ function simulate(rules, off, run) {
   const ordered = new Set(
     devices[0].s.list?.unit.folders.flatMap((x) => x.order),
   );
+  // And one that nobody wrote in stays where it is, though the list has it.
+  const untouched = new Set(
+    devices.flatMap((d) => d.w.docs.filter(rules.isUntouched).map((x) => x.id)),
+  );
   const listed = (key) =>
-    key.startsWith("/") || (placed.has(key) && (!restored || ordered.has(key)));
+    key.startsWith("/") ||
+    (placed.has(key) &&
+      (!restored || (ordered.has(key) && !untouched.has(key))));
   const said = (d) =>
     JSON.stringify([
       rules.settingsUnit(rules.settingsHere(d.w, new Map())),
