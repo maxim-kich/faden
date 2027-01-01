@@ -132,8 +132,7 @@ export async function takeIn(
   // That was before the writer agreed.
   if (joining()) taken.until = 0;
   const left = taken.until - now();
-  if (left > 0 && left <= NO_ROOM_LASTS)
-    return { is: "no-room", toTake: true };
+  if (left > 0 && left <= NO_ROOM_LASTS) return { is: "no-room", toTake: true };
   const most = await round.room(stored()?.docs ?? []);
   const from = fetching(by, taken.ids, most || 1);
   /** How often in a row the writer was faster. */
