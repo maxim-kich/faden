@@ -46,6 +46,8 @@ export type Unsaid = {
 };
 export type Connection = {
   account: string;
+  /** This sign-in: another one has another. */
+  device: string;
   /** The name of the key set. */
   set: string;
   key: AccountKey;
@@ -111,6 +113,7 @@ export async function connection(): Promise<
   const mine = forSync(now.kept);
   if (mine.is !== "ok") return mine;
   const { token, account, set } = mine;
+  const { device } = now.kept.session!;
   let key: AccountKey;
   try {
     key = await accountKeyFrom(mine.key);
@@ -206,7 +209,7 @@ export async function connection(): Promise<
     return said;
   }
 
-  const connection = { account, set, key, over: over.signal, end };
+  const connection = { account, device, set, key, over: over.signal, end };
   asks.set(connection, ask);
   return { is: "ok", connection };
 }

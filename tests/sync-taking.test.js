@@ -142,6 +142,8 @@ async function app(d, name, { w }) {
     async restore(id) {
       const entry = a.trash.find(({ doc }) => doc.id === id);
       const doc = clone(entry.doc);
+      // As the app does (core/bringBack.ts): the deletion is stored first.
+      if (!(await a.session.save()) || a.doc(id)) return false;
       a.session.set((w) => withFileBack(w, doc, makeDoc).workspace);
       const isSaved = await a.session.save();
       if (isSaved) a.trash = a.trash.filter((one) => one !== entry);
@@ -181,6 +183,7 @@ async function app(d, name, { w }) {
           },
         },
         copies: {
+          newId: () => `copy ${++sends}`,
           has: async (id) => a.copies.has(id),
           async keep(id, writing) {
             if (isClosed("before the copy")) return never;
@@ -189,8 +192,10 @@ async function app(d, name, { w }) {
             a.copies.set(id, [clone(writing), "pending"]);
             if (isClosed("after the copy")) return never;
           },
+          // As in the app, neither ever fails.
           async count(id) {
-            a.copies.set(id, [a.copies.get(id)[0], "counts"]);
+            const copy = a.copies.get(id);
+            if (copy) a.copies.set(id, [copy[0], "counts"]);
           },
           drop: async (id) => void a.copies.delete(id),
         },
@@ -1641,10 +1646,36 @@ test("the versions that prove a batch, and those whose name another device clear
 });
 
 /** The writer of `x` agrees to join. */
-async function agree(x) {
+async function agree(x, copy = "copy") {
   const { set } = (await x.d.readStore()).session;
-  assert.equal(await x.d.answerJoin(set, "copy"), true);
+  assert.equal(await x.d.answerJoin(set, copy), true);
 }
+/** Sync is switched off on `x`, and on again. */
+async function offAndOn(x) {
+  const { set, account } = (await x.d.readStore()).session;
+  for (const on of [false, true]) await x.d.switchSending(set, account, on);
+}
+/** Two devices as `make` gives them, the iPhone agreed to join, and its page
+ *  was closed at the moment `at` and opened again. */
+async function closedAt(at, make = apart) {
+  for (let n = 1; n < 90; n++) {
+    const both = await make();
+    const { iPhone } = both;
+    await agree(iPhone);
+    iPhone.moments = 0;
+    iPhone.closeAt = n;
+    assert.equal(await iPhone.sync(), "closed");
+    const was = iPhone.at;
+    await iPhone.open();
+    if (was === at) return both;
+  }
+}
+/** Each copy on `x`: its id, whether it counts, and its text of a file. */
+const copiesOf = (x, file) =>
+  [...x.copies].map(([id, [{ docs }, state]]) => [
+    ...[id.split(" ")[0], state],
+    docs.find((doc) => doc.id === file)?.markdown,
+  ]);
 const sentBy = (x, from) =>
   x.d.asked.slice(from).filter((one) => !one.startsWith("GET "));
 /** A Mac that has sent, and an iPhone with writing of its own. */
@@ -1743,11 +1774,17 @@ test("closed at any moment while two devices' writing is joined: nothing is lost
     assert.ok(isOver || end === "closed", end);
     if (!isOver) places.add(iPhone.at);
     await iPhone.open();
-    const where = `closed at moment ${n}, ${iPhone.at || [...places].at(-1)}`;
+    const where = `closed at moment ${n}, ${[...places].at(-1)}`;
+    // A week later. What is written in it is in the copy, unless something had
+    // come in before.
+    const isBefore = !iPhone.doc("mac");
+    const { markdown } = iPhone.doc("mine");
+    await iPhone.change("mine", { markdown: `${markdown}\n\nThat week.` });
+    const last = isBefore ? clone(iPhone.writing) : before;
     for (const x of [iPhone, mac, iPhone, mac])
       assert.equal(await x.sync(), "done", where);
     assert.deepEqual(seen(iPhone), seen(mac), where);
-    assert.deepEqual([...iPhone.copies], [["copy", [before, "counts"]]], where);
+    assert.deepEqual([...iPhone.copies], [["copy", [last, "counts"]]], where);
     // Always the same end, but for the ids of versions.
     const files = seen(mac).files.map((one) => ({
       ...one,
@@ -1781,7 +1818,7 @@ for (const where of ["the copy", "the notes", "the writing", "what comes in"])
     iPhone.d.syncDb().refused = false;
     iPhone.mem.limit = Infinity;
     quota = 1e12;
-    w.now += 16 * 60_000;
+    w.now += 60_000;
     for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
     assert.deepEqual([...iPhone.copies], [["copy", [before, "counts"]]]);
     assert.deepEqual(seen(iPhone), seen(mac));
@@ -1836,13 +1873,15 @@ test("who has to be asked, and for how long an answer holds", async () => {
   });
   await agree(iPhone);
   // Switched off before it began: asked again.
-  for (const on of [false, true])
-    await iPhone.d.switchSending(set, account, on);
+  await offAndOn(iPhone);
   assert.equal(await iPhone.sync(), "join");
   await agree(iPhone);
   assert.equal(await iPhone.sync(), "done");
   assert.equal(iPhone.copies.size, 0);
   assert.equal((await iPhone.notes()).about.joins, undefined);
+  // Once it is joined, off and on asks nothing any more.
+  await offAndOn(iPhone);
+  assert.equal(await iPhone.sync(), "done");
   // Too late, and nothing to answer.
   assert.equal(await iPhone.d.answerJoin(set, "late"), false);
   assert.equal((await iPhone.notes()).about.joins, undefined);
@@ -1864,6 +1903,200 @@ test("who has to be asked, and for how long an answer holds", async () => {
   await again.mac.sync();
   await again.iPhone.put([file("mine", "Mine.")]);
   assert.deepEqual(await again.iPhone.round(), { is: "join", here: 1 });
+});
+
+for (const at of ["after the copy", "before the writing"])
+  test(`closed ${at}, and the yes is withdrawn: asked again, and the copy is from the second yes`, async () => {
+    for (const how of ["off and on", "signed in again"]) {
+      const { mac, iPhone } = await closedAt(at);
+      const isStarted = at === "before the writing";
+      assert.equal((await iPhone.notes()).about.started, isStarted);
+      assert.deepEqual(copiesOf(iPhone, "same"), [
+        ["copy", "pending", "The same."],
+      ]);
+      const from = iPhone.d.asked.length;
+      if (how === "off and on") await offAndOn(iPhone);
+      else
+        await iPhone.d.change((kept) => ({
+          ...kept,
+          session: {
+            ...kept.session,
+            device: String(++sends).padStart(32, "0"),
+          },
+        }));
+      await iPhone.change("mine", { markdown: "That week." });
+      for (let i = 0; i < 2; i++) {
+        assert.equal((await iPhone.round()).is, "join", how);
+        assert.equal(iPhone.copies.size, 0);
+      }
+      assert.deepEqual(sentBy(iPhone, from), []);
+      assert.equal(iPhone.doc("mac"), undefined);
+      await agree(iPhone, "second");
+      for (const x of [iPhone, mac, iPhone, mac])
+        assert.equal(await x.sync(), "done", how);
+      assert.deepEqual(copiesOf(iPhone, "mine"), [
+        ["second", "counts", "That week."],
+      ]);
+      assert.deepEqual(seen(iPhone), seen(mac));
+    }
+  });
+
+/** What comes to the iPhone are new files only. */
+async function onlyNew() {
+  const both = await start([file("m1", "One."), file("m2", "Two.")]);
+  await both.iPhone.put([file("mine", "Mine.")]);
+  return both;
+}
+test("only new files come, and the page is closed once they are saved: it is joined, and the copy counts", async () => {
+  for (const isOff of [false, true]) {
+    const { mac, iPhone } = await closedAt("after the writing", onlyNew);
+    if (isOff) await offAndOn(iPhone);
+    await iPhone.change("mine", { markdown: "Later." });
+    for (const x of [iPhone, mac, iPhone])
+      assert.equal(await x.sync(), "done", isOff);
+    assert.deepEqual(copiesOf(iPhone, "mine"), [["copy", "counts", "Mine."]]);
+    assert.equal(iPhone.copies.get("copy")[0].docs.length, 1);
+    assert.equal((await iPhone.notes()).about.joins, undefined);
+    assert.deepEqual(seen(iPhone), seen(mac));
+  }
+});
+
+test("only new files would come, and the page is closed before they are saved: one copy, with what was written since", async () => {
+  const { mac, iPhone } = await closedAt("before the writing", onlyNew);
+  await iPhone.change("mine", { markdown: "Later." });
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(copiesOf(iPhone, "mine"), [["copy", "counts", "Later."]]);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("if nothing tells whether something came in, the first copy stays and there is a second one", async () => {
+  for (const isOff of [false, true]) {
+    const { mac, iPhone } = await closedAt("after the writing", onlyNew);
+    // What came is deleted again at once, so nothing proves it.
+    await iPhone.remove("m1", "m2");
+    await iPhone.change("mine", { markdown: "Later." });
+    if (isOff) {
+      await offAndOn(iPhone);
+      assert.equal(await iPhone.sync(), "join");
+      await agree(iPhone);
+    }
+    for (const x of [iPhone, mac, iPhone, mac])
+      assert.equal(await x.sync(), "done");
+    assert.deepEqual(copiesOf(iPhone, "mine"), [
+      ["copy", "counts", "Mine."],
+      ["copy", "counts", "Later."],
+    ]);
+    assert.deepEqual(seen(iPhone), seen(mac));
+  }
+});
+
+test("a file deleted here before, which the batch would have brought, and brought back from Trash: nothing came in, and there is a copy", async () => {
+  const { w, mac, iPhone } = await apart();
+  await iPhone.remove("a");
+  await agree(iPhone);
+  iPhone.mem.limit = 0;
+  assert.equal(await iPhone.sync(), "no-room");
+  iPhone.mem.limit = Infinity;
+  assert.ok((await iPhone.notes()).progress.expecting.added.has("a"));
+  assert.equal(await iPhone.restore("a"), true);
+  await iPhone.change("a", { markdown: "Written on." });
+  w.now += 60_000;
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  assert.deepEqual(copiesOf(iPhone, "a"), [["copy", "counts", "Written on."]]);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("another tab saves as the first is about to join: the copy has what that one wrote", async () => {
+  const { w, mac, iPhone } = await apart();
+  await agree(iPhone);
+  const other = tab(iPhone.mem);
+  const loaded = await other.load();
+  const { taking } = iPhone.here;
+  const { write } = taking;
+  taking.write = async (...change) => {
+    taking.write = write;
+    const updated = new Date(w.now).toISOString();
+    await other.save({
+      ...loaded,
+      docs: loaded.docs.map((d) =>
+        d.id === "mine" ? { ...d, markdown: "In the other tab.", updated } : d,
+      ),
+    });
+    return write(...change);
+  };
+  assert.equal(await iPhone.sync(), "behind");
+  await iPhone.open();
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  assert.deepEqual(copiesOf(iPhone, "mine"), [
+    ["copy", "counts", "In the other tab."],
+  ]);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("without a copy nothing is joined, and the end says why", async () => {
+  const { mac, iPhone } = await apart();
+  const before = clone(iPhone.writing);
+  await agree(iPhone);
+  const from = iPhone.d.asked.length;
+  iPhone.refusesCopy = () => new Error("It failed.");
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await iPhone.round(), { is: "no-copy" });
+  iPhone.refusesCopy = () => null;
+  assert.deepEqual(clone(iPhone.writing), before);
+  assert.deepEqual(sentBy(iPhone, from), []);
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual([...iPhone.copies], [["copy", [before, "counts"]]]);
+});
+
+test("the question comes without numbers if the folder list can't be read; an account with nothing but deletions needs none", async () => {
+  const { iPhone } = await apart();
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    if (!/^GET .*items/.test(asked)) return answer;
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    bytes[bytes.length - 1] ^= 1;
+    return new Response(bytes, answer);
+  };
+  assert.deepEqual(await iPhone.round(), { is: "join", here: 5 });
+
+  const none = await start([file("x", "X."), file("y", "Y.")]);
+  await none.mac.remove("x", "y");
+  assert.equal(await none.mac.sync(), "done");
+  await none.iPhone.put([file("mine", "Mine.")]);
+  for (const x of [none.iPhone, none.mac]) assert.equal(await x.sync(), "done");
+  assert.equal((await none.iPhone.notes()).about.joins, undefined);
+  assert.deepEqual(seen(none.iPhone), seen(none.mac));
+  assert.equal(none.mac.doc("mine").markdown, "Mine.");
+});
+
+test("the yes is over where nobody has to agree any more: no later change makes a copy", async () => {
+  const { w, mac, iPhone } = await apart();
+  await agree(iPhone);
+  // The account was emptied meanwhile.
+  await w.db.prepare("DELETE FROM item").run();
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal((await iPhone.notes()).about.joins, undefined);
+  assert.equal(iPhone.copies.size, 0);
+  assert.equal(mac.copies.size, 0);
+});
+
+test("nobody has to agree once there is no writing here any more: no copy of nothing, and none is left", async () => {
+  const { mac, iPhone } = await closedAt("after the copy", onlyNew);
+  await iPhone.remove("mine");
+  for (const x of [iPhone, mac]) assert.equal(await x.sync(), "done");
+  assert.equal(iPhone.copies.size, 0);
+  assert.equal((await iPhone.notes()).about.joins, undefined);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("what came in had no room a minute ago: who agrees to join doesn't wait for that", async () => {
+  const { mac, iPhone } = await apart();
+  iPhone.memory.taken.until = shared.w.now + 10 * 60_000;
+  await agree(iPhone);
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(seen(iPhone), seen(mac));
 });
 
 /** Writing, closing the page, lost requests, saves that fail: at random, and the
@@ -2005,12 +2238,13 @@ async function atRandom(seed, isApart = false) {
       w.now += 60_000;
     }
   assert.deepEqual(seen(iPhone), seen(mac), why());
-  // Of what was only on the Mac nothing is in it.
-  for (const [copy, state] of iPhone.copies.values()) {
-    assert.equal(state, "counts", why());
-    assert.ok(!copy.docs.some(({ id }) => id === "c"), why());
-  }
-  assert.equal(iPhone.copies.size, isApart ? 1 : 0, why());
+  // Of what was only on the Mac nothing is in it. After a second one, if nothing
+  // told whether anything had come in, that goes for the first.
+  const copies = [...iPhone.copies.values()];
+  assert.equal(copies.length > 0, isApart, why());
+  for (const [, state] of copies) assert.equal(state, "counts", why());
+  const isOfMac = copies[0]?.[0].docs.some(({ id }) => id === "c");
+  assert.ok(!isOfMac, why());
   const trashed = JSON.stringify(both.map((one) => one.trash));
   for (const [text, id] of written) {
     const there = seen(mac).files.find((x) => x.id === id);

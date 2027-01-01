@@ -168,13 +168,18 @@ sent, before the round sends anything. What it needs of the app it gets from
 - **Writing on both sides, the first time:** the round ends with the question
   (`Join`): how many files are here, how many the account has, and how many are
   the same ones. The last two come from the folder list, and are missing while the
-  other device is still sending. The screen that asks is still to come. The
-  answer (`answerJoin`) is in the notes until something here has changed.
+  other device is still sending, or if the list can't be read. An account with
+  neither files nor folders is joined without a question. The screen that asks is
+  still to come. The answer (`answerJoin`) is in the notes until something here
+  has changed. It goes for this sign-in, and until sync is switched off: after
+  that, the writer is asked again.
 - **Joining** first keeps a copy of all the writing here, just before the first
-  change, beside those a restore keeps. If nothing here has to change, there is
-  none. Then it takes in as always, and sends what the account lacks. A file that
+  change, beside those a restore keeps. After a stop before that change, the next
+  round makes it anew, with what was written since. If it can't tell whether
+  something had come in, the first copy stays and there is a second one. If
+  nothing here has to change, there is none. Then it takes in as always, and sends what the account lacks. A file that
   is new to the account stays, also one with the name of another, and one that
-  was deleted there comes back. If there is no room for the copy or the first
+  was deleted there comes back. If the copy can't be made, or there is no room for the first
   files, nothing has changed and nothing is sent.
 - **What another device deleted** goes to Trash here, for 30 days from then on.
   Without a copy in Trash it stays. If the batch isn't saved, only copies it put

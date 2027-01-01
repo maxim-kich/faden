@@ -23,6 +23,7 @@ import {
   filed,
   readVersionKey,
   settle,
+  versionIn,
   versionKey,
   type Progress,
 } from "../../sync/progress";
@@ -168,13 +169,35 @@ async function lookAtVersions(
     }
 }
 
-/** The question to the writer. The folder list alone says which files the
- *  account has: it is sent last. */
+/** Whether the last batch is in the writing, if a round was stopped before it
+ *  noted that. All of a batch is stored or nothing, so one file tells. */
+function lastBatch(
+  { expecting: e }: Progress,
+  docs: readonly WritingDoc[],
+  trash: readonly InTrash[] | null,
+): "came" | "no" | "unsure" {
+  if (!e) return "no";
+  const here = new Map(docs.map((doc) => [doc.id, doc.markdown]));
+  const isProven = ({ file, version }: (typeof e.proof)[number]) =>
+    !!versionIn(docs, versionKey(file, version));
+  const isAsAdded = ([id, text]: [string, string]) => here.get(id) === text;
+  if (e.proof.some(isProven) || [...e.added].some(isAsAdded)) return "came";
+  // There, but without the version that would have come with it.
+  if (e.proof.some(({ file }) => here.has(file))) return "no";
+  // Written in since, or deleted here before and brought back; or deleted now.
+  const files = [...e.added.keys(), ...e.proof.map(({ file }) => file)];
+  const isOpen = (id: string) =>
+    here.has(id) || !trash || trash.some(({ doc }) => doc.id === id);
+  return !files.length || files.some(isOpen) ? "unsure" : "no";
+}
+
+/** The question to the writer; null if the account has neither files nor
+ *  folders. The folder list alone says which files it has: it is sent last. */
 async function askToJoin(
   by: Connection,
   restored: number,
   docs: readonly WritingDoc[],
-): Promise<End> {
+): Promise<End | null> {
   const here = docs.filter((doc) => !isUntouched(doc));
   const question: Join = { is: "join", here: here.length };
   const list = { kind: "list", folders: [], places: [], sends: [] } as const;
@@ -185,11 +208,15 @@ async function askToJoin(
   try {
     const unit = await openUnit(by.key, id, got);
     if (unit.kind !== "list") return question;
+    // The one without a name is the top level.
+    if (!unit.places.length && !unit.folders.some(({ name }) => name))
+      return null;
     const there = new Set(unit.places.map(([file]) => file));
     const same = here.filter((doc) => there.has(doc.id)).length;
     return { ...question, there: there.size, same };
   } catch (error) {
-    return { is: whyNot(error) };
+    const is = whyNot(error);
+    return is === "damaged" ? question : { is };
   }
 }
 
@@ -204,19 +231,16 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (!writing) return { is: "behind" };
   let { docs } = writing;
   let p = settle(notes.progress, docs);
-  /** The last round stopped just after the writing had taken something in. */
-  const hasTaken = notes.progress.expecting?.cursor === p.cursor;
   const keys = new Map(notes.keys);
 
   /** Stores `next`, one after the other. */
   let storing: Promise<void> = Promise.resolve();
+  /** Nothing is left to do of the writer's yes. */
   let isJoined = false;
   const store = (
     next: (p: Progress) => Progress,
     also: Partial<Pick<Notes, "keys" | "unread">> = {},
-    joined = false,
   ) => {
-    isJoined ||= joined;
     storing = storing.then(async () => {
       const progress = next(p);
       for (const [id, key] of also.keys ?? []) keys.set(id, key);
@@ -237,19 +261,56 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     return storing;
   };
 
+  // ---- What became of the writer's yes? ----
+
+  const agree = (copy: string) => {
+    const joins = { copy, device: by.device };
+    notes = { ...notes, about: { ...notes.about, joins } };
+  };
+  let isOver = false;
+  const { joins } = notes.about;
+  const copies = here.taking?.copies;
+  if (joins && copies) {
+    const how = lastBatch(
+      notes.progress,
+      docs,
+      await here.trash().catch(() => null),
+    );
+    isOver = joins.device !== by.device;
+    // Something came in just before the last round was stopped.
+    if (how === "came" || how === "unsure") await copies.count(joins.copy);
+    if (how === "came") {
+      isJoined = true;
+      isOver = false;
+      await store((p) => p);
+    } else if (isOver) {
+      if (how === "no") await copies.drop(joins.copy);
+    } else if (how === "unsure") {
+      // That copy stays, and if anything changes there is another.
+      agree(copies.newId());
+      await store((p) => p);
+    }
+  }
+
   // ---- Is anybody there? ----
 
-  if (!notes.about.started) {
+  if (!notes.about.started || isOver) {
     // What was there before came from somewhere else, and is joined with what is
     // here only if the writer agrees. Nothing at all is stored before that.
-    const page = await askChanges(by, 0, null);
+    const { started } = notes.about;
+    const page = await askChanges(by, 0, started ? p.restored : null);
     if (page.is !== "ok") return endOf(page);
     const isEmpty = docs.every(isUntouched) && !writing.folders.length;
     const isNew = !page.changes.length && !page.more;
     if (!isNew && !here.taking) return { is: "not-empty" };
-    if (!isNew && !isEmpty && !notes.about.joins)
-      return askToJoin(by, page.restored, docs);
+    if (!isNew && !isEmpty && (!joins || isOver)) {
+      const question = await askToJoin(by, page.restored, docs);
+      if (question) return question;
+      // A copy of the writing from before is made all the same.
+      agree(copies!.newId());
+    }
     isJoined = isNew || isEmpty;
+    if (isJoined && joins && !isOver) await copies?.drop(joins.copy);
     // The first notes of new keys go on sparing what the earlier ones did.
     const cleared = await clearedBefore(by.account).catch(() => p.cleared);
     p = { ...p, restored: page.restored, cleared };
@@ -337,13 +398,15 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   };
   /** Why not all of it was taken in. Sending goes on. */
   let late: End | null = failed.length ? { is: "not-available" } : null;
+  const joining = () => (isJoined ? undefined : notes.about.joins?.copy);
   // A file that was sent and deleted without an answer would come back.
   if (here.taking && !late) {
     const { stored, spare, device, now } = here;
     late = await takeIn(
       {
         by,
-        hasTaken,
+        joining,
+        joined: () => void (isJoined = true),
         stored,
         trash: here.trash,
         isUnsure: (...now) => unsureDeleted(...now).some((x) => !asked.has(x)),
@@ -360,13 +423,13 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
       if (!(error instanceof Over) || error.end.is !== "no-room") throw error;
       // The notes of what is sent take less.
       storing = Promise.resolve();
-      if (notes.about.joins) return { is: "no-room", toJoin: true } as const;
+      if (joining()) return { is: "no-room", toJoin: true } as const;
       return noRoom(memory.taken, now());
     });
     if (late && !/^(busy|no-room|not-available)$/.test(late.is)) return late;
     // Until something is joined, all that is here would be sent as if the
     // account had nothing.
-    if (late && notes.about.joins) return late;
+    if (late && joining()) return late;
     writing = here.stored();
     if (!writing) return { is: "behind" };
     ({ docs } = writing);

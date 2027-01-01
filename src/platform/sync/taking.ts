@@ -48,6 +48,7 @@ export type Taking = {
   };
   /** Copies of the whole writing, as a restore keeps them. */
   copies: {
+    newId(): string;
     has(id: string): Promise<boolean>;
     /** Done once it is stored, in place of one with that id. */
     keep(id: string, writing: Workspace): Promise<void>;
@@ -91,8 +92,11 @@ const isFull = (error: unknown) =>
 
 type Round = {
   by: Connection;
-  /** What the notes expected is in the writing since the last round. */
-  hasTaken: boolean;
+  /** The writer agreed to join, and nothing here has changed by it yet: the id
+   *  for the copy of the writing from before. */
+  joining(): string | undefined;
+  /** That is over, and the notes say so as they are stored next. */
+  joined(): void;
   stored(): Workspace | null;
   trash(): Promise<readonly InTrash[]>;
   /** Whether a file was sent without an answer and deleted since, and the
@@ -110,7 +114,6 @@ type Round = {
   store(
     next: (p: Progress) => Progress,
     also?: Partial<Pick<Notes, "keys" | "unread">>,
-    joined?: boolean,
   ): Promise<void>;
   /** How many files may come at once beside this writing; 0 without room. */
   room(docs: readonly WritingDoc[]): Promise<number>;
@@ -123,18 +126,13 @@ export async function takeIn(
   taken: Taken,
 ): Promise<End | null> {
   const { nameOf, isKept, blank, version } = taking;
-  const { by, stored, spare, device, now, notes, store } = round;
-  /** The writer agreed to join, and nothing here has changed by it yet. */
-  let { joins } = notes().about;
-  if (joins && round.hasTaken && (await copies.has(joins).catch(() => true))) {
-    await copies.count(joins);
-    await store((p) => p, {}, true);
-    joins = undefined;
-  }
+  const { by, stored, spare, device, now, notes, store, joining } = round;
   const full = (): End =>
-    joins ? { is: "no-room", toJoin: true } : noRoom(taken, now());
+    joining() ? { is: "no-room", toJoin: true } : noRoom(taken, now());
+  // That was before the writer agreed.
+  if (joining()) taken.until = 0;
   const left = taken.until - now();
-  if (!joins && left > 0 && left <= NO_ROOM_LASTS)
+  if (left > 0 && left <= NO_ROOM_LASTS)
     return { is: "no-room", toTake: true };
   const most = await round.room(stored()?.docs ?? []);
   const from = fetching(by, taken.ids, most || 1);
@@ -159,8 +157,13 @@ export async function takeIn(
         by === version ? [] : [id],
       );
       if (!asked.length && !again.length) {
-        // All of it was here already.
-        if (joins) await store((p) => p, {}, true);
+        const copy = joining();
+        if (copy) {
+          // All of it was here already.
+          await copies.drop(copy);
+          round.joined();
+          await store((p) => p);
+        }
         return null;
       }
       const named = await from.named(asked, p, docs, again);
@@ -212,26 +215,26 @@ export async function takeIn(
     const isChange = batch.workspace !== writing;
     // Without room for what comes in, the writer's next sentence has none.
     if (isChange && !(await round.room(batch.workspace.docs))) return full();
-    // Just before the first change, so that it has all that was written. One
-    // that is there already stays: the last round may have changed something
-    // after all.
-    const copy = isChange ? joins : undefined;
-    /** Made for this batch, so it goes if nothing changes. */
+    // Just before the first change, so that it has all that was written: in
+    // place of one that was made before anything came in.
+    const copy = isChange ? joining() : undefined;
+    /** Made for this batch, so it goes if nothing changes. An earlier one may
+     *  be of a batch that is on the page and not saved yet. */
     let isMade = false;
     try {
-      if (copy && !(await copies.has(copy))) {
+      if (copy) {
+        isMade = !(await copies.has(copy));
         await copies.keep(copy, writing);
-        isMade = true;
       }
     } catch (error) {
-      return isFull(error) ? full() : { is: "busy" };
+      return isFull(error) ? full() : { is: "no-copy" };
     }
-    // Without a copy in Trash nothing goes.
+    // Without a copy in Trash nothing goes. While joining none does: what was
+    // never in common stays.
     let copied: readonly string[] = [];
     try {
       if (batch.trash.length) copied = await bin.keep(batch.trash);
     } catch (error) {
-      if (copy && isMade) await copies.drop(copy);
       return isFull(error) ? full() : { is: "busy" };
     }
     try {
@@ -261,10 +264,12 @@ export async function takeIn(
         if (copy && isMade && how !== "behind") await copies.drop(copy);
         return how === "no-room" ? full() : { is: how };
       }
-      if (copy) await copies.count(copy);
+      if (copy) {
+        await copies.count(copy);
+        round.joined();
+      }
     }
-    await store((p) => finish(p, batch.workspace.docs), {}, isChange);
-    if (isChange) joins = undefined;
+    await store((p) => finish(p, batch.workspace.docs));
     missed = 0;
   }
 }

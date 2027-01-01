@@ -59,6 +59,7 @@ export function whenToSend() {
           if (end.toTake) return now + LONG;
           return wait(now, LONG);
         case "not-kept":
+        case "no-copy":
         // They may be brought back there.
         case "many-deleted":
           return wait(now, LONG);

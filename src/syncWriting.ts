@@ -11,6 +11,7 @@ import {
   keepRestoreCopy,
   markRestoreCopyKept,
   newerSaved,
+  newRestoreCopyId,
   outOfSpace,
   pruneRestoreCopies,
   readRestoreCopy,
@@ -79,6 +80,7 @@ export function syncWriting(session: Session) {
         ),
       trash: { keep: keepAll, remove: trash.remove },
       copies: {
+        newId: newRestoreCopyId,
         has: async (id) => !!(await readRestoreCopy(id)),
         keep: keepRestoreCopy,
         count: (id) => markRestoreCopyKept(id).then(pruneRestoreCopies),

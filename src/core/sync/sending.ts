@@ -60,6 +60,9 @@ export type End =
    *  none, and sending goes on. `toJoin`: there is none for joining, also for
    *  the copy from before. Nothing was changed or sent. */
   | { is: "no-room"; toTake?: true; toJoin?: true }
+  /** The copy of the writing from before can't be made, and not for lack of
+   *  room. Nothing was changed or sent. */
+  | { is: "no-copy" }
   /** So many files here were deleted on other devices that the writer has to be
    *  asked first. Nothing is taken in or sent until then. */
   | ManyDeleted

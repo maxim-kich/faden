@@ -33,9 +33,10 @@ export type About = {
   /** Goes up with each change. Who read an older one changes nothing. */
   counter: number;
   /** The writer agreed to join the writing here with that of the account, and
-   *  nothing here has changed by it yet: the id that the copy of the writing
-   *  from before gets. */
-  joins?: string;
+   *  nothing here has changed by it yet. `copy`: the id that the copy of the
+   *  writing from before gets. `device`: the sign-in that it was said in. With
+   *  any other, or once sending was switched off, the yes is over. */
+  joins?: { copy: string; device: string | null };
 };
 export type Notes = {
   /** The name of the set of keys they belong to. */
@@ -213,7 +214,10 @@ const isAbout = (v: Stored) =>
   typeof v.on === "boolean" &&
   typeof v.started === "boolean" &&
   isNumber(v.counter) &&
-  maybe(isText)(v.joins);
+  maybe(
+    (j) =>
+      isObject(j) && isText(j.copy) && (j.device === null || isText(j.device)),
+  )(v.joins);
 
 /** Read, or why it can't be. Neither may be written over. */
 export type Unread = "newer" | "damaged";

@@ -88,7 +88,7 @@ export async function switchSending(set: string, account: string, on: boolean) {
           ? { account, on, started: false, counter: firstCounter() }
           : { ...before, on, counter: before.counter + 1 };
       // Another day it is another question.
-      if (!about.started) delete about.joins;
+      if (about.joins) about.joins = { ...about.joins, device: null };
       s.put(stored(about), aboutName(set));
       return about;
     },
@@ -124,14 +124,21 @@ export async function answerDeletions(set: string, answered: Answered) {
  *  nothing was stored, as nobody is asked any more.
  *  Nobody calls it before there is a screen that asks. */
 export async function answerJoin(set: string, copy: string) {
+  const kept = await readStore();
+  const device = typeof kept === "object" ? kept.session?.device : undefined;
+  if (!device) return false;
   const isStored = await transaction(
     "readwrite",
     (s) => [s.get(aboutName(set))],
     ([value], s) => {
       const about = readAbout(value);
-      if (typeof about === "string" || !about.on || about.started) return false;
+      if (typeof about === "string" || !about.on) return false;
+      // Joining is under way, or there is nothing to join.
+      if (about.started && (!about.joins || about.joins.device === device))
+        return false;
       const counter = about.counter + 1;
-      s.put(stored({ ...about, joins: copy, counter }), aboutName(set));
+      const joins = { copy, device };
+      s.put(stored({ ...about, joins, counter }), aboutName(set));
       return true;
     },
   );
