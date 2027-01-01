@@ -1999,7 +1999,6 @@ test("a file deleted here before, which the batch would have brought, and brough
   iPhone.mem.limit = 0;
   assert.equal(await iPhone.sync(), "no-room");
   iPhone.mem.limit = Infinity;
-  assert.ok((await iPhone.notes()).progress.expecting.added.has("a"));
   assert.equal(await iPhone.restore("a"), true);
   await iPhone.change("a", { markdown: "Written on." });
   w.now += 60_000;

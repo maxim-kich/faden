@@ -375,6 +375,8 @@ export function planBatch(
   /** Files back from Trash whose folder is gone here. Whoever sent them has it
    *  still, and tells their place. */
   const homeless = new Set<string>();
+  /** Files that come from another device. */
+  const arrived = new Set<string>();
   const e: Expecting = {
     at: now,
     cursor: incoming.reduce(
@@ -433,7 +435,9 @@ export function planBatch(
     e.files.set(id, commonFile(there, rev));
     if (!doc) {
       docs.set(id, newDoc(there));
-      e.added.set(id, there.markdown);
+      arrived.add(id);
+      // One in Trash may be back from there by the time it is looked for.
+      if (!trashed(id)) e.added.set(id, there.markdown);
       return;
     }
     // Brought back here, and maybe deleted once more.
@@ -693,7 +697,7 @@ export function planBatch(
     const { id } = d;
     if (!stayed(d)) e.namedThere.add(id);
     // One that comes back from Trash is where it was, if that was known.
-    const unknown = e.added.has(id) || homeless.has(id) || p.unplaced.has(id);
+    const unknown = arrived.has(id) || homeless.has(id) || p.unplaced.has(id);
     if (unknown && !d.folder && !met.list.places.has(id)) e.unplaced.add(id);
   }
   for (;;) {

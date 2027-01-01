@@ -59,7 +59,8 @@ export type Expecting = {
   anew: Set<string>;
   /** Versions whose name was cleared on another device. */
   cleared: Set<string>;
-  /** Files it adds, with their text. */
+  /** Files it adds, with their text: once one is there, it was stored. Not
+   *  those in Trash here, which the writer may have brought back instead. */
   added: Map<string, string>;
   titles: TitleGaveWay[];
   clashes: Map<string, Clash[]>;
@@ -338,7 +339,10 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
       ...[...p.cleared].filter(
         ([, at]) => Date.parse(e.at) - Date.parse(at) < LONGEST * DAY,
       ),
-      ...[...e.cleared].map((key) => [key, e.at] as const),
+      // The writer may have cleared it here since, long after a stop.
+      ...[...e.cleared]
+        .filter((key) => !(p.cleared.get(key)! > e.at))
+        .map((key) => [key, e.at] as const),
     ]),
     titles: [...p.titles, ...e.titles],
     clashes: new Map([...p.clashes, ...e.clashes]),

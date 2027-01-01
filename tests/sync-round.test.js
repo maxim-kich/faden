@@ -346,6 +346,28 @@ test("a stop before the writing is saved: the same is done again", () => {
   assert.deepEqual(mac.named("a"), ["From Mac", "From iPhone"]);
 });
 
+test("a file never in common and in Trash, brought back after a stop: the text written in it since doesn't pass for the account's", () => {
+  const server = makeServer(plain);
+  const mac = makeDevice("Mac", server, [file("a", "On the Mac.")]);
+  const own = [file("a", "On the iPhone."), file("b", "Other.")];
+  const iPhone = makeDevice("iPhone", server, own);
+  mac.sync();
+  // Nobody has to be told: it was only here.
+  iPhone.t.push({ id: "trash", deletedAt: 0, doc: iPhone.docs.a });
+  iPhone.lose("a");
+  iPhone.sync("before the writing is saved");
+  iPhone.bringBack("a");
+  iPhone.write("a", "On the iPhone, and more.", 5);
+  for (const d of [iPhone, mac, iPhone]) d.sync();
+  for (const { docs } of [mac, iPhone]) {
+    const kept = docs.a.revisions.filter((v) => v.name);
+    assert.deepEqual(
+      [docs.a.markdown, ...kept.map((v) => v.markdown)],
+      ["On the iPhone, and more.", "On the Mac.", "On the iPhone, and more."],
+    );
+  }
+});
+
 test("both devices say the same of the texts kept because both changed one", () => {
   const { mac, iPhone } = both([file("a", "One.")]);
   mac.write("a", "Mine.", 1);
@@ -482,6 +504,20 @@ test("a stop just after another device's clearing was stored: the version is sti
     iPhone.thin(69 * DAY);
     assert.deepEqual(unnamed(iPhone), ["X."]);
   }
+});
+
+test("a name cleared on another device and, after a long stop, here as well: the version stays for 30 days from then", () => {
+  const { mac, iPhone } = withDraft();
+  iPhone.write("a", "Y.", 2);
+  mac.clearName("a", "v");
+  mac.sync();
+  iPhone.sync("before the writing is saved");
+  iPhone.minute = 40 * DAY;
+  iPhone.clearName("a", "v");
+  // It stays offline.
+  iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+  iPhone.thin(69 * DAY);
+  assert.deepEqual(unnamed(iPhone), ["X."]);
 });
 test("a version restored over by its own text, deleted and brought back, and its name cleared elsewhere meanwhile: the text is still there", () => {
   for (const first of ["mac", "iPhone"]) {

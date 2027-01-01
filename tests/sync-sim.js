@@ -234,8 +234,8 @@ export const RULES = {
   "nor on a device that hears of it later": {
     seenIn: 178,
     path: "sync/progress.ts",
-    from: "...[...e.cleared].map((key) => [key, e.at] as const),",
-    to: "",
+    from: "...[...e.cleared]\n",
+    to: "...[]\n",
   },
   "it stays from the moment the writer clears its name": {
     seenIn: 19,
@@ -309,6 +309,12 @@ export const RULES = {
     from: "homeless.has(id) ||",
     to: "",
   },
+  "a file that may be back from Trash isn't taken for another device's": {
+    seenIn: 6329,
+    path: "sync/round.ts",
+    from: "if (!trashed(id)) e.added",
+    to: "e.added",
+  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
@@ -339,6 +345,7 @@ export async function simulation(off) {
   const rules = {
     ...(await load("sync/round.ts")),
     ...(await load("sync/progress.ts")),
+    ...(await load("core/sync/sending.ts")),
     ...(await load("sync/settings.ts")),
     ...(await load("sync/units.ts")),
     ...(await load("sync/files.ts")),
@@ -445,6 +452,10 @@ function simulate(rules, off, run) {
   /** In some runs the writer often takes back what was sent without an answer.
    *  In none that `RULES` names, so that those stay as they are. */
   const takesBack = [11, 13, 16].includes(run % 25);
+  /** In some the notes hear of it all only when a device syncs, as in the app:
+   *  not at once after a crash, and not of a file that was deleted before it
+   *  was in common. Of `RULES`, only what was seen there last names these. */
+  const hearsLate = [7, 8, 21, 25, 28].includes(run % 29);
   /** In some others the writer also does what is rarer. */
   const rarely = run % 14 === 11 && [
     ...["typeTheSame", "emptyPage", "editReply", "resolve"],
@@ -506,13 +517,13 @@ function simulate(rules, off, run) {
   /** When the entries of Trash were there first. */
   const since = new WeakMap();
   const entries = () => devices.flatMap((d) => [...d.t.values()]);
-  /** All that is in `doc` is only in Trash from now on, but for what `kept`
-   *  has. */
+  /** All that is in `doc` is only in Trash from now on, but for what one of
+   *  `kept` has. */
   const leaveInTrash = (doc, kept, name) => {
-    const stays = partsOf(kept);
+    const stays = kept.map(partsOf);
     for (const [kind, list] of Object.entries(partsOf(doc)))
       for (const x of list)
-        if (!stays[kind].includes(x) && drop(kind, x, name))
+        if (!stays.some((y) => y[kind].includes(x)) && drop(kind, x, name))
           inTrash[kind].add(x);
   };
   /** Without the versions whose name was cleared, be it on another device. */
@@ -763,6 +774,8 @@ function simulate(rules, off, run) {
       t: new Map(),
       /** Versions and files that went by themselves here. */
       gone: new Set(),
+      /** Files the writer deleted here before they were sent anywhere. */
+      onlyInTrash: new Set(),
       /** Files the writer brought back here, not on the server yet. */
       back: new Set(),
       /** Files the writer wanted back when asked, not on the server yet, and up
@@ -785,8 +798,15 @@ function simulate(rules, off, run) {
       stop();
     };
     const now = () => new Date(clock + skew).toISOString();
-    const settle = () => {
-      const next = rules.settle(d.s, d.w.docs);
+    /** `isSoon`: before the device syncs again. */
+    const settle = (isSoon = false) => {
+      const { expecting, ...rest } = d.s;
+      let next =
+        hearsLate && isSoon && expecting
+          ? { ...rules.settle(rest, d.w.docs), expecting }
+          : rules.settle(d.s, d.w.docs);
+      if (hearsLate && !isSoon)
+        next = rules.withDeletions(next, d.w.docs, [...d.t.values()]);
       if (next === d.s) return;
       d.s = next;
       save("s");
@@ -877,14 +897,18 @@ function simulate(rules, off, run) {
         devices.some(({ name: other, s, w }) => {
           const page = w.docs.find((y) => y.id === doc.id)?.markdown;
           if (other !== name && paragraphs(page).includes(x)) return false;
-          const noted = s.files.get(doc.id);
-          const sent = s.sent.get(doc.id) ?? [];
-          return (
-            [noted?.was?.markdown, ...sent.map((y) => y.print)].includes(
-              rules.fingerprint(markdown),
-            ) ||
-            [noted, ...sent].some((y) => paragraphs(y?.markdown).includes(x))
-          );
+          // Be it by its notes, or by what they will say of a batch that was
+          // stored just before a stop.
+          return [s, rules.settle(s, w.docs)].some((notes) => {
+            const noted = notes.files.get(doc.id);
+            const sent = notes.sent.get(doc.id) ?? [];
+            return (
+              [noted?.was?.markdown, ...sent.map((y) => y.print)].includes(
+                rules.fingerprint(markdown),
+              ) ||
+              [noted, ...sent].some((y) => paragraphs(y?.markdown).includes(x))
+            );
+          });
         });
       const added = without(is, was).filter((x) => !isOld(x));
       for (const x of added) {
@@ -897,7 +921,8 @@ function simulate(rules, off, run) {
         (x) =>
           x !== d &&
           x.w.docs.some(
-            (y) => y.id === doc.id && words(y.markdown) === words(markdown),
+            (y) =>
+              y.id === doc.id && !without(is, paragraphs(y.markdown)).length,
           ),
       );
       if (added.length && !isThere) wrote(doc.id, added[0], at);
@@ -918,6 +943,13 @@ function simulate(rules, off, run) {
         if (!inNamed.includes(x)) drop("texts", x, name);
       }
       putBack(doc, markdown);
+    };
+    /** It is only in Trash here, but for what other devices have. */
+    const leaveHere = (doc) => {
+      const theirs = devices.flatMap((x) =>
+        x === d ? [] : x.w.docs.filter((y) => y.id === doc.id),
+      );
+      leaveInTrash(doc, theirs, name);
     };
     const throwAway = (entry) => {
       d.t = new Map(d.t);
@@ -1386,6 +1418,14 @@ function simulate(rules, off, run) {
         d.t = new Map(d.t).set(entry.id, entry);
         save("t");
         const note = () => {
+          const { files, sent } = d.s;
+          if (hearsLate && !files.has(doc.id) && !sent.has(doc.id)) {
+            // Nobody else has to hear of it: another device's is a new file
+            // here, and this one is in Trash until the writer wants it.
+            d.onlyInTrash.add(doc.id);
+            leaveHere(doc);
+            return;
+          }
           d.s = rules.noteDeletion(d.s, doc.id, now());
           save("s");
         };
@@ -1415,7 +1455,7 @@ function simulate(rules, off, run) {
         // was given up on another device meanwhile stays so. The notes may
         // have it already, if an older entry was brought back in between.
         const never =
-          d.s.deleting.has(entry.doc.id) &&
+          (d.s.deleting.has(entry.doc.id) || d.onlyInTrash.has(entry.doc.id)) &&
           !(noted?.deleted && told.has(`${entry.doc.id} ${noted.rev}`));
         const isStillIn = (kind, x) =>
           entries().some(
@@ -1434,18 +1474,25 @@ function simulate(rules, off, run) {
           ...y.t.values(),
         ]))
           if (x !== entry && x.doc.id === entry.doc.id)
-            leaveInTrash(x.doc, comes, name);
+            leaveInTrash(x.doc, [comes], name);
         for (const key of namedIn(entry.doc))
-          if (cleared.has(key)) need.named.delete(key);
+          if (cleared.has(key)) {
+            need.named.delete(key);
+            inTrash.named.delete(key);
+          }
         d.w = rules.withFileBack(d.w, entry.doc, rules.makeDoc).workspace;
         beside.delete(entry.doc.id);
         homes.delete(entry.doc.id);
         save("w");
-        d.back.add(entry.doc.id);
+        // A deletion the notes never heard of, before it was taken back, can't
+        // be told from none: the file may go with another device's.
+        if (!hearsLate || (noted?.deleted && !d.s.expecting))
+          d.back.add(entry.doc.id);
+        d.onlyInTrash.delete(entry.doc.id);
         d.t = new Map(d.t);
         d.t.delete(entry.id);
         save("t");
-        settle();
+        settle(true);
       },
       /** The writer throws an entry of Trash away. */
       emptyTrash() {
@@ -1487,9 +1534,11 @@ function simulate(rules, off, run) {
         save("t");
       },
       /** A file or a version goes by itself, once the server has it. Not with
-       *  a dishonest one, which may have shown others something else. */
+       *  a dishonest one, which may have shown others something else. Nor where
+       *  the notes go by Trash: an older entry there would count as its
+       *  deletion. */
       vanish() {
-        if (isDishonest) return;
+        if (isDishonest || hearsLate) return;
         const settled = (x) => {
           const common = d.s.files.get(x.id);
           return (
@@ -1693,6 +1742,13 @@ function simulate(rules, off, run) {
           for (const [x, on] of oldGaveUp) gaveUp.set(x, on);
           latest.clear();
           for (const [x, last] of oldLatest) latest.set(x, last);
+          // Of a folder's files some may be gone all the same.
+          for (const { doc } of d.t.values())
+            if (
+              d.onlyInTrash.has(doc.id) &&
+              !saved.w.docs.some((x) => x.id === doc.id)
+            )
+              leaveHere(doc);
         }
         throw e;
       } finally {
@@ -1807,6 +1863,7 @@ function simulate(rules, off, run) {
         ].flatMap((x) => paragraphs(x.markdown));
         if (
           kept &&
+          !d.onlyInTrash.has(doc.id) &&
           !arrived.has(words(kept.markdown)) &&
           without(paragraphs(kept.markdown), brought).length
         )
@@ -2178,7 +2235,9 @@ function simulate(rules, off, run) {
           // clocks are up to half an hour off. Also if it stops once the notes
           // are stored.
           beside.clear();
-          for (const id of latest.keys()) unclear(id, clock + 31 * 60_000);
+          const ids = devices.flatMap((x) => x.w.docs.map(({ id }) => id));
+          for (const id of [...latest.keys(), ...ids])
+            unclear(id, clock + 31 * 60_000);
           save("s");
         }
         if (!newer.size && chance(0.5)) fetchMissing();
@@ -2279,10 +2338,15 @@ function simulate(rules, off, run) {
         if (d.s.expecting?.list || d.s.sentLists.length)
           for (const doc of d.w.docs) beside.delete(doc.id);
         d.crashing = false;
-        settle();
+        settle(true);
         if (takesBack) {
           act("takeBack");
           save("w");
+        }
+        // What the writer does first may look like the end of the batch.
+        if (hearsLate && d.s.expecting && answering() < 0.5) {
+          act("bringBack");
+          act("write");
         }
       } finally {
         d.crashing = false;
