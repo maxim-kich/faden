@@ -23,7 +23,7 @@ import {
   joinedWaitlist,
   onWaitlistChange,
 } from "../platform/waitlist";
-import { useAccounts } from "../flagged";
+import { openSignIn, useAccounts } from "../flagged";
 import { lazyPart } from "../lazyPart";
 import { Tool } from "./Tool";
 import "./account.css";
@@ -84,7 +84,11 @@ export const AccountTrigger = forwardRef<
  *  waitlist. */
 export function AccountButton(look: AccountLook) {
   const Own = useAccounts()?.AccountButton;
-  return Own ? <Own {...look} /> : <WaitlistButton {...look} />;
+  return Own ? (
+    <Own {...look} />
+  ) : (
+    <WaitlistButton {...look} signIn={openSignIn} />
+  );
 }
 
 /** What sync has to say, above the account button. */
@@ -104,7 +108,7 @@ export function FilesTool(
  *  the waitlist dialog. Once joined it shows the writer's first name and opens
  *  a small menu: who joined, and whether they are on the waitlist. Until the
  *  email is confirmed, "Send the email again" opens the dialog filled in. Both
- *  have a way to sign in, once there are accounts. */
+ *  have a way to sign in, where that is offered. */
 export function WaitlistButton({
   signIn,
   ...look

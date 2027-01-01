@@ -101,9 +101,54 @@ const signInShown = async (page: Page, is: boolean) => {
   await expect(window).toHaveCount(0);
 };
 
-test.describe("where they come by themselves", () => {
+test.describe("where everybody can sign in", () => {
   test.use({ flags: "invited" });
-  test("accounts are there from an invitation's link until signing out, in every tab", async ({
+  test("they load only for a press of Sign in, from the waitlist's window or its menu; after Cancel all is as before", async ({
+    page,
+  }) => {
+    const parts = partsOf(page);
+    const { asked } = await invited(page);
+    await open(page);
+    await account(page).click();
+    const waitlist = dialog(page, "Accounts are coming");
+    await expect(waitlist).toContainText("Invited, or have an account?");
+    expect(parts).toEqual([]);
+    for (const name of await databases(page))
+      expect(name).not.toMatch(/^faden-(account|sync)$/);
+
+    // It can't be loaded at first.
+    const file = /\/ui\/account\/accounts\b/;
+    await page.route(file, (route) => route.abort());
+    const press = () =>
+      waitlist.getByRole("button", { name: "Sign in" }).click();
+    await press();
+    await expect(
+      page.getByText("That didn’t work. Try again later."),
+    ).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.unroute(file);
+    await page.getByRole("button", { name: "Dismiss message" }).click();
+    await account(page).click();
+    await press();
+    const address = dialog(page, "Sign in");
+    await expect(address.getByLabel("Email")).toBeFocused();
+    await address.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(account(page)).toHaveText("Join waitlist");
+    await expect(account(page)).toBeFocused();
+    expect(asked).toEqual([]);
+
+    await joined(page);
+    await page.reload();
+    await expect(account(page)).toHaveText(/Ada$/);
+    parts.length = 0;
+    await account(page).click();
+    await page.getByRole("menuitem", { name: "Sign in" }).click();
+    await expect(address).toBeVisible();
+    expect(parts.length).toBeGreaterThan(0);
+  });
+
+  test("an invitation's link opens signing in, and every tab has the account until signing out", async ({
     page,
     context,
   }) => {
@@ -112,7 +157,6 @@ test.describe("where they come by themselves", () => {
     const other = page;
     const parts = partsOf(other);
     await open(other);
-    await signInShown(other, false);
     expect(parts).toEqual([]);
     for (const name of await databases(other))
       expect(name).not.toMatch(/^faden-(account|sync)$/);
@@ -126,10 +170,7 @@ test.describe("where they come by themselves", () => {
     // nothing is left.
     await tab.reload();
     await expect(tab.locator(".tiptap")).toBeVisible();
-    expect(await tab.evaluate(() => [location.hash, history.state])).toEqual([
-      "",
-      { fadenInvited: true },
-    ]);
+    expect(await tab.evaluate(() => location.hash)).toBe("");
     await signInShown(tab, true);
 
     // A tab that was open before goes on as it was, and has them too. So have
@@ -143,7 +184,6 @@ test.describe("where they come by themselves", () => {
     await other.keyboard.type("Written ");
     await signInLater(tab, w);
     await expect(account(tab)).toHaveText(ADAS);
-    expect(await tab.evaluate(() => history.state)).toEqual({});
     await expect(account(other)).toHaveText(ADAS);
     await expect(other.locator(".tiptap")).toBeFocused();
     await other.keyboard.type("on.");
@@ -163,12 +203,15 @@ test.describe("where they come by themselves", () => {
     await pressRead(other, "Sign out this device?", "Sign out");
     await expect(account(tab)).toHaveText("Join waitlist");
     for (const one of [other, tab]) {
+      await signInShown(one, true);
       await one.reload();
-      await signInShown(one, false);
+      parts.length = 0;
+      await signInShown(one, true);
     }
+    expect(parts).toEqual([]);
   });
 
-  test("sync's notes keep a way to sign in, and what a deleted account leaves doesn't", async ({
+  test("sync's notes load them, and what a deleted account leaves doesn't", async ({
     page,
   }) => {
     await open(page);
@@ -189,11 +232,13 @@ test.describe("where they come by themselves", () => {
         name,
       );
     await note("spared");
+    const parts = partsOf(page);
     await page.reload();
-    await signInShown(page, false);
+    await signInShown(page, true);
+    expect(parts.join()).not.toContain("/account/accounts");
     await note(`${"a".repeat(32)}.about`);
     await page.reload();
-    await expect(async () => signInShown(page, true)).toPass();
+    await expect.poll(() => parts.join()).toContain("/account/accounts");
   });
 });
 

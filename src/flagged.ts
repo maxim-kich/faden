@@ -2,7 +2,12 @@ import { useSyncExternalStore } from "react";
 import { traceOf } from "./core/trashTrace";
 import { flagOn } from "./flags";
 import { offerCommands } from "./keybindings";
-import { accountsOn, onAccountsUsed } from "./platform/account/on";
+import { loadWithStyles, sayMissing } from "./lazyPart";
+import {
+  accountsOn,
+  onAccountsUsed,
+  signInOffered,
+} from "./platform/account/on";
 import { signedInHere } from "./platform/account/start";
 import { dictationOn, subscribeDictationOn } from "./platform/dictationSwitch";
 import { hasNotes, usesNotes } from "./platform/syncHere";
@@ -74,7 +79,9 @@ export async function stopSync() {
 
 let loadingAccounts: Promise<void> | undefined;
 const loadAccounts = () =>
-  (loadingAccounts ??= import("./ui/account/accounts").then(
+  (loadingAccounts ??= loadWithStyles(
+    () => import("./ui/account/accounts"),
+  ).then(
     async (part) => {
       await part.spareFirst();
       flagged.accounts = part;
@@ -85,6 +92,12 @@ const loadAccounts = () =>
       throw error;
     },
   ));
+/** For a press of "Sign in" where they aren't loaded yet; undefined where it
+ *  isn't offered. */
+export const openSignIn = signInOffered
+  ? () =>
+      void loadAccounts().then(() => flagged.accounts!.openSignIn(), sayMissing)
+  : undefined;
 export const useAccounts = () =>
   useSyncExternalStore(subscribeDictationPart, () => flagged.accounts);
 

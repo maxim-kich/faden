@@ -2,7 +2,7 @@
 
 The part of the web app's server that knows who somebody is:
 `/api/account/*` (`cloudflare/account/`). The app asks it only
-where an invitation's link was opened or somebody signed in, or where its flag
+where somebody signs in or is signed in, and only if its flag `invited` or
 `accounts` is on ([Feature flags](../development/architecture.md#feature-flags)).
 Until a site has a database for it, every request answers
 `503`.
@@ -158,7 +158,7 @@ as it is.
 
 ## Turning it on
 
-An invitation's link shows nothing until `invited` is `true` in `src/flags.ts`
+"Sign in" and an invitation's link show nothing until `invited` is `true` in `src/flags.ts`
 ([Feature flags](../development/architecture.md#feature-flags)). Only the owner
 decides that, in a pull request of its own. Before it is released:
 

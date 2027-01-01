@@ -38,8 +38,9 @@ const defaults = {
   /** Signing in to an account (ui/account/), in the web app only, for whoever
    *  opens it. */
   accounts: false,
-  /** The same by itself, but only where an invitation's link was opened,
-   *  somebody signed in, or sync has notes (platform/account/on.ts). Off
+  /** The same for everybody, but loaded only once somebody presses "Sign in",
+   *  opens an invitation's link or is signed in, or where sync has notes
+   *  (platform/account/on.ts). Off
    *  until the owner turns it on (docs/maintainers/accounts.md). Turned off
    *  again, it hides accounts from everybody in a release: the writing stays
    *  and sync stops, but the sign-in, the keys and the notes are kept, and a

@@ -324,12 +324,14 @@ test("the start loads accounts only where they are on, and then not their keys",
     readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8");
   const flagged = read("flagged.ts");
   assert.deepEqual(
-    [...flagged.matchAll(/^import .*"(.*account.*)";$/gm)].map((m) => m[1]),
+    [...flagged.matchAll(/^(?:import|\}) .*"(.*account.*)";$/gm)].map(
+      (m) => m[1],
+    ),
     ["./platform/account/on", "./platform/account/start"],
   );
   assert.match(
     flagged,
-    /const loadAccounts = \(\) =>\s+\(loadingAccounts \?\?= import\("\.\/ui\/account\/accounts"\)/,
+    /const loadAccounts = \(\) =>\s+\(loadingAccounts \?\?= loadWithStyles\(\s*\(\) => import\("\.\/ui\/account\/accounts"\)/,
   );
   // What loads with it, as far as it reaches.
   const seen = new Set();
@@ -373,6 +375,8 @@ test("accounts are on by their flag, an invitation's link or a sign-in, and neve
       else delete globalThis[name];
   });
   let turn = 0;
+  const offered = (flags, desktop) =>
+    flags === "invited" && desktop === "undefined";
   const on = async (flags, desktop, { hash = "", mark = null } = {}) => {
     const set = (name, value) =>
       Object.defineProperty(globalThis, name, { value, configurable: true });
@@ -381,25 +385,32 @@ test("accounts are on by their flag, an invitation's link or a sign-in, and neve
     set("localStorage", {
       getItem: (key) => (key === "faden.account" ? mark : null),
     });
-    const { accountsOn } = await loadChanged("platform/account/on.ts", [
-      {
-        path: "flags.ts",
-        from: 'typeof __FADEN_FLAGS__ === "string" ? __FADEN_FLAGS__ : ""',
-        to: JSON.stringify(flags),
-      },
-      { path: "desktop.ts", from: "window.fadenDesktop", to: desktop },
-      // Each start reads the mark anew.
-      {
-        path: "platform/account/start.ts",
-        from: "let here: boolean | undefined;",
-        to: `let here: boolean | undefined; export const start = ${turn++};`,
-      },
-    ]);
+    const { accountsOn, signInOffered } = await loadChanged(
+      "platform/account/on.ts",
+      [
+        {
+          path: "flags.ts",
+          from: 'typeof __FADEN_FLAGS__ === "string" ? __FADEN_FLAGS__ : ""',
+          to: JSON.stringify(flags),
+        },
+        { path: "desktop.ts", from: "window.fadenDesktop", to: desktop },
+        // Each start reads the mark anew.
+        {
+          path: "platform/account/start.ts",
+          from: "let here: boolean | undefined;",
+          to: `let here: boolean | undefined; export const start = ${turn++};`,
+        },
+      ],
+    );
+    // Whoever has them can also sign in.
+    assert.equal(signInOffered, accountsOn || offered(flags, desktop));
     return accountsOn;
   };
   assert.equal(await on("accounts", "undefined"), true);
   assert.equal(await on("accounts", "{}"), false);
   assert.equal(await on("", "undefined"), false);
+  assert.equal(await on("invited", "undefined"), false);
+  assert.equal(await on("invited", "{}"), false);
   const link = { hash: "#sign-in=ada%40example.org" };
   assert.equal(await on("invited", "undefined", link), true);
   const signedIn = { mark: "1" };

@@ -8,6 +8,8 @@ import {
 } from "react";
 
 let tell: (name: string) => void = () => {};
+/** Says that what the writer pressed couldn't be loaded. */
+export const sayMissing = () => tell("");
 /** Hears the name of each part a writer opened that couldn't be loaded. */
 export const onMissingPart = (listener: typeof tell) => void (tell = listener);
 
@@ -38,6 +40,10 @@ const stylesAgain = () =>
     }),
   );
 
+/** What `load` gives, with the styles that failed before. */
+export const loadWithStyles = <T,>(load: () => Promise<T>) =>
+  Promise.all([load(), stylesAgain()]).then(([part]) => part);
+
 /**
  * A part of the app loaded only when it is first needed. While it loads,
  * its `fallback` shows; once loaded it renders at once.
@@ -66,8 +72,8 @@ export function lazyPart<C extends ComponentType<any>>(
   let loaded: ComponentType<P> | undefined;
   let loading: Promise<void> | undefined;
   const start = () =>
-    (loading ??= Promise.all([load(), stylesAgain()]).then(
-      ([module]) => void (loaded = module.default),
+    (loading ??= loadWithStyles(load).then(
+      (module) => void (loaded = module.default),
       (error) => {
         // A failed load (say, offline) may be tried again later.
         loading = undefined;

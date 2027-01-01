@@ -10,7 +10,7 @@ import type { Session } from "../../core/session";
 import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
 import { startUpdate } from "../../offline/offline";
-import { forgetLink, takeLink } from "../../platform/account/on";
+import { takeLink } from "../../platform/account/on";
 import { onSignedInHere, signedInHere } from "../../platform/account/start";
 import { hasNotes } from "../../platform/syncHere";
 import {
@@ -189,8 +189,6 @@ function followLink() {
 }
 followLink();
 window.addEventListener("hashchange", followLink);
-if (signedInHere()) forgetLink();
-onSignedInHere(() => void (signedInHere() && forgetLink()));
 
 /** Beside the app and not inside the file list, which goes when a phone is
  *  turned. */

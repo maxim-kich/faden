@@ -127,9 +127,10 @@ what is stored. Set them for a build or the dev server with `FADEN_FLAGS`,
 or for one visit with `?flags=name` in the address (`?flags=-name` turns one off).
 
 Accounts have two. `accounts` shows them to whoever turns it on. `invited`
-shows them by itself, but only where an invitation's link was
-opened, somebody signed in, or sync has notes (`src/platform/account/on.ts`).
-Everybody else loads and asks nothing of them. It is off
+shows everybody "Sign in", in the waitlist's window and in the menu of who
+joined it. They load only once that is pressed or an invitation's link is
+opened, where somebody is signed in, or where sync has notes
+(`src/platform/account/on.ts`). Everybody else loads and asks nothing of them. It is off
 until the owner [turns it on](../maintainers/accounts.md#turning-it-on). To hide
 accounts again in a release, set it back to `false` in `src/flags.ts`. On a
 signed-in device:
