@@ -1,0 +1,131 @@
+// What the writer answers sync (src/platform/sync/news.ts), with ends of rounds
+// as they are said here: what is stored has to be about what was shown.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { device } from "./account-app.js";
+import { ADA, codeIn } from "./account-site.js";
+import { site } from "./locked-files-site.js";
+import { file } from "./sync-devices.js";
+
+const listeners = new Set();
+let now = null;
+globalThis.fakeDriver = {
+  sending: () => now && { is: now },
+  sendNow() {},
+  onSending: (tell) => (listeners.add(tell), () => listeners.delete(tell)),
+};
+const ends = (is) => {
+  now = is;
+  listeners.forEach((tell) => tell());
+};
+const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+const w = await site();
+const d = await device(w, [
+  {
+    path: "platform/sync/news.ts",
+    from: 'import { onSending, sending, sendNow } from "./driver";',
+    to: "const { onSending, sending, sendNow } = globalThis.fakeDriver;",
+  },
+]);
+await w.invite(ADA);
+await d.askForCode(ADA, w.now);
+await d.enterCode(codeIn((await w.sent()).at(-1).text), w.now);
+await (await d.newRecoveryKey()).save();
+const { connection: by } = await d.connection();
+by.end();
+const r = await d.rounds();
+
+const docs = Array.from({ length: 15 }, (_, i) => file(`f${i}`, "x"));
+/** The question about the first `n` files, deleted until `upTo`. */
+const many = (upTo, n) => ({
+  is: "many-deleted",
+  upTo,
+  files: docs.slice(0, n).map(({ id }) => ({ file: id })),
+});
+const kept = () => d.openNews(by.set, by.account);
+/** A tab, where sync is on and has sent before. */
+async function tab() {
+  now = null;
+  await d.forgetSync();
+  await d.switchSending(by.set, by.account, true);
+  const notes = await d.openNotes(by.set);
+  await d.saveNotes(notes, { progress: r.noProgress(), keys: new Map() });
+  const at = { news: null };
+  const around = {
+    stored: () => ({ docs }),
+    onSaved: () => () => {},
+    newCopyId: () => "copy",
+  };
+  Object.assign(
+    at,
+    r.keepTelling(around, (news) => (at.news = news)),
+  );
+  await settled();
+  return at;
+}
+
+for (const is of ["delete", "back"])
+  test(`"${is}" goes for the files that were shown, and no later ones`, async () => {
+    const t = await tab();
+    ends(many(50, 11));
+    await settled();
+    assert.equal(t.news.standing.files.length, 11);
+    // A round ends with more of them, and that isn't shown yet.
+    ends(many(60, 14));
+    assert.equal(t.news.standing.files.length, 11);
+    assert.equal(await t.answers.deletions(is), true);
+    assert.deepEqual((await kept()).answered, { upTo: 50, is });
+    // The others are asked about by themselves.
+    assert.equal(t.news.standing.files.length, 14);
+    const other = is === "delete" ? "back" : "delete";
+    assert.equal(await t.answers.deletions(other), true);
+    assert.deepEqual((await kept()).answered, { upTo: 60, is: other });
+    t.stop();
+  });
+
+test("the first of two answers to a question counts", async () => {
+  const t = await tab();
+  ends(many(50, 11));
+  await settled();
+  const both = [t.answers.deletions("back"), t.answers.deletions("delete")];
+  assert.deepEqual(await Promise.all(both), [true, false]);
+  assert.deepEqual((await kept()).answered, { upTo: 50, is: "back" });
+  t.stop();
+});
+
+test('"Not now" holds while another tab remembers a round that was done', async () => {
+  const t = await tab();
+  ends({ is: "done" });
+  await settled();
+  // Another tab asks since, and the writer puts it off there.
+  const { device } = (await d.readStore()).session;
+  await d.putOff(by.set, { question: many(50, 11), device });
+  await settled();
+  assert.equal((await kept()).later.question.upTo, 50);
+  // A round here that ends well says that it is over.
+  ends({ is: "done" });
+  await settled();
+  assert.equal((await kept()).later, undefined);
+  t.stop();
+});
+
+test("once the notes are gone, nothing can be put off", async () => {
+  const t = await tab();
+  ends(many(50, 11));
+  await settled();
+  const gone = d.forgetNotes(by.account, new Map());
+  assert.equal(await t.answers.later(), false);
+  await gone;
+  assert.equal(await d.hasSets(), false);
+  t.stop();
+});
+
+test("what came in with joining can't be read: sync goes on without it", async () => {
+  const t = await tab();
+  const name = `${by.set}.joined`;
+  d.syncDb().stored.set(name, { format: 1, sum: {} });
+  assert.equal(typeof (await d.openNotes(by.set)), "object");
+  assert.equal((await kept()).joined, undefined);
+  t.stop();
+});

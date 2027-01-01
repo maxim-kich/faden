@@ -191,9 +191,22 @@ async function changeTold(
   if (isStored) changed();
   return isStored;
 }
-/** The writer answers the question another time. */
-export const putOff = (set: string, later: Later) =>
-  changeTold(laterName(set), () => stored(later));
+/** The writer answers the question another time. False if it is over, as sync
+ *  was switched off or its notes are gone. */
+export async function putOff(set: string, later: Later) {
+  const isStored = await transaction(
+    "readwrite",
+    (s) => [s.get(aboutName(set))],
+    ([value], s) => {
+      const about = readAbout(value);
+      if (typeof about === "string" || !about.on) return false;
+      s.put(stored(later), laterName(set));
+      return true;
+    },
+  );
+  if (isStored) changed();
+  return isStored;
+}
 export const forgetLater = (set: string) =>
   changeTold(laterName(set), (value) => (value ? null : undefined));
 /** The writer has read what came in after joining. */

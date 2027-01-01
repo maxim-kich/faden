@@ -46,9 +46,13 @@ export function keepTelling(
   let kept: Kept | null = null;
   let end: End | null = null;
   let told = "null";
+  /** The question that the writer sees. An answer is to that one, also if
+   *  another one is about to be told. */
+  let asked: ReturnType<typeof questionOf> = null;
   const show = () => {
     const docs = stored()?.docs ?? [];
     const news = who && kept && newsOf(kept, who.device, end, docs);
+    asked = who && kept && questionOf(kept, who.device, end);
     const now = JSON.stringify(news);
     if (now === told) return;
     told = now;
@@ -58,8 +62,9 @@ export function keepTelling(
   let turn = 0;
   let isOver = false;
   let looking: Promise<void>;
-  const look = () => (looking = lookNow(++turn));
-  async function lookNow(mine: number): Promise<void> {
+  const look = (isEnd = false) => (looking = lookNow(++turn, isEnd));
+  /** `isEnd`: because a round has just ended here. */
+  async function lookNow(mine: number, isEnd: boolean): Promise<void> {
     // Signing out may have deleted the database: reading would make it anew.
     const all = signedInHere() ? await readStore() : null;
     const isRead = typeof all === "object" && all !== null;
@@ -78,9 +83,10 @@ export function keepTelling(
     who = now;
     kept = found;
     show();
-    // The question is over. The same one another day is a new one.
-    if (who && kept?.later && (end?.is === "done" || end?.is === "full"))
-      await forgetLater(who.set);
+    // The question is over. The same one another day is a new one. Not by an
+    // end from before: another tab may have asked since.
+    const isDone = end?.is === "done" || end?.is === "full";
+    if (isEnd && who && kept?.later && isDone) await forgetLater(who.set);
   }
   // What can't be read now is read after the next change.
   const again = () => void look().catch(() => {});
@@ -91,7 +97,6 @@ export function keepTelling(
     await look().catch(() => {});
     return isStored;
   };
-  const question = () => who && kept && questionOf(kept, who.device, end);
   const switchTo = (on: boolean) => () =>
     answer(
       async ({ set, account }) =>
@@ -100,18 +105,15 @@ export function keepTelling(
   const answers: Answers = {
     join: () =>
       answer(
-        async ({ set }) =>
-          question()?.is === "join" && answerJoin(set, newCopyId()),
+        async ({ set }) => asked?.is === "join" && answerJoin(set, newCopyId()),
       ),
     deletions: (is) =>
       answer(async ({ set }) => {
-        const asked = question();
         if (asked?.is !== "many-deleted") return false;
         return answerDeletions(set, { upTo: asked.upTo, is });
       }),
     later: () =>
       answer(async ({ set, device }) => {
-        const asked = question();
         return !!asked && putOff(set, { question: asked, device });
       }),
     closeJoined: () => answer(({ set }) => closeJoined(set)),
@@ -129,7 +131,7 @@ export function keepTelling(
       const is = sending()?.is;
       if (!is || is.is === "sending" || !says(is)) return;
       end = is;
-      again();
+      look(true).catch(() => {});
     }),
   ];
   again();

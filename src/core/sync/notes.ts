@@ -360,8 +360,10 @@ export function readNotes(
       };
     else if (kind === "rest" && isRest(record))
       progress = { ...progress, ...(record as Rest) };
-    else if (kind === "joined" && isJoined(record)) joined = record as Joined;
-    else if (kind !== "about" && kind !== "later") return "damaged";
+    else if (kind === "joined") {
+      // Only the writer is told that: without it, sync goes on.
+      if (isJoined(record)) joined = record as Joined;
+    } else if (kind !== "about" && kind !== "later") return "damaged";
   }
   // Once something was sent, notes that lack a part would send all anew.
   if (about.started && !all.has(restName(set))) return "damaged";
@@ -411,14 +413,14 @@ export const goesOn = (from: Notes, now: About | Unread | "nothing") =>
   now.counter === from.about.counter;
 
 /** The record `restName` with the writer's answer. Null if it can't be read, or
- *  if it is too late: all that was asked about was read meanwhile, or a newer
- *  question was answered, maybe in another tab. */
+ *  if it is too late: all that was asked about was read meanwhile, or this
+ *  question or a newer one was answered, maybe in another tab. */
 export function withAnswer(rest: unknown, answered: Answered) {
   if (numberOf(rest) !== FORMAT) return null;
   const { format: _, ...record } = rest as Stored;
   if (!isRest(record)) return null;
   const { cursor, answered: before } = record as Rest;
-  if (cursor >= answered.upTo || (before && before.upTo > answered.upTo))
+  if (cursor >= answered.upTo || (before && before.upTo >= answered.upTo))
     return null;
   return stored({ ...record, answered });
 }

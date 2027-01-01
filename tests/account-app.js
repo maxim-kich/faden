@@ -102,7 +102,7 @@ globalThis.fetchOf = {};
 let count = 0;
 /** A device with an app of its own. `net` may stand between it and the site
  *  `w`: it gets what is asked and `send`, which reaches the server. */
-export async function device(w) {
+export async function device(w, more = []) {
   const name = `device-${++count}`;
   const changes = [
     {
@@ -126,6 +126,7 @@ export async function device(w) {
       to: `await globalThis.fetchOf["${name}"](`,
     },
   ];
+  changes.push(...more);
   const cache = new Map();
   const load = (path) => loadChanged(path, changes, cache);
   const d = {
