@@ -581,7 +581,9 @@ export default function App() {
         // On phones the file sheet would cover the message.
         if (mobile) setSidebar(false);
         setError(
-          `${name} couldn’t be opened. Check your connection and try again.`,
+          name
+            ? `${name} couldn’t be opened. Check your connection and try again.`
+            : "That didn’t work. Try again later.",
         );
       }),
     [mobile],

@@ -62,7 +62,7 @@ test("the first recovery key, with the keyboard: seen, saved, its last group typ
   await page.keyboard.type(groups[0]);
   await page.keyboard.press("Enter");
   await expect(type.getByRole("alert")).toHaveText(
-    "That isn’t the last group. Look at the copy you saved.",
+    "There’s a mistake in the key. Compare it with your copy.",
   );
   await press(page, "Type the last group", "Show the key again");
   expect(await showKey(page, false)).toEqual(groups);
@@ -498,7 +498,7 @@ test("no connection, and a browser that can't keep the key, are told", async ({
   await expect(
     dialog(page, "Type the last group").getByRole("alert"),
   ).toHaveText(
-    "This browser can’t keep your key, so nothing was sent. It may be a private window.",
+    "This browser can’t keep your sign-in. It may be a private window.",
   );
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog")).toHaveCount(0);

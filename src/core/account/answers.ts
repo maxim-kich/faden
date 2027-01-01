@@ -38,8 +38,6 @@ export type Problem = {
     /** What is kept here was written by a newer Faden, or is damaged. */
     | "newer"
     | "damaged";
-  /** With `wrong-code`: how many tries are left. */
-  left?: number;
 };
 export type Answer = { is: "ok"; body: Record<string, unknown> } | Problem;
 
@@ -55,10 +53,7 @@ export function readAnswer(status: number, body: unknown): Answer {
     return { is: "ok", body: said };
   const word = `${status} ${said?.error}`;
   if (!Object.hasOwn(WORDS, word)) return { is: "not-available" };
-  const is = WORDS[word as keyof typeof WORDS];
-  return is === "wrong-code" && typeof said?.left === "number"
-    ? { is, left: said.left }
-    : { is };
+  return { is: WORDS[word as keyof typeof WORDS] };
 }
 
 export type Device = {

@@ -37,9 +37,6 @@ type Over = {
   why:
     | Why
     | Problem["is"]
-    /** A message isn't what the other device sent. `changed` is said only of
-     *  the sign-in and its keys on this one. */
-    | "altered"
     /** On the device that has the keys: it hasn't, or the server hasn't
      *  confirmed them. `checkKeys` says more. */
     | "not-ready";
@@ -144,10 +141,6 @@ class Way<View> {
     // The other device then needn't wait until the ten minutes are over. If it
     // is `taken`, it goes on with another one.
     if (why !== "gone" && why !== "taken") this.remove();
-  }
-  /** The messages say that it is over. */
-  endOf({ why }: Ended) {
-    this.end(why === "changed" ? "altered" : why);
   }
   /** Without a look at the store before, and so that it arrives although the
    *  page is being left: what stays there is in the way of the next one. */
@@ -255,15 +248,15 @@ export function addThisDevice(
     const second = await way.message(2);
     if (!second) return;
     const shown = await side.receive(second, around.now());
-    if (shown.is === "ended") return way.endOf(shown);
-    if (shown.is !== "digits") return way.end("altered");
+    if (shown.is === "ended") return way.end(shown.why);
+    if (shown.is !== "digits") return way.end("changed");
     if (!(await way.pass(3, shown.send)) || way.over) return;
     tell({ is: "digits", digits: shown.digits });
 
     const fourth = await way.message(4);
     if (!fourth) return;
     const asks = await side.receive(fourth, around.now());
-    if (asks.is === "ended") return way.endOf(asks);
+    if (asks.is === "ended") return way.end(asks.why);
     if (way.over) return;
     tell({ is: "question" });
     while (!handed) if (!(await way.pause())) return;
@@ -283,7 +276,7 @@ export function addThisDevice(
     if (!isHex(keys.recovery, 97)) return way.end("not-available");
     const locked = bytesOf(keys.recovery);
     const number = await checkRecovery(account, locked).catch(() => 0);
-    if (number < recovery) return way.end("altered");
+    if (number < recovery) return way.end("changed");
     const { token } = way;
     const stored = await change((kept) => {
       const named = way.over ? "changed" : serverNamed(token, set)(kept);
@@ -303,7 +296,7 @@ export function addThisDevice(
         if (way.over) return;
         handed = said;
         way.wake();
-      } else if (said?.is === "ended" && said.why !== "done") way.endOf(said);
+      } else if (said?.is === "ended" && said.why !== "done") way.end(said.why);
     },
     /** For No, Cancel and leaving the screen. */
     stop: () => way.end("stopped"),
@@ -354,8 +347,8 @@ export function addAnotherDevice(
       else if (!(await way.pause())) return;
     }
     const reply = await side.receive(first, around.now());
-    if (reply.is === "ended") return way.endOf(reply);
-    if (reply.is !== "answer") return way.end("altered");
+    if (reply.is === "ended") return way.end(reply.why);
+    if (reply.is !== "answer") return way.end("changed");
     // Until the server has this, it doesn't know this device as part of it, and
     // wouldn't show it the messages.
     const proof = toHex(key.proofForServer());
@@ -364,8 +357,8 @@ export function addAnotherDevice(
     const third = await way.message(3);
     if (!third) return;
     const ready = await side.receive(third, around.now());
-    if (ready.is === "ended") return way.endOf(ready);
-    if (ready.is !== "ready") return way.end("altered");
+    if (ready.is === "ended") return way.end(ready.why);
+    if (ready.is !== "ready") return way.end("changed");
     if (way.over) return;
     tell(ready);
     // Meanwhile the new device may give up.
@@ -388,7 +381,7 @@ export function addAnotherDevice(
     ): Promise<Exclude<Typed, { send: unknown }> | null> {
       const typed = await side?.type(digits, around.now());
       if (!typed) return { is: "not-yet" };
-      if (typed.is === "ended") way.endOf(typed);
+      if (typed.is === "ended") way.end(typed.why);
       else if (typed.is !== "handed-over") return typed;
       else {
         handover = typed.send;

@@ -454,7 +454,7 @@ test("another device makes one just after an older code was typed", async () => 
 
 test("opening with the recovery key", async () => {
   const { w, d } = await start();
-  assert.equal((await d.openWithRecoveryKey("x")).is, "code-short");
+  assert.equal((await d.openWithRecoveryKey("x")).is, "mistyped");
   const { code } = await renew(d);
   const other = await device(w);
   await signIn(w, other);
@@ -462,7 +462,7 @@ test("opening with the recovery key", async () => {
   assert.deepEqual(await other.newRecoveryKey(), { is: "changed" });
   other.asked.length = 0;
   const wrong = (code[0] === "0" ? "1" : "0") + code.slice(1);
-  assert.equal((await other.openWithRecoveryKey(wrong)).is, "code-mistyped");
+  assert.equal((await other.openWithRecoveryKey(wrong)).is, "mistyped");
   assert.deepEqual(other.asked, []);
   assert.deepEqual(await other.openWithRecoveryKey(code.toLowerCase()), ready);
   const [set] = await sets(d);

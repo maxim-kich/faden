@@ -129,6 +129,10 @@ function syncState(sync: Sync): AccountState | null {
 }
 export const RESTORED =
   "You restored a backup. Its older texts shouldn’t replace newer ones on your other devices.";
+const NO_ROOM = {
+  line: "This device has no room left for sync. Free some space, then try again.",
+  action: TRY_AGAIN,
+};
 const STOPPED: Record<
   Extract<Sync, { is: "stopped" }>["why"],
   Pick<AccountState, "line" | "action">
@@ -137,14 +141,8 @@ const STOPPED: Record<
     line: "Faden couldn’t save the safety copy, so your files aren’t together yet. It will try again by itself.",
     action: TRY_AGAIN,
   },
-  "no-room-to-join": {
-    line: "This device has no room for the safety copy and your files. Free some space, then try again.",
-    action: TRY_AGAIN,
-  },
-  "no-room": {
-    line: "This device has no room left for sync. Free some space, then try again.",
-    action: TRY_AGAIN,
-  },
+  "no-room-to-join": NO_ROOM,
+  "no-room": NO_ROOM,
   "old-storage": {
     line: "Faden couldn’t get your writing ready for sync. It is safe on this device. Reload Faden to try again.",
     action: { name: "Reload", does: "reload" },

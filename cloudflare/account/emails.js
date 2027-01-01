@@ -96,10 +96,13 @@ export const invitationEmail = (address, site, until) =>
       "Sign in to Faden",
       170,
     ),
+    small(`Sign in for the first time by ${dayAndMonth(until)}.`),
     small(
-      "Is your writing in another browser, or in Faden on your Home Screen? Then open Faden there and choose Sign in.",
+      "Open the link in the browser where your writing is. Keep this email: the same link signs in your other devices.",
     ),
-    small(`The invitation works until ${dayAndMonth(until)}.`),
+    small(
+      "On an iPhone or iPad, use Faden in Safari for this, not from the Home Screen.",
+    ),
   );
 
 /** Easier to read and to type. */

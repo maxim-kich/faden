@@ -103,23 +103,17 @@ test("the recovery key adds a device, with the keyboard, and typing mistakes are
 
   const alert = fresh.getByRole("alert");
   const last = code.at(-1)!;
-  for (const [typed, words] of [
-    [code.slice(5), "4 characters are missing."],
-    [code.slice(0, -1), "1 character is missing."],
-    [`${code}A`, "1 character too many."],
-    [`${code} ${code.slice(0, 4)}`, "4 characters too many."],
-    [
-      `${code.slice(0, -1)}U`,
-      "A recovery key has only letters and digits, and never a U.",
-    ],
-    [
-      code.slice(0, -1) + (last === "7" ? "8" : "7"),
-      "There’s a typing mistake. Compare each group with your copy.",
-    ],
+  for (const typed of [
+    code.slice(5),
+    `${code}A`,
+    `${code.slice(0, -1)}U`,
+    code.slice(0, -1) + (last === "7" ? "8" : "7"),
   ]) {
     await field(fresh).fill(typed);
     await fresh.keyboard.press("Enter");
-    await expect(alert).toHaveText(words);
+    await expect(alert).toHaveText(
+      "There’s a mistake in the key. Compare it with your copy.",
+    );
     await expect(field(fresh)).toBeFocused();
   }
   expect(sent).toEqual([]);
@@ -179,7 +173,7 @@ test("a key that doesn't open it, no server, and a browser that can't keep the k
   });
   await press(fresh, WINDOW, "Open my writing");
   await expect(alert).toContainText(
-    "This browser can’t keep your keys, so this device wasn’t added.",
+    "This browser can’t keep your sign-in. It may be a private window.",
   );
   await press(fresh, WINDOW, "Cancel");
   await expect(fresh.getByRole("dialog")).toHaveCount(0);
@@ -244,38 +238,6 @@ test("the whole key is seen on one line on narrow phones", async ({
       )
       .toBeLessThanOrEqual(0);
   }
-  await fresh.context().close();
-});
-
-test("the fifth time in a row that it wasn't added, the recovery key is offered first", async ({
-  page,
-  browser,
-}) => {
-  const { fresh } = await two(page, browser);
-  // Before the ten minutes begin: this clock starts a little behind the real one.
-  await fresh.clock.install();
-  await pressRead(fresh, "Add this device", "Add this device");
-  for (let time = 1; time <= 5; time++) {
-    await expect(dialog(fresh, "Go to your other device")).toBeVisible();
-    await fresh.clock.fastForward("10:01");
-    if (time === 5) break;
-    await expect(
-      dialog(fresh, "Ten minutes are over").getByRole("button", {
-        name: WINDOW,
-      }),
-    ).toBeVisible();
-    await pressRead(fresh, "Ten minutes are over", "Start again");
-  }
-  await expect(dialog(fresh, "Not added again")).toContainText(
-    "That was the fifth time.",
-  );
-  // From here on it counts anew.
-  await pressRead(fresh, "Not added again", "Start again");
-  await expect(dialog(fresh, "Go to your other device")).toBeVisible();
-  await fresh.clock.fastForward("10:01");
-  await expect(dialog(fresh, "Ten minutes are over")).toBeVisible();
-  await pressRead(fresh, "Ten minutes are over", WINDOW);
-  await expect(field(fresh)).toBeFocused();
   await fresh.context().close();
 });
 
@@ -396,8 +358,8 @@ test("a server that is busy, and what is kept here being another Faden's or dama
     await fresh.unroute("**/api/account", busy);
   }
   for (const [format, words] of [
-    [2, "A newer Faden signed in here. Reload the page to update."],
-    [0, "Your sign-in on this device can’t be read."],
+    [2, "Something changed in another window. Reload the page."],
+    [0, "That didn’t work. Try again later."],
   ] as const) {
     await fresh.evaluate(
       (format) =>

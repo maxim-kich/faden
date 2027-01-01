@@ -26,7 +26,6 @@ import "./menu.css";
 export { FilesTool, PanelNews } from "./PanelNews";
 
 const AccountMenu = lazyPart(() => import("./AccountMenu"), {
-  name: "The account menu",
   idle: true,
 });
 
@@ -88,24 +87,15 @@ function SignedInButton(look: AccountLook) {
 }
 
 const SignIn = lazyPart(() => import("./SignIn"), {
-  name: "The sign-in window",
   idle: true,
 });
-const RecoveryKey = lazyPart(() => import("./RecoveryKey"), {
-  name: "The window for your recovery key",
-});
+const RecoveryKey = lazyPart(() => import("./RecoveryKey"));
 const Devices = lazyPart(() => import("./Devices"), {
-  name: "The account window",
   idle: true,
 });
-const Adding = lazyPart(() => import("./Adding"), {
-  name: "The account window",
-});
-const DeleteAccount = lazyPart(() => import("./DeleteAccount"), {
-  name: "The account window",
-});
+const Adding = lazyPart(() => import("./Adding"));
+const DeleteAccount = lazyPart(() => import("./DeleteAccount"));
 const SyncWindow = lazyPart(() => import("./SyncWindow"), {
-  name: "The account window",
   idle: true,
 });
 /** The section in Settings. */

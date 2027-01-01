@@ -434,7 +434,7 @@ test("what stopped sync is in the account menu, with what helps", async ({
   await alone(page);
   for (const [why, line] of [
     ["no-copy", "Faden couldn’t save the safety copy"],
-    ["no-room-to-join", "This device has no room for the safety copy"],
+    ["no-room-to-join", "This device has no room left for sync."],
     ["no-room", "This device has no room left for sync."],
   ] as const) {
     await tell(page, { standing: { is: "stopped", why } });

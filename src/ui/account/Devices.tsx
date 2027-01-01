@@ -19,7 +19,7 @@ import { openAddAnotherDevice, openSignInAgain } from "./accounts";
 import { AccountStep } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
 import { useStanding, useWho } from "./who";
-import { NOT_SIGNED_OUT, problemWords } from "./words";
+import { FAILED, problemWords } from "./words";
 
 /** There is no such list any more: the account button says why. */
 const over = ({ is }: { is: string }) =>
@@ -174,8 +174,7 @@ export default function Devices({
           const answer = await out();
           if (!open.current) return null;
           if (answer.is === "changed") leave();
-          else if (answer.is !== "ok")
-            return problemWords({ is: "not-available" });
+          else if (answer.is !== "ok") return FAILED;
           else if (email === undefined) leave();
           else openSignInAgain(email);
           return null;
@@ -209,7 +208,7 @@ export default function Devices({
           const answer = await out();
           if (!open.current) return null;
           if (answer.is === "changed") leave();
-          else if (answer.is !== "ok") return NOT_SIGNED_OUT;
+          else if (answer.is !== "ok") return FAILED;
           else if (answer.told) leave();
           else setView({ is: "untold" });
           return null;
@@ -295,11 +294,7 @@ export default function Devices({
             quiet={["Close", leave]}
             main={["Try again", () => setTurn((n) => n + 1)]}
           >
-            <p>
-              {noList.is === "no-answer"
-                ? "The list can’t be shown while you’re offline."
-                : problemWords(noList)}
-            </p>
+            <p>{problemWords(noList)}</p>
           </Step>
         );
       return (

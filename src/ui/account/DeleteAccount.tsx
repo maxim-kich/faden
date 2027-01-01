@@ -73,11 +73,8 @@ export function DeleteAccount({
         return setProblem("This device was signed out. Sign in again first.");
       case "changed":
         return leave();
-      case "newer":
-      case "damaged":
-        return setProblem(problemWords(answer));
       default:
-        return setProblem(problemWords({ is: "not-available" }));
+        return setProblem(problemWords(answer));
     }
   }
   const again = async () => {

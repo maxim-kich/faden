@@ -109,7 +109,6 @@ test("wrong codes, old ones, and an address that isn't invited", async () => {
   const code = await lastCode(w);
   assert.deepEqual(await d.enterCode(wrong(code), w.now), {
     is: "wrong-code",
-    left: 4,
   });
   d.asked.length = 0;
   w.now += 10 * MINUTE;

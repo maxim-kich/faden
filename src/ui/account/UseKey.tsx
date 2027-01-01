@@ -4,7 +4,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { keysIn, missingOfKey } from "../../core/account/typed";
+import { keysIn } from "../../core/account/typed";
 import {
   onlyKeyOf,
   openWithRecoveryKey,
@@ -15,7 +15,7 @@ import { openRecoveryKey } from "./accounts";
 import { DeleteAccount } from "./DeleteAccount";
 import { KeysUnsure, NewerKey, OwnNewerKey } from "./notices";
 import { lookAgain, saidEnough, setStanding, useWho } from "./who";
-import { keyWords } from "./words";
+import { problemWords } from "./words";
 
 export function UseKey({ leave, email }: { leave: () => void; email: string }) {
   const ids = useId();
@@ -67,7 +67,7 @@ export function UseKey({ leave, email }: { leave: () => void; email: string }) {
       case "changed":
         return leave();
       default:
-        setProblem(keyWords(answer, missingOfKey(typed)));
+        setProblem(problemWords(answer));
         return field.current?.focus();
     }
     setStanding(answer);

@@ -279,7 +279,7 @@ test("the list while offline, and once the connection is back", async ({
   await choose(page, "Devices");
   const list = dialog(page, "Your devices");
   await expect(list).toContainText(
-    "The list can’t be shown while you’re offline.",
+    "We can’t reach our server. Try again when you’re online.",
   );
   await page.unroute("**/api/account/**");
   await press(page, "Your devices", "Try again");

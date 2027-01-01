@@ -322,11 +322,9 @@ test("a server that changes a message gets nowhere", async () => {
       await settled();
     }
     assert.equal(b.shown.at(-1).is, "ended", `${number}`);
-    // Not `changed`: this device's sign-in and keys are as they were.
     const whys = [a, b].map((s) => s.shown.at(-1).why);
     // Another second message makes other digits, and those are wrong.
-    if (number !== 2) assert.ok(whys.includes("altered"), `${number}: ${whys}`);
-    assert.ok(!whys.includes("changed"), `${number}: ${whys}`);
+    if (number !== 2) assert.ok(whys.includes("changed"), `${number}: ${whys}`);
     assert.deepEqual(await keys(all.fresh), [], `${number}`);
   }
 });
@@ -542,7 +540,7 @@ test("a locked key older than the old device's, or another's: nothing is kept", 
   const [first] = await w.rows("account");
   await (await old.newRecoveryKey()).save();
   for (const [set, why] of [
-    [{}, "altered"],
+    [{}, "changed"],
     [{ key_set: "ab".repeat(16) }, "overtaken"],
   ]) {
     const [now] = await w.rows("account");

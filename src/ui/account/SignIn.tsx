@@ -24,13 +24,7 @@ import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
 import { DigitsField } from "./DigitsField";
 import { focusAccountButton } from "./focus";
-import {
-  CODE_OVER,
-  EIGHT_DIGITS,
-  NO_MORE_CODES,
-  problemWords,
-  wrongCode,
-} from "./words";
+import { NO_MORE_CODES, problemWords, WRONG_CODE } from "./words";
 import { lookAgain, setStanding } from "./who";
 
 export default function SignIn({
@@ -56,7 +50,6 @@ export default function SignIn({
    *  asked for another since, also for another address. */
   const [sent, setSent] = useState({ attempt: "", email: "" });
   const [digits, setDigits] = useState("");
-  const [over, setOver] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const opener = useRef(document.activeElement);
@@ -83,7 +76,6 @@ export default function SignIn({
     }
     const awaited = now.is === "ok" ? now.awaited : null;
     setProblem(null);
-    setOver(false);
     if (!awaited || (address && !sameAddress(address, awaited.email))) {
       if (address) setEmail(address);
       return setStep("address");
@@ -97,8 +89,7 @@ export default function SignIn({
    *  typed stays, it may be it. */
   const newer = (awaited: typeof sent) => {
     setSent(awaited);
-    if (over) setProblem(null);
-    setOver(false);
+    setProblem(null);
   };
   /** Another tab, or a late answer to a window that was closed. What this
    *  window does itself, it follows itself. */
@@ -152,7 +143,7 @@ export default function SignIn({
   }
   async function enter() {
     if (busy) return;
-    if (!isWhole(digits, CODE_GROUP)) return setProblem(EIGHT_DIGITS);
+    if (!isWhole(digits, CODE_GROUP)) return setProblem(WRONG_CODE);
     const answer: { is: "ok" } | Problem = await run(async () => {
       const first = await enterCode(digits, undefined, sent.attempt);
       if (first.is !== "changed") return first;
@@ -181,18 +172,7 @@ export default function SignIn({
       else leave();
       return;
     }
-    if (
-      answer.is === "code-over" ||
-      (answer.is === "wrong-code" && answer.left === 0)
-    ) {
-      setOver(true);
-      return setProblem(CODE_OVER);
-    }
-    setProblem(
-      answer.is === "wrong-code" && answer.left
-        ? wrongCode(answer.left)
-        : problemWords(answer),
-    );
+    setProblem(problemWords(answer));
   }
   async function otherAddress() {
     if (busy) return;
@@ -209,9 +189,6 @@ export default function SignIn({
       {problem}
     </p>
   );
-  const describedBy = [problem && `${ids}-problem`, !over && `${ids}-sent`]
-    .filter(Boolean)
-    .join(" ");
   const buttons = (name: string) => (
     <>
       <Button type="button" variant="ghost" size="sm" onClick={leave}>
@@ -261,16 +238,14 @@ export default function SignIn({
     <AccountFrame
       title="Check your email"
       close={leave}
-      submit={() => void (over ? sendCode(sent.email) : enter())}
+      submit={() => void enter()}
       first={field}
-      buttons={buttons(over ? "Send a new code" : "Sign in")}
+      buttons={buttons("Sign in")}
     >
-      {!over && (
-        <p id={`${ids}-sent`}>
-          If <b>{sent.email}</b> has an account or an invitation, a code is on
-          its way. It works for 10&nbsp;minutes.
-        </p>
-      )}
+      <p id={`${ids}-sent`}>
+        If <b>{sent.email}</b> has an account or an invitation, a code is on its
+        way. It works for 10&nbsp;minutes.
+      </p>
       <div className="grid gap-1.5">
         <Label htmlFor={`${ids}-code`}>Code</Label>
         <DigitsField
@@ -283,16 +258,12 @@ export default function SignIn({
           digits={digits}
           onDigits={setDigits}
           aria-invalid={!!problem}
-          aria-describedby={describedBy || undefined}
+          aria-describedby={`${problem ? `${ids}-problem ` : ""}${ids}-sent`}
         />
       </div>
       {said}
       <p className="account-links">
-        {!over && (
-          <Quiet onClick={() => void sendCode(sent.email)}>
-            Send a new code
-          </Quiet>
-        )}
+        <Quiet onClick={() => void sendCode(sent.email)}>Send a new code</Quiet>
         <Quiet onClick={() => void otherAddress()}>Use another address</Quiet>
       </p>
     </AccountFrame>

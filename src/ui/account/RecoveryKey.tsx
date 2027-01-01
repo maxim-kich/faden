@@ -23,7 +23,7 @@ import { AccountStep, useStillSo } from "./AccountFrame";
 import { focusAccountButton } from "./focus";
 import { AlreadySetUp, KeysUnsure, NewerKey, NewKeyWorks } from "./notices";
 import { lookAgain, saidEnough, setStanding, waitingWasTold } from "./who";
-import { KEY_NOT_KEPT, problemWords } from "./words";
+import { problemWords, WRONG_KEY } from "./words";
 
 type Made = Extract<
   Awaited<ReturnType<typeof newRecoveryKey>>,
@@ -138,9 +138,7 @@ export default function RecoveryKey({
   async function finish(key: Made) {
     if (!isLastGroup(typed, key.code)) {
       field.current?.select();
-      return setProblem(
-        "That isn’t the last group. Look at the copy you saved.",
-      );
+      return setProblem(WRONG_KEY);
     }
     setProblem(null);
     setBusy(true);
@@ -156,10 +154,7 @@ export default function RecoveryKey({
     setBusy(false);
     if (["changed", "newer", "damaged"].includes(answer.is))
       return setStep("over");
-    if (answer.is !== "ok")
-      return setProblem(
-        answer.is === "not-kept" ? KEY_NOT_KEPT : problemWords(answer),
-      );
+    if (answer.is !== "ok") return setProblem(problemWords(answer));
     setStanding(answer);
     if (renew && answer.keys === "ready") saidEnough.of = now?.counts;
     if (answer.notice) setStep("refused");

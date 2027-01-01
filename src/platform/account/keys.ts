@@ -307,10 +307,7 @@ export const openWithRecoveryKey = (typed: string) =>
       | Problem
       | {
           is:
-            | "code-character"
-            | "code-short"
-            | "code-long"
-            | "code-mistyped"
+            | "mistyped"
             /** Another key's code, or the server's bytes were changed. */
             | "cannot-open";
         }
@@ -369,8 +366,8 @@ export const openWithRecoveryKey = (typed: string) =>
           case "code-short":
           case "code-long":
           case "code-mistyped":
+            return { is: "mistyped" };
           case "cannot-open":
-            return { is: reason };
           case "damaged":
             return { is: "cannot-open" };
         }

@@ -52,7 +52,7 @@ const stylesAgain = () =>
  *   shown;
  * - `onMissing` is given while the writer waits for it: called when it can't
  *   be loaded, to close what was opening, after which `onMissingPart` hears
- *   its `name`.
+ *   its `name`, or "" for a part that says no more than that it failed.
  */
 export function lazyPart<C extends ComponentType<any>>(
   load: () => Promise<{ default: C }>,

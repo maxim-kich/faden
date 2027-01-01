@@ -1,14 +1,7 @@
 // Adding a device: what each of the two shows (platform/account/adding.ts).
 // Loads on demand. Every pairing starts with a press of its own, and closing
 // the window ends it.
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { Label } from "@/components/ui/label";
 import { ADDING_GROUP, spaced } from "../../core/account/typed";
 import {
@@ -26,7 +19,7 @@ import { focusAccountButton } from "./focus";
 import { KeysUnsure } from "./notices";
 import { setStanding, useWho } from "./who";
 import { UseKey } from "./UseKey";
-import { NOT_ADDED, SIX_DIGITS, wrongDigits } from "./words";
+import { FAILED, NOT_KEPT, wrongDigits } from "./words";
 
 export default function Adding({
   side,
@@ -42,7 +35,15 @@ export default function Adding({
   };
   const Side = side === "add-this" ? NewDevice : OldDevice;
   const who = useWho();
-  return <Side leave={leave} email={who?.email ?? ""} device={who?.device} />;
+  const email = who?.email ?? "";
+  return (
+    <Side
+      leave={leave}
+      email={email}
+      device={who?.device}
+      signInFirst={who?.signedOut ? () => openSignInAgain(email) : undefined}
+    />
+  );
 }
 
 /** Most of these windows come by themselves, or under a button that was just
@@ -55,7 +56,13 @@ const LONG = 8_000;
 /** And so long for whether the keys fit, once they are here. */
 const SOON = 3_000;
 
-type Side = { leave: () => void; email: string; device?: string };
+type Side = {
+  leave: () => void;
+  email: string;
+  device?: string;
+  /** What starting again takes where this device was signed out. */
+  signInFirst?: () => void;
+};
 
 /** The side that runs, if one does: one at a time, and none once the window is
  *  gone. */
@@ -78,18 +85,15 @@ const SameAccount = ({ email }: { email: string }) => (
 const Said = ({ digits }: { digits: string }) => (
   <b className="account-said">{digits}</b>
 );
-const START_BOTH = <p>Start again on both devices.</p>;
-const CHANGED = <p>Your sign-in or your keys changed in the meantime.</p>;
 
 /** This device gets the keys. */
-function NewDevice({ leave, email, device }: Side) {
+function NewDevice({ leave, email, device, signInFirst }: Side) {
   const [side, stop] = useSide<ReturnType<typeof addThisDevice>>();
   const [view, setView] = useState<
     | NewView
     | { is: "start" }
     | { is: "wait" }
     | { is: "unsure" }
-    | { is: "fifth" }
     | { is: "key" }
   >({ is: "start" });
   const [digits, setDigits] = useState("");
@@ -106,8 +110,6 @@ function NewDevice({ leave, email, device }: Side) {
     const timer = setTimeout(() => setLong(true), LONG);
     return () => clearTimeout(timer);
   }, [finishing]);
-  /** How often it ended without adding this device, one after the other. */
-  const failed = useRef(0);
   const withKey = () => setView({ is: "key" });
   const box = (
     <p className="account-digits" translate="no">
@@ -151,12 +153,10 @@ function NewDevice({ leave, email, device }: Side) {
       }
     }
     if (leaving.current) return leave();
-    if (how.why !== "signed-out" && how.why !== "not-kept") failed.current++;
-    if (failed.current < 5) return setView(how);
-    failed.current = 0;
-    setView({ is: "fifth" });
+    setView(how);
   }
 
+  const again = signInFirst ?? start;
   switch (view.is) {
     case "start":
       return (
@@ -266,86 +266,29 @@ function NewDevice({ leave, email, device }: Side) {
       return <KeysUnsure close={leave} unasked photo={false} />;
     case "key":
       return <UseKey leave={leave} email={email} />;
-    case "fifth":
+    case "ended":
+      if (view.why === "not-kept")
+        return (
+          <Step title="Not added" close={leave} main={["OK", leave]} unasked>
+            <p>{NOT_KEPT}</p>
+          </Step>
+        );
       return (
         <Step
-          title="Not added again"
+          title="Not added"
           close={leave}
-          quiet={["Start again", start]}
-          main={[USE_KEY, withKey]}
+          quiet={[USE_KEY, withKey]}
+          main={["Start again", again]}
           unasked
         >
-          <p>
-            That was the fifth time. Your recovery key adds this device without
-            the other one.
-          </p>
-          <p>Or try again later.</p>
+          <p>Start again on both devices.</p>
         </Step>
       );
-    case "ended":
-      switch (view.why) {
-        case "late":
-          return (
-            <Over
-              title="Ten minutes are over"
-              leave={leave}
-              quiet={[USE_KEY, withKey]}
-              again={start}
-            >
-              <p>This device wasn’t added, and the digits no longer work.</p>
-              {START_BOTH}
-            </Over>
-          );
-        case "signed-out":
-          return (
-            <SignedOut title="Not added" leave={leave} email={email}>
-              <p>This device was signed out, so it wasn’t added.</p>
-              <p>Sign in again, then start again on both devices.</p>
-            </SignedOut>
-          );
-        case "changed":
-        case "overtaken":
-          return (
-            <Over
-              title="Not added"
-              leave={leave}
-              quiet={[USE_KEY, withKey]}
-              again={start}
-            >
-              {CHANGED}
-              {START_BOTH}
-            </Over>
-          );
-        case "not-kept":
-          return (
-            <Step title="Not added" close={leave} main={["OK", leave]} unasked>
-              <p>{NOT_ADDED}</p>
-            </Step>
-          );
-        default:
-          return (
-            <Over
-              title="Not added"
-              leave={leave}
-              quiet={[USE_KEY, withKey]}
-              again={start}
-            >
-              <p>
-                Start again on both devices: here, and on the other one with Add
-                a device.
-              </p>
-              <p>
-                If the other one still says “added”, that was for the old
-                digits.
-              </p>
-            </Over>
-          );
-      }
   }
 }
 
 /** This device has the keys, and hands them to another one. */
-function OldDevice({ leave, email }: Side) {
+function OldDevice({ leave, email, signInFirst }: Side) {
   const ids = useId();
   const [side, stop] = useSide<ReturnType<typeof addAnotherDevice>>();
   const field = useRef<HTMLInputElement>(null);
@@ -405,10 +348,11 @@ function OldDevice({ leave, email }: Side) {
     setBusy(false);
     if (!wrong) return;
     field.current?.select();
-    if (wrong.is === "wrong") setProblem(wrongDigits(wrong.left));
-    else if (wrong.is === "not-six") setProblem(SIX_DIGITS);
+    if (wrong.is !== "not-yet")
+      setProblem(wrongDigits("left" in wrong ? wrong.left : undefined));
   }
 
+  const again = signInFirst ?? start;
   switch (view.is) {
     case "wait":
       return (
@@ -491,118 +435,31 @@ function OldDevice({ leave, email }: Side) {
     case "unsure":
       return <KeysUnsure close={leave} unasked photo={false} />;
     case "ended":
-      switch (view.why) {
-        case "wrong-digits":
-          return (
-            <Over title="Not added" leave={leave} again={start}>
-              <p>The digits were wrong three times.</p>
-              <p>To try again, start again on both devices.</p>
-            </Over>
-          );
-        case "not-ready":
-          return (
-            <Step
-              title="Not possible yet"
-              close={leave}
-              main={["OK", leave]}
-              unasked
-            >
-              <p>
-                Our server hasn’t confirmed this device’s keys yet. Until then
-                it can’t add another one.
-              </p>
-              <p>Faden tries again by itself.</p>
-            </Step>
-          );
-        case "signed-out":
-          return (
-            <SignedOut title={LOOK} leave={leave} email={email}>
-              <p>
-                This device was signed out, so it can’t add another one now.
-              </p>
-              <p>
-                If the new device wasn’t added, sign in again, then start again
-                on both devices.
-              </p>
-            </SignedOut>
-          );
-        // Nothing was handed over by then.
-        case "altered":
-          return (
-            <Over title="Not added" leave={leave} again={start}>
-              {START_BOTH}
-            </Over>
-          );
-        case "changed":
-        case "overtaken":
-          return (
-            <Over title={LOOK} leave={leave} again={start}>
-              {CHANGED}
-              <p>If it wasn’t added, start again on both devices.</p>
-            </Over>
-          );
-        case "late":
-          if (!right)
-            return (
-              <Over title="Ten minutes are over" leave={leave} again={start}>
-                <p>No device was added.</p>
-                {START_BOTH}
-              </Over>
-            );
-      }
+      if (view.why === "not-ready")
+        return (
+          <Step
+            title="Not possible yet"
+            close={leave}
+            main={["OK", leave]}
+            unasked
+          >
+            <p>{FAILED}</p>
+          </Step>
+        );
+      // What came of it here isn't always what came of it there.
       return (
-        <Over title={LOOK} leave={leave} again={start}>
-          <p>It has stopped, or it is already added. Go by what it says.</p>
-          <p>If it wasn’t added, start again on both devices.</p>
-        </Over>
+        <Step
+          title="Look at the new device"
+          close={leave}
+          quiet={["Close", leave]}
+          main={["Start again", again]}
+          unasked
+        >
+          <p>
+            Go by what it says. If it wasn’t added, start again on both devices.
+          </p>
+        </Step>
       );
   }
 }
-const LOOK = "Look at the new device";
 const USE_KEY = "Use your recovery key";
-
-/** It ended, and takes another press on both devices. */
-const Over = ({
-  title,
-  leave,
-  quiet = ["Close", leave],
-  again,
-  children,
-}: {
-  title: string;
-  leave: () => void;
-  quiet?: [name: string, does: () => void];
-  again: () => void;
-  children: ReactNode;
-}) => (
-  <Step
-    title={title}
-    close={leave}
-    quiet={quiet}
-    main={["Start again", again]}
-    unasked
-  >
-    {children}
-  </Step>
-);
-const SignedOut = ({
-  title,
-  leave,
-  email,
-  children,
-}: {
-  title: string;
-  leave: () => void;
-  email: string;
-  children: ReactNode;
-}) => (
-  <Step
-    title={title}
-    close={leave}
-    quiet={["Close", leave]}
-    main={["Sign in again", () => openSignInAgain(email)]}
-    unasked
-  >
-    {children}
-  </Step>
-);

@@ -49,15 +49,6 @@ test("digits are taken however they are typed or pasted", () => {
   assert.deepEqual([0, 4, 5, 8].map(caret), [0, 4, 6, 9]);
 });
 
-test("how many characters of a recovery key are missing, or too many", () => {
-  const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";
-  assert.equal(T.missingOfKey(key), 0);
-  assert.equal(T.missingOfKey(key.toLowerCase().replaceAll("-", " ")), 0);
-  assert.equal(T.missingOfKey(key.slice(5)), 4);
-  assert.equal(T.missingOfKey(`${key} 5`), -1);
-  assert.equal(T.missingOfKey(""), 28);
-});
-
 test("a recovery key is found in what is pasted, whatever is around it", async () => {
   const S = await loadTs("core/account/recoverySheet.ts");
   const key = "5AXR-JCVF-T5KJ-KKF1-JVGB-Q3VF-A021";

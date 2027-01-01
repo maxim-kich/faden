@@ -273,6 +273,18 @@ test("an invitation lasts 30 days, and can be withdrawn", async () => {
   assert.equal((await withdraw("x"))[0], 404);
 });
 
+test("once there is an account, its address signs in other devices long after the invitation ran out", async () => {
+  const w = site();
+  const { account } = await w.join(ADA);
+  w.now += 100 * DAY;
+  // As the daily clean-up does.
+  await w.db.prepare("DELETE FROM invite").run();
+  const [status, phone] = await w.enter(await w.askCode(ADA), ADA);
+  assert.equal(status, 201);
+  assert.equal(phone.account, account);
+  assert.equal((await w.rows("account")).length, 1);
+});
+
 test("an address gets 5 codes in a day at once, then one every 90 minutes, known or not", async () => {
   const w = site();
   await w.join(ADA);
@@ -581,7 +593,7 @@ test("making invitations: only with the operator's key, never from a page, 10 a 
   assert.equal(mail.to, "eve@example.com");
   assert.ok(mail.text.includes(`${SITE}/#sign-in=eve%40example.com\n`));
   // Made on 4 January at 10:00, for 30 days: the last whole one.
-  assert.match(mail.text, /until 2 February\./);
+  assert.match(mail.text, /by 2 February\./);
 
   const works = w.env.MAIL;
   w.env.MAIL = async () => {
@@ -832,8 +844,9 @@ test("the account's emails say what was agreed, as text and in Faden's look", ()
       "Your invitation",
       ADA,
       "You can now have a Faden account. Sign in with the address this email came to:",
-      "Is your writing in another browser, or in Faden on your Home Screen? Then open Faden there and choose Sign in.",
-      "The invitation works until 29 January.",
+      "Sign in for the first time by 29 January.",
+      "Open the link in the browser where your writing is. Keep this email: the same link signs in your other devices.",
+      "On an iPhone or iPad, use Faden in Safari for this, not from the Home Screen.",
     ],
     "4821 7306 is your Faden code": [
       codeEmail("48217306", SITE),

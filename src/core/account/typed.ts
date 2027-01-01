@@ -35,11 +35,6 @@ export const spaced = (digits: string, group: number) =>
 export const caretAfter = (digits: number, group: number) =>
   digits + (digits > group ? 1 : 0);
 
-/** How many characters what was typed lacks of a whole recovery key, below 0
- *  if it has too many. */
-export const missingOfKey = (typed: string) =>
-  28 - typed.replace(/[^0-9a-z]/gi, "").length;
-
 /** What may be a recovery key in a longer text, as in the downloaded file: its
  *  groups, or all of it in one piece, whatever stands between and around. */
 export function keysIn(text: string) {

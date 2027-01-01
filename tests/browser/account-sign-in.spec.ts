@@ -17,6 +17,7 @@ import { startEmpty, test, expect, type Page } from "./test";
 
 // Signing in and out on the screen, with the server's own code answering.
 const EVE = "eve@example.org";
+const WRONG_CODE = "That code doesn’t work. Check it, or ask for a new one.";
 /** The button of an account that has no keys yet. */
 const ADAS = "AadaNot set up yet";
 const joined = (page: Page) =>
@@ -247,14 +248,14 @@ test.describe("with accounts on", () => {
     const right = (await lastCode(w))!;
     await page.keyboard.type("4821");
     await field.press("Enter");
-    await expect(code.getByRole("alert")).toHaveText("The code has 8 digits.");
+    await expect(code.getByRole("alert")).toHaveText(WRONG_CODE);
     await field.fill("");
     await page.keyboard.type(wrongOf(right));
     await expect(field).toHaveValue(/^\d{4} \d{4}$/);
     await field.press("Enter");
-    await expect(code.getByRole("alert")).toHaveText(
-      "That isn’t the code. 4 tries left.",
-    );
+    // Gone while the server is asked, and there again.
+    await expect(field).toBeFocused();
+    await expect(code.getByRole("alert")).toHaveText(WRONG_CODE);
 
     // The page is closed to look at the email: the code is still awaited.
     await page.reload();
@@ -350,21 +351,17 @@ test.describe("with accounts on", () => {
     await expect(field).toBeFocused();
     const wrong = wrongOf((await lastCode(w))!);
     await field.fill(wrong);
-    for (const left of ["4 tries", "3 tries", "2 tries", "1 try"]) {
+    // Wrong, and then wrong too often.
+    for (const status of [401, 401, 401, 401, 401, 410]) {
+      const answer = page.waitForResponse(/\/sign-in$/);
       await enter.click();
-      await expect(code.getByRole("alert")).toHaveText(
-        `That isn’t the code. ${left} left.`,
-      );
+      expect((await answer).status()).toBe(status);
+      await expect(enter).toBeEnabled();
+      await expect(code.getByRole("alert")).toHaveText(WRONG_CODE);
     }
-    await enter.click();
-    await expect(code.getByRole("alert")).toHaveText(
-      "This code no longer works. Ask for a new one.",
-    );
-    await expect(code).not.toContainText("on its way");
-    await expect(enter).toHaveCount(0);
     await send.click();
     await expect(field).toHaveValue("");
-    await expect(code).toContainText("on its way");
+    await expect(code.getByRole("alert")).toHaveCount(0);
     for (let i = 0; i < 3; i++) {
       await field.fill("1");
       await send.click();
@@ -572,9 +569,7 @@ test.describe("with accounts on", () => {
     await page.reload();
     await expect(account(page)).toHaveText(ADAS);
     await account(page).click();
-    const message = page.getByText(
-      "The account menu couldn’t be opened. Check your connection and try again.",
-    );
+    const message = page.getByText("That didn’t work. Try again later.");
     await expect(message).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(0);
     await page.getByRole("button", { name: "Dismiss message" }).click();
@@ -603,7 +598,7 @@ test.describe("with accounts on", () => {
     const other = code.getByRole("button", { name: "Use another address" });
     await other.click();
     await expect(code.getByRole("alert")).toHaveText(
-      "This browser can’t keep you signed in. It may be a private window.",
+      "This browser can’t keep your sign-in. It may be a private window.",
     );
     await other.click();
     await expect(dialog(page, "Sign in").getByLabel("Email")).toHaveValue(ADA);
