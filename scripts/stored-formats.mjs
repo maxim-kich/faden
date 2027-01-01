@@ -117,21 +117,30 @@ export const formatIn = (text, entry = FORMATS[0]) => {
 
 /**
  * { name: number } for each format at `commit`; null when any can't be read
- * (the commit isn't here, or a file has moved).
+ * (the commit isn't here, or a file has moved). A format that came after
+ * `commit` has null for its number: its file isn't there, and the list kept in
+ * this file at that commit doesn't name it.
  */
 export function readFormats(commit, cwd = ROOT) {
-  const found = {};
-  for (const entry of FORMATS) {
-    const { name, file } = entry;
-    let text;
+  const at = (file) => {
     try {
-      text = execFileSync("git", ["show", `${commit}:${file}`], {
+      return execFileSync("git", ["show", `${commit}:${file}`], {
         cwd,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
       });
     } catch {
       return null;
+    }
+  };
+  const list = at("scripts/stored-formats.mjs");
+  const found = {};
+  for (const entry of FORMATS) {
+    const { name, file } = entry;
+    const text = at(file);
+    if (text === null && list && !list.includes(`name: "${name}"`)) {
+      found[name] = null;
+      continue;
     }
     const number = formatIn(text, entry);
     if (number === null) return null;
@@ -143,7 +152,8 @@ export function readFormats(commit, cwd = ROOT) {
 /**
  * The policy: may this deploy go on, given the formats of the live version
  * and of this one? `acknowledged`: the run was started saying that a format
- * change is intended. Formats that can't be read count as changed.
+ * change is intended. Formats that can't be read count as changed. One the
+ * live version doesn't have yet doesn't: nothing is stored in it there.
  * Returns { go, changed, text, warning }. `warning` is said if the new
  * version is rolled back.
  */
@@ -152,7 +162,7 @@ export function formatDecision({ live, next, acknowledged }) {
   const changes =
     live && next
       ? names
-          .filter((name) => live[name] !== next[name])
+          .filter((name) => live[name] !== null && live[name] !== next[name])
           .map((name) => `${name} ${live[name]} → ${next[name]}`)
       : null;
   const changed = changes === null || changes.length > 0;

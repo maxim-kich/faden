@@ -123,7 +123,8 @@ Deploys run from the **Deploy web app** workflow
    - refuses a version older than the live one, and a change of the stored
      format unless the run was started with **format change** ticked. This
      compares the known format numbers listed in `scripts/stored-formats.mjs`
-     between the live commit and this one, nothing more. A new stored field
+     between the live commit and this one, nothing more. A format the live
+     version doesn't have yet counts as no change. A new stored field
      or number, or a change to what is stored that doesn't raise one of
      them, is caught by review, not by this check;
    - notes the version live now (one Cloudflare version, at 100 %), to go

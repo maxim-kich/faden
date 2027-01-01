@@ -1,7 +1,16 @@
 // The stored formats a deploy compares, and the policy on a change.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -106,4 +115,54 @@ test("the policy: the same formats go; a change goes only when intended, with a 
   });
   assert.equal(unknown.go, false);
   assert.match(unknown.text, /couldn't be read/);
+});
+
+test("a format the live version doesn't have yet is no change, but one that moved is", () => {
+  const repo = mkdtempSync(path.join(os.tmpdir(), "faden-formats-"));
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=T", "-c", "user.email=t@example.com", ...args],
+      { cwd: repo, encoding: "utf8" },
+    ).trim();
+  const list = "scripts/stored-formats.mjs";
+  const added = FORMATS.find((f) => f.name === "sign-in and keys");
+  const copy = (file, change = (text) => text) => {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    const text = readFileSync(path.join(root, file), "utf8");
+    writeFileSync(path.join(repo, file), change(text));
+  };
+  const commit = () => {
+    git("add", "-A");
+    git("commit", "-qm", "x");
+    return git("rev-parse", "HEAD");
+  };
+  try {
+    git("init", "-q");
+    for (const { file } of FORMATS) if (file !== added.file) copy(file);
+    copy(list, (text) => text.replace(`name: "${added.name}"`, ""));
+    const before = commit();
+    copy(list);
+    const moved = commit();
+    copy(added.file);
+    const next = readFormats(commit(), repo);
+
+    const live = readFormats(before, repo);
+    assert.equal(live[added.name], null);
+    assert.equal(live.workspace, next.workspace);
+    const decision = formatDecision({ live, next, acknowledged: false });
+    assert.deepEqual([decision.go, decision.changed], [true, false]);
+    // Another one that did change is still refused, and named alone.
+    const other = formatDecision({
+      live: { ...live, workspace: 0 },
+      next,
+      acknowledged: false,
+    });
+    assert.equal(other.go, false);
+    assert.match(other.text, /\(workspace 0 → \d+\)/);
+    // In the list, but its file isn't where it says.
+    assert.equal(readFormats(moved, repo), null);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
 });
