@@ -49,11 +49,11 @@ async function alone(page: Page) {
   await expect(account(page)).toHaveText("Aada");
 }
 /** Sync says `news`. After an answer it says what `next` has for that;
- *  "refused": it can't be stored. */
+ *  "refused": it can't be stored. "no": it isn't asked like this any more. */
 const tell = (
   page: Page,
   news: SyncNews,
-  next: Record<string, SyncNews | "refused"> = {},
+  next: Record<string, SyncNews | "refused" | "no"> = {},
 ) =>
   page.evaluate(
     async ([news, next]) => {
@@ -64,6 +64,7 @@ const tell = (
       const answer = (name: string) => async (what?: string) => {
         given.push(what ? `${name} ${what}` : name);
         if (next[name] === "refused") throw new Error("Full.");
+        if (next[name] === "no") return false;
         if (next[name]) sync.tellNews(next[name]);
         return true;
       };
@@ -98,7 +99,8 @@ async function switchOn(page: Page) {
   await sync.click();
   await expect(sync).toBeChecked();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // The question before joining may come right after it.
+  await expect(dialog(page, "Settings")).toHaveCount(0);
 }
 
 test("before joining: a window by itself, which a key that is just pressed doesn't answer", async ({
@@ -157,6 +159,75 @@ test("without the number in the account there are no numbers; put off, the accou
   );
   await press(page, TOGETHER, "Not now");
   await expect(window).toHaveCount(0);
+});
+
+test("a window that comes by itself waits for dictation and focus mode, and gives the caret back", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("faden.dictation.on", "on"),
+  );
+  await alone(page);
+  await page.goto("/?voice=test");
+  const text = page.locator(".tiptap");
+  await text.click();
+  await page.keyboard.insertText("The old boat.");
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowLeft");
+  await page.locator(".dictation-mic").click();
+  await expect(page.locator(".dictating")).toHaveCount(1);
+  await page.clock.install();
+  await tell(page, { standing: JOIN }, { later: { standing: ON } });
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await expect(page.locator(".app")).toHaveClass(/focus-mode/);
+  await page.locator(".dictation-mic").click();
+  await expect(page.locator(".dictating")).toHaveCount(0);
+  await page.clock.runFor(10_000);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+Shift+f");
+  await page.clock.runFor(10_000);
+  await press(page, TOGETHER, "Not now");
+  await expect(text).toBeFocused();
+  await page.keyboard.type("little ");
+  await expect(text).toHaveText("The old little boat.");
+});
+
+test("a key held since before answers nothing; an answer that isn't asked any more leaves the window usable, and a file without a title is Untitled", async ({
+  page,
+}) => {
+  await alone(page);
+  const bare = { ...many[0], title: "" };
+  const news = { standing: { ...MANY, files: [bare, many[1], many[2]] } };
+  await tell(page, news, { deletions: "no" });
+  const window = dialog(page, DELETED);
+  await card(page).getByRole("button", { name: "Decide" }).focus();
+  await page.keyboard.down("Enter");
+  await expect(window).toBeVisible();
+  await readIt(page);
+  // The key repeats.
+  await page.keyboard.down("Enter");
+  await page.keyboard.down("Enter");
+  await page.keyboard.up("Enter");
+  expect(await given(page)).toEqual([]);
+  await expect(window.getByRole("listitem").first()).toHaveText(
+    "UntitledStories",
+  );
+  await page.keyboard.press("Enter");
+  await expect.poll(() => given(page)).toEqual(["deletions back"]);
+  await expect(window).toBeVisible();
+  await window.getByRole("button", { name: "Delete here too" }).focus();
+  await page.keyboard.press("Space");
+  await expect
+    .poll(() => given(page))
+    .toEqual(["deletions back", "deletions delete"]);
+  const renamed = [{ ...joined.renamed[0], title: "", was: "" }];
+  await tell(page, { standing: ON, joined: { ...joined, renamed } });
+  await expect(window).toHaveCount(0);
+  await card(page).getByRole("button", { name: "Show" }).click();
+  await expect(dialog(page, CHANGED).getByRole("listitem").first()).toHaveText(
+    "UntitledWas “Untitled”, in Novel",
+  );
 });
 
 test("answered in another tab, the window goes by itself", async ({ page }) => {

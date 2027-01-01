@@ -5,7 +5,9 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  type ComponentProps,
   type FormEvent,
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
 } from "react";
@@ -40,6 +42,7 @@ export function AccountFrame({
   photo = true,
   plain,
   buttons,
+  keys,
   children,
 }: {
   title: ReactNode;
@@ -59,6 +62,8 @@ export function AccountFrame({
   /** Smaller, like the app's other windows, and without the photo. */
   plain?: boolean;
   buttons: ReactNode;
+  /** What listens to the keys pressed in it. */
+  keys?: ComponentProps<"form">;
   children: ReactNode;
 }) {
   useWithoutCustomCss();
@@ -73,6 +78,7 @@ export function AccountFrame({
   };
   const form = (
     <form
+      {...keys}
       className="panel-form"
       noValidate
       onSubmit={(event: FormEvent) => {
@@ -159,6 +165,26 @@ function useRead(step: string) {
   return read;
 }
 
+/** Enter, and Space on a button, count only as a new press: the key that opened
+ *  the window may still be held when its words can have been read. */
+function useNewPress() {
+  const pressed = useRef("");
+  const isPress = ({ key, target }: KeyboardEvent) =>
+    key === "Enter" || (key === " " && target instanceof HTMLButtonElement);
+  return {
+    onKeyDownCapture: (event: KeyboardEvent) => {
+      if (!isPress(event)) return;
+      if (event.repeat) event.preventDefault();
+      else pressed.current = event.key;
+    },
+    // Letting go of Space is what presses a button.
+    onKeyUpCapture: (event: KeyboardEvent) => {
+      if (isPress(event) && pressed.current !== event.key)
+        event.preventDefault();
+    },
+  };
+}
+
 /** Calls `gone` once a window that is `open` says something of a recovery key
  *  that may not hold any more: another tab made one since, or signed in again.
  *  `lookAgain` has to be done by the time it opens. */
@@ -228,6 +254,7 @@ export function AccountStep({
   const step = typeof title === "string" ? title : "";
   // Also when other buttons take the place of these.
   const read = useRead([step, quiet?.[0], main?.[0]].join());
+  const newPress = useNewPress();
   const press = (does?: () => void) => () => {
     if (!readFirst || read.current === "read") does?.();
   };
@@ -250,6 +277,7 @@ export function AccountStep({
       tall
       photo={photo}
       plain={plain}
+      keys={readFirst ? newPress : undefined}
       buttons={
         <>
           {aside && (

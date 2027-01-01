@@ -10,6 +10,9 @@ import { RESTORED } from "./states";
 import { useNews, useWho } from "./who";
 import { FAILED, files } from "./words";
 
+/** What the app calls a file without a title. */
+const UNTITLED = "Untitled";
+
 /** What `asks` is about, while it still holds. */
 function found(news: SyncNews | null, asks: SyncAsks) {
   const standing = news?.standing;
@@ -133,7 +136,7 @@ export default function SyncWindow({
           >
             {now.files.map(({ id, title, folder }) => (
               <li key={id}>
-                <bdi>{title}</bdi>
+                <bdi>{title || UNTITLED}</bdi>
                 <small>{folder}</small>
               </li>
             ))}
@@ -183,7 +186,7 @@ export default function SyncWindow({
             of={now.renamed}
             line={({ was, folder }) => (
               <>
-                Was “<bdi>{was}</bdi>”{folder && <>, in {folder}</>}
+                Was “<bdi>{was || UNTITLED}</bdi>”{folder && <>, in {folder}</>}
               </>
             )}
           />
@@ -225,7 +228,7 @@ function Changes<File extends { id: string; title: string }>({
         {of.map((file) => (
           <li key={file.id}>
             <span>
-              <bdi>{file.title}</bdi>
+              <bdi>{file.title || UNTITLED}</bdi>
               <small>{line(file)}</small>
             </span>
           </li>

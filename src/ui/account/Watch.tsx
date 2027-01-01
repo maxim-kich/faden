@@ -113,9 +113,12 @@ export default function Watch() {
 }
 
 const PAUSE = 3000;
-/** Calls `open` for something that isn't urgent once it may: not over another
- *  window or menu, and not while the writer is typing. Again and again, for as
- *  long as it is wanted. */
+/** Another window or menu, focus mode, and dictation: while it listens, and
+ *  while its words wait to be accepted. */
+const BUSY =
+  '[role="dialog"], [role="menu"], .focus-mode, .dictating, .dictation-panel';
+/** Calls `open` for something that isn't urgent once it may: not while the
+ *  writer is busy, or typing. Again and again, for as long as it is wanted. */
 function useCalm(
   wanted: boolean,
   open: (free: () => boolean) => Promise<void>,
@@ -124,14 +127,15 @@ function useCalm(
   latest.current = open;
   useEffect(() => {
     if (!wanted) return;
-    let last = 0;
+    // Keys before this aren't known: the writer may be in a sentence.
+    let last = Date.now();
     let over = false;
     const pressed = () => void (last = Date.now());
     const free = () =>
       !over &&
       !document.hidden &&
       Date.now() - last >= PAUSE &&
-      !document.querySelector('[role="dialog"], [role="menu"]');
+      !document.querySelector(BUSY);
     const timer = setInterval(() => {
       if (free()) void latest.current(free);
     }, 500);

@@ -2,6 +2,7 @@ import {
   another,
   invited,
   keysCall,
+  pressRead,
   reach,
   signInLater,
   type Site,
@@ -629,6 +630,7 @@ test("an old backup is restored: sync is off in every tab, and newer text stays 
   expect(await texts(mac)).toContain("A month of work.");
   expect(await texts(mac)).not.toContain("It was a dark night.");
 
+  await pressRead(iPhone, "Sync is off on this device", "Leave it off");
   await undo.click();
   await syncUntil(iPhone, has(iPhone, "A month of work."));
   await ends(iPhone, "off");
