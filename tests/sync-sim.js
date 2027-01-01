@@ -88,13 +88,13 @@ export const RULES = {
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 489,
+    seenIn: 1657,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 45,
+    seenIn: 100,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
@@ -136,7 +136,7 @@ export const RULES = {
     to: "break;",
   },
   "a deletion says what its device had seen": {
-    seenIn: 79,
+    seenIn: 126,
     path: "sync/round.ts",
     from: "const arrived = arrivedIn(p, id, sends);",
     to: "const arrived = arrivedIn(p, id);",
@@ -160,19 +160,25 @@ export const RULES = {
     to: "",
   },
   "after a restore, version numbers aren't trusted": {
-    seenIn: 108,
+    seenIn: 4,
     path: "sync/progress.ts",
     from: "    ...noProgress(),\n    restored,",
     to: "    ...p,\n    cursor: 0,\n    restored,",
   },
   "after a restore, a file comes back with what Trash has": {
-    seenIn: 114,
+    seenIn: 176,
     path: "sync/progress.ts",
     from: "if (isDeleted(file) && file.trashed) deleting.set(id, now);",
     to: ";",
   },
+  "before a restore is gone by, what was deleted here is noted": {
+    seenIn: 7,
+    path: "core/sync/sending.ts",
+    from: "withCleared(withDeletions(p, docs, trash), docs, now)",
+    to: "withCleared(p, docs, now)",
+  },
   "different paragraphs are put together": {
-    seenIn: 597,
+    seenIn: 1499,
     path: "sync/files.ts",
     from: 'text === "both" && common?.markdown !== undefined',
     to: "false",
@@ -184,7 +190,7 @@ export const RULES = {
     to: "merged",
   },
   "a paragraph changed here and deleted there stays": {
-    seenIn: 1921,
+    seenIn: 4439,
     path: "sync/merge.ts",
     from: "result.push(left);",
     to: "",
@@ -250,7 +256,7 @@ export const RULES = {
     to: "(!common ||",
   },
   "a version whose name another device cleared stays": {
-    seenIn: 17,
+    seenIn: 100,
     path: "sync/round.ts",
     from: "put([rest]);",
     to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
@@ -262,7 +268,7 @@ export const RULES = {
     to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
   },
   "nothing is put together that leaves a choice nobody can answer": {
-    seenIn: 17,
+    seenIn: 295,
     path: "sync/files.ts",
     from: "hasChoices || !joined?.choices.length ? joined : undefined;",
     to: "joined;",
@@ -274,13 +280,13 @@ export const RULES = {
     to: 'if (noted?.untold && listed && listed.rev >= noted.rev && unit.kind !== "skipped") {',
   },
   "also on the page that has the deletion": {
-    seenIn: 545,
+    seenIn: 537,
     path: "sync/round.ts",
     from: "keyIn(i.unit) === key &&",
     to: 'i.unit.kind !== "skipped" && keyIn(i.unit) === key &&',
   },
   "what the writer wants back stays": {
-    seenIn: 93,
+    seenIn: 258,
     path: "sync/round.ts",
     from: "      isWanted ||\n",
     to: "",
@@ -292,7 +298,7 @@ export const RULES = {
     to: "false && { answered }",
   },
   "a file the writer deleted doesn't come back for its own versions": {
-    seenIn: 1396,
+    seenIn: 2992,
     path: "sync/round.ts",
     from: "doc || said === common ? said",
     to: "doc ? said",
@@ -307,13 +313,17 @@ export const RULES = {
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
   "the save that stores a batch says so": { seenIn: 11 },
-  "a batch saved with what was typed on it is known too": { seenIn: 3 },
+  "a batch saved with what was typed on it is known too": { seenIn: 99 },
   "a deletion is noted before the file goes": { seenIn: 1 },
   "what was emptied is fetched, though it keeps its number": { seenIn: 44 },
+  "after a restore, no number is given twice": { seenIn: 4 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
 class Crash extends Error {}
+/** The server was put back: what a device asks with its old number is refused,
+ *  and its round is over. */
+class Restored extends Error {}
 /** The words of a text, without the links some paragraphs have at the end:
  *  those follow a renamed file. */
 const words = (markdown) =>
@@ -375,6 +385,7 @@ function simulate(rules, off, run) {
   const thinning = numbers(run * 7919 + 2);
   const answering = numbers(run * 7919 + 3);
   const waiting = numbers(run * 7919 + 4);
+  const restoring = numbers(run * 7919 + 5);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (p) => random() < p;
   let clock = START;
@@ -445,12 +456,16 @@ function simulate(rules, off, run) {
    *  In none that `RULES` names, so that those stay as they are. */
   const takesBack = [11, 13, 16].includes(run % 25);
   /** In some the notes hear of it all only when a device syncs, as in the app:
-   *  not at once after a crash, and not of a file that was deleted before it
-   *  was in common. Of `RULES`, only what was seen there last names these. */
+   *  not at once after a crash, nor when the writer deletes a file, and never
+   *  of one that was deleted before it was in common. Of `RULES`, only what was
+   *  seen there last names these. */
   const hearsLate = [7, 8, 21, 25, 28].includes(run % 29);
   /** In some the room may be short: a batch stays on the page, and is saved
    *  with what the writer does next. */
   const isFull = [3, 12, 17].includes(run % 29);
+  /** In some the server is put back again and again, also in the middle of a
+   *  round. In none that `RULES` names, but for its own. */
+  const goesBack = [22, 23].includes(run % 31);
   /** In some others the writer also does what is rarer. */
   const rarely = run % 14 === 11 && [
     ...["typeTheSame", "emptyPage", "editReply", "resolve"],
@@ -548,6 +563,19 @@ function simulate(rules, off, run) {
   // The server: one row for each item, taken only if it builds on the last. It
   // knows an item by an id that says nothing.
   const rows = new Map();
+  /** Every state of a row, none once it is gone, and when it got it. */
+  const log = [];
+  const setRow = (id, row) => {
+    rows.set(id, row);
+    log.push({ id, row, at: clock });
+  };
+  /** What is missing in its bucket. */
+  const lostFiles = new Set();
+  const isFile = ({ kind }) => !/^(deleted|cleared|emptied)$/.test(kind);
+  /** The server knows the item, and its file isn't there. */
+  const isLost = (row) => lostFiles.has(row.unit);
+  /** Every number an item was given. */
+  const numbered = new Set();
   const idOf = (key) => rules.fingerprint(`item ${key}`);
   const rowOf = (key) => rows.get(idOf(key));
   /** When it took what under which number: `${key} ${a version's print}`. */
@@ -579,6 +607,11 @@ function simulate(rules, off, run) {
    *  version, until the file is changed again. */
   let isTwisted = false;
   const sentParts = { notes: new Set(), titles: new Set() };
+  const cameIn = (file) => {
+    arrived.add(words(file.markdown));
+    for (const x of notesIn(file)) sentParts.notes.add(x);
+    sentParts.titles.add(file.title);
+  };
   let seq = 0;
   const server = {
     /** The version it took it as, or the `newer` one it has. */
@@ -596,8 +629,10 @@ function simulate(rules, off, run) {
           refused.push({ key, unit, rev, by });
         return { newer: row.rev };
       }
-      const was = /^(deleted|cleared)$/.test(unit.kind) ? row : undefined;
-      rows.set(idOf(key), { key, unit, rev, seq: ++seq, at: clock, was });
+      if (numbered.has(`${key} ${rev}`)) lost.push(`${key} got ${rev} twice`);
+      numbered.add(`${key} ${rev}`);
+      const epoch = restored;
+      setRow(idOf(key), { key, unit, rev, seq: ++seq, at: clock, epoch });
       madeBy.set(unit, by);
       server.name(key, versions.map(idOf));
       if (unit.kind === "version") {
@@ -609,9 +644,7 @@ function simulate(rules, off, run) {
         const { back, wanted } = devices.find((d) => d.name === by);
         back.delete(unit.file.id);
         wanted.delete(unit.file.id);
-        arrived.add(words(unit.file.markdown));
-        for (const x of notesIn(unit.file)) sentParts.notes.add(x);
-        sentParts.titles.add(unit.file.title);
+        cameIn(unit.file);
       }
       return { rev };
     },
@@ -620,8 +653,14 @@ function simulate(rules, off, run) {
     name(file, ids) {
       for (const id of ids) {
         const row = rows.get(id);
-        if (row?.unit.kind === "version") rows.set(id, { ...row, file });
+        if (row?.unit.kind === "version") setRow(id, { ...row, file });
       }
+    },
+    /** Every request says which restore the device knows of. */
+    ask(d) {
+      if (goesBack && !isOver && d.crashing && restoring() < 0.01)
+        server.restore();
+      if (d.s.restored !== restored) throw new Restored();
     },
     /** A page of the list of changes. Only a deletion is in it whole. */
     list: (from, size = Infinity) =>
@@ -636,14 +675,60 @@ function simulate(rules, off, run) {
           ...(unit.kind === "deleted" && { unit }),
           isEmptied: unit.kind === "emptied",
         })),
-    /** It goes back some days. What was saved since is still in its bucket,
-     *  but not that something was deleted, or its name cleared. */
+    /** Its database goes back up to 7 days, and scripts/restore-accounts.mjs
+     *  makes it fit its bucket again: what was saved since is still there, but
+     *  not that something was deleted, or its name cleared. */
     restore() {
-      const since = clock - Math.floor(random() * 7) * DAY;
-      for (const [id, { at, was }] of rows)
-        if (was && at > since) rows.set(id, { ...was, seq: ++seq });
-      range++;
+      const since =
+        clock - restoring() * [0.2, 1, 7][Math.floor(restoring() * 3)] * DAY;
+      const before = new Map();
+      for (const { id, row, at } of log) if (at <= since) before.set(id, row);
+      if (restoring() < 0.4) server.lose();
+      const files = new Map();
+      for (const { id, row } of log)
+        if (
+          row &&
+          isFile(row.unit) &&
+          !isLost(row) &&
+          row.rev > (files.get(id)?.rev ?? 0)
+        )
+          files.set(id, row);
+      // Nor can it tell what a save left there that the database never took.
+      for (const [{ unit: made, base }, by] of late.splice(0)) {
+        if (!isFile(made) || restoring() < 0.5) continue;
+        const unit = travelled(rules, made);
+        const key = rules.unitKey(unit);
+        const rev = Math.max(base + 1, range * 2 ** 32);
+        const other = files.get(idOf(key));
+        if (other && (other.rev > rev || !server.isHere(other.unit))) continue;
+        madeBy.set(unit, by);
+        if (unit.kind === "file") cameIn(unit.file);
+        files.set(idOf(key), { key, unit, rev, epoch: restored });
+      }
+      if (off !== "after a restore, no number is given twice") range++;
       restored++;
+      seq = Math.max(0, ...[...before.values()].map((row) => row?.seq ?? 0));
+      const ids = new Set([...log.map((x) => x.id), ...files.keys()]);
+      for (const id of [...ids].sort()) {
+        const row = before.get(id);
+        const file = files.get(id);
+        if (file && file.rev > (row?.rev ?? 0))
+          setRow(id, { ...file, file: undefined, seq: ++seq });
+        else if (row) setRow(id, { ...row, at: clock });
+        else if (rows.delete(id)) log.push({ id, at: clock });
+      }
+      // Places in its list are given anew.
+      tookAt.clear();
+      for (const { key, unit, seq } of rows.values())
+        if (unit.kind === "version")
+          tookAt.set(`${key} ${rules.versionFingerprint(unit.revision)}`, seq);
+      for (const d of devices) d.wanted.clear();
+      // What only another app knows, no device here can send again.
+      const settings = rowOf(settingsKey);
+      unknown =
+        settings && !isLost(settings)
+          ? settings.unit.entries.unknown
+          : undefined;
       // Its list may have a file elsewhere than the device that moved it.
       const { unit: listed } = rowOf(rules.unitKey({ kind: "list" })) ?? {};
       const list = listed && rules.readList(listed);
@@ -671,6 +756,34 @@ function simulate(rules, off, run) {
           clashing.add(name);
       }
     },
+    /** Whether a device has it, or its Trash: then it can send it again. */
+    isHere({ kind, file, revision }) {
+      const docs = devices.flatMap((d) => [
+        ...d.disk().w.docs,
+        ...[...d.disk().t.values()].map((x) => x.doc),
+      ]);
+      if (kind === "version") {
+        const print = rules.versionFingerprint(revision);
+        return docs.some(
+          (x) =>
+            x.id === file &&
+            x.revisions?.some((v) => rules.versionFingerprint(v) === print),
+        );
+      }
+      const said = (x) => JSON.stringify(partsOf({ ...x, revisions: [] }));
+      return (
+        kind !== "file" ||
+        docs.some((x) => x.id === file.id && said(x) === said(file))
+      );
+    },
+    /** Up to three of its files are missing. What no device has is lost then. */
+    lose() {
+      const all = [...rows.values()].filter(
+        ({ unit }) => isFile(unit) && server.isHere(unit),
+      );
+      for (let i = 0; all.length && i < 3; i++)
+        lostFiles.add(all[Math.floor(restoring() * all.length)].unit);
+    },
     /** The newest version of an item, without its place in the list. */
     get: (id) => ({ unit: rows.get(id).unit, rev: rows.get(id).rev }),
     /** The texts of versions go, long after their file was deleted, if who
@@ -690,13 +803,12 @@ function simulate(rules, off, run) {
             forget(row.unit.file, row.unit.revision.markdown);
             need.named.delete(key);
           }
-          rows.set(id, {
+          setRow(id, {
             key,
             unit: { kind: "emptied", id },
             rev: row.rev,
             seq: ++seq,
             at: clock,
-            was: row,
           });
         }
       }
@@ -738,7 +850,10 @@ function simulate(rules, off, run) {
   const keepDays = (w) => w.settings.keepVersionsDays ?? 30;
 
   /** Whether a file is there, for the server. */
-  const isBack = (id) => rowOf(rules.fileKey(id))?.unit.kind === "file";
+  const isBack = (id) => {
+    const row = rowOf(rules.fileKey(id));
+    return row?.unit.kind === "file" && !isLost(row);
+  };
 
   const hasFolder = (d, path) =>
     rules.allFolders(d.w).some((x) => x.toLowerCase() === path.toLowerCase());
@@ -752,6 +867,8 @@ function simulate(rules, off, run) {
       ),
     );
   let nested = false;
+  /** The devices only have to become the same: nothing happens any more. */
+  let isOver = false;
   /** Not if the server was restored since. */
   const deliver = ([out, by, then]) => then === restored && server.put(out, by);
 
@@ -781,6 +898,7 @@ function simulate(rules, off, run) {
       followed: new Map(),
     };
     const saved = { w: d.w, s: d.s, t: d.t };
+    d.disk = () => saved;
     /** The id of the last batch that was stored, as it is on the disk. */
     let stored;
     /** The id of one that is on the page only. */
@@ -815,7 +933,8 @@ function simulate(rules, off, run) {
         hearsLate && isSoon && expecting
           ? { ...rules.settle(rest, d.w.docs, false), expecting }
           : rules.settle(d.s, d.w.docs, d.hasBatch());
-      if (hearsLate && !isSoon)
+      // Of a restore it hears first (`notesAfterRestore`).
+      if (hearsLate && !isSoon && d.s.restored === restored)
         next = rules.withDeletions(next, d.w.docs, [...d.t.values()]);
       if (next === d.s) return;
       d.s = next;
@@ -1446,6 +1565,18 @@ function simulate(rules, off, run) {
             leaveHere(doc);
             return;
           }
+          // The next round finds it in Trash. Not one with an earlier date than
+          // what was in common, as if a clock was behind: that one comes back.
+          const noted = files.get(doc.id);
+          if (
+            hearsLate &&
+            noted &&
+            !noted.deleted &&
+            [noted, d.s.expecting?.files.get(doc.id)].every(
+              (x) => !(Date.parse(doc.updated) < Date.parse(x?.updated)),
+            )
+          )
+            return;
           d.s = rules.noteDeletion(d.s, doc.id, now());
           save("s");
         };
@@ -1565,6 +1696,8 @@ function simulate(rules, off, run) {
        *  deletion. */
       vanish() {
         if (isDishonest || hearsLate) return;
+        // Nor while the server may have lost it, and this device not know.
+        if (d.s.restored !== restored) return;
         const settled = (x) => {
           const common = d.s.files.get(x.id);
           return (
@@ -1843,6 +1976,13 @@ function simulate(rules, off, run) {
       for (const doc of d.w.docs)
         if (!next.some((x) => x.id === doc.id) && unseen(doc))
           lost.push(`${doc.markdown} went to Trash, never sent`);
+      for (const { id } of d.w.docs)
+        if (
+          !isTwisted &&
+          !next.some((x) => x.id === id) &&
+          rowOf(rules.fileKey(id)).epoch !== restored
+        )
+          lost.push(`${id} went for a deletion from before the restore`);
       for (const id of d.back)
         if (!next.some((x) => x.id === id)) {
           lost.push(`${id} was brought back, and went again`);
@@ -1966,6 +2106,7 @@ function simulate(rules, off, run) {
           const row = rowOf(key);
           return (
             !!row?.unit.revision &&
+            !isLost(row) &&
             row.seq < listed.seq &&
             printOf(v) ===
               `${key} ${rules.versionFingerprint(row.unit.revision)}` &&
@@ -2199,11 +2340,17 @@ function simulate(rules, off, run) {
         const key = rules.unitKey(out.unit);
         const named = out.versions?.splice(2) ?? [];
         if (named.length) {
+          server.ask(d);
           server.name(key, named.map(idOf));
           stop();
           d.s = rules.filed(d.s, named);
         }
-        const { rev, newer } = server.put(out, name);
+        server.ask(d);
+        let { rev, newer } = server.put(out, name);
+        // Sent once more, over what is missing there.
+        if (newer && isLost(rowOf(key)))
+          ({ rev } = server.put({ ...out, base: newer }, name));
+        if (rev) newer = undefined;
         if (newer && !/^(deleted|cleared)$/.test(out.unit.kind)) {
           // Whether it is this device's own, whose answer got lost.
           const { unit } = server.get(idOf(key));
@@ -2249,7 +2396,9 @@ function simulate(rules, off, run) {
     d.sync = () => {
       let newer = new Map();
       const fetchMissing = () => {
+        if (hearsLate) settle();
         const asked = rules.missing(d.w.docs, d.s, newer);
+        if (asked.length) server.ask(d);
         if (asked.length) batch(asked.map((key) => server.get(idOf(key))));
       };
       /** Another device syncs in between. */
@@ -2264,7 +2413,11 @@ function simulate(rules, off, run) {
         settle();
         if (d.s.restored !== restored) {
           const asks = d.s.clashes;
-          d.s = rules.afterRestore(d.s, restored, now());
+          d.s = hearsLate
+            ? rules.notesAfterRestore(
+                ...[d.s, d.w.docs, [...d.t.values()], restored, now()],
+              )
+            : rules.afterRestore(d.s, restored, now());
           for (const [id, list] of asks) checkAsked(id, list);
           // With nothing in common, folders are the same only by their names,
           // and which text is the later one is told by its date alone: the
@@ -2306,19 +2459,23 @@ function simulate(rules, off, run) {
         }
         const size = 1 + Math.floor(random() * 5);
         for (;;) {
+          server.ask(d);
+          if (hearsLate) settle();
           const page = server.list(d.s.cursor, size);
           if (!page.length) break;
           if (isAsked) answer();
           letOther(0.1);
+          server.ask(d);
           batch(
             page.map(({ id, rev, seq, unit, isEmptied }) => {
               const { key } = rows.get(id);
               const [file] = key.startsWith("[") ? JSON.parse(key) : [];
               const doc = d.w.docs.find((x) => x.id === file);
               const isSkipped =
-                skips &&
-                (!isEmptied || takesEmptied) &&
-                rules.isKnown(d.s, key, rev, doc);
+                isLost(rows.get(id)) ||
+                (skips &&
+                  (!isEmptied || takesEmptied) &&
+                  rules.isKnown(d.s, key, rev, doc));
               return {
                 ...(isSkipped
                   ? { unit: { kind: "skipped", key }, rev }
@@ -2332,6 +2489,7 @@ function simulate(rules, off, run) {
         }
         fetchMissing();
         letOther(0.4);
+        if (hearsLate) settle();
         if (d.crashing && chance(0.2)) return;
         const answers = send();
         if (
@@ -2365,6 +2523,8 @@ function simulate(rules, off, run) {
       try {
         what();
       } catch (e) {
+        // Nothing was stopped: what it noted so far is stored with the next.
+        if (e instanceof Restored) return;
         if (!(e instanceof Crash)) throw e;
         Object.assign(d, saved);
         unsaved = undefined;
@@ -2411,6 +2571,7 @@ function simulate(rules, off, run) {
     if (chance(0.02)) range++;
     if (chance(0.02)) setUnknown();
     if (chance(0.01)) server.restore();
+    while (goesBack && restoring() < 0.1) server.restore();
     while (late.length && chance(0.3)) deliver(late.shift());
     for (const d of devices) d.expire();
     const d = pick(
@@ -2419,6 +2580,7 @@ function simulate(rules, off, run) {
     d.attempt(chance(0.6) ? d.write : d.sync);
   }
   for (const x of late) deliver(x);
+  isOver = true;
   for (let i = 0; i < 6; i++) for (const d of devices) d.sync();
 
   /** Files whose place no list tells: the one device that knew it deleted them

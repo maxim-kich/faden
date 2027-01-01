@@ -2,6 +2,7 @@
 // what the writer deleted, what is left out for now, and what the server says
 // it has already.
 import {
+  afterRestore,
   isDeleted,
   noteCleared,
   noteDeletion,
@@ -147,6 +148,24 @@ export function withCleared(
       if (p.versions.get(key)?.named) p = noteCleared(p, doc.id, id, now);
     }
   return p;
+}
+
+/** The notes to go on with once the server says that it was put back to an
+ *  older state (`afterRestore`): first all is noted that only the old ones can
+ *  tell. What the writer deleted, also if the server was sent the file and
+ *  didn't answer: else its older text would come back in place of the one in
+ *  Trash. And the names they cleared, so that those versions stay whole. `p` is
+ *  settled, and Trash was read. */
+export function notesAfterRestore(
+  p: Progress,
+  docs: readonly WritingDoc[],
+  trash: readonly InTrash[],
+  restored: number,
+  now: string,
+): Progress {
+  p = withCleared(withDeletions(p, docs, trash), docs, now);
+  for (const id of unsureDeleted(p, docs, trash)) p = noteDeletion(p, id, now);
+  return afterRestore(p, restored, now);
 }
 
 /** The traces the server needn't be told of any more. */

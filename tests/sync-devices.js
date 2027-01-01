@@ -12,6 +12,7 @@ export const plain = {
   ...(await loadTs("welcome.ts")),
   ...(await loadTs("history.ts")),
   ...(await loadTs("core/files.ts")),
+  ...(await loadTs("core/sync/sending.ts")),
   ...(await loadTs("core/scrollMarks.ts")),
   ...(await loadTs("treeOrder.ts")),
 };

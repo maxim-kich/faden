@@ -296,6 +296,30 @@ test("after the server was restored, both sides are put together and nothing is 
   }
 });
 
+test("what only the old notes can tell of the writer's doings is noted before a restore drops them", () => {
+  const { mac } = both([
+    file("a", "One.", { revisions: [named("v", "Zero.")] }),
+    file("b", "Other."),
+    file("c", "Never touched."),
+  ]);
+  // One file and its name, one that was sent without an answer, and one that
+  // is only missing: nobody deleted that.
+  const { a, b } = mac.docs;
+  mac.s.sent.set("d", []);
+  const docs = [
+    { ...a, revisions: a.revisions.map((v) => ({ ...v, name: undefined })) },
+  ];
+  const trash = [
+    { deletedAt: Date.parse(at(3)), doc: { ...b, markdown: "Other, more." } },
+    { deletedAt: Date.parse(at(3)), doc: file("d", "New.") },
+  ];
+  const s = plain.notesAfterRestore(mac.s, docs, trash, 1, at(5));
+  assert.equal(s.restored, 1);
+  assert.deepEqual([...s.deleting.keys()], ["b", "d"]);
+  assert.deepEqual([...s.cleared.keys()], [plain.versionKey("a", "v")]);
+  assert.deepEqual([s.files.size, s.sent.size, s.cursor], [0, 0, 0]);
+});
+
 test("the Welcome and an empty Untitled stay on their device until something is written", () => {
   const welcome = file("w", plain.welcomeMarkdown(false), {
     title: plain.WELCOME_TITLE,
