@@ -5,16 +5,16 @@ import type { Session } from "./core/session";
 import { setSparedVersions, versionRetention } from "./history";
 import { uid } from "./id";
 import { markdownEquivalent } from "./markdownPolicy";
-import { onRead, pageHere } from "./platform/otherTabs";
+import { onRead, pageHere, tellOtherTabs } from "./platform/otherTabs";
 import {
   discardRestoreCopy,
+  hasBatch,
   keepRestoreCopy,
   markRestoreCopyKept,
   newerSaved,
   newRestoreCopyId,
   outOfSpace,
   pruneRestoreCopies,
-  readRestoreCopy,
   saveWith,
 } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
@@ -51,7 +51,7 @@ export function syncWriting(session: Session) {
       await save(workspace).catch(() => save(workspace));
     }
   });
-  const { quiet, write, stop } = changesPage({
+  const { quiet, isUnsaved, write, stop } = changesPage({
     session,
     page: pageHere,
     newer: newerSaved,
@@ -72,17 +72,23 @@ export function syncWriting(session: Session) {
     onRead,
     taking: {
       quiet,
-      isUnsaved: () => session.unsaved() || session.waiting(),
-      write: (before, after, deleted) =>
+      isUnsaved,
+      hasBatch: async (set, id) => {
+        const has = await hasBatch(set, id);
+        // To the others it is as if this tab had saved.
+        if (id && has === false) tellOtherTabs();
+        return has;
+      },
+      write: (before, after, batch, deleted) =>
         write(
           before,
           after,
+          batch,
           new Map([...deleted].map(([id, name]) => [id, onDevice(name)])),
         ),
       trash: { keep: keepAll, remove: trash.remove },
       copies: {
         newId: newRestoreCopyId,
-        has: async (id) => !!(await readRestoreCopy(id)),
         keep: keepRestoreCopy,
         count: (id) => markRestoreCopyKept(id).then(pruneRestoreCopies),
         drop: discardRestoreCopy,

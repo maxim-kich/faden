@@ -387,6 +387,7 @@ const common = ({ title, updated }) => ({
 test("where other devices' changes are taken in, it asks for them every minute while it is seen, without telling", async () => {
   const taking = {
     quiet: async () => true,
+    hasBatch: async () => false,
     write: async () => "busy",
     nameOf: () => ({ name: "" }),
     isKept: () => true,

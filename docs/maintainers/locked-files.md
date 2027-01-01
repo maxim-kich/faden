@@ -145,10 +145,14 @@ sent, before the round sends anything. What it needs of the app it gets from
 
 - **In this order,** for each batch, and each stored before the next: a copy in
   Trash of what goes; the notes with what is expected; the writing, by the app's
-  own save; the notes that it is in common. After a stop in between, the next
-  round tells by the writing whether it was saved. One file that is there is
-  proof of the whole batch, so a batch is saved whole or not at all
-  (`src/syncPage.ts`).
+  own save; the notes that it is in common. A batch is saved whole or
+  not at all, and its id in the same step (`asBatch` in `src/store/saved.ts`).
+- **After a stop** the next round asks whether the id of the batch that the notes
+  expect is stored (`hasBatch`). If so, the batch is in common. If not, it is
+  done again, and no tab can store the first try any more: one that still has it
+  unsaved is told that another tab saved newer writing. The id is stored for
+  each set of keys, with a format number. If that can't be read, as it is from a
+  later Faden or damaged, nothing is taken in and nothing is sent.
 - **On the page** it shows as when another tab saved: without a reload, with the
   caret where it was, and Undo takes back only what was typed here. If the save
   fails, the page goes back to what is stored.
@@ -176,10 +180,7 @@ sent, before the round sends anything. What it needs of the app it gets from
 - **Joining** first keeps a copy of all the writing here, just before the first
   change, beside those a restore keeps. After a stop before that change, the next
   round makes it anew, with what was written since. While
-  the page has anything unsaved, it only waits: what came in may be on it. It
-  also stops if the writing stored here changes before anything was joined. If it
-  can't tell whether something had come in, the first copy stays and there is a
-  second one. If
+  the page has anything unsaved, it only waits: what came in may be on it. If
   nothing here has to change, there is none. Then it takes in as always, and sends what the account lacks. A file that
   is new to the account stays, also one with the name of another, and one that
   was deleted there comes back. If the copy can't be made, or there is no room for the first

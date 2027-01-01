@@ -4,7 +4,7 @@
 import type { Newer, Session } from "./core/session";
 import type { Page } from "./platform/otherTabs";
 import type { Workspace } from "./types";
-import { workspaceSave } from "./workspace";
+import { asBatch, type BatchId } from "./workspace";
 
 /** For how long nothing was typed before the writing may change, in ms, and how
  *  long it waits for that. */
@@ -45,9 +45,15 @@ export function changesPage(around: Around) {
     return false;
   };
 
+  /** What is on the page isn't all stored, or not on the page yet. */
+  const isUnsaved = () => session.unsaved() || session.waiting();
+
   const write = async (
     before: Workspace,
     after: Workspace,
+    /** Which batch it is: its id is stored with `after`, all of it or nothing,
+     *  also if that is saved later, with what was typed meanwhile. */
+    batch: BatchId,
     /** The files another device deleted, and in words where. */
     deletedOn?: ReadonlyMap<string, string>,
   ): Promise<"stored" | "busy" | "behind" | "no-room"> => {
@@ -64,13 +70,7 @@ export function changesPage(around: Around) {
         isOurs = false;
       }
     };
-    // All of it is stored or nothing: by one file of a batch that is there, the
-    // notes would take the others for stored too.
-    const was = new Set(before.docs);
-    const docs = after.docs.map((doc) =>
-      was.has(doc) ? doc : workspaceSave({ ...doc }),
-    );
-    const next: Workspace = { ...after, docs };
+    const next = asBatch(after, batch);
     const saved = session.exchange(before, next, here.ready, show);
     if (!saved) return "busy";
     if (await saved) return "stored";
@@ -93,5 +93,5 @@ export function changesPage(around: Around) {
     // notes go on expecting it, and the next round finds out what was saved.
     return isBehind || back !== "adopted" ? "behind" : "no-room";
   };
-  return { quiet, write, stop };
+  return { quiet, isUnsaved, write, stop };
 }

@@ -223,6 +223,81 @@ test("another tab shows what came in, and goes on writing on it", async ({
   await iPhone.context().close();
 });
 
+test("the page is closed before what came in is stored, and opened again without a network: another window goes on saving", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await two(mac, browser);
+  await openFile(iPhone, "Beginning");
+  await waitForSave(iPhone);
+  await openFile(mac, "Beginning");
+  await writing(mac).fill("It was a bright day.");
+  await sendAll(mac);
+  // The notes expect it, and neither the writing nor more notes are stored.
+  await iPhone.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    const its = window as any;
+    IDBObjectStore.prototype.put = function (...args) {
+      const isWriting = this.transaction.db.name === "keyval-store";
+      its.isClosed ||= isWriting;
+      if (its.isClosed) throw new DOMException("Closed.", "AbortError");
+      return put.apply(this, args);
+    };
+  });
+  await syncUntil(iPhone, () =>
+    iPhone.evaluate(() => !!(window as any).isClosed),
+  );
+  // The other window makes no rounds of its own.
+  const other = await iPhone.context().newPage();
+  await reach(other, w as Site);
+  await other.addInitScript(() => {
+    // On the prototype: WebKit forgets what is set on `navigator.locks`.
+    LockManager.prototype.request = (async (_name: any, _how: any, run: any) =>
+      run(null)) as any;
+  });
+  for (const page of [iPhone, other])
+    await page.route("**/api/**", (route) => route.abort());
+  await other.goto("/");
+  await expect(writing(other)).toHaveText("It was a dark night.");
+  await waitForSave(other);
+  const saveId = () =>
+    other.evaluate(async () => {
+      const path = "/src/historyStorage.ts";
+      const { SAVE_ID_KEY } = await import(/* @vite-ignore */ path);
+      return new Promise<unknown>((done) => {
+        const opening = indexedDB.open("keyval-store");
+        opening.onsuccess = () => {
+          const { result: db } = opening;
+          const got = db
+            .transaction("keyval")
+            .objectStore("keyval")
+            .get(SAVE_ID_KEY);
+          got.onsuccess = () => (db.close(), done(JSON.stringify(got.result)));
+        };
+      });
+    });
+  const before = await saveId();
+  await reload(iPhone);
+  await expect.poll(saveId, { timeout: 20_000 }).not.toBe(before);
+  // Longer than a window without the focus waits before it takes over.
+  await other.waitForTimeout(4000);
+  await button(other, "File menu").click();
+  await other.getByRole("menuitem", { name: "Rename" }).click();
+  const dialog = other.getByRole("dialog");
+  await dialog.getByRole("textbox").first().fill("Renamed");
+  await other.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  await waitForSave(other);
+  await writing(other).press(keys.documentEnd);
+  await other.keyboard.insertText(" A whole page.");
+  await waitForSave(other);
+  await reload(other);
+  await expect(writing(other)).toHaveText("It was a dark night. A whole page.");
+  await expect(button(other, "Renamed")).toBeVisible();
+  await iPhone.context().close();
+});
+
 test("what finds no room as it comes in leaves the page as it was, and no “Not saved”", async ({
   page: mac,
   browser,

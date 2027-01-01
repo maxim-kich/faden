@@ -104,6 +104,7 @@ async function start(docs, folders = []) {
 /** Takes a batch in, as the app will. */
 function take({ rules }, on, { incoming, keyOf }) {
   const batch = rules.planBatch({
+    batch: "batch",
     workspace: on.writing,
     progress: on.p,
     incoming,

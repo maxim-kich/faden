@@ -7,6 +7,13 @@ import { savedElsewhere } from "./storage";
 /** Tells the other tabs that this one saved. A tab running an older version
  *  tells nothing: what it saved is found on coming back to this tab. */
 const CHANNEL = "faden-saved";
+/** For what stores a new save id without a save (`hasBatch`, storage.ts). This
+ *  tab hears it too, and finds nothing newer. */
+export function tellOtherTabs() {
+  const channel = new BroadcastChannel(CHANNEL);
+  channel.postMessage(null);
+  channel.close();
+}
 const clock = {
   now: () => performance.now(),
   set: (run: () => void, ms: number) => setTimeout(run, ms),

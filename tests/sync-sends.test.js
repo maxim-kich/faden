@@ -348,7 +348,7 @@ test("a text sent before its file was deleted and brought back goes under a new 
   const [{ unit: before }] = plan(mac).sends;
   mac.delete("a");
   mac.bringBack("a");
-  mac.s = plain.settle(mac.s, mac.w.docs);
+  mac.settle();
   const [{ unit: after }] = plan(mac).sends;
   assert.equal(after.file.back, 1);
   assert.notEqual(after.file.sends.at(-1), before.file.sends.at(-1));

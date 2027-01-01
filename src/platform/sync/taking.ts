@@ -6,7 +6,8 @@
 //   3. The writing is changed on the page and saved by the app's own save, in
 //      one step that goes ahead only if nothing was typed meanwhile.
 //   4. The notes say that it is in common.
-// After a stop, `settle` finds out by the writing whether 3 was stored.
+// 3 stores the batch's id too: after a stop, that says whether it was stored
+// (`hasBatch`), and `settle` goes by it.
 import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
 import type { Notes } from "../../core/sync/notes";
 import type { NameOf } from "../../sync/files";
@@ -32,14 +33,21 @@ export type Taking = {
   quiet(): Promise<boolean>;
   /** Whether the page has anything that isn't stored. */
   isUnsaved(): boolean;
+  /** Whether the batch `id` of the notes of `set` is stored. If not, it never
+   *  will be, by any tab: so not to be asked while this page may have it
+   *  unsaved. Throws if another tab saved writing that this one doesn't have.
+   *  "newer" or "damaged": nobody can say, and nothing may be taken in; without
+   *  an `id` only that is asked. */
+  hasBatch(set: string, id?: string): Promise<boolean | "newer" | "damaged">;
   /** Puts `after` in the place of `before`, the writing it was worked out
    *  from, and saves it, if nothing was typed meanwhile. All of it is stored or
-   *  nothing (src/syncPage.ts): the notes take one file that is there as proof
-   *  of the whole batch. `deleted`: the files that go to Trash, and the name of
-   *  the device each was deleted on. */
+   *  nothing, and the id of the `batch` with it (src/syncPage.ts). `deleted`:
+   *  the files that go to Trash, and the name of the device each was deleted
+   *  on. */
   write(
     before: Workspace,
     after: Workspace,
+    batch: { set: string; id: string },
     deleted: ReadonlyMap<string, string>,
   ): Promise<Written>;
   trash: {
@@ -51,7 +59,6 @@ export type Taking = {
   /** Copies of the whole writing, as a restore keeps them. */
   copies: {
     newId(): string;
-    has(id: string): Promise<boolean>;
     /** Done once it is stored, in place of one with that id. */
     keep(id: string, writing: Workspace): Promise<void>;
     /** It is needed: listed from now on, among the newest few. */
@@ -99,8 +106,6 @@ type Round = {
   joining(): string | undefined;
   /** That is over, and the notes say so as they are stored next. */
   joined(): void;
-  /** The writing of which that was found out. */
-  judged: Workspace;
   stored(): Workspace | null;
   trash(): Promise<readonly InTrash[]>;
   /** Whether a file was sent without an answer and deleted since, and the
@@ -112,6 +117,7 @@ type Round = {
   ): boolean;
   spare(ids: readonly string[]): void;
   device: string;
+  newId(): string;
   now(): number;
   notes(): Notes;
   /** Stores what becomes of the notes, before anything else is done. */
@@ -144,8 +150,6 @@ export async function takeIn(
   for (;;) {
     const writing = stored();
     if (!writing) return { is: "behind" };
-    // Another tab may have stored what had come in there.
-    if (joining() && writing !== round.judged) return { is: "busy" };
     const { docs } = writing;
     const trash = await round.trash().catch(() => null);
     // A file that comes back would lack what was written before it was deleted.
@@ -153,7 +157,9 @@ export async function takeIn(
     // Nor may one come back that is only not known to be on the server.
     if (round.isUnsure(notes().progress, docs, trash)) return { is: "busy" };
     // What the writer deleted here is noted before anything comes.
-    const p = withDeletions(settle(notes().progress, docs), docs, trash);
+    // No batch is under way: each ends below, or the round does.
+    const settled = settle(notes().progress, docs, false);
+    const p = withDeletions(settled, docs, trash);
     let got = await from.next(p, docs);
     if (!got) {
       const keys = missing(docs, p, taken.refused);
@@ -202,6 +208,7 @@ export async function takeIn(
       continue;
     }
     const batch = planBatch({
+      batch: round.newId(),
       workspace: writing,
       progress: p,
       incoming,
@@ -217,20 +224,20 @@ export async function takeIn(
       isKept,
       blank,
     });
-    const isChange = batch.workspace !== writing;
+    if (batch.workspace === writing) {
+      // Nothing to wait for.
+      await store(() => finish(batch.progress, docs), also);
+      missed = 0;
+      continue;
+    }
     // Without room for what comes in, the writer's next sentence has none.
-    if (isChange && !(await round.room(batch.workspace.docs))) return full();
+    if (!(await round.room(batch.workspace.docs))) return full();
     // Just before the first change, so that it has all that was written: in
-    // place of one that was made before anything came in.
-    const copy = isChange ? joining() : undefined;
-    /** Made for this batch, so it goes if nothing changes. An earlier one may
-     *  be of a batch that is on the page and not saved yet. */
-    let isMade = false;
+    // place of one that was made before anything came in. It goes if nothing
+    // changes.
+    const copy = joining();
     try {
-      if (copy) {
-        isMade = !(await copies.has(copy));
-        await copies.keep(copy, writing);
-      }
+      if (copy) await copies.keep(copy, writing);
     } catch (error) {
       return isFull(error) ? full() : { is: "no-copy" };
     }
@@ -245,34 +252,34 @@ export async function takeIn(
     try {
       await store(() => batch.progress, also);
     } catch (error) {
-      if (copy && isMade) await copies.drop(copy);
+      if (copy) await copies.drop(copy);
       throw error;
     }
-    if (isChange) {
-      spare(sparedVersions(batch.progress, now(), 0));
-      const gone = new Set(batch.trash.map(({ doc }) => doc.id));
-      const deleted = new Map(
-        incoming.flatMap(({ unit }) =>
-          unit.kind === "deleted" && gone.has(unit.file)
-            ? [[unit.file, unit.deletion.device] as const]
-            : [],
-        ),
-      );
-      const how = await write(writing, batch.workspace, deleted);
-      if (how !== "stored") {
-        // The files are still in the writing; if that isn't certain, the copies
-        // stay. So does one of an earlier round: the page may have gone on
-        // without its file since, and saves that yet. Only a round makes copies
-        // with these ids, and only one runs at a time, whatever the tab.
-        if (how !== "behind")
-          for (const id of copied) await bin.remove(id).catch(() => {});
-        if (copy && isMade && how !== "behind") await copies.drop(copy);
-        return how === "no-room" ? full() : { is: how };
-      }
-      if (copy) {
-        await copies.count(copy);
-        round.joined();
-      }
+    spare(sparedVersions(batch.progress, now(), 0));
+    const gone = new Set(batch.trash.map(({ doc }) => doc.id));
+    const deleted = new Map(
+      incoming.flatMap(({ unit }) =>
+        unit.kind === "deleted" && gone.has(unit.file)
+          ? [[unit.file, unit.deletion.device] as const]
+          : [],
+      ),
+    );
+    const id = { set: by.set, id: batch.progress.expecting!.batch };
+    const how = await write(writing, batch.workspace, id, deleted);
+    // It may still be stored: the next round finds out. Until then the copies
+    // stay.
+    if (how === "behind") return { is: how };
+    if (how !== "stored") {
+      // The files are still in the writing. Only a round makes copies with
+      // these ids, and only one runs at a time, whatever the tab.
+      for (const id of copied) await bin.remove(id).catch(() => {});
+      if (copy) await copies.drop(copy);
+      await store((p) => settle(p, docs, false));
+      return how === "no-room" ? full() : { is: how };
+    }
+    if (copy) {
+      await copies.count(copy);
+      round.joined();
     }
     await store((p) => finish(p, batch.workspace.docs));
     missed = 0;
