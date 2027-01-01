@@ -87,6 +87,9 @@ export const NOT_STORED = {
   // What sync notes, in a database of its own. An older version leaves a later
   // format alone, and no save of the writing depends on it.
   "src/core/sync/notes.ts FORMAT": "sync's notes, not used yet",
+  // Which batch of sync's was stored last. An older version never looks at it;
+  // one that can't read it takes nothing in, and saves the writing as always.
+  "src/store/saved.ts BATCH_FORMAT": "what sync took in, not used yet",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT

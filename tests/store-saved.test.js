@@ -17,8 +17,14 @@ import {
 } from "./store-workspaces.js";
 import { beforeBackend, clone, memory, size, tab } from "./store-memory.js";
 
-const { recordsBackend, MOVED_KEY, workspaceSave } =
-  await loadTs("store/saved.ts");
+const {
+  recordsBackend,
+  asBatch,
+  BATCH_KEY,
+  MOVED_KEY,
+  RECORDS_PREFIX,
+  workspaceSave,
+} = await loadTs("store/saved.ts");
 const S = await loadTs("historyStorage.ts");
 const { validateWorkspace, readBackup, makeDoc, initialWorkspace } =
   await loadTs("workspace.ts");
@@ -2014,4 +2020,393 @@ test("an exchange without room for it changes nothing stored, twice in a row, an
   mem.limit = Infinity;
   assert.equal(await a.save(), true);
   assert.ok(textOf(await tab(mem).load(), i).endsWith(" came in typed"));
+});
+
+// Batches of sync's: the save that stores one says so (`asBatch`).
+
+/** A batch comes in: text in the file `i`, or what `make` does. */
+const comesIn = (session, id, i, make = (w) => edit(w, "came in", i)) => {
+  const before = session.get();
+  return session.exchange(
+    before,
+    asBatch(make(before), { set: "keys", id }),
+    () => true,
+    (tell) => tell(),
+  );
+};
+/** What is stored of it: its id, and whether its text is. */
+const batchIn = async (mem) => [
+  mem.map.get(BATCH_KEY)?.last.keys,
+  textOf(await tab(mem).load()).includes(" came in"),
+];
+
+test("a batch and its id are stored together or not at all, whatever is written beside them", async () => {
+  const { mem, a, storageA } = await twoSessions();
+  const i = chapter(a.get());
+  const dump = mem.dump();
+  const keys = new Set();
+  mem.fail = (key) => void keys.add(key);
+  assert.equal(await comesIn(a, "A", i), true);
+  mem.fail = null;
+  assert.ok(keys.has(BATCH_KEY) && keys.size > 2);
+  assert.deepEqual(await batchIn(mem), ["A", true]);
+  assert.equal(await storageA.hasBatch("keys", "A"), true);
+  // Cut short at each of its keys.
+  for (const kind of ["body", "batch", "saveId"]) {
+    const { mem, a, storageA } = await twoSessions();
+    const before = a.get();
+    mem.fail = (key) => key.includes(kind);
+    assert.equal(await comesIn(a, "A", chapter(before)), false, kind);
+    mem.fail = null;
+    assert.equal(mem.map.has(BATCH_KEY), false, kind);
+    assert.equal(await goBack(a, before), "adopted");
+    assert.equal(await storageA.hasBatch("keys", "A"), false, kind);
+    // The page goes on, and the next batch is stored.
+    type(a, "typed", chapter(before));
+    assert.equal(await a.save(), true, kind);
+    assert.deepEqual(await batchIn(mem), [undefined, false], kind);
+    assert.equal(await comesIn(a, "B", chapter(before)), true, kind);
+    assert.deepEqual(await batchIn(mem), ["B", true], kind);
+  }
+  assert.notEqual(mem.dump(), dump);
+});
+
+test("a batch that isn't saved at first is stored with what is typed on it, and its id with that, once", async () => {
+  const H = await loadTs("history.ts");
+  const { deleteFile } = await loadTs("core/files.ts");
+  const { mem, a, storageA } = await twoSessions();
+  const i = chapter(a.get());
+  mem.limit = 1;
+  assert.equal(await comesIn(a, "A", i), false);
+  // All that the writer does on the page, and what the app does by itself.
+  type(a, "typed", i);
+  const notes = a.get().docs.find((d) => d.title === "Notes").id;
+  a.set((w) => deleteFile(w, notes, makeDoc));
+  a.set((w) => H.limitHistory({ ...w, folders: [...w.folders, "Later"] }));
+  assert.equal(await a.save(), false);
+  assert.equal(mem.map.has(BATCH_KEY), false);
+  mem.limit = Infinity;
+  assert.equal(await a.save(), true);
+  assert.deepEqual(await batchIn(mem), ["A", true]);
+  // Later saves leave it alone: another batch's stays.
+  mem.map.set(BATCH_KEY, { format: 1, last: { keys: "B" } });
+  type(a, "more", i);
+  assert.equal(await a.save(), true);
+  a.set((w) => ({ ...w, folders: [...w.folders, "Last"] }));
+  assert.equal(await a.save(), true);
+  assert.equal(await storageA.hasBatch("keys", "B"), true);
+});
+
+test("whatever is done on the page before a batch is stored, its id is stored with it", async () => {
+  const F = await loadTs("core/files.ts");
+  const H = await loadTs("history.ts");
+  const { withFileBack } = await loadTs("core/bringBack.ts");
+  const { applyReplace } = await loadTs("projectReplace.ts");
+  const { setScrollFolder } = await loadTs("core/scrollMarks.ts");
+  const notes = (w) => w.docs.find((d) => d.title === "Notes");
+  const renamed = (w, ...to) => F.planRename(w, notes(w).id, ...to).update(w);
+  const ways = {
+    typing: (w) =>
+      F.patchDoc(w, notes(w).id, (d) => ({ ...d, markdown: "Typed." })),
+    "a named version": (w) =>
+      F.patchDoc(w, notes(w).id, (d) => ({
+        ...d,
+        revisions: H.saveNamedVersion(d, "Mine"),
+      })),
+    "a new file": (w) => F.addFile(w, makeDoc("New", "Book", ""), "Book"),
+    "a file from outside": (w) => {
+      const entry = { name: "In", folder: "", markdown: "In." };
+      return F.addImported(w, [entry], [makeDoc("In", "", "In.")], makeDoc);
+    },
+    "a file renamed": (w) => renamed(w, "Other"),
+    "a file moved": (w) => renamed(w, "Notes", "Ideas"),
+    "a file deleted": (w) => F.deleteFile(w, notes(w).id, makeDoc),
+    "a file back from Trash": (w) =>
+      withFileBack(w, { ...notes(w), id: "back" }, makeDoc).workspace,
+    "a new folder": (w) => F.addFolder(w, "", "New").workspace,
+    "a folder moved": (w) =>
+      F.planMoveFolder(w, "Book", "Ideas/Book").workspace,
+    "a folder deleted": (w) => F.deleteFolder(w, "Ideas").workspace,
+    "a folder opened as one text": (w) => setScrollFolder(w, "Book", true),
+    "replaced in all files": (w) => {
+      const { id, markdown } = notes(w);
+      const plan = { id, before: markdown, after: "Replaced." };
+      return applyReplace(w, [plan], "").workspace;
+    },
+    "older versions removed": (w) => H.cleanUpHistory(w, 1).workspace,
+    "versions thinned out": (w) => H.limitHistory(w, 1),
+    settings: (w) => ({ ...w, settings: { ...w.settings, width: 1 } }),
+    goals: (w) => ({ ...w, goals: { ...w.goals, daily: 5 } }),
+  };
+  for (const [what, change] of Object.entries(ways)) {
+    const { mem, a } = await twoSessions();
+    const i = chapter(a.get());
+    mem.limit = 1;
+    assert.equal(await comesIn(a, "A", i), false);
+    mem.limit = Infinity;
+    const before = a.get();
+    a.set(change);
+    assert.notEqual(a.get(), before, what);
+    assert.equal(await a.save(), true, what);
+    assert.deepEqual(await batchIn(mem), ["A", true], what);
+  }
+});
+
+test("a batch that changes no record leaves its id too", async () => {
+  const { mem, a } = await twoSessions();
+  assert.equal(await comesIn(a, "A", 0, (w) => ({ ...w })), true);
+  assert.equal(mem.map.get(BATCH_KEY).last.keys, "A");
+});
+
+test("another tab takes over a batch and finds its id; a tab that is behind is never told anything", async () => {
+  const { a, b, storageB } = await twoSessions();
+  const i = chapter(a.get());
+  assert.equal(await comesIn(a, "A", i), true);
+  await assert.rejects(storageB.hasBatch("keys", "A"), {
+    message: S.SAVED_ELSEWHERE,
+  });
+  await assert.rejects(storageB.hasBatch("keys", "B"), {
+    message: S.SAVED_ELSEWHERE,
+  });
+  assert.equal(await b.adopt(storageB.newer), "adopted");
+  assert.equal(await storageB.hasBatch("keys", "A"), true);
+  assert.ok(textOf(b.get(), i).endsWith(" came in"));
+});
+
+test("a batch that isn't there never will be: a tab that has it unsaved is refused, and has what was typed in it, as if another tab had saved", async () => {
+  /** What the tab with the batch is told and has, once `other` was done. */
+  const refused = async (other, isTyped) => {
+    const t = await twoSessions();
+    const { mem, a, b, storageA } = t;
+    const i = chapter(a.get());
+    mem.limit = 1;
+    assert.equal(await comesIn(a, "A", i), false);
+    if (isTyped) type(a, "A sentence.", i);
+    mem.limit = Infinity;
+    await other(t);
+    const dump = mem.dump();
+    const told = [];
+    a.onSave(({ kind, error }) => told.push([kind, error?.message]));
+    const saved = await a.save();
+    assert.equal(mem.dump(), dump, "nothing of it is stored");
+    const isNext = async () => {
+      type(a, "And one more.", i);
+      return a.save();
+    };
+    const got = {
+      saved,
+      failure: a.saveFailure(),
+      elsewhere: await storageA.savedElsewhere(a.get().docs[i].id),
+      adopted: await a.adopt(storageA.newer),
+      text: textOf(a.get(), i),
+      backup: JSON.stringify(a.get()).includes("A sentence."),
+      next: await isNext(),
+      told,
+    };
+    // The other tab goes on.
+    if (isTyped) type(b, "On in b.", i);
+    assert.equal(await b.save(), true);
+    assert.equal((await batchIn(mem))[1], false);
+    return got;
+  };
+  const asks = async ({ storageB }) =>
+    assert.equal(await storageB.hasBatch("keys", "A"), false);
+  const saves = async ({ b }) => {
+    b.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+    assert.equal(await b.save(), true);
+  };
+  const typed = await refused(asks, true);
+  assert.deepEqual(typed, await refused(saves, true));
+  assert.equal(typed.saved, false);
+  assert.equal(typed.failure, S.SAVED_ELSEWHERE);
+  assert.ok(typed.text.endsWith(" came in A sentence."));
+  assert.ok(typed.backup);
+  // Nothing typed: the tab takes over what is stored, and saves again.
+  const not = await refused(asks, false);
+  assert.deepEqual(not, await refused(saves, false));
+  assert.deepEqual([not.adopted, not.next], ["adopted", true]);
+});
+
+test("asked for a batch that isn't there, this tab goes on saving, and only typing in another", async () => {
+  const { a, b, storageA } = await twoSessions();
+  const i = chapter(a.get());
+  assert.equal(await storageA.hasBatch("keys", "A"), false);
+  assert.equal(await storageA.hasBatch("keys", "A"), false);
+  a.set((w) => ({ ...w, folders: [...w.folders, "Later"] }));
+  assert.equal(await a.save(), true);
+  type(b, "typed", i);
+  assert.equal(await b.save(), true);
+});
+
+test("the storage from before records can't say whether a batch is stored", async () => {
+  for (const hasId of [true, false]) {
+    const mem = await storedBefore(withHistory());
+    // The oldest writing has no save id, and then this tab knows of none.
+    if (!hasId) mem.map.delete(S.SAVE_ID_KEY);
+    mem.fail = (key) => key === MOVED_KEY;
+    const s = tab(mem);
+    await s.load();
+    const dump = mem.dump();
+    for (const id of ["A", undefined])
+      await assert.rejects(s.hasBatch("keys", id), {
+        message: S.SAVED_ELSEWHERE,
+      });
+    assert.equal(mem.dump(), dump);
+  }
+});
+
+test("asked while the save of a batch is under way, the answer waits for it", async () => {
+  const { mem, a, storageA } = await twoSessions();
+  const next = edit(a.get(), "came in", chapter(a.get()));
+  const saved = storageA.save(asBatch(next, { set: "keys", id: "A" }));
+  assert.equal(await storageA.hasBatch("keys", "A"), true);
+  await saved;
+  assert.deepEqual(await batchIn(mem), ["A", true]);
+});
+
+test("another tab's typing was read, and is taken over only after this tab asked for a batch that isn't there: both go on saving", async () => {
+  const { a, b, storageA, storageB } = await twoSessions();
+  const i = chapter(a.get());
+  for (let times = 1; times <= 2; times++) {
+    type(b, `typed ${times}`, i);
+    assert.equal(await b.save(), true);
+    const read = async () => {
+      const newer = await storageA.newer();
+      assert.equal(await storageA.hasBatch("keys", "A"), false);
+      assert.equal(await storageA.hasBatch("keys", "B"), false);
+      return newer;
+    };
+    assert.equal(await a.adopt(read), "adopted");
+    assert.ok(textOf(a.get(), i).endsWith(` typed ${times}`));
+    a.set((w) => ({ ...w, folders: [...w.folders, `New ${times}`] }));
+    assert.equal(await a.save(), true);
+    type(a, "here", i);
+    assert.equal(await a.save(), true);
+    assert.equal(await b.adopt(storageB.newer), "adopted");
+  }
+});
+
+test("each set of keys has the id of its last batch, also if two take turns", async () => {
+  const { mem, a, storageA } = await twoSessions();
+  for (const [set, id] of [
+    ["x", "1"],
+    ["y", "2"],
+    ["x", "3"],
+  ]) {
+    const before = a.get();
+    const after = asBatch(edit(before, id, 0), { set, id });
+    const show = (tell) => tell();
+    const saved = a.exchange(before, after, () => true, show);
+    assert.equal(await saved, true);
+  }
+  const last = { x: "3", y: "2" };
+  assert.deepEqual(mem.map.get(BATCH_KEY), { format: 1, last });
+  assert.equal(await storageA.hasBatch("y", "2"), true);
+  assert.equal(await storageA.hasBatch("x", "1"), false);
+  // Without an id it is only read.
+  const dump = mem.dump();
+  assert.equal(await storageA.hasBatch("x"), false);
+  assert.equal(mem.dump(), dump);
+});
+
+test("what a later Faden wrote about batches, or what is damaged, is never a no and never written over; the writing is saved as always", async () => {
+  for (const [is, stored] of [
+    ["newer", { format: 2, last: "another form" }],
+    ["damaged", { format: 1 }],
+    ["damaged", { format: 1, last: { keys: 7 } }],
+    ["damaged", null],
+    ["damaged", "A"],
+  ]) {
+    const { mem, a, storageA } = await twoSessions();
+    const i = chapter(a.get());
+    mem.map.set(BATCH_KEY, stored);
+    const dump = mem.dump();
+    assert.equal(await storageA.hasBatch("keys"), is);
+    assert.equal(await storageA.hasBatch("keys", "A"), is);
+    assert.equal(await comesIn(a, "A", i), false);
+    assert.equal(mem.dump(), dump);
+    a.set(() => a.stored());
+    type(a, "typed", i);
+    assert.equal(await a.save(), true, is);
+    assert.ok(textOf(await tab(mem).load(), i).endsWith(" typed"));
+    assert.deepEqual(mem.map.get(BATCH_KEY), stored);
+  }
+});
+
+test("the id of a batch is no record, and in no backup", async () => {
+  const { mem, a } = await twoSessions();
+  assert.equal(await comesIn(a, "A", chapter(a.get())), true);
+  assert.ok(!BATCH_KEY.startsWith(RECORDS_PREFIX));
+  assert.equal(R.parseKey(BATCH_KEY), null);
+  const backup = JSON.stringify(a.get());
+  assert.ok(!/"A"|batch/.test(backup));
+  // Restored: the writing is the backup's, and the key is no part of it.
+  const s = tab(mem);
+  await s.load();
+  const { workspace: w } = readBackup(JSON.parse(backup));
+  s.restoring(w);
+  await s.save(w);
+  same(await tab(mem).load(), a.get());
+  assert.equal(mem.map.get(BATCH_KEY).last.keys, "A");
+});
+
+test("without sync a start and a save read, write and ask for nothing else", async () => {
+  const mem = memory();
+  const { transact } = mem;
+  let asked = [];
+  mem.transact = (mode, body) =>
+    transact(mode, (kv, done) => {
+      const own = [mode];
+      asked.push(own);
+      const kind = (key) =>
+        R.parseKey(key)?.kind ?? (key.endsWith(".") ? "all under it" : key);
+      const note = (what) => (key) => own.push(`${what} ${kind(key)}`);
+      body(
+        {
+          read(keys, under, then) {
+            keys.forEach(note("read"));
+            if (under !== null) note("list")(under);
+            kv.read(keys, under, then);
+          },
+          keys: (under, then) => (note("keys")(under), kv.keys(under, then)),
+          put: (key, v) => (note("put")(key), kv.put(key, v)),
+          delete: (key) => (note("delete")(key), kv.delete(key)),
+        },
+        done,
+      );
+    });
+  const during = async (run) => {
+    asked = [];
+    await run();
+    return asked;
+  };
+  const guard = [
+    `read ${R.FORMAT_KEY}`,
+    `read ${S.SAVE_ID_KEY}`,
+    `read ${S.WORKSPACE_KEY}`,
+  ];
+  const first = tab(mem);
+  await first.load();
+  let w = withHistory();
+  await first.save(w);
+
+  const s = tab(mem);
+  let opened;
+  assert.deepEqual(await during(async () => (opened = await s.load())), [
+    ["readonly", ...guard, "list all under it"],
+  ]);
+  w = opened;
+  assert.deepEqual(await during(() => s.save(w)), [["readwrite", ...guard]]);
+  w = edit(w, "typed");
+  assert.deepEqual(await during(() => s.save(w)), [
+    ["readwrite", ...guard, "read body", "keys version", "put body"],
+  ]);
+  w = { ...w, folders: [...w.folders, "Later"] };
+  const saved = await during(() => s.save(w));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].slice(0, 5), ["readwrite", ...guard, "read open"]);
+  assert.deepEqual(
+    saved[0].slice(5).filter((x) => !/^put (folder|workspace)$/.test(x)),
+    [`put ${S.SAVE_ID_KEY}`],
+  );
 });

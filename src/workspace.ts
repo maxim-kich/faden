@@ -11,7 +11,7 @@ import {
   validRevisions,
 } from "./history";
 import { mark } from "./store/saved";
-export { workspaceSave } from "./store/saved";
+export { asBatch, workspaceSave, type BatchId } from "./store/saved";
 import { isNewerFormat } from "./historyStorage";
 import {
   defaultAppearance,

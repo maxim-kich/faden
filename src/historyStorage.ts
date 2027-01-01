@@ -125,6 +125,13 @@ export interface StorageBackend {
     workspace: unknown;
     accept(w: Workspace): void;
   } | null>;
+  /** Whether the batch `id` of sync's is stored (`asBatch`, store/saved.ts).
+   *  If not, it never will be: a tab that has it unsaved can't save it any
+   *  more, as if another tab had saved. Not to be asked while this tab has.
+   *  Throws if another tab saved since this one last read or saved. "newer" or
+   *  "damaged": it can't say, and no batch can be stored; without an `id` only
+   *  that is asked. */
+  hasBatch?(set: string, id?: string): Promise<boolean | "newer" | "damaged">;
   /** `w` is a restore: its save is checked as one. */
   restoring?(w: Workspace): void;
 }
@@ -245,6 +252,10 @@ export function createStorage(
     newer: serial(newer),
     savedElsewhere: serial(
       async (doc?: string) => (await backend.savedElsewhere?.(doc)) ?? false,
+    ),
+    hasBatch: serial(
+      async (set: string, id?: string) =>
+        (await backend.hasBatch?.(set, id)) ?? false,
     ),
     restoring: (w: Workspace) => backend.restoring?.(w),
   };

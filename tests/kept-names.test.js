@@ -42,6 +42,7 @@ test("stored writing keeps its keys", () => {
   assert.equal(H.RESTORE_PENDING_PREFIX, "margin.beforeRestorePending.v1.");
   assert.equal(S.MOVED_KEY, "margin.workspace.v1.beforeRecords");
   assert.equal(S.RECORDS_PREFIX, "faden.");
+  assert.equal(S.BATCH_KEY, "faden-batch");
   assert.equal(R.FORMAT_KEY, "faden.format");
   assert.equal(F.FLAGS_KEY, "faden.flags");
 });

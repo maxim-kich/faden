@@ -36,6 +36,10 @@
  * in this store, so it needs no stub.
  *
  * Version history is in the records: one record per version.
+ *
+ * What sync takes in is saved a batch at a time, and the save that stores one
+ * stores its id as well (`asBatch`, `BATCH_KEY`): nothing else can tell for
+ * sure whether a batch was stored before the page was closed.
  */
 import {
   DAMAGED,
@@ -78,6 +82,26 @@ import {
 export const MOVED_KEY = "margin.workspace.v1.beforeRecords";
 /** Every record's key, and the format record's, starts with this. */
 export const RECORDS_PREFIX = "faden.";
+/** The id of the last batch of sync's that was stored, for each set of keys, as
+ *  each has notes of its own. Every version opens the recovery screen for a
+ *  record it doesn't know, so this isn't under RECORDS_PREFIX. Who doesn't know
+ *  it leaves it alone, and it stays true. */
+export const BATCH_KEY = "faden-batch";
+const BATCH_FORMAT = 1;
+type Batches = { format: number; last: Record<string, string> };
+/** Read, or why it can't be. Then it isn't written over, and no batch comes in:
+ *  nobody could tell whether it did. */
+function batchesIn(value: unknown): Batches["last"] | "newer" | "damaged" {
+  if (value === undefined) return {};
+  const { format, last } = (value ?? {}) as Partial<Batches>;
+  if (typeof format === "number" && format > BATCH_FORMAT) return "newer";
+  return format === BATCH_FORMAT &&
+    !!last &&
+    typeof last === "object" &&
+    Object.values(last).every((id) => typeof id === "string")
+    ? last
+    : "damaged";
+}
 
 /** One transaction's access to the store. A throw anywhere in it aborts
  *  the transaction: nothing it wrote stays. */
@@ -227,6 +251,19 @@ export function workspaceSave<D extends WritingDoc>(d: D): D {
     writable: true,
   });
 }
+/** One batch of sync's. `set`: the keys whose notes expect it. */
+export type BatchId = { set: string; id: string };
+/** On a workspace with a batch in it: which. Copies keep it (`{...w}`), so what
+ *  is typed before the batch is stored is stored with it. */
+const BATCH = Symbol("batch");
+/** Those not stored yet. */
+const batches = new Set<BatchId>();
+/** `w`, which has `batch` in it. The save that stores it stores all of the
+ *  workspace or nothing, and the id with it. */
+export function asBatch(w: Workspace, batch: BatchId): Workspace {
+  batches.add(batch);
+  return { ...w, [BATCH]: batch } as Workspace;
+}
 /** A stored text record's revision: a new id with every write, so one
  *  never comes back (a file deleted and restored has a new one); "" for a
  *  record written without. */
@@ -321,6 +358,9 @@ export function recordsBackend(
 ): StorageBackend {
   /** The save id the tab last read or wrote. */
   let seen: string | undefined | typeof DAMAGED;
+  /** Save ids this tab itself replaced in `hasBatch`: what was read under one
+   *  of them may be taken over after that. */
+  const replaced = new Set<typeof seen>();
   let held: Held | null = null;
   /** This session saves as before records: the move couldn't be made. */
   let asBefore = false;
@@ -677,7 +717,10 @@ export function recordsBackend(
       const ordered = workspace.docs
         .map((d) => (d as { [COMMAND]?: number })[COMMAND])
         .filter((n): n is number => n !== undefined && commands.has(n));
+      const marked = (workspace as { [BATCH]?: BatchId })[BATCH];
+      const batch = marked && batches.has(marked) ? marked : null;
       const whole =
+        batch !== null ||
         restoring ||
         !mine ||
         ordered.length > 0 ||
@@ -730,6 +773,7 @@ export function recordsBackend(
             WORKSPACE_KEY,
             ...bodies,
             ...currentKeys,
+            ...(batch ? [BATCH_KEY] : []),
             ...openRead,
           ],
           null,
@@ -770,6 +814,10 @@ export function recordsBackend(
             // records still this tab's.
             if (whole ? savedId !== seen || stale : !ours)
               throw new Error(SAVED_ELSEWHERE);
+            const last = batch
+              ? batchesIn(rest[bodies.length + current.length])
+              : {};
+            if (typeof last === "string") throw new Error(NEWER_FORMAT_SAVED);
             // Each text as this tab last read or wrote it, from a document
             // of its current read: else that file isn't saved.
             const refused = new Set<string>();
@@ -813,6 +861,7 @@ export function recordsBackend(
               const removed = gone.filter(left);
               if (
                 !whose &&
+                !batch &&
                 !put.size &&
                 !removed.length &&
                 (!whole || savedId !== DAMAGED)
@@ -842,6 +891,11 @@ export function recordsBackend(
               // A typing save leaves the save id: it guards the workspace.
               const id = whole ? uid() : (savedId as string);
               if (whole) kv.put(SAVE_ID_KEY, id);
+              if (batch)
+                kv.put(BATCH_KEY, {
+                  format: BATCH_FORMAT,
+                  last: { ...last, [batch.set]: batch.id },
+                } satisfies Batches);
               done({ id, refused, revs });
             });
           },
@@ -850,6 +904,7 @@ export function recordsBackend(
       // A typing save leaves the tab as behind on the workspace as it was.
       if (whole) seen = result.id;
       for (const n of ordered) commands.delete(n);
+      if (batch) batches.delete(batch);
       const reads = mine?.reads ?? new Map<string, number>();
       // The restored files are this tab's current reading of each.
       if (restoring) {
@@ -949,12 +1004,37 @@ export function recordsBackend(
           const shown = { doc: w.activeId };
           next.records.set(openKey, shown);
           next.texts.set(openKey, canonical(shown));
-          seen = saveId(found.id);
+          const id = saveId(found.id);
+          if (!replaced.has(id)) seen = id;
           held = { ...next, reads };
           restore = null;
           session = uid();
         },
       };
+    },
+
+    hasBatch: async (set, id) => {
+      // The storage from before records can't say.
+      if (asBefore) throw new Error(SAVED_ELSEWHERE);
+      const [has, next] = await transact<
+        [boolean | "newer" | "damaged", string?]
+      >(id ? "readwrite" : "readonly", (kv, done) =>
+        kv.read([BATCH_KEY, SAVE_ID_KEY], null, ([value, stored]) => {
+          const last = batchesIn(value);
+          if (typeof last === "string") return done([last]);
+          if (saveId(stored) !== seen) throw new Error(SAVED_ELSEWHERE);
+          if (!id || last[set] === id) return done([!!id]);
+          // A tab that still has it unsaved is behind from now on.
+          const next = uid();
+          kv.put(SAVE_ID_KEY, next);
+          done([false, next]);
+        }),
+      );
+      if (next) {
+        replaced.add(seen);
+        seen = next;
+      }
+      return has;
     },
 
     savedElsewhere: (doc) => {

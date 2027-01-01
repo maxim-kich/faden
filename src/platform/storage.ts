@@ -54,6 +54,8 @@ export const savedElsewhere = (doc?: string) => storage.savedElsewhere(doc);
 /** The writing another tab saved since, for the session to take over
  *  (`Session.adopt`); null if there is none. */
 export const newerSaved = () => storage.newer();
+/** Whether a batch of sync's is stored; if not, it never will be. */
+export const hasBatch = (set: string, id?: string) => storage.hasBatch(set, id);
 /** `w` is a restore: once it is saved, what other tabs typed before it is
  *  refused. */
 export const restoring = (w: Workspace) => storage.restoring(w);
