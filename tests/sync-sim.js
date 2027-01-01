@@ -530,7 +530,7 @@ function simulate(rules, off, run) {
   /** All that is in `doc` is only in Trash from now on, but for what one of
    *  `kept` has. */
   const leaveInTrash = (doc, kept, name) => {
-    const stays = kept.map(partsOf);
+    const stays = kept.map((x) => partsOf(withoutCleared(x)));
     for (const [kind, list] of Object.entries(partsOf(doc)))
       for (const x of list)
         if (!stays.some((y) => y[kind].includes(x)) && drop(kind, x, name))
@@ -1645,6 +1645,18 @@ function simulate(rules, off, run) {
         for (const [kind, list] of Object.entries(partsOf(comes)))
           for (const x of list) {
             const stands = never && gaveUp.get(x) !== name;
+            // It has another name elsewhere: to that device this is the old one.
+            const isRenamed =
+              kind === "titles" &&
+              devices.some(
+                (y) =>
+                  y !== d &&
+                  y.w.docs.some((z) => z.id === comes.id && z.title !== x),
+              );
+            if (isRenamed) {
+              inTrash.titles.delete(x);
+              continue;
+            }
             if (stands && isStillIn(kind, x)) continue;
             if (inTrash[kind].delete(x) && !stands) need[kind].add(x);
           }
@@ -1702,7 +1714,8 @@ function simulate(rules, off, run) {
           );
           for (const [kind, list] of Object.entries(partsOf(doc)))
             for (const x of list)
-              if (kind !== "titles" || x.startsWith("File")) need[kind].add(x);
+              // Its name may be the other one's still: then it gets a number.
+              if (kind !== "titles") need[kind].add(x);
           onlyInVersions(doc);
           for (const v of doc.revisions ?? [])
             if (v.name) names.set(rules.versionKey(doc.id, v.id), v.name);
