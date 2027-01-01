@@ -89,12 +89,6 @@
   :root.dark .sidebar {
     box-shadow: 10px 0 30px rgb(0 0 0 / 45%);
   }
-  :root .mobile-scrim {
-    background: color-mix(in srgb, var(--shade) 30%, transparent);
-  }
-  :root.dark .mobile-scrim {
-    background: rgb(0 0 0 / 55%);
-  }
   :root
     :is(.sidebar-heading, .tree-heading, .tree-row, .file-search)
     .icon-button,

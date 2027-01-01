@@ -464,10 +464,6 @@
     gap: 7px;
     flex-shrink: 0;
   }
-  .menu-anchor {
-    position: relative;
-    display: flex;
-  }
   .formatbar {
     position: absolute;
     left: 50%;
@@ -898,9 +894,6 @@
   .document-image {
     margin: 1.4em 0;
   }
-  .mobile-scrim {
-    display: none;
-  }
   .exit-focus:hover,
   .exit-focus:focus-visible {
     color: var(--foreground);
@@ -937,12 +930,6 @@
       bottom: 0;
       z-index: 50;
       width: min(285px, 85vw);
-    }
-    .mobile-scrim {
-      display: block;
-      position: fixed;
-      inset: 0;
-      z-index: 45;
     }
     .document-location {
       gap: 5px;
@@ -1103,22 +1090,6 @@
     }
   }
 
-  .file-recovery {
-    font-size: 12px;
-    color: var(--muted-foreground);
-  }
-  .file-recovery summary {
-    padding: 9px 10px;
-    cursor: pointer;
-  }
-  .file-recovery[open] {
-    max-height: 190px;
-    overflow: auto;
-    background: var(--muted);
-  }
-  .file-recovery button {
-    font-size: 11px;
-  }
   .error-banner > button:not(.icon-button) {
     white-space: nowrap;
     border: 1px solid color-mix(in srgb, var(--destructive) 45%, transparent);
