@@ -107,13 +107,19 @@ named versions and deletions. The settings don't go yet. It reads the writing as
 it was last saved. Only [taking in](#taking-in), which comes first, changes it.
 
 `src/platform/sync/driver.ts` starts the rounds, only where somebody is signed
-in and sending is switched on; no button does that yet. A round comes as Faden
+in and sending is switched on. A round comes as Faden
 opens, once the saves stop for 10 seconds, and else every minute to ask what is
 new. That is at most once a minute, and only while the tab is seen; only a round
 that left something to do is followed by another at once
 (`src/core/sync/when.ts`). Before the app handles its first edit
 it knows which versions stay whole, or thins out none until it does.
 
+- **It goes on by itself** once the server says that the keys are ready, for the
+  account's first device and for each that was added (`startSending`). With
+  writing on both sides the question comes first. Never where it was switched
+  off: why it is off is kept for each account in a record of no set of keys, also
+  while signed out, for other keys, and over a restore. Switching it on or
+  deleting the account removes that.
 - **One tab at a time,** with a lock of the browser, and only if no other tab
   saved newer writing.
 - **The first time,** nothing is stored and nothing sent until the server has
@@ -230,9 +236,8 @@ round ended and from the notes.
 - **What joining changed** is counted batch by batch beside the notes of each
   (`src/core/sync/joined.ts`), so a stop counts nothing twice. It is told once
   all has come in, and deleted once the writer has read it.
-- **Why sync is off after a restore** is kept for each account that had it on,
-  in a record of no set of keys, as the notes of all sets go. Switching sync on
-  or deleting the account removes it.
+- **Why sync is off** is known after a reload too: the writer switched it off, or
+  a restore did. Before it goes on by itself, nothing is told.
 - **Writing that couldn't be moved to records** ends each round with
   `old-storage`: nothing comes in and nothing is sent. Each start tries the move
   again.

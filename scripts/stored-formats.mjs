@@ -63,6 +63,36 @@ export const FORMATS = [
     file: "src/keys/inner/recovery.ts",
     pattern: /^const FORMAT = (\d+);$/m,
   },
+  {
+    // What sync sends, locked, and what is in it. Another device with an older
+    // version leaves an item of a later format alone.
+    name: "locked items",
+    declares: "FORMAT",
+    file: "src/keys/inner/items.ts",
+    pattern: /^const FORMAT = (\d+);$/m,
+  },
+  {
+    name: "what is in locked items",
+    declares: "FORMAT",
+    file: "src/sync/format.ts",
+    pattern: /^(?:export )?const FORMAT = (\d+);$/m,
+  },
+  {
+    // What sync notes, in a database of its own. An older version leaves a
+    // later format alone, and then syncs nothing.
+    name: "sync's notes",
+    declares: "FORMAT",
+    file: "src/core/sync/notes.ts",
+    pattern: /^const FORMAT = (\d+);$/m,
+  },
+  {
+    // Which batch of sync's was stored last. One that can't read it takes
+    // nothing in, and saves the writing as always.
+    name: "what sync took in",
+    declares: "BATCH_FORMAT",
+    file: "src/store/saved.ts",
+    pattern: /^(?:export )?const BATCH_FORMAT = (\d+);$/m,
+  },
 ];
 
 /** Numbers of these kinds that no deploy has to compare, and why. */
@@ -80,16 +110,6 @@ export const NOT_STORED = {
   // The id and times of a file deleted for good, in the same database. No
   // version takes it for a file.
   "src/core/trashTrace.ts Trace": "what sync keeps of deleted files",
-  // What sync will send, locked. Nothing uses it yet; the change that first
-  // sends or keeps any of it has to move these two to FORMATS.
-  "src/keys/inner/items.ts FORMAT": "locked items, not used yet",
-  "src/sync/format.ts FORMAT": "what is in locked items, not used yet",
-  // What sync notes, in a database of its own. An older version leaves a later
-  // format alone, and no save of the writing depends on it.
-  "src/core/sync/notes.ts FORMAT": "sync's notes, not used yet",
-  // Which batch of sync's was stored last. An older version never looks at it;
-  // one that can't read it takes nothing in, and saves the writing as always.
-  "src/store/saved.ts BATCH_FORMAT": "what sync took in, not used yet",
 };
 
 /** The format and version constants a text sets: names ending in FORMAT

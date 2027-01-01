@@ -114,8 +114,7 @@ async function sending() {
 const stored = (d) => structuredClone(d.syncDb().stored);
 /** How many records are left but the one that is of no account. */
 const ofAccounts = (d) =>
-  [...stored(d).keys()].filter((name) => !/^(spared|restored)$/.test(name))
-    .length;
+  [...stored(d).keys()].filter((name) => !/^(spared|off)$/.test(name)).length;
 /** `file` was taken by the server, as the rules note it. */
 const taken = ({ progress: p }) => ({
   ...p,
@@ -361,7 +360,7 @@ test("before a restore the notes of every set go, also those that can't be read;
 test("why sync is off after a restore is kept for each account that had it on, until it is switched on or the account goes", async () => {
   const { d } = await sending();
   await d.switchSending(OTHER, ELSE, true);
-  const why = async (set, account) => (await d.openNews(set, account)).restored;
+  const why = async (set, account) => (await d.openNews(set, account)).off;
   assert.equal(await why(SET, ACCOUNT), undefined);
   assert.equal(await d.leaveOff(ACCOUNT), false);
   await d.forgetSync();
@@ -376,13 +375,56 @@ test("why sync is off after a restore is kept for each account that had it on, u
   await d.switchSending(SET, ACCOUNT, true);
   assert.equal(await why(SET, ACCOUNT), undefined);
   assert.equal(await why(OTHER, ELSE), "new");
-  // The writer had switched it off: that is no news either.
+  // The writer had switched it off: that stays so.
   await d.switchSending(SET, ACCOUNT, false);
   await d.forgetSync();
-  assert.equal(await why(SET, ACCOUNT), undefined);
+  assert.equal(await why(SET, ACCOUNT), "writer");
+  assert.equal(await d.leaveOff(ACCOUNT), false);
+  await d.switchSending(SET, ACCOUNT, true);
   await d.forgetNotes(ELSE, new Map());
   assert.equal(await why(OTHER, ELSE), undefined);
-  assert.equal(d.syncDb().stored.has("restored"), false);
+  assert.equal(d.syncDb().stored.has("off"), false);
+});
+
+test("sync goes on by itself once for an account, and never where it was switched off, also with other keys", async () => {
+  const d = await device(null);
+  const isOn = async (set, account) => {
+    await d.startSending(set, account);
+    const about = await d.openAbout(set);
+    return typeof about === "object" && about.on;
+  };
+  let told = 0;
+  d.onNotesChange(() => told++);
+  assert.equal(await isOn(SET, ACCOUNT), true);
+  assert.equal((await d.openAbout(SET)).started, false);
+  const first = await d.openAbout(SET);
+  assert.equal(await isOn(SET, ACCOUNT), true);
+  assert.deepEqual(await d.openAbout(SET), first);
+  await new Promise((done) => setTimeout(done));
+  assert.equal(told, 1);
+
+  await d.switchSending(SET, ACCOUNT, false);
+  assert.equal(await isOn(SET, ACCOUNT), false);
+  assert.equal(await isOn(OTHER, ACCOUNT), false);
+  assert.equal(await d.openAbout(OTHER), "nothing");
+  await d.forgetSync();
+  assert.equal(await isOn(SET, ACCOUNT), false);
+  // Another account has nothing to do with it.
+  assert.equal(await isOn(OTHER, ELSE), true);
+  await d.forgetSync();
+  assert.equal(await isOn(OTHER, ELSE), false);
+  // The writer switches it on, and it holds for later keys too.
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.equal(await isOn(OTHER, ACCOUNT), true);
+
+  // What can't be read here says at least whose it was.
+  const about = { ...(await d.openAbout(OTHER)), format: 99 };
+  await d.forgetNotes(ACCOUNT, new Map());
+  d.syncDb().stored.set(`${OTHER}.about`, about);
+  assert.equal(await isOn(OTHER, ACCOUNT), false);
+  assert.deepEqual(d.syncDb().stored.get(`${OTHER}.about`), about);
+  await d.forgetSync();
+  assert.equal(await isOn(OTHER, ACCOUNT), false);
 });
 
 test("what was put off is no part of the notes, and goes with them or once sync is switched off", async () => {

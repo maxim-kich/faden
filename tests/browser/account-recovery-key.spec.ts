@@ -441,8 +441,11 @@ test("keys that don't fit together: that stays on the button when the server can
       "UPDATE account SET recovery = '01000000ff' || substr(recovery, 11, 183) || CASE substr(recovery, 194) WHEN '0' THEN '1' ELSE '0' END",
     )
     .run();
-  await again();
-  await expect(account(page)).toHaveText("AadaStopped");
+  // Sync may have asked just before that, and is still waiting for the answer.
+  await expect(async () => {
+    await again();
+    await expect(account(page)).toHaveText("AadaStopped", { timeout: 1000 });
+  }).toPass();
   let asked = 0;
   await page.route("**/api/account", (route) => {
     asked++;

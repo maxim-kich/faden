@@ -154,7 +154,7 @@ changes that would make it seem to disappear:
   in, the app asks the account server how the account's keys stand, as it
   starts and while something waits (`src/platform/account/watch.ts`), and
   Settings → Account asks for the names of the account's devices; and, where
-  sending is switched on as well (no button does that yet), the app sends the
+  the keys are ready and sync wasn't switched off, the app sends the
   writing itself, locked on the device with keys the server never has, and
   every minute asks for what the account's other devices sent
   (`src/platform/sync/driver.ts`). Never

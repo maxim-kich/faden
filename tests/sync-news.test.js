@@ -13,7 +13,7 @@ const PHONE = "d1";
 const about = { account: "a", on: true, started: true, counter: 1 };
 const kept = (more = {}) => ({ about, cursor: 5, ...more });
 const standing = (more, end = null, docs = []) =>
-  newsOf(kept(more), PHONE, end, docs).standing;
+  newsOf(kept(more), PHONE, end, docs)?.standing;
 const fresh = { ...about, started: false };
 const JOIN = { is: "join", here: 5, there: 14, same: 1 };
 const many = (upTo, ...files) => ({
@@ -24,10 +24,12 @@ const many = (upTo, ...files) => ({
 
 test("off, and why: only a restore is a reason", () => {
   const off = { is: "off" };
-  assert.deepEqual(standing({ about: "nothing" }), off);
+  // Until it goes on by itself there is nothing to say.
+  assert.equal(newsOf(kept({ about: "nothing" }), PHONE, null, []), null);
+  assert.deepEqual(standing({ about: "nothing", off: "writer" }), off);
   assert.deepEqual(standing({ about: { ...about, on: false } }, JOIN), off);
   for (const restored of ["new", "told"])
-    assert.deepEqual(standing({ about: "nothing", restored }), {
+    assert.deepEqual(standing({ about: "nothing", off: restored }), {
       ...off,
       restored,
     });

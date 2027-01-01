@@ -91,17 +91,6 @@ async function fillTrash(page: Page) {
   await pressNow(page, "Move to Trash?", "Move to Trash");
   await expect(trash(page)).toBeVisible();
 }
-/** The switch in Settings. */
-async function switchOn(page: Page) {
-  await account(page).click();
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
-  const sync = page.getByRole("switch", { name: "Sync", exact: true });
-  await sync.click();
-  await expect(sync).toBeChecked();
-  await page.keyboard.press("Escape");
-  // The question before joining may come right after it.
-  await expect(dialog(page, "Settings")).toHaveCount(0);
-}
 
 test("before joining: a window by itself, which a key that is just pressed doesn't answer", async ({
   page,
@@ -460,7 +449,6 @@ test("a second device joins for real, and is told once what came in", async ({
 }) => {
   const { w } = await invited(page, await site());
   await signInLater(page, w);
-  const code = await keysCall(page, "make");
   await page.locator(".tiptap").fill("Written on the first device.");
   await waitForSave(page);
   const sent = page.waitForResponse(
@@ -469,7 +457,8 @@ test("a second device joins for real, and is told once what came in", async ({
       answer.request().method() !== "GET" &&
       answer.ok(),
   );
-  await switchOn(page);
+  // Once the keys are ready, sync goes on by itself.
+  const code = await keysCall(page, "make");
   await sent;
 
   const fresh = await another(browser, w);
@@ -479,7 +468,6 @@ test("a second device joins for real, and is told once what came in", async ({
   await waitForSave(fresh);
   expect(await keysCall(fresh, "open", code)).toMatchObject({ keys: "ready" });
   await expect(account(fresh)).toHaveText("Aada");
-  await switchOn(fresh);
   await expect(dialog(fresh, TOGETHER)).toBeVisible({ timeout: 40_000 });
   await press(fresh, TOGETHER, "Put together");
   await expect(card(fresh)).toBeVisible({ timeout: 40_000 });

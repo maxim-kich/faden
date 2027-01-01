@@ -10,12 +10,12 @@ import { file } from "./sync-devices.js";
 const listeners = new Set();
 let now = null;
 globalThis.fakeDriver = {
-  sending: () => now && { is: now },
+  sending: () => now,
   sendNow() {},
   onSending: (tell) => (listeners.add(tell), () => listeners.delete(tell)),
 };
-const ends = (is) => {
-  now = is;
+const ends = (is, by = signedIn) => {
+  now = { is, by };
   listeners.forEach((tell) => tell());
 };
 const settled = () => new Promise((resolve) => setTimeout(resolve, 30));
@@ -24,7 +24,7 @@ const w = await site();
 const d = await device(w, [
   {
     path: "platform/sync/news.ts",
-    from: 'import { onSending, sending, sendNow } from "./driver";',
+    from: 'import { onSending, sending, sendNow, type Sending } from "./driver";',
     to: "const { onSending, sending, sendNow } = globalThis.fakeDriver;",
   },
 ]);
@@ -35,6 +35,8 @@ await (await d.newRecoveryKey()).save();
 const { connection: by } = await d.connection();
 by.end();
 const r = await d.rounds();
+const { device: id } = (await d.readStore()).session;
+const signedIn = { set: by.set, device: id };
 
 const docs = Array.from({ length: 15 }, (_, i) => file(`f${i}`, "x"));
 /** The question about the first `n` files, deleted until `upTo`. */
@@ -99,8 +101,7 @@ test('"Not now" holds while another tab remembers a round that was done', async 
   ends({ is: "done" });
   await settled();
   // Another tab asks since, and the writer puts it off there.
-  const { device } = (await d.readStore()).session;
-  await d.putOff(by.set, { question: many(50, 11), device });
+  await d.putOff(by.set, { question: many(50, 11), device: id });
   await settled();
   assert.equal((await kept()).later.question.upTo, 50);
   // A round here that ends well says that it is over.
@@ -127,5 +128,27 @@ test("what came in with joining can't be read: sync goes on without it", async (
   d.syncDb().stored.set(name, { format: 1, sum: {} });
   assert.equal(typeof (await d.openNotes(by.set)), "object");
   assert.equal((await kept()).joined, undefined);
+  t.stop();
+});
+
+test("how a round ended is told of the sign-in it was for, and of no other", async () => {
+  const t = await tab();
+  const signIn = (device) =>
+    d.change((kept) => ({ ...kept, session: { ...kept.session, device } }));
+  const other = [...id].reverse().join("");
+  const no = { is: "no-copy" };
+  // Signed in anew, and that one's round ends before anybody has looked.
+  await signIn(other);
+  ends(no, { ...signedIn, device: other });
+  await settled();
+  assert.deepEqual(t.news.standing, { is: "stopped", why: "no-copy" });
+  // The same the other way, and then a round from before comes in late.
+  await signIn(id);
+  await settled();
+  assert.deepEqual(t.news.standing, { is: "on" });
+  ends(many(50, 11), { ...signedIn, device: other });
+  await settled();
+  assert.deepEqual(t.news.standing, { is: "on" });
+  assert.equal(await t.answers.deletions("delete"), false);
   t.stop();
 });

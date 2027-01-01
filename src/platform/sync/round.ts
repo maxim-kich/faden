@@ -95,8 +95,12 @@ export type Here = {
    *  device did. */
   taking?: Taking;
 };
+/** A sign-in and the keys it has. */
+export type Sender = Pick<Connection, "set" | "device">;
 /** What a tab remembers from one round to the next. */
 export type Memory = {
+  /** Whose writing the last round was about. */
+  by?: Sender;
   left: LeftOut;
   /** The fingerprints of versions, which take long to work out. */
   prints: WeakMap<Revision, string>;
@@ -125,6 +129,7 @@ export async function sendRound(here: Here, memory: Memory): Promise<End> {
   const got = await connection();
   if (got.is !== "ok") return got;
   const by = got.connection;
+  memory.by = { set: by.set, device: by.device };
   try {
     // Two that send at once would each take the other for another device.
     return (await alone(() => round(by, here, memory))) ?? { is: "elsewhere" };

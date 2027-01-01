@@ -23,8 +23,9 @@ import {
   readAbout,
   readKept,
   readNotes,
-  RESTORED,
-  restoredIn,
+  isUndecided,
+  OFF,
+  offIn,
   setsIn,
   filesAtOnce,
   stored,
@@ -33,7 +34,7 @@ import {
   type Notes,
   type Unread,
 } from "../../core/sync/notes";
-import type { Kept, Later, Restored } from "../../core/sync/news";
+import type { Kept, Later, Off } from "../../core/sync/news";
 import {
   sparedVersions,
   type Answered,
@@ -85,12 +86,14 @@ export const openAbout = (set: string): Promise<About | Unread | "nothing"> =>
 export async function switchSending(set: string, account: string, on: boolean) {
   const result = await transaction(
     "readwrite",
-    (s) => [s.get(aboutName(set)), s.get(RESTORED)],
-    ([value, restored], s): About | Unread => {
+    (s) => [s.get(aboutName(set)), s.get(OFF)],
+    ([value, was], s): About | Unread => {
       const before = readAbout(value);
       if (before === "newer" || before === "damaged") return before;
-      const off = restoredIn(restored);
-      if (on && off.delete(account)) putRestored(s, off);
+      const off = offIn(was);
+      if (on) {
+        if (off.delete(account)) putOffs(s, off);
+      } else if (!off.has(account)) putOffs(s, off.set(account, "writer"));
       if (typeof before === "object" && before.on === on) return before;
       const about: About =
         before === "nothing"
@@ -105,6 +108,24 @@ export async function switchSending(set: string, account: string, on: boolean) {
   );
   changed();
   return result;
+}
+
+/** Switches sending on for an account whose keys are ready, if nobody ever
+ *  switched it on or off. */
+export async function startSending(set: string, account: string) {
+  const isStored = await transaction(
+    "readwrite",
+    (s) => [s.get(aboutName(set)), s.get(OFF)],
+    ([value, was], s) => {
+      const off = offIn(was).get(account);
+      if (!isUndecided({ about: readAbout(value), off })) return false;
+      const counter = firstCounter();
+      const about: About = { account, on: true, started: false, counter };
+      s.put(stored(about), aboutName(set));
+      return true;
+    },
+  );
+  if (isStored) changed();
 }
 
 /** Stores the writer's answer to `many-deleted`, and the next round, which
@@ -163,13 +184,9 @@ export const openNews = (set: string, account: string): Promise<Kept> =>
   transaction(
     "readonly",
     (s) =>
-      [
-        aboutName(set),
-        restName(set),
-        joinedName(set),
-        laterName(set),
-        RESTORED,
-      ].map((name) => s.get(name)),
+      [aboutName(set), restName(set), joinedName(set), laterName(set), OFF].map(
+        (name) => s.get(name),
+      ),
     (values) => readKept(account, values),
   );
 /** Changes one record, if `next` gives another one; null deletes it. Whether it
@@ -216,14 +233,14 @@ export const closeJoined = (set: string) =>
   );
 /** The writer knows that sync is off, and leaves it. */
 export const leaveOff = (account: string) =>
-  changeTold(RESTORED, (value) => {
-    const all = restoredIn(value);
+  changeTold(OFF, (value) => {
+    const all = offIn(value);
     if (all.get(account) !== "new") return undefined;
     return stored({ accounts: all.set(account, "told") });
   });
-function putRestored(s: IDBObjectStore, accounts: Map<string, Restored>) {
-  if (accounts.size) s.put(stored({ accounts }), RESTORED);
-  else s.delete(RESTORED);
+function putOffs(s: IDBObjectStore, accounts: Map<string, Off>) {
+  if (accounts.size) s.put(stored({ accounts }), OFF);
+  else s.delete(OFF);
 }
 
 /** Stores what became of `from`, all of it or nothing, and gives the notes to
@@ -282,7 +299,8 @@ export const forgetNotes = (
  *  is sent or taken in, by any tab, until the writer switches sync on again,
  *  and then nothing here counts as in common with the server. Also those of
  *  other accounts, and those this Faden can't read: whoever signs in again
- *  would go on from them. Where sync was on, it is kept why it is off. */
+ *  would go on from them. Where sync was on, it is kept why it is off: it doesn't
+ *  go on by itself then. */
 export const forgetSync = () => forgetSets(() => true);
 
 /** Whether there are notes of any set. */
@@ -300,20 +318,21 @@ async function forgetSets(
 ) {
   await transaction(
     "readwrite",
-    (s) => [s.getAllKeys(), s.get(SPARED), s.get(RESTORED)],
-    ([names, spared, restored], s) => {
+    (s) => [s.getAllKeys(), s.get(SPARED), s.get(OFF)],
+    ([names, spared, was], s) => {
       const gone: Progress[] = [];
-      const off = restoredIn(restored);
-      if (deleted && off.delete(deleted)) putRestored(s, off);
+      const off = offIn(was);
+      if (deleted && off.delete(deleted)) putOffs(s, off);
       for (const set of setsIn(names)) {
         const [about, rest] = [s.get(aboutName(set)), s.get(restName(set))];
         rest.onsuccess = () => {
           if (!goes(set, ownerIn(about.result))) return;
           gone.push(sparesIn(rest.result));
           s.delete(allOf(set));
-          const was = readAbout(about.result);
-          if (!deleted && typeof was === "object" && was.on)
-            putRestored(s, off.set(was.account, "new"));
+          // If the writer had switched it off, that stands there already.
+          const owner = ownerIn(about.result);
+          if (!deleted && owner && !off.has(owner))
+            putOffs(s, off.set(owner, "new"));
           // The writing stays, and with it the versions they spared.
           const still = stillSpared(spared, gone, Date.now());
           if (still) s.put(still, SPARED);

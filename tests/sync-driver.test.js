@@ -662,3 +662,51 @@ test("what was put off goes once the question is over by itself", async () => {
   s.stop();
   t.stop();
 });
+
+test("sync goes on by itself once the server says that the keys are ready, and not where it was switched off", async () => {
+  const before = await open([file("a", "It was night.")]);
+  before.stop();
+  const { d } = before;
+  const { set, account } = before.by;
+  await d.forgetNotes(account, new Map());
+  const more = { on: false, keep: true, taking: nothingTaken };
+  // Not while nobody says so, however the keys look from here.
+  let s = await open([file("a", "It was night.")], more);
+  s.d.net = unanswered;
+  let t = await telling(s);
+  await s.pass(MINUTE);
+  assert.equal(t.news, null);
+  assert.equal(await d.openAbout(set), "nothing");
+  // Whoever watches the keys asks again.
+  s.d.net = (_asked, go) => go();
+  await (await d.watch()).checkNow();
+  await s.pass(0);
+  assert.equal((await d.openAbout(set)).on, true);
+  assert.equal(s.is(), "join");
+  assert.equal(t.news.standing.is, "join");
+  await t.answers.switchOff();
+  s.stop();
+  t.stop();
+
+  // Signed out and in again, with new keys.
+  const signedIn = await d.readStore();
+  await d.change((kept) => ({ ...kept, session: null }));
+  await d.forgetSync();
+  await d.change(() => signedIn);
+  s = await open([file("a", "It was night.")], more);
+  t = await telling(s);
+  await s.pass(MINUTE);
+  assert.deepEqual(t.news, { standing: { is: "off" } });
+  assert.equal(await d.openAbout(set), "nothing");
+  assert.equal(await t.answers.switchOn(), true);
+  await s.pass(0);
+  assert.equal(t.news.standing.is, "join");
+
+  // The account goes: no new notes in the moment before its keys do.
+  s.d.net = async () => new Response("{}", { status: 401 });
+  await d.forgetNotes(account, new Map());
+  await s.pass(MINUTE);
+  assert.equal(await d.openAbout(set), "nothing");
+  s.stop();
+  t.stop();
+});

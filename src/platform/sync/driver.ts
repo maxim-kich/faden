@@ -12,11 +12,13 @@ import type { Workspace } from "../../types";
 import { onKeptChange } from "../account/store";
 import { checkNow } from "../account/watch";
 import { forgetEarlier, onNotesChange, sparedHere } from "./notes";
-import { alone, begin, sendRound, type Here } from "./round";
+import { alone, begin, sendRound, type Here, type Sender } from "./round";
 
 export type Sending = {
   /** How the last round ended, or that one is under way. */
   is: End | { is: "sending" };
+  /** Who was signed in in that round. Somebody else may be by now. */
+  by?: Sender;
   /** When the server had all there was, by this device's clock. */
   checked?: number;
   /** Files and versions that don't go for now, by the keys of the rules. */
@@ -96,11 +98,11 @@ export function keepSending(around: Around, { set, clear } = timers) {
       return;
     timer = set(() => void round(), Math.max(0, due - now()));
   };
-  const tell = (is: Sending["is"]) => {
+  const tell = (is: Sending["is"], by?: Sender) => {
     const isDone = is.is === "done";
     const wasDone = shown?.is.is === "done";
     const checked = isDone ? now() : shown?.checked;
-    shown = { is, left: memory.left.all(), ...(checked && { checked }) };
+    shown = { is, by, left: memory.left.all(), ...(checked && { checked }) };
     // It only asked, and all is as it was.
     if (isDone && wasDone) return;
     for (const listener of [...listeners]) listener();
@@ -114,8 +116,10 @@ export function keepSending(around: Around, { set, clear } = timers) {
     when.began(now());
     // Only asking what is new needn't be told.
     if (writing !== sent) tell({ is: "sending" });
+    // Another sign-in begins another one.
+    const mine = memory;
     // What a round doesn't expect is no reason to hammer at it.
-    const end: End = await sendRound(here, memory).catch(
+    const end: End = await sendRound(here, mine).catch(
       () => ({ is: "not-available" }) as const,
     );
     if (over) return;
@@ -134,7 +138,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     const next = when.ended(end, now(), !!around.taking);
     // What came during the round waits as long as the round says.
     if (due !== null) due = when.saved(now());
-    tell(end);
+    tell(end, mine.by);
     plan(next);
     if (switched !== null) other(switched);
     switched = null;

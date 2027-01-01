@@ -10,11 +10,13 @@ import {
   type Kept,
   type SyncNews,
 } from "../../core/sync/news";
+import { isUndecided } from "../../core/sync/notes";
 import { forSync } from "../../core/account/kept";
 import type { Workspace } from "../../types";
 import { signedInHere } from "../account/start";
 import { onKeptChange, readStore } from "../account/store";
-import { onSending, sending, sendNow } from "./driver";
+import { checkNow, onChecked } from "../account/watch";
+import { onSending, sending, sendNow, type Sending } from "./driver";
 import {
   answerDeletions,
   answerJoin,
@@ -24,6 +26,7 @@ import {
   onNotesChange,
   openNews,
   putOff,
+  startSending,
   switchSending,
 } from "./notes";
 
@@ -45,6 +48,9 @@ export function keepTelling(
   let who: Who | null = null;
   let kept: Kept | null = null;
   let end: End | null = null;
+  /** The last round that said something. Its end counts from the next look on,
+   *  if it is about who is signed in then. */
+  let last: (Pick<Sending, "by"> & { end: End }) | null = null;
   let told = "null";
   /** The question that the writer sees. An answer is to that one, also if
    *  another one is about to be told. */
@@ -59,6 +65,9 @@ export function keepTelling(
     tell(news);
   };
 
+  /** The sign-in and keys the server was asked about: whoever watches the keys
+   *  asks it again. */
+  let checked = "";
   let turn = 0;
   let isOver = false;
   let looking: Promise<void>;
@@ -76,13 +85,21 @@ export function keepTelling(
         : null;
     const found = now && (await openNews(now.set, now.account));
     if (mine !== turn) return isOver ? undefined : looking;
-    const isOther = now?.set !== who?.set || now?.device !== who?.device;
     const isOn = typeof found?.about === "object" && found.about.on;
+    const isOurs =
+      last?.by?.set === now?.set && last?.by?.device === now?.device;
     // That was said of something else.
-    if ((who && isOther) || !isOn) end = null;
+    if (!isOurs || !isOn) last = null;
+    end = last?.end ?? null;
     who = now;
     kept = found;
     show();
+    // `onChecked` has the answer.
+    const these = `${who?.device} ${who?.set}`;
+    if (who && found && isUndecided(found) && these !== checked) {
+      checked = these;
+      void checkNow();
+    }
     // The question is over. The same one another day is a new one. Not by an
     // end from before: another tab may have asked since.
     const isDone = end?.is === "done" || end?.is === "full";
@@ -127,10 +144,17 @@ export function keepTelling(
     onSaved(show),
     onNotesChange(again),
     onKeptChange(again),
+    // Sync goes on by itself once the keys are ready, and only on the server's
+    // word: an account that was just deleted may have keys here still.
+    onChecked((found) => {
+      if (!who || !kept || !isUndecided(kept)) return;
+      if (found.is === "ok" && found.keys === "ready")
+        void startSending(who.set, who.account).catch(() => {});
+    }),
     onSending(() => {
-      const is = sending()?.is;
+      const { is, by } = sending() ?? {};
       if (!is || is.is === "sending" || !says(is)) return;
-      end = is;
+      last = { end: is, by };
       look(true).catch(() => {});
     }),
   ];

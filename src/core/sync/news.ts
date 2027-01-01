@@ -4,7 +4,7 @@
 import type { Answered } from "../../sync/progress";
 import type { WritingDoc } from "../../types";
 import type { Joined } from "./joined";
-import type { About, Unread } from "./notes";
+import { isUndecided, type About, type Unread } from "./notes";
 import type { End, Join, ManyDeleted } from "./sending";
 
 /** A file as it is named here now. One that is gone since isn't listed. */
@@ -63,6 +63,8 @@ export type Answers = {
 // ---- As stored ----
 
 export type Restored = "new" | "told";
+/** Why sync is off for an account: a restore, or the writer. */
+export type Off = Restored | "writer";
 /** What the writer put off, and the sign-in that it was asked in. */
 export type Later = { question: Join | ManyDeleted; device: string };
 /** All that is stored of it here. */
@@ -73,7 +75,7 @@ export type Kept = {
   answered?: Answered;
   joined?: Joined;
   later?: Later;
-  restored?: Restored;
+  off?: Off;
 };
 
 // ---- What is told ----
@@ -115,13 +117,15 @@ function isLater(
   return question.files.every(({ file }) => known.has(file));
 }
 
-/** `end`: the last one of this tab that `says` how it stands. */
+/** `end`: the last one of this tab that `says` how it stands. Null until sync
+ *  goes on by itself. */
 export function newsOf(
   kept: Kept,
   device: string,
   end: End | null,
   docs: readonly WritingDoc[],
-): SyncNews {
+): SyncNews | null {
+  if (isUndecided(kept)) return null;
   const filesOf = (ids: Iterable<string>): FileHere[] => {
     const all = new Set(ids);
     return docs
@@ -129,9 +133,9 @@ export function newsOf(
       .map(({ id, title, folder }) => ({ id, title, folder }));
   };
   const standing = (): Standing => {
-    const { about, later, restored } = kept;
+    const { about, later, off } = kept;
     if (about === "nothing" || (typeof about === "object" && !about.on))
-      return { is: "off", ...(restored && { restored }) };
+      return { is: "off", ...(off && off !== "writer" && { restored: off }) };
     const question = questionOf(kept, device, end);
     if (question) {
       const put = { later: isLater(question, later, device) };

@@ -141,7 +141,7 @@ test("sync's notes keep their names on this device", () => {
   assert.equal(N.aboutName(set), `${set}.about`);
   assert.equal(N.joinedName(set), `${set}.joined`);
   assert.equal(N.laterName(set), `${set}.later`);
-  assert.deepEqual([N.SPARED, N.RESTORED], ["spared", "restored"]);
+  assert.deepEqual([N.SPARED, N.OFF], ["spared", "off"]);
   assert.deepEqual(
     [...names.keys()],
     [

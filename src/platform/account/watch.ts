@@ -26,6 +26,12 @@ export async function checkNow() {
   return found.is === "changed" ? start() : found;
 }
 
+/** Calls `tell` with each answer, whoever asked. */
+export function onChecked(tell: (found: Standing | Problem) => void) {
+  listeners.add(tell);
+  return () => void listeners.delete(tell);
+}
+
 /** `kept`: a key waits here, perhaps only since the answer was on its way. */
 const waits = (found: Standing | Problem, kept: boolean) =>
   found.is === "ok"

@@ -1,11 +1,17 @@
-import { invited, open, reach, signInLater, type Site } from "./accounts";
+import {
+  invited,
+  open,
+  reach,
+  signIn,
+  signInLater,
+  type Site,
+} from "./accounts";
 import { site } from "../locked-files-site.js";
 import { savedWorkspace, storedEntries, waitForSave } from "./helpers";
 import { test, expect, type Page } from "./test";
 
 // The app sending by itself (src/platform/sync/driver.ts), with the server's
-// own code answering. No button switches it on yet: the tests call what one
-// will. When it sends is in tests/sync-driver.test.js, and what in
+// own code answering. It goes on by itself once the keys are ready. When it sends is in tests/sync-driver.test.js, and what in
 // tests/sync-sending.test.js.
 test.use({ flags: "accounts" });
 
@@ -92,29 +98,50 @@ test("nobody signed in: nothing of sync loads, is stored or asked", async ({
   expect(asked).toEqual([]);
 });
 
-test("signed in and not switched on: nothing is asked of sync", async ({
+test("switched off by the writer, nothing is asked of sync, also once they signed in again", async ({
   page,
 }) => {
-  const { w, asked } = await ready(page);
+  const { w, asked, switchTo } = await ready(page);
+  await ended(page).toBe("done");
+  await switchTo(false);
   await ended(page).toBe("off");
+  asked.length = 0;
   await page.locator(".tiptap").fill("Only here.");
   await waitForSave(page);
   await page.reload();
   await ended(page).toBe("off");
+  await part(page, "/src/platform/account/account.ts", (a) => a.signOut());
+  await page.reload();
+  await expect(page.locator(".tiptap")).toBeVisible();
+  // Another code may be asked for after a minute.
+  w.now += 61_000;
+  await signIn(page, w);
+  await page.reload();
+  await ended(page).toBe("needed");
   expect(asked.filter((path) => path.startsWith("/api/sync"))).toEqual([]);
-  expect(await requests(w)).toBe(0);
+  // Also with other keys.
+  await part(
+    page,
+    NOTES,
+    async (n, account) => n.startSending("52".repeat(16), account),
+    (await part(page, "/src/platform/account/store.ts", (store) =>
+      store.readStore().then((kept: any) => kept.session.account),
+    )) as string,
+  );
+  const about = await part(page, NOTES, (n) => n.openAbout("52".repeat(16)));
+  expect(about).toBe("nothing");
 });
 
-test("switched on, what is written is sent, and the writing stays as it is", async ({
+test("once the keys are ready, what is written is sent by itself, and the writing stays as it is", async ({
   page,
 }) => {
-  const { switchTo } = await ready(page);
+  await ready(page);
+  await ended(page).toBe("done");
   await page.locator(".tiptap").fill("It was night.");
   await waitForSave(page);
   const before = JSON.stringify(await storedEntries(page));
-  await switchTo(true);
-  await ended(page).toBe("done");
-  expect(await there(page)).toContain("It was night.");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => there(page)).toContain("It was night.");
   expect(JSON.stringify(await storedEntries(page))).toBe(before);
   // Opened again: only what is new goes.
   await page.locator(".tiptap").fill("It was day.");
@@ -153,8 +180,7 @@ test("deleted for good: where somebody signed in a trace without words stays", a
   // Nobody signed in here: nothing is left.
   await deleteOpen();
   expect(await trashed()).toEqual([]);
-  const { switchTo } = await ready(page);
-  await switchTo(true);
+  await ready(page);
   await ended(page).toBe("done");
   await deleteOpen();
   const left = await trashed();
@@ -229,12 +255,11 @@ test("deleted for good: where somebody signed in a trace without words stays", a
 test("deleted for good as Trash has no room: the server is told, too", async ({
   page,
 }) => {
-  const { switchTo } = await ready(page);
+  await ready(page);
   await page.locator(".tiptap").fill("It was night.");
   await waitForSave(page);
-  await switchTo(true);
-  await ended(page).toBe("done");
-  expect(await there(page)).toContain("It was night.");
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect.poll(() => there(page)).toContain("It was night.");
   // A trace is much smaller than a file.
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put;
@@ -273,7 +298,6 @@ test("switched off in another tab, this one stops", async ({
   context,
 }) => {
   const { w, asked, switchTo } = await ready(page);
-  await switchTo(true);
   await ended(page).toBe("done");
   const other = await context.newPage();
   await reach(other, w);
@@ -296,8 +320,7 @@ test("two tabs: what is written in either arrives, with no other device found", 
   page,
   context,
 }) => {
-  const { w, switchTo } = await ready(page);
-  await switchTo(true);
+  const { w } = await ready(page);
   await ended(page).toBe("done");
   const other = await context.newPage();
   await reach(other, w);
@@ -318,8 +341,7 @@ test("two tabs: what is written in either arrives, with no other device found", 
 test("signed out, the notes stay, and a save without room frees their texts", async ({
   page,
 }) => {
-  const { switchTo } = await ready(page);
-  await switchTo(true);
+  await ready(page);
   await ended(page).toBe("done");
   await part(page, NOTES, async (n) => {
     const { connection } = await import(
@@ -424,7 +446,7 @@ test("no version is thinned out before the notes have said which stay whole", as
   expect(await page.evaluate(() => (window as any).asked)).toBe(true);
   expect(await stays()).toBe(false);
   await ready(page);
-  await ended(page).toBe("off");
+  await ended(page).toBe("done");
   await expect.poll(stays).toBe(false);
   let go = () => {};
   const held = new Promise<void>((resolve) => (go = resolve));

@@ -17,7 +17,7 @@ import { fingerprint, type CommonFile, type SentFile } from "../../sync/units";
 import type { WritingDoc } from "../../types";
 import { isHex } from "../account/kept";
 import { isJoined, type Joined } from "./joined";
-import type { Kept, Later, Restored } from "./news";
+import type { Kept, Later, Off } from "./news";
 
 /** Of every record here. A higher number is from a newer Faden. */
 const FORMAT = 1;
@@ -66,16 +66,16 @@ export const aboutName = (set: string) => nameIn(set, "about");
 export const setsIn = (names: readonly string[]) => [
   ...new Set(
     names
-      .filter((name) => name !== SPARED && name !== RESTORED)
+      .filter((name) => name !== SPARED && name !== OFF)
       .map((name) => name.slice(0, 32)),
   ),
 ];
 /** Of no set: which versions stay whole after their account was deleted. Only
  *  their ids and times, and nothing of the account. */
 export const SPARED = "spared";
-/** Of no set, as a restore deletes them all: for which accounts sync is off
- *  because of one. */
-export const RESTORED = "restored";
+/** Of no set, as a restore deletes them all: for which accounts sync is off, and
+ *  why. It doesn't go on by itself for these. */
+export const OFF = "off";
 export const joinedName = (set: string) => nameIn(set, "joined");
 /** What the writer put off. No round reads it. */
 export const laterName = (set: string) => nameIn(set, "later");
@@ -375,32 +375,37 @@ export function readNotes(
   return { set, about, progress, keys, ...more };
 }
 
-/** For which accounts sync is off because of a restore. */
-export function restoredIn(value: unknown): Map<string, Restored> {
+/** What the record `OFF` says. */
+export function offIn(value: unknown): Map<string, Off> {
   const { accounts } = (isObject(value) ? value : {}) as Stored;
   return new Map(accounts instanceof Map ? accounts : []);
 }
 /** What the news go by, from the records `aboutName`, `restName`, `joinedName`,
- *  `laterName` and `RESTORED`. What can't be read there is as if it weren't:
+ *  `laterName` and `OFF`. What can't be read there is as if it weren't:
  *  then something is asked once more. */
 export function readKept(
   account: string,
-  [about, rest, joined, later, restored]: readonly unknown[],
+  [about, rest, joined, later, off]: readonly unknown[],
 ): Kept {
   const known = (value: unknown) =>
     (numberOf(value) === FORMAT ? value : {}) as Stored;
   const { cursor, answered } = known(rest) as Partial<Rest>;
   const { question, device } = known(later) as Partial<Later>;
-  const why = restoredIn(restored).get(account);
+  const why = offIn(off).get(account);
   return {
     about: readAbout(about),
     cursor: cursor ?? 0,
     ...(answered && { answered }),
     ...(isJoined(known(joined)) && { joined: joined as Joined }),
     ...(question && device && { later: { question, device } }),
-    ...(why && { restored: why }),
+    ...(why && { off: why }),
   };
 }
+
+/** Whether sync may go on by itself: there are no notes yet, and nobody
+ *  switched it off for this account. */
+export const isUndecided = ({ about, off }: Pick<Kept, "about" | "off">) =>
+  about === "nothing" && !off;
 
 // ---- What may change ----
 

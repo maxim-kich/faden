@@ -102,13 +102,14 @@ async function apart(
   await reload(mac);
   await importNovel(mac, extra);
   await waitForSave(mac);
-  await switchOn(mac);
   await sendAll(mac);
   const iPhone = await another(browser, w);
+  if (own) {
+    await reload(iPhone);
+    await own(iPhone);
+  }
   await keysCall(iPhone, "open", code);
   await reload(iPhone);
-  await own?.(iPhone);
-  await switchOn(iPhone);
   return { w, iPhone };
 }
 async function openFile(page: Page, title: string) {
@@ -724,7 +725,6 @@ test("a restore in a tab where accounts are off switches sync off too, and doesn
   await reload(page);
   await writing(page).fill("A month of work.");
   await waitForSave(page);
-  await switchOn(page);
   await sendAll(page);
   const backup = await savedWorkspace(page);
   backup.docs[0].markdown = "Old.";
