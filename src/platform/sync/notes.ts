@@ -137,7 +137,8 @@ export async function answerJoin(set: string, copy: string) {
       if (about.started && (!about.joins || about.joins.device === device))
         return false;
       const counter = about.counter + 1;
-      const joins = { copy, device };
+      // One that is there from a yes before is replaced, if it may be.
+      const joins = { copy, ...about.joins, device };
       s.put(stored({ ...about, joins, counter }), aboutName(set));
       return true;
     },

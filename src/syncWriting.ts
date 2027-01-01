@@ -72,6 +72,7 @@ export function syncWriting(session: Session) {
     onRead,
     taking: {
       quiet,
+      isUnsaved: () => session.unsaved() || session.waiting(),
       write: (before, after, deleted) =>
         write(
           before,

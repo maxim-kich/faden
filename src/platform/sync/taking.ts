@@ -30,6 +30,8 @@ type Copy = Batch["trash"][number];
 export type Taking = {
   /** Waits until the writer pauses; false if they don't for long. */
   quiet(): Promise<boolean>;
+  /** Whether the page has anything that isn't stored. */
+  isUnsaved(): boolean;
   /** Puts `after` in the place of `before`, the writing it was worked out
    *  from, and saves it, if nothing was typed meanwhile. All of it is stored or
    *  nothing (src/syncPage.ts): the notes take one file that is there as proof
@@ -97,6 +99,8 @@ type Round = {
   joining(): string | undefined;
   /** That is over, and the notes say so as they are stored next. */
   joined(): void;
+  /** The writing of which that was found out. */
+  judged: Workspace;
   stored(): Workspace | null;
   trash(): Promise<readonly InTrash[]>;
   /** Whether a file was sent without an answer and deleted since, and the
@@ -140,6 +144,8 @@ export async function takeIn(
   for (;;) {
     const writing = stored();
     if (!writing) return { is: "behind" };
+    // Another tab may have stored what had come in there.
+    if (joining() && writing !== round.judged) return { is: "busy" };
     const { docs } = writing;
     const trash = await round.trash().catch(() => null);
     // A file that comes back would lack what was written before it was deleted.

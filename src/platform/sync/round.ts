@@ -15,6 +15,7 @@ import {
   withDeletions,
 } from "../../core/sync/sending";
 import type { End, InTrash, Join, LeftOut } from "../../core/sync/sending";
+import type { Page } from "../../core/sync/answers";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import { namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
@@ -192,10 +193,11 @@ function lastBatch(
 }
 
 /** The question to the writer; null if the account has neither files nor
- *  folders. The folder list alone says which files it has: it is sent last. */
+ *  folders. The folder list alone says which files it has: it is sent last.
+ *  `page`: the first of what the server lists. */
 async function askToJoin(
   by: Connection,
-  restored: number,
+  { restored, changes, more }: Page,
   docs: readonly WritingDoc[],
 ): Promise<End | null> {
   const here = docs.filter((doc) => !isUntouched(doc));
@@ -208,9 +210,12 @@ async function askToJoin(
   try {
     const unit = await openUnit(by.key, id, got);
     if (unit.kind !== "list") return question;
+    // Another device may have sent files since, and not the list yet.
+    const isMore =
+      more || changes.some((c) => c.state === "there" && c.id !== id);
     // The one without a name is the top level.
-    if (!unit.places.length && !unit.folders.some(({ name }) => name))
-      return null;
+    const hasFolder = unit.folders.some(({ name }) => name);
+    if (!isMore && !unit.places.length && !hasFolder) return null;
     const there = new Set(unit.places.map(([file]) => file));
     const same = here.filter((doc) => there.has(doc.id)).length;
     return { ...question, there: there.size, same };
@@ -225,8 +230,14 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   let notes = await notesNow(by, memory.notes).catch((error) =>
     error instanceof Over ? over(error.end) : over({ is: "not-kept" }),
   );
+  const { joins } = notes.about;
+  const { taking } = here;
+  // What came in may be on the page and not stored yet: until it is, nothing
+  // can tell what becomes of the writer's yes, or of the copy from before.
+  if (joins && taking && !(await taking.quiet())) return { is: "busy" };
   await lookAtVersions(here.stored(), notes.progress, memory.prints);
   if (await here.isBehind().catch(() => true)) return { is: "behind" };
+  if (joins && taking?.isUnsaved()) return { is: "busy" };
   let writing = here.stored();
   if (!writing) return { is: "behind" };
   let { docs } = writing;
@@ -263,13 +274,12 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
 
   // ---- What became of the writer's yes? ----
 
-  const agree = (copy: string) => {
-    const joins = { copy, device: by.device };
+  const agree = (copy: string, again?: true) => {
+    const joins = { copy, device: by.device, ...(again && { again }) };
     notes = { ...notes, about: { ...notes.about, joins } };
   };
   let isOver = false;
-  const { joins } = notes.about;
-  const copies = here.taking?.copies;
+  const copies = taking?.copies;
   if (joins && copies) {
     const how = lastBatch(
       notes.progress,
@@ -277,17 +287,20 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
       await here.trash().catch(() => null),
     );
     isOver = joins.device !== by.device;
+    // Of several that nothing tells of, the first and the last one stay.
+    const isFirst = how === "unsure" && !joins.again;
+    if (how === "came" || isFirst) await copies.count(joins.copy);
     // Something came in just before the last round was stopped.
-    if (how === "came" || how === "unsure") await copies.count(joins.copy);
     if (how === "came") {
       isJoined = true;
       isOver = false;
       await store((p) => p);
     } else if (isOver) {
-      if (how === "no") await copies.drop(joins.copy);
-    } else if (how === "unsure") {
-      // That copy stays, and if anything changes there is another.
-      agree(copies.newId());
+      // Else it may be on the page of another tab: the next yes replaces it.
+      if (!notes.progress.expecting) await copies.drop(joins.copy);
+    } else if (isFirst) {
+      // If anything changes there is another.
+      agree(copies.newId(), true);
       await store((p) => p);
     }
   }
@@ -304,10 +317,10 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     const isNew = !page.changes.length && !page.more;
     if (!isNew && !here.taking) return { is: "not-empty" };
     if (!isNew && !isEmpty && (!joins || isOver)) {
-      const question = await askToJoin(by, page.restored, docs);
+      const question = await askToJoin(by, page, docs);
       if (question) return question;
       // A copy of the writing from before is made all the same.
-      agree(copies!.newId());
+      agree(joins?.copy ?? copies!.newId(), joins?.again);
     }
     isJoined = isNew || isEmpty;
     if (isJoined && joins && !isOver) await copies?.drop(joins.copy);
@@ -407,6 +420,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
         by,
         joining,
         joined: () => void (isJoined = true),
+        judged: writing,
         stored,
         trash: here.trash,
         isUnsure: (...now) => unsureDeleted(...now).some((x) => !asked.has(x)),

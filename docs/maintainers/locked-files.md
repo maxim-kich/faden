@@ -175,8 +175,11 @@ sent, before the round sends anything. What it needs of the app it gets from
   that, the writer is asked again.
 - **Joining** first keeps a copy of all the writing here, just before the first
   change, beside those a restore keeps. After a stop before that change, the next
-  round makes it anew, with what was written since. If it can't tell whether
-  something had come in, the first copy stays and there is a second one. If
+  round makes it anew, with what was written since. While
+  the page has anything unsaved, it only waits: what came in may be on it. It
+  also stops if the writing stored here changes before anything was joined. If it
+  can't tell whether something had come in, the first copy stays and there is a
+  second one. If
   nothing here has to change, there is none. Then it takes in as always, and sends what the account lacks. A file that
   is new to the account stays, also one with the name of another, and one that
   was deleted there comes back. If the copy can't be made, or there is no room for the first
