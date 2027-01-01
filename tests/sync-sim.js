@@ -1706,6 +1706,9 @@ function simulate(rules, off, run) {
           onlyInVersions(doc);
           for (const v of doc.revisions ?? [])
             if (v.name) names.set(rules.versionKey(doc.id, v.id), v.name);
+          // It was there before, was deleted, and its entry is still listed.
+          for (const x of d.t.values())
+            if (x.doc.id === doc.id) leaveInTrash(x.doc, [doc], name);
           d.w = workspace;
           save("w");
         }
