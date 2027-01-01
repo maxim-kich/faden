@@ -1,4 +1,5 @@
 // What is in the menu of the signed-in account. Loads on demand (accounts.tsx).
+import type { PointerEvent } from "react";
 import {
   DropdownMenuContent,
   DropdownMenuItem,
@@ -15,6 +16,20 @@ import {
 } from "./accounts";
 import type { AccountState } from "./states";
 
+/** The press that opened the menu may end on an item that wasn't there: as a
+ *  state comes, the menu grows over the button until it is placed anew. What is
+ *  let go over the button chooses nothing. */
+function notOverButton(event: PointerEvent<HTMLElement>) {
+  const button = document.getElementById(
+    event.currentTarget.getAttribute("aria-labelledby") ?? "",
+  );
+  if (!button) return;
+  const { left, right, top, bottom } = button.getBoundingClientRect();
+  const { clientX: x, clientY: y } = event;
+  if (x >= left && x <= right && y >= top && y <= bottom)
+    event.preventDefault();
+}
+
 export default function AccountMenu({
   who,
   state,
@@ -30,6 +45,7 @@ export default function AccountMenu({
       side={side}
       align="start"
       className="w-64 shadow-(--shadow-float)"
+      onPointerUpCapture={notOverButton}
     >
       <DropdownMenuLabel className="grid gap-1.5 [overflow-wrap:anywhere]">
         {who.email && <span>{who.email}</span>}

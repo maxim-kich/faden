@@ -623,6 +623,77 @@ test.describe("with accounts on", () => {
     await expect(page.getByRole("menu")).toContainText(ADA);
   });
 
+  test("the menu grows as the button is pressed: letting go chooses nothing", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await signInLater(page, w);
+    const box = (await account(page).boundingBox())!;
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    const menu = page.getByRole("menu");
+    await expect(menu).toContainText("Not set up yet");
+    // With nothing to say, and then with something: until the menu is placed
+    // anew, which takes a moment, an item lies over the button.
+    const overButton = await page.evaluate(async (x) => {
+      const path = "/src/ui/account/who.ts";
+      const { setStanding } = await import(/* @vite-ignore */ path);
+      const shown = document.querySelector("[role=menu]")!;
+      const change = (keys: string) =>
+        new Promise<void>((done) => {
+          new MutationObserver((_, all) => {
+            all.disconnect();
+            done();
+          }).observe(shown, { childList: true, subtree: true });
+          setStanding({ is: "ok", keys, notice: null });
+        });
+      await change("ready");
+      // Placed: right above the button again.
+      const button = document.querySelector(".sidebar-footer .account-button")!;
+      const gap = () =>
+        button.getBoundingClientRect().top -
+        shown.getBoundingClientRect().bottom;
+      while (
+        gap() < 0 ||
+        gap() > 8 ||
+        shown.getAnimations({ subtree: true }).length
+      )
+        await new Promise(requestAnimationFrame);
+      await change("needed");
+      // Which item it is, and how high, depends on the font.
+      const { top, bottom } = button.getBoundingClientRect();
+      for (let y = top + 1; y < bottom; y++) {
+        const item = document
+          .elementFromPoint(x, y)
+          ?.closest("[role=menuitem]");
+        if (!item) continue;
+        item.dispatchEvent(
+          new PointerEvent("pointerup", {
+            bubbles: true,
+            cancelable: true,
+            clientX: x,
+            clientY: y,
+          }),
+        );
+        return true;
+      }
+      return false;
+    }, at.x);
+    expect(overButton).toBe(true);
+    await expect(menu).toContainText("Not added yet");
+    await page.mouse.up();
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // Once it is in its place, an item can still be chosen so.
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await page.mouse.down();
+    await menu.getByRole("menuitem", { name: "Account settings" }).hover();
+    await page.mouse.up();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+  });
+
   test("another address, and the browser can't forget the code: that is said", async ({
     page,
   }) => {
