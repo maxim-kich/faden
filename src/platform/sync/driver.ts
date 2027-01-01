@@ -43,6 +43,10 @@ export type Around = Omit<Here, "device" | "spare"> & {
    *  bring versions that have to stay whole. */
   onRead(look: () => Promise<void>): () => void;
 };
+let atOnce: (() => void) | null = null;
+/** A round at once, for the writer who asks for it. */
+export const sendNow = () => atOnce?.();
+
 /** For how long it is looked up which versions stay whole, in ms. */
 const LOOK_LASTS = 3000;
 const timers: Omit<Clock, "now"> = {
@@ -163,6 +167,11 @@ export function keepSending(around: Around, { set, clear } = timers) {
     sent = null;
     plan(when.changed(now(), isSwitch));
   };
+  atOnce = () => {
+    // There may be room again.
+    memory.taken.until = 0;
+    other(true);
+  };
   const stops = [
     around.onSaved(saves.changed),
     onKeptChange(() => other(false)),
@@ -197,6 +206,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
   plan(now());
   return () => {
     over = true;
+    atOnce = null;
     saves.cancel();
     plan(null);
     stopLooking();

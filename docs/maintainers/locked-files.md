@@ -216,6 +216,27 @@ sent, before the round sends anything. What it needs of the app it gets from
   off, too. Switched on again, this device has nothing in common with the server
   and starts as one with writing of its own.
 
+## What the screens are told
+
+`src/syncNews.ts` is all that a screen has to know of sync, and it has none of
+sync's code. `syncNews()` says how it stands (off, a question, joining, stopped,
+on) and what came in after joining; `answerSync` has the answers. No screen uses
+it yet. What is said is worked out in `src/core/sync/news.ts`, from how the last
+round ended and from the notes.
+
+- **What was put off stays so** after a reload, with the question as it was. It
+  goes for the sign-in that was asked, until sync is switched off, and for many
+  deletions until a file is deleted that wasn't among them.
+- **What joining changed** is counted batch by batch beside the notes of each
+  (`src/core/sync/joined.ts`), so a stop counts nothing twice. It is told once
+  all has come in, and deleted once the writer has read it.
+- **Why sync is off after a restore** is kept for each account that had it on,
+  in a record of no set of keys, as the notes of all sets go. Switching sync on
+  or deleting the account removes it.
+- **Writing that couldn't be moved to records** ends each round with
+  `old-storage`: nothing comes in and nothing is sent. Each start tries the move
+  again.
+
 ## Numbers
 
 - **`version`** belongs to an item. The device chooses it: one more than the

@@ -18,6 +18,8 @@ import {
   saveWith,
 } from "./platform/storage";
 import { keepSending } from "./platform/sync/driver";
+import { keepTelling } from "./platform/sync/news";
+import { answerWith, tellNews } from "./syncNews";
 import { onDevice } from "./core/account/answers";
 import { hasNotes } from "./platform/syncHere";
 import { freeTexts } from "./platform/sync/notes";
@@ -56,6 +58,10 @@ export function syncWriting(session: Session) {
     page: pageHere,
     newer: newerSaved,
   });
+  const onSaved = (tell: () => void) =>
+    session.onSave(({ kind }) => {
+      if (kind === "saved") tell();
+    });
   const stopSending = keepSending({
     isBehind: async () => !!(await newerSaved()),
     stored: session.stored,
@@ -63,10 +69,7 @@ export function syncWriting(session: Session) {
     forgetTrace: (id) => removeOnly(id, isTrace),
     newId: uid,
     now: Date.now,
-    onSaved: (tell) =>
-      session.onSave(({ kind }) => {
-        if (kind === "saved") tell();
-      }),
+    onSaved,
     days: versionRetention,
     spare: setSparedVersions,
     onRead,
@@ -107,7 +110,15 @@ export function syncWriting(session: Session) {
       version,
     },
   });
+  const news = keepTelling(
+    { stored: session.stored, onSaved, newCopyId: newRestoreCopyId },
+    tellNews,
+  );
+  answerWith(news.answers);
   return () => {
+    news.stop();
+    answerWith();
+    tellNews(null);
     stop();
     stopSending();
   };

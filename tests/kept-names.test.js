@@ -136,8 +136,12 @@ test("sync's notes keep their names on this device", () => {
     progress,
     keys: new Map([["x", "k"]]),
     unread: one,
+    joined: {},
   });
   assert.equal(N.aboutName(set), `${set}.about`);
+  assert.equal(N.joinedName(set), `${set}.joined`);
+  assert.equal(N.laterName(set), `${set}.later`);
+  assert.deepEqual([N.SPARED, N.RESTORED], ["spared", "restored"]);
   assert.deepEqual(
     [...names.keys()],
     [
@@ -150,6 +154,7 @@ test("sync's notes keep their names on this device", () => {
       "unread",
       "list",
       "settings",
+      "joined",
       "rest",
     ].map((name) => `${set}.${name}`),
   );

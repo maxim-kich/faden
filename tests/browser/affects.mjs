@@ -453,7 +453,7 @@ export default [
   ],
   // The account's button and screens, only where accounts are on.
   [
-    /^src\/ui\/account\/|^src\/sync(Writing|Page)\.ts$/,
+    /^src\/ui\/account\/|^src\/sync(Writing|Page|News)\.ts$/,
     [
       "account-sign-in",
       "account-recovery-key",

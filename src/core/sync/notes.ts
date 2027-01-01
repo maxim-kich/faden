@@ -16,6 +16,8 @@ import {
 import { fingerprint, type CommonFile, type SentFile } from "../../sync/units";
 import type { WritingDoc } from "../../types";
 import { isHex } from "../account/kept";
+import { isJoined, type Joined } from "./joined";
+import type { Kept, Later, Restored } from "./news";
 
 /** Of every record here. A higher number is from a newer Faden. */
 const FORMAT = 1;
@@ -48,6 +50,8 @@ export type Notes = {
   /** What couldn't be read here, by the server's ids, and by which version of
    *  Faden: the next one asks for it again. */
   unread?: ReadonlyMap<string, string>;
+  /** What joining changed here, until the writer has read it. */
+  joined?: Joined;
 };
 
 // ---- As stored ----
@@ -61,12 +65,20 @@ export const aboutName = (set: string) => nameIn(set, "about");
 /** The sets that have notes, by the names of all records. */
 export const setsIn = (names: readonly string[]) => [
   ...new Set(
-    names.filter((name) => name !== SPARED).map((name) => name.slice(0, 32)),
+    names
+      .filter((name) => name !== SPARED && name !== RESTORED)
+      .map((name) => name.slice(0, 32)),
   ),
 ];
 /** Of no set: which versions stay whole after their account was deleted. Only
  *  their ids and times, and nothing of the account. */
 export const SPARED = "spared";
+/** Of no set, as a restore deletes them all: for which accounts sync is off
+ *  because of one. */
+export const RESTORED = "restored";
+export const joinedName = (set: string) => nameIn(set, "joined");
+/** What the writer put off. No round reads it. */
+export const laterName = (set: string) => nameIn(set, "later");
 export const restName = (set: string) => nameIn(set, "rest");
 /** Whether a record is only the text of something sent, of any set. */
 export const isSpareText = (name: string) => name.slice(33, 38) === "text.";
@@ -144,6 +156,7 @@ export function changesOf(from: Notes | null, to: Notes) {
     note("list", { common: q.list, sent: q.sentLists });
   if (p?.settings !== q.settings || p?.sentSettings !== q.sentSettings)
     note("settings", { common: q.settings, sent: q.sentSettings });
+  if (from?.joined !== to.joined) note("joined", to.joined ?? null);
   if (!p || said(restOf(p)) !== said(restOf(q)))
     changes.set(restName(to.set), stored(restOf(q)));
   return changes;
@@ -311,6 +324,7 @@ export function readNotes(
   const keys = new Map<string, string>();
   const texts = new Map<string, Stored>();
   let unread: Notes["unread"] = new Map();
+  let joined: Joined | undefined;
   for (const [name, value] of all) {
     const { format, ...record } = (isObject(value) ? value : {}) as Stored;
     if (format !== FORMAT) return "damaged";
@@ -346,7 +360,8 @@ export function readNotes(
       };
     else if (kind === "rest" && isRest(record))
       progress = { ...progress, ...(record as Rest) };
-    else if (kind !== "about") return "damaged";
+    else if (kind === "joined" && isJoined(record)) joined = record as Joined;
+    else if (kind !== "about" && kind !== "later") return "damaged";
   }
   // Once something was sent, notes that lack a part would send all anew.
   if (about.started && !all.has(restName(set))) return "damaged";
@@ -354,8 +369,35 @@ export function readNotes(
     const last = progress.sent.get(id)?.at(-1);
     if (last?.print === print) last!.markdown = markdown as string;
   }
-  const more = unread?.size ? { unread } : {};
+  const more = { ...(unread?.size && { unread }), ...(joined && { joined }) };
   return { set, about, progress, keys, ...more };
+}
+
+/** For which accounts sync is off because of a restore. */
+export function restoredIn(value: unknown): Map<string, Restored> {
+  const { accounts } = (isObject(value) ? value : {}) as Stored;
+  return new Map(accounts instanceof Map ? accounts : []);
+}
+/** What the news go by, from the records `aboutName`, `restName`, `joinedName`,
+ *  `laterName` and `RESTORED`. What can't be read there is as if it weren't:
+ *  then something is asked once more. */
+export function readKept(
+  account: string,
+  [about, rest, joined, later, restored]: readonly unknown[],
+): Kept {
+  const known = (value: unknown) =>
+    (numberOf(value) === FORMAT ? value : {}) as Stored;
+  const { cursor, answered } = known(rest) as Partial<Rest>;
+  const { question, device } = known(later) as Partial<Later>;
+  const why = restoredIn(restored).get(account);
+  return {
+    about: readAbout(about),
+    cursor: cursor ?? 0,
+    ...(answered && { answered }),
+    ...(isJoined(known(joined)) && { joined: joined as Joined }),
+    ...(question && device && { later: { question, device } }),
+    ...(why && { restored: why }),
+  };
 }
 
 // ---- What may change ----

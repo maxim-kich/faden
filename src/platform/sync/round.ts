@@ -16,6 +16,7 @@ import {
 } from "../../core/sync/sending";
 import type { End, InTrash, Join, LeftOut } from "../../core/sync/sending";
 import type { Page } from "../../core/sync/answers";
+import { allJoined, settleJoined } from "../../core/sync/joined";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
 import { namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
@@ -230,6 +231,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   if (!writing) return { is: "behind" };
   let { docs } = writing;
   let p = settle(notes.progress, docs, isStored);
+  let joined = settleJoined(notes.joined, isStored);
   const keys = new Map(notes.keys);
 
   /** Stores `next`, one after the other. */
@@ -238,13 +240,15 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   let isJoined = false;
   const store = (
     next: (p: Progress) => Progress,
-    also: Partial<Pick<Notes, "keys" | "unread">> = {},
+    also: Partial<Pick<Notes, "keys" | "unread" | "joined">> = {},
   ) => {
     storing = storing.then(async () => {
       const progress = next(p);
       for (const [id, key] of also.keys ?? []) keys.set(id, key);
+      const now = "joined" in also ? also.joined : joined;
       const to = {
         progress,
+        joined: now,
         unread: also.unread ?? notes.unread,
         keys: new Map(keys),
       };
@@ -256,6 +260,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
       if (saved === "changed") return over({ is: "changed" });
       memory.notes = notes = saved;
       p = progress;
+      joined = now;
     });
     return storing;
   };
@@ -404,7 +409,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
         now,
         store,
         room,
-        notes: () => ({ ...notes, progress: p }),
+        notes: () => ({ ...notes, progress: p, joined }),
       },
       here.taking,
       memory.taken,
@@ -424,6 +429,10 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     if (!writing) return { is: "behind" };
     ({ docs } = writing);
     p = settle(p, docs, isStored);
+    joined = settleJoined(joined, isStored);
+    // All has come in, and the writer can be told.
+    if (!late && joined && !joined.done)
+      await store((p) => p, { joined: allJoined(joined) });
     // Something may have been deleted meanwhile.
     trash = await here.trash().catch(() => trash);
   }

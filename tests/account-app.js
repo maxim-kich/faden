@@ -147,6 +147,8 @@ export async function device(w) {
       ...(await load("core/sync/sending.ts")),
       ...(await load("platform/sync/driver.ts")),
       ...(await load("platform/sync/fetching.ts")),
+      ...(await load("platform/sync/news.ts")),
+      ...(await load("core/sync/news.ts")),
       ...(await load("sync/round.ts")),
       ...(await load("sync/progress.ts")),
     }),

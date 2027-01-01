@@ -103,6 +103,7 @@ test("each other end has a time after which it goes on", () => {
 
 // ---- The driver ----
 
+let quota = 1e12;
 globalThis.navigator.userAgent ??= "";
 Object.defineProperty(globalThis.navigator, "locks", {
   configurable: true,
@@ -110,7 +111,7 @@ Object.defineProperty(globalThis.navigator, "locks", {
 });
 Object.defineProperty(globalThis.navigator, "storage", {
   configurable: true,
-  value: { estimate: async () => ({ quota: 1e12, usage: 0 }) },
+  value: { estimate: async () => ({ quota, usage: 0 }) },
 });
 globalThis.document = new EventTarget();
 document.visibilityState = "visible";
@@ -130,12 +131,15 @@ async function make() {
   return { w, d, by, driver: await d.rounds() };
 }
 /** Faden is open, with a clock that `pass` moves. */
-async function open(docs, { on = true, notes = new Map(), ...more } = {}) {
+async function open(
+  docs,
+  { on = true, notes = new Map(), keep = false, ...more } = {},
+) {
   const { w, d, by, driver } = await (shared ??= make());
   await d.openAbout(by.set);
-  d.syncDb().stored = notes;
+  if (!keep) d.syncDb().stored = notes;
   if (on) await d.switchSending(by.set, by.account, true);
-  await w.db.prepare("DELETE FROM item").run();
+  if (!keep) await w.db.prepare("DELETE FROM item").run();
   const none = "used = 0, rows_until = 0, bytes_until = 0";
   await w.db.prepare(`UPDATE account SET ${none}`).run();
   d.net = (_asked, go) => go();
@@ -183,6 +187,7 @@ async function open(docs, { on = true, notes = new Map(), ...more } = {}) {
       document.visibilityState = visible ? "visible" : "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
     },
+    save: () => saved.forEach((tell) => tell()),
     is: () => driver.sending()?.is.is,
     files: async () => {
       const rows = await w.rows("item");
@@ -465,4 +470,195 @@ test("before another tab's writing is taken over, it is looked up what stays who
   await s.look();
   assert.ok(s.spared.includes("cleared"));
   s.stop();
+});
+
+/** What the screens are told while `s` is open. */
+async function telling(s) {
+  const at = { news: null, told: 0 };
+  const saved = new Set();
+  const { answers, stop } = s.driver.keepTelling(
+    {
+      stored: () => s.writing,
+      onSaved: (tell) => (saved.add(tell), () => saved.delete(tell)),
+      newCopyId: () => "copy",
+    },
+    (news) => {
+      at.news = news;
+      at.told++;
+    },
+  );
+  await s.pass(0);
+  return Object.assign(at, {
+    answers,
+    stop,
+    save: () => saved.forEach((tell) => tell()),
+  });
+}
+const nothingTaken = {
+  quiet: async () => true,
+  isUnsaved: () => false,
+  hasBatch: async () => false,
+  copies: { newId: () => "copy", drop: async () => {}, count: async () => {} },
+};
+
+test("the question before joining is told, put off, told again after a reload, and answered", async () => {
+  // Another device has sent one file, and this one has never synced.
+  const s = await open([file("a", "It was night."), file("b", "Mine.")]);
+  s.stop();
+  await s.d.forgetSync();
+  await s.d.switchSending(s.by.set, s.by.account, true);
+  const go = () =>
+    open([file("a", "It was night."), file("c", "Here.")], {
+      on: false,
+      keep: true,
+      taking: nothingTaken,
+    });
+  let x = await go();
+  let t = await telling(x);
+  // It was asked before anybody listened: the next round says so.
+  t.answers.tryAgain();
+  await x.pass(0);
+  const question = { is: "join", here: 2, there: 2, same: 1 };
+  assert.deepEqual(t.news, { standing: { ...question, later: false } });
+  // The same news are told once.
+  const { news, told } = t;
+  t.save();
+  assert.equal(await t.answers.deletions("delete"), false);
+  assert.equal(t.told, told);
+  assert.equal(t.news, news);
+  assert.equal(await t.answers.later(), true);
+  await x.pass(0);
+  assert.deepEqual(t.news, { standing: { ...question, later: true } });
+  x.stop();
+  t.stop();
+
+  // Without an answer of the server it is known from before.
+  x = await go();
+  x.d.net = unanswered;
+  t = await telling(x);
+  assert.deepEqual(t.news, { standing: { ...question, later: true } });
+  assert.equal(await t.answers.join(), true);
+  assert.deepEqual(t.news, { standing: { is: "joining" } });
+  assert.equal(await t.answers.join(), false);
+  assert.equal(await t.answers.later(), false);
+  assert.equal(await t.answers.closeJoined(), false);
+
+  // A restore meanwhile.
+  await x.d.forgetSync();
+  await x.pass(0);
+  assert.deepEqual(t.news, { standing: { is: "off", restored: "new" } });
+  assert.equal(await t.answers.leaveOff(), true);
+  assert.deepEqual(t.news, { standing: { is: "off", restored: "told" } });
+  x.d.net = (_asked, go) => go();
+  assert.equal(await t.answers.switchOn(), true);
+  await x.pass(0);
+  assert.deepEqual(t.news, { standing: { ...question, later: false } });
+  assert.equal(await t.answers.switchOff(), true);
+  assert.deepEqual(t.news, { standing: { is: "off" } });
+  x.stop();
+  t.stop();
+});
+
+test("what stopped it is told, and a round the writer asks for comes at once", async () => {
+  const taking = { ...nothingTaken, hasBatch: async () => "old-storage" };
+  const s = await open([file("a", "It was night.")], { taking });
+  assert.equal(s.is(), "old-storage");
+  const t = await telling(s);
+  s.d.asked.length = 0;
+  s.write("a", "It was day.");
+  await s.pass(60 * MINUTE);
+  assert.deepEqual(s.d.asked, []);
+  let rounds = 0;
+  const forget = s.driver.onSending(() => rounds++);
+  t.answers.tryAgain();
+  await s.pass(0);
+  assert.ok(rounds);
+  assert.deepEqual(t.news, { standing: { is: "stopped", why: "old-storage" } });
+  // Off and on, that is no longer said, also while the server doesn't answer.
+  taking.hasBatch = async () => false;
+  s.d.net = unanswered;
+  await t.answers.switchOff();
+  await t.answers.switchOn();
+  await s.pass(0);
+  assert.equal(s.is(), "no-answer");
+  assert.deepEqual(t.news, { standing: { is: "on" } });
+  forget();
+  s.stop();
+  t.stop();
+  rounds = 0;
+  t.answers.tryAgain();
+  await s.pass(0);
+  assert.equal(rounds, 0);
+});
+
+test("without room for what comes in, a round the writer asks for tries it at once", async () => {
+  const before = await open([file("a", "It was night.")]);
+  before.stop();
+  await before.d.forgetSync();
+  await before.d.switchSending(before.by.set, before.by.account, true);
+  let has = false;
+  const taking = {
+    ...nothingTaken,
+    hasBatch: async () => has,
+    nameOf: () => ({ name: "" }),
+    isKept: () => true,
+    blank: () => file("blank", ""),
+    version: "1",
+    async write(_before, after) {
+      s.writing = after;
+      has = true;
+      return "stored";
+    },
+  };
+  quota = 1;
+  let s, t;
+  try {
+    s = await open([], { on: false, keep: true, taking });
+    t = await telling(s);
+    t.answers.tryAgain();
+    await s.pass(0);
+    const stopped = { standing: { is: "stopped", why: "no-room" } };
+    assert.deepEqual(t.news, stopped);
+    quota = 1e12;
+    s.save();
+    await s.pass(2 * MINUTE);
+    assert.deepEqual(t.news, stopped);
+    t.answers.tryAgain();
+    await s.pass(0);
+    assert.equal(s.writing.docs.length, 1);
+    assert.deepEqual(t.news, { standing: { is: "on" } });
+  } finally {
+    quota = 1e12;
+    s?.stop();
+    t?.stop();
+  }
+});
+
+test("what was put off goes once the question is over by itself", async () => {
+  const before = await open([file("a", "It was night.")]);
+  before.stop();
+  await before.d.forgetSync();
+  const { set, account } = before.by;
+  await before.d.switchSending(set, account, true);
+  const more = { on: false, keep: true, taking: nothingTaken };
+  const s = await open([file("b", "Mine.")], more);
+  const t = await telling(s);
+  t.answers.tryAgain();
+  await s.pass(0);
+  assert.equal(await t.answers.later(), true);
+  assert.equal(t.news.standing.later, true);
+  // The account is empty by now.
+  await s.w.db.prepare("DELETE FROM item").run();
+  t.answers.tryAgain();
+  await s.pass(0);
+  assert.deepEqual(t.news, { standing: { is: "on" } });
+  assert.equal((await s.d.openNews(set, account)).later, undefined);
+  // Signed out, there is no news, and the store isn't opened for it.
+  const signedIn = await s.d.readStore();
+  await s.d.change((kept) => ({ ...kept, session: null }));
+  await s.pass(0);
+  assert.equal(t.news, null);
+  await s.d.change(() => signedIn);
+  s.stop();
+  t.stop();
 });

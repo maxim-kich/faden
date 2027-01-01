@@ -301,9 +301,9 @@ test("the writing and what is kept of an account don't know each other", () => {
     /^(\.\/\w+|\.\.\/(account\/\w+|ownDatabase)|\.\.\/\.\.\/(core\/((account|sync)\/\w+|pause)|keys\/index|sync\/\w+|types))$/;
   // The account's screens, what the start loads of them, and the one place
   // where sync is given what it reads of the writing. And what only looks for
-  // sync's database, by its name.
+  // sync's database, by its name. `syncNews` takes only types of it.
   const ofScreens =
-    /^(ui[/\\]account[/\\]\w+|flagged|syncWriting|platform[/\\]syncHere)\.tsx?$/;
+    /^(ui[/\\]account[/\\]\w+|flagged|sync(Writing|News)|platform[/\\]syncHere)\.tsx?$/;
   for (const file of readdirSync(src, { recursive: true })) {
     if (!/\.tsx?$/.test(file) || ofScreens.test(file)) continue;
     const [, part] =

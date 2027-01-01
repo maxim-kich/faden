@@ -1214,7 +1214,16 @@ test("many deleted elsewhere: the question names the files and the device, and a
     assert.deepEqual(files.sort(), [...ids].sort());
     for (const { device } of question.files)
       assert.equal(device, "Mac, Safari");
+    const { set } = await iPhone.notes();
+    await iPhone.d.putOff(set, { question, device: "d" });
+    const { standing } = await told(iPhone, question);
+    assert.equal(standing.later, true);
+    assert.equal(standing.files.length, 12);
     assert.equal(await answer("delete"), true);
+    // The same files, deleted once more one day, are a new question.
+    const { account } = (await iPhone.d.readStore()).session;
+    assert.equal((await iPhone.d.openNews(set, account)).later, undefined);
+    assert.deepEqual((await told(iPhone, question)).standing, { is: "on" });
     assert.equal(await iPhone.sync(), "done");
     assert.equal(iPhone.trash.length, 12);
     assert.equal(await answer("back"), false);
@@ -1752,6 +1761,12 @@ async function closedAt(at, make = apart) {
     if (was === at) return both;
   }
 }
+/** What the writer of `x` is told, after a round that ended as `end`. */
+async function told(x, end = null) {
+  const { set, account, device } = (await x.d.readStore()).session;
+  const kept = await x.d.openNews(set, account);
+  return x.rules.newsOf(kept, device, end, x.writing.docs);
+}
 /** Each copy on `x`: its id, whether it counts, and its text of a file. */
 const copiesOf = (x, file) =>
   [...x.copies].map(([id, [{ docs }, state]]) => [
@@ -1828,6 +1843,21 @@ test("writing on both sides: the writer is asked, and then all of both is on bot
   for (const text of ["Night on the Mac.", "Mac's draft.", "iPhone's draft."])
     assert.ok(all.includes(text), text);
   assert.deepEqual(by.same.versions, []);
+  // The writer is told, also after a reload, until they have read it.
+  await iPhone.open();
+  const { standing, joined } = await told(iPhone);
+  assert.deepEqual(standing, { is: "on" });
+  assert.equal(joined.came, 1);
+  const names = (files) => files.map(({ id }) => id);
+  assert.deepEqual(names(joined.differed), ["a"]);
+  const gaveWay = iPhone.doc("plan").title !== "Plan";
+  assert.deepEqual(
+    joined.renamed,
+    gaveWay ? [{ id: "plan", title: "Plan 2", folder: "", was: "Plan" }] : [],
+  );
+  assert.deepEqual(names(joined.back), ["gone"]);
+  assert.equal((await told(mac)).joined, undefined);
+  assert.equal(await iPhone.d.closeJoined((await iPhone.notes()).set), true);
   // Of two files with one name, one gave way, and the link went with it.
   assert.deepEqual([by.mac.title, by.plan.title].sort(), ["Plan", "Plan 2"]);
   assert.ok(
@@ -1838,12 +1868,14 @@ test("writing on both sides: the writer is asked, and then all of both is on bot
   await mac.change("same", { markdown: "No more the same." });
   for (const x of [mac, iPhone]) assert.equal(await x.sync(), "done");
   assert.deepEqual([...iPhone.copies], [["copy", [before, "counts"]]]);
+  assert.equal((await told(iPhone)).joined, undefined);
 });
 
 test("closed at any moment while two devices' writing is joined: nothing is lost or doubled, and the copy is from before", async () => {
   const places = new Set();
   let isOver = false;
   let all;
+  let news;
   for (let n = 1; !isOver; n++) {
     assert.ok(n < 90, "every moment was tried");
     const { mac, iPhone } = await apart();
@@ -1867,6 +1899,9 @@ test("closed at any moment while two devices' writing is joined: nothing is lost
       assert.equal(await x.sync(), "done", where);
     assert.deepEqual(seen(iPhone), seen(mac), where);
     assert.deepEqual([...iPhone.copies], [["copy", [last, "counts"]]], where);
+    const joined = (await told(iPhone)).joined;
+    assert.equal(joined?.came, 1, where);
+    assert.deepEqual(joined, (news ??= joined), where);
     // Always the same end, but for the ids of versions.
     const files = seen(mac).files.map((one) => ({
       ...one,
@@ -1985,6 +2020,52 @@ test("who has to be asked, and for how long an answer holds", async () => {
   await again.mac.sync();
   await again.iPhone.put([file("mine", "Mine.")]);
   assert.deepEqual(await again.iPhone.round(), { is: "join", here: 1 });
+});
+
+test("what joining changed is told only once all has come in, and also if nothing here had to change", async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `f${i}`);
+  const all = ids.map((id) => file(id, `Text of ${id}.`));
+  try {
+    const { iPhone, w } = await start([...all, file("here", "On both.")]);
+    await iPhone.put([file("here", "On both.")]);
+    await agree(iPhone);
+    // Five at once, and then the writer is in the middle of something.
+    quota = undefined;
+    const { quiet } = iPhone.here.taking;
+    let times = 0;
+    iPhone.here.taking.quiet = async () => ++times < 3 && quiet();
+    const end = await iPhone.round();
+    assert.equal(end.is, "busy");
+    const came = iPhone.writing.docs.length - 1;
+    assert.ok(came > 0 && came < 12, String(came));
+    assert.deepEqual(await told(iPhone, null), {
+      standing: { is: "joining" },
+    });
+    iPhone.here.taking.quiet = quiet;
+    w.now += 60_000;
+    assert.equal(await iPhone.sync(), "done");
+    const { joined } = await told(iPhone);
+    assert.deepEqual(joined, {
+      ...{ came: 12, renamed: [], differed: [], back: [] },
+    });
+  } finally {
+    quota = 1e12;
+  }
+
+  const { mac, iPhone } = await start([file("a", "One."), file("b", "Two.")]);
+  const docs = clone(mac.writing.docs);
+  await mac.remove("b");
+  assert.equal(await mac.sync(), "done");
+  await iPhone.put(docs);
+  await agree(iPhone);
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(iPhone.writes, 0);
+  assert.equal(iPhone.copies.size, 0);
+  const { joined } = await told(iPhone);
+  assert.deepEqual(joined, {
+    ...{ came: 0, renamed: [], differed: [] },
+    back: [{ id: "b", title: "Title of b", folder: "" }],
+  });
 });
 
 for (const at of ["after the copy", "before the writing"])

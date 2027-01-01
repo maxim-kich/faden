@@ -114,7 +114,8 @@ async function sending() {
 const stored = (d) => structuredClone(d.syncDb().stored);
 /** How many records are left but the one that is of no account. */
 const ofAccounts = (d) =>
-  [...stored(d).keys()].filter((name) => name !== "spared").length;
+  [...stored(d).keys()].filter((name) => !/^(spared|restored)$/.test(name))
+    .length;
 /** `file` was taken by the server, as the rules note it. */
 const taken = ({ progress: p }) => ({
   ...p,
@@ -355,6 +356,74 @@ test("before a restore the notes of every set go, also those that can't be read;
   await d.switchSending(SET, ACCOUNT, true);
   assert.equal(await d.saveNotes(notes, notes), "changed");
   assert.deepEqual((await d.openNotes(SET)).progress, N.noProgress());
+});
+
+test("why sync is off after a restore is kept for each account that had it on, until it is switched on or the account goes", async () => {
+  const { d } = await sending();
+  await d.switchSending(OTHER, ELSE, true);
+  const why = async (set, account) => (await d.openNews(set, account)).restored;
+  assert.equal(await why(SET, ACCOUNT), undefined);
+  assert.equal(await d.leaveOff(ACCOUNT), false);
+  await d.forgetSync();
+  assert.equal(await why(SET, ACCOUNT), "new");
+  assert.equal(await why(OTHER, ELSE), "new");
+  assert.equal(await d.hasSets(), false);
+  assert.equal(await d.leaveOff(ACCOUNT), true);
+  assert.equal(await d.leaveOff(ACCOUNT), false);
+  // Another restore, while it is off: nothing new to say.
+  await d.forgetSync();
+  assert.equal(await why(SET, ACCOUNT), "told");
+  await d.switchSending(SET, ACCOUNT, true);
+  assert.equal(await why(SET, ACCOUNT), undefined);
+  assert.equal(await why(OTHER, ELSE), "new");
+  // The writer had switched it off: that is no news either.
+  await d.switchSending(SET, ACCOUNT, false);
+  await d.forgetSync();
+  assert.equal(await why(SET, ACCOUNT), undefined);
+  await d.forgetNotes(ELSE, new Map());
+  assert.equal(await why(OTHER, ELSE), undefined);
+  assert.equal(d.syncDb().stored.has("restored"), false);
+});
+
+test("what was put off is no part of the notes, and goes with them or once sync is switched off", async () => {
+  const { d, notes } = await sending();
+  const later = {
+    question: { is: "join", here: 2 },
+    device: "d1".repeat(16),
+  };
+  const put = async () => (await d.openNews(SET, ACCOUNT)).later;
+  await d.putOff(SET, later);
+  assert.deepEqual(await put(), later);
+  assert.deepEqual(await d.openNotes(SET), notes);
+  assert.notEqual(await d.saveNotes(notes, notes), "changed");
+  await d.switchSending(SET, ACCOUNT, false);
+  assert.equal(await put(), undefined);
+  await d.putOff(SET, later);
+  await d.forgetSync();
+  assert.equal(await put(), undefined);
+});
+
+test("that all has come in after joining is told once, and stays until the writer has read it", async () => {
+  const { d, notes } = await sending();
+  let told = 0;
+  d.onNotesChange(() => told++);
+  const some = new Set(["a"]);
+  const sum = { came: some, renamed: new Map(), differed: some, back: some };
+  const so = { sum };
+  let now = await d.saveNotes(notes, { ...notes, joined: so });
+  await new Promise((done) => setTimeout(done));
+  assert.equal(told, 0);
+  assert.equal(await d.closeJoined(SET), false);
+  const done = { sum, done: true };
+  now = await d.saveNotes(now, { ...now, joined: done });
+  now = await d.saveNotes(now, now);
+  await new Promise((done) => setTimeout(done));
+  assert.equal(told, 1);
+  assert.deepEqual((await d.openNotes(SET)).joined, done);
+  assert.equal(await d.closeJoined(SET), true);
+  // A round in the middle doesn't bring it back.
+  await d.saveNotes(now, now);
+  assert.equal((await d.openNotes(SET)).joined, undefined);
 });
 
 test("the notes of another account are left alone", async () => {

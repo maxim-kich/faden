@@ -1015,7 +1015,7 @@ export function recordsBackend(
 
     hasBatch: async (set, id) => {
       // The storage from before records can't say.
-      if (asBefore) throw new Error(SAVED_ELSEWHERE);
+      if (asBefore) return "old-storage";
       const [has, next] = await transact<
         [boolean | "newer" | "damaged", string?]
       >(id ? "readwrite" : "readonly", (kv, done) =>

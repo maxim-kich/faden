@@ -9,6 +9,7 @@
 // 3 stores the batch's id too: after a stop, that says whether it was stored
 // (`hasBatch`), and `settle` goes by it.
 import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
+import { nothingJoined, settleJoined, withBatch } from "../../core/sync/joined";
 import type { Notes } from "../../core/sync/notes";
 import type { NameOf } from "../../sync/files";
 import {
@@ -36,9 +37,12 @@ export type Taking = {
   /** Whether the batch `id` of the notes of `set` is stored. If not, it never
    *  will be, by any tab: so not to be asked while this page may have it
    *  unsaved. Throws if another tab saved writing that this one doesn't have.
-   *  "newer" or "damaged": nobody can say, and nothing may be taken in; without
-   *  an `id` only that is asked. */
-  hasBatch(set: string, id?: string): Promise<boolean | "newer" | "damaged">;
+   *  "newer", "damaged" or "old-storage": nobody can say, and nothing may be
+   *  taken in; without an `id` only that is asked. */
+  hasBatch(
+    set: string,
+    id?: string,
+  ): Promise<boolean | "newer" | "damaged" | "old-storage">;
   /** Puts `after` in the place of `before`, the writing it was worked out
    *  from, and saves it, if nothing was typed meanwhile. All of it is stored or
    *  nothing, and the id of the `batch` with it (src/syncPage.ts). `deleted`:
@@ -123,7 +127,7 @@ type Round = {
   /** Stores what becomes of the notes, before anything else is done. */
   store(
     next: (p: Progress) => Progress,
-    also?: Partial<Pick<Notes, "keys" | "unread">>,
+    also?: Partial<Pick<Notes, "keys" | "unread" | "joined">>,
   ): Promise<void>;
   /** How many files may come at once beside this writing; 0 without room. */
   room(docs: readonly WritingDoc[]): Promise<number>;
@@ -224,9 +228,28 @@ export async function takeIn(
       isKept,
       blank,
     });
+    const { joined: counted } = notes();
+    /** What joining changed here so far. */
+    const before =
+      counted && !counted.done
+        ? counted
+        : joining()
+          ? nothingJoined()
+          : undefined;
+    const sum =
+      before &&
+      withBatch(before.sum, docs, batch.workspace.docs, {
+        deleted: incoming.flatMap(({ unit }) =>
+          unit.kind === "deleted" ? [unit.file] : [],
+        ),
+        met: batch.progress.expecting?.clashes.keys() ?? [],
+      });
     if (batch.workspace === writing) {
       // Nothing to wait for.
-      await store(() => finish(batch.progress, docs), also);
+      await store(() => finish(batch.progress, docs), {
+        ...also,
+        ...(sum && { joined: { sum } }),
+      });
       missed = 0;
       continue;
     }
@@ -250,7 +273,9 @@ export async function takeIn(
       return isFull(error) ? full() : { is: "busy" };
     }
     try {
-      await store(() => batch.progress, also);
+      const next = { batch: batch.progress.expecting!.batch, sum: sum! };
+      const joined = before && { sum: before.sum, next };
+      await store(() => batch.progress, { ...also, ...(joined && { joined }) });
     } catch (error) {
       if (copy) await copies.drop(copy);
       throw error;
@@ -274,14 +299,18 @@ export async function takeIn(
       // these ids, and only one runs at a time, whatever the tab.
       for (const id of copied) await bin.remove(id).catch(() => {});
       if (copy) await copies.drop(copy);
-      await store((p) => settle(p, docs, false));
+      await store((p) => settle(p, docs, false), {
+        joined: settleJoined(notes().joined, false),
+      });
       return how === "no-room" ? full() : { is: how };
     }
     if (copy) {
       await copies.count(copy);
       round.joined();
     }
-    await store((p) => finish(p, batch.workspace.docs));
+    await store((p) => finish(p, batch.workspace.docs), {
+      joined: settleJoined(notes().joined, true),
+    });
     missed = 0;
   }
 }

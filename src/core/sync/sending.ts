@@ -63,6 +63,9 @@ export type End =
   /** The copy of the writing from before can't be made, and not for lack of
    *  room. Nothing was changed or sent. */
   | { is: "no-copy" }
+  /** The writing here couldn't be moved to records, and the storage from before
+   *  them can't say what became of a batch. Each start tries it again. */
+  | { is: "old-storage" }
   /** So many files here were deleted on other devices that the writer has to be
    *  asked first. Nothing is taken in or sent until then. */
   | ManyDeleted

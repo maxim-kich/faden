@@ -2248,9 +2248,7 @@ test("the storage from before records can't say whether a batch is stored", asyn
     await s.load();
     const dump = mem.dump();
     for (const id of ["A", undefined])
-      await assert.rejects(s.hasBatch("keys", id), {
-        message: S.SAVED_ELSEWHERE,
-      });
+      assert.equal(await s.hasBatch("keys", id), "old-storage");
     assert.equal(mem.dump(), dump);
   }
 });
