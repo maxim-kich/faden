@@ -174,8 +174,8 @@ export const RULES = {
   "before a restore is gone by, what was deleted here is noted": {
     seenIn: 7,
     path: "core/sync/sending.ts",
-    from: "withCleared(withDeletions(p, docs, trash), docs, now)",
-    to: "withCleared(p, docs, now)",
+    from: "if (p.files.has(doc.id) || p.sent.has(doc.id))",
+    to: "if (false)",
   },
   "different paragraphs are put together": {
     seenIn: 1499,

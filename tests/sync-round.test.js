@@ -320,6 +320,38 @@ test("what only the old notes can tell of the writer's doings is noted before a 
   assert.deepEqual([s.files.size, s.sent.size, s.cursor], [0, 0, 0]);
 });
 
+test("a file deleted again after it was brought back: its last words come back too after a restore", () => {
+  const { server, mac } = both([file("a", "Old."), file("b", "Other.")]);
+  const old = mac.docs.a;
+  const other = [mac.docs.b];
+  // Deleted and noted, and brought back in a round that stopped right after.
+  mac.s = plain.noteDeletion(mac.s, "a", at(1));
+  mac.s = plain.settle(mac.s, mac.w.docs, false);
+  assert.equal(mac.s.files.get("a").trashed, false);
+  // Written in, and deleted again.
+  const doc = { ...old, markdown: "Old. And more.", updated: at(50) };
+  const s = plain.settle(mac.s, other, false);
+  const trash = [{ deletedAt: Date.parse(at(51)), doc }];
+  const progress = plain.notesAfterRestore(s, other, trash, 1, at(52));
+  const { workspace } = plain.planBatch({
+    batch: "b",
+    workspace: { ...mac.w, docs: other },
+    progress,
+    incoming: [
+      { ...server.read(plain.fileKey("a")), listed: { rev: 1, seq: 1 } },
+    ],
+    keyOf: () => undefined,
+    trashed: () => doc,
+    device: "Mac",
+    now: at(53),
+    nameOf: () => ({ name: "Kept" }),
+    isKept: () => true,
+    blank: () => file("new", ""),
+  });
+  const back = workspace.docs.find((d) => d.id === "a");
+  assert.equal(back.markdown, "Old. And more.");
+});
+
 test("the Welcome and an empty Untitled stay on their device until something is written", () => {
   const welcome = file("w", plain.welcomeMarkdown(false), {
     title: plain.WELCOME_TITLE,

@@ -152,10 +152,11 @@ export function withCleared(
 
 /** The notes to go on with once the server says that it was put back to an
  *  older state (`afterRestore`): first all is noted that only the old ones can
- *  tell. What the writer deleted, also if the server was sent the file and
- *  didn't answer: else its older text would come back in place of the one in
- *  Trash. And the names they cleared, so that those versions stay whole. `p` is
- *  settled, and Trash was read. */
+ *  tell. Every file in Trash that the server may have is one the writer
+ *  deleted, whatever the notes say of it: one sent without an answer, or
+ *  brought back and deleted again in between. Else its older text would come
+ *  back in place of the one in Trash. And the names they cleared, so that those
+ *  versions stay whole. `p` is settled, and Trash was read. */
 export function notesAfterRestore(
   p: Progress,
   docs: readonly WritingDoc[],
@@ -163,8 +164,10 @@ export function notesAfterRestore(
   restored: number,
   now: string,
 ): Progress {
-  p = withCleared(withDeletions(p, docs, trash), docs, now);
-  for (const id of unsureDeleted(p, docs, trash)) p = noteDeletion(p, id, now);
+  p = withCleared(p, docs, now);
+  for (const { doc } of goneToTrash(docs, trash))
+    if (p.files.has(doc.id) || p.sent.has(doc.id))
+      p = noteDeletion(p, doc.id, now);
   return afterRestore(p, restored, now);
 }
 
