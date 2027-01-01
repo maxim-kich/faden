@@ -70,14 +70,13 @@ const full = () => ({
 });
 /** What waits for its writing to be stored. */
 const waiting = () => ({
+  batch: "b1",
   at: TIME,
   cursor: 9,
   files: new Map([["e", common(1, "New", { markdown: "It snowed." })]]),
   versions: new Map([['["e","v"]', { rev: 1, print: "q", named: false }]]),
-  proof: [{ file: "e", version: "v" }],
   anew: new Set(['["a","u"]']),
   cleared: new Set(['["a","s"]']),
-  added: new Map([["e", "It snowed."]]),
   titles: [],
   clashes: new Map(),
   keptAt: new Map([["e", TIME]]),
@@ -167,8 +166,8 @@ test("signing out keeps the notes, and with them the versions to spare", async (
       Date.parse(TIME) + days * 86_400_000,
       7,
     );
-  assert.deepEqual(spared(29), ["u", "t.1", "s", "v"]);
-  assert.deepEqual(spared(31), ["s", "v"], "its writing isn't stored yet");
+  assert.deepEqual(spared(29), ["u", "t.1", "s"]);
+  assert.deepEqual(spared(31), ["s"], "its writing isn't stored yet");
 });
 
 test("which versions stay whole is known from the notes of every set", async () => {
@@ -191,9 +190,9 @@ test("which versions stay whole is known from the notes of every set", async () 
   const at = (days) => Date.parse(TIME) + days * 86_400_000;
   const spared = async (now, days) =>
     [...new Set(await d.sparedHere(now, days))].sort();
-  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "v", "x"]);
-  assert.deepEqual(await spared(at(30), 30), ["s", "t", "u", "v"]);
-  assert.deepEqual(await spared(at(30), 90), ["s", "t", "u", "v", "x"]);
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
+  assert.deepEqual(await spared(at(30), 30), ["s", "t", "u"]);
+  assert.deepEqual(await spared(at(30), 90), ["s", "t", "u", "x"]);
   // For the first notes of new keys: only the account's, the later time.
   assert.deepEqual(
     await d.clearedBefore(ACCOUNT),
@@ -204,7 +203,7 @@ test("which versions stay whole is known from the notes of every set", async () 
   const rest = stored.get(`${third}.rest`);
   stored.set(`${third}.rest`, { ...rest, format: 2, titles: 5 });
   stored.set(`${OTHER}.rest`, { cleared: new Map([[1, 2]]), expecting: [] });
-  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "v", "x"]);
+  assert.deepEqual(await spared(at(29), 30), ["s", "t", "u", "x"]);
 });
 
 test("the account is deleted: the versions its notes spared stay whole", async () => {
@@ -707,7 +706,7 @@ test("a newer Faden's notes and damaged ones are told apart, and left alone", as
     { ...rest, cleared: new Set() },
     ...Object.keys(waiting()).flatMap((part) =>
       [...(["list", "settings"].includes(part) ? [] : [undefined]), "x"]
-        .filter((value) => part !== "at" || value !== "x")
+        .filter((value) => !["at", "batch"].includes(part) || value !== "x")
         .map((value) => ({
           ...rest,
           expecting: { ...waiting(), [part]: value },

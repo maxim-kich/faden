@@ -82,9 +82,8 @@ export type Met = {
 
 /**
  * What a file becomes when a changed one comes in. Texts both changed are put
- * together (merge.ts). That mustn't be done twice, so there is always a new
- * version then: if it is there after a stop, the result was stored
- * (`Expecting.proof`). Anything else may be done again and changes nothing.
+ * together (merge.ts). That mustn't be done twice (`settle`, progress.ts).
+ * Anything else may be done again and changes nothing.
  */
 export function meet({
   doc,

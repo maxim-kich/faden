@@ -35,10 +35,8 @@ export type About = {
   /** The writer agreed to join the writing here with that of the account, and
    *  nothing here has changed by it yet. `copy`: the id that the copy of the
    *  writing from before gets. `device`: the sign-in that it was said in. With
-   *  any other, or once sending was switched off, the yes is over. `again`:
-   *  there is an earlier copy that stays, as nothing told whether something had
-   *  come in since. */
-  joins?: { copy: string; device: string | null; again?: true };
+   *  any other, or once sending was switched off, the yes is over. */
+  joins?: { copy: string; device: string | null };
 };
 export type Notes = {
   /** The name of the set of keys they belong to. */
@@ -194,11 +192,12 @@ const isBoth = (is: (unit: unknown) => boolean) => (v: Stored) =>
   isIn(is)(v.common) && listOf(is)(v.sent);
 const isExpecting = (v: unknown) =>
   isObject(v) &&
+  isText(v.batch) &&
   isText(v.at) &&
   isNumber(v.cursor) &&
-  [v.files, v.versions, v.added, v.clashes, v.keptAt].every(isMap) &&
+  [v.files, v.versions, v.clashes, v.keptAt].every(isMap) &&
   [v.anew, v.cleared, v.unplaced, v.namedThere].every(isSet) &&
-  [v.proof, v.titles].every(Array.isArray) &&
+  Array.isArray(v.titles) &&
   isIn(isList)(v.list) &&
   isIn(isSettings)(v.settings);
 const isAnswered = (v: unknown) =>
@@ -218,10 +217,7 @@ const isAbout = (v: Stored) =>
   isNumber(v.counter) &&
   maybe(
     (j) =>
-      isObject(j) &&
-      isText(j.copy) &&
-      (j.device === null || isText(j.device)) &&
-      (j.again === undefined || j.again === true),
+      isObject(j) && isText(j.copy) && (j.device === null || isText(j.device)),
   )(v.joins);
 
 /** Read, or why it can't be. Neither may be written over. */

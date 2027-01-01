@@ -22,25 +22,25 @@ export const RULES = {
     to: "if (false)",
   },
   "keeping the earlier words of a comment": {
-    seenIn: 71,
+    seenIn: 28,
     path: "sync/comments.ts",
     from: 'if (side === "both" && other.text.trim())',
     to: "if (false)",
   },
   "a reply changed on one device beats its deletion on another": {
-    seenIn: 7515,
+    seenIn: 14781,
     path: "sync/comments.ts",
     from: "if (was !== fingerprint(only.text)) joined.push(only);",
     to: "if (was === undefined) joined.push(only);",
   },
   "a changed file beats its deletion": {
-    seenIn: 12,
+    seenIn: 15,
     path: "sync/round.ts",
     from: "!unwritten(fileUnit(doc, known, device), known) ||",
     to: "",
   },
   "an unsent named version beats the deletion": {
-    seenIn: 15,
+    seenIn: 14,
     path: "sync/round.ts",
     from: "v.name && !cameBefore(v)",
     to: "false",
@@ -88,19 +88,19 @@ export const RULES = {
     to: "const kept = null;",
   },
   "asking for a version that came before its file": {
-    seenIn: 357,
+    seenIn: 489,
     path: "sync/round.ts",
     from: "(!versions.has(key) || !v.print) &&",
     to: "!versions.has(key) &&",
   },
   "sending again what the server threw away": {
-    seenIn: 55,
+    seenIn: 45,
     path: "sync/round.ts",
     from: "if (!noted || rev >= noted.rev)",
     to: "if (false)",
   },
   "a renamed folder is known by what is in it": {
-    seenIn: 172792,
+    seenIn: 19562,
     path: "sync/folders.ts",
     from: " || byContents());",
     to: ");",
@@ -112,13 +112,13 @@ export const RULES = {
     to: "",
   },
   "two folders of one name become one": {
-    seenIn: 358,
+    seenIn: 1862,
     path: "sync/folders.ts",
     from: "= joinNamesakes(folders, here, there);",
     to: "= new Map();",
   },
   "a version that reached the server after the deletion keeps its file": {
-    seenIn: 158,
+    seenIn: 14,
     path: "sync/round.ts",
     from: "if (taken && !taken.untold) return true;",
     to: "if (taken) return true;",
@@ -130,19 +130,19 @@ export const RULES = {
     to: "false",
   },
   "one of two files of one name is renamed": {
-    seenIn: 17,
+    seenIn: 14,
     path: "sync/round.ts",
     from: "if (!twin) break;",
     to: "break;",
   },
   "a deletion says what its device had seen": {
-    seenIn: 409,
+    seenIn: 79,
     path: "sync/round.ts",
     from: "const arrived = arrivedIn(p, id, sends);",
     to: "const arrived = arrivedIn(p, id);",
   },
   "links that followed a renamed file don't make a text newer": {
-    seenIn: 1002,
+    seenIn: 885,
     path: "sync/units.ts",
     from: "if (common && onlyLinks(common.markdown, markdown)) return common.updated;",
     to: "",
@@ -154,13 +154,13 @@ export const RULES = {
     to: "break;",
   },
   "a restored text is as new as its restoring": {
-    seenIn: 517,
+    seenIn: 510,
     path: "sync/units.ts",
     from: "if (captured(v) < Date.parse(updated)) break;",
     to: "",
   },
   "after a restore, version numbers aren't trusted": {
-    seenIn: 22,
+    seenIn: 108,
     path: "sync/progress.ts",
     from: "    ...noProgress(),\n    restored,",
     to: "    ...p,\n    cursor: 0,\n    restored,",
@@ -172,25 +172,25 @@ export const RULES = {
     to: ";",
   },
   "different paragraphs are put together": {
-    seenIn: 387,
+    seenIn: 597,
     path: "sync/files.ts",
     from: 'text === "both" && common?.markdown !== undefined',
     to: "false",
   },
   "both texts are kept, unless all of them is on the page": {
-    seenIn: 14610,
+    seenIn: 73290,
     path: "sync/files.ts",
     from: "merged?.hasAll",
     to: "merged",
   },
   "a paragraph changed here and deleted there stays": {
-    seenIn: 4285,
+    seenIn: 1921,
     path: "sync/merge.ts",
     from: "result.push(left);",
     to: "",
   },
   "a moved paragraph takes along what was changed in it": {
-    seenIn: 1781,
+    seenIn: 1226,
     path: "sync/merge.ts",
     from: "[across.now[n] ?? piece]",
     to: "[piece]",
@@ -226,19 +226,19 @@ export const RULES = {
     to: "if (revision.name || age < HOUR) {",
   },
   "nor does it go for lack of room": {
-    seenIn: 19,
+    seenIn: 2,
     path: "history.ts",
     from: ".filter((r) => !staysWhole(r))",
     to: ".filter((r) => !r.name)",
   },
   "nor on a device that hears of it later": {
-    seenIn: 178,
+    seenIn: 12,
     path: "sync/progress.ts",
     from: "...[...e.cleared]\n",
     to: "...[]\n",
   },
   "it stays from the moment the writer clears its name": {
-    seenIn: 19,
+    seenIn: 2,
     path: "sync/progress.ts",
     from: "new Map(p.cleared).set(key, now)",
     to: "p.cleared",
@@ -249,14 +249,8 @@ export const RULES = {
     from: "(!common || p.sent.has(doc.id) ||",
     to: "(!common ||",
   },
-  "what proves that a batch was stored isn't thinned out": {
-    seenIn: 3194837,
-    path: "sync/progress.ts",
-    from: "...(e?.proof ?? []).map((v) => v.version),",
-    to: "",
-  },
   "a version whose name another device cleared stays": {
-    seenIn: 12,
+    seenIn: 17,
     path: "sync/round.ts",
     from: "put([rest]);",
     to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
@@ -268,7 +262,7 @@ export const RULES = {
     to: "docs.set(unit.file, { ...doc!, revisions: versions.filter((v) => v !== here) });",
   },
   "nothing is put together that leaves a choice nobody can answer": {
-    seenIn: 192,
+    seenIn: 17,
     path: "sync/files.ts",
     from: "hasChoices || !joined?.choices.length ? joined : undefined;",
     to: "joined;",
@@ -280,13 +274,13 @@ export const RULES = {
     to: 'if (noted?.untold && listed && listed.rev >= noted.rev && unit.kind !== "skipped") {',
   },
   "also on the page that has the deletion": {
-    seenIn: 81,
+    seenIn: 545,
     path: "sync/round.ts",
     from: "keyIn(i.unit) === key &&",
     to: 'i.unit.kind !== "skipped" && keyIn(i.unit) === key &&',
   },
   "what the writer wants back stays": {
-    seenIn: 14,
+    seenIn: 93,
     path: "sync/round.ts",
     from: "      isWanted ||\n",
     to: "",
@@ -298,28 +292,24 @@ export const RULES = {
     to: "false && { answered }",
   },
   "a file the writer deleted doesn't come back for its own versions": {
-    seenIn: 1039,
+    seenIn: 1396,
     path: "sync/round.ts",
     from: "doc || said === common ? said",
     to: "doc ? said",
   },
   "a file that comes back waits for its folder": {
-    seenIn: 19754,
+    seenIn: 1844,
     path: "sync/round.ts",
     from: "homeless.has(id) ||",
     to: "",
   },
-  "a file that may be back from Trash isn't taken for another device's": {
-    seenIn: 6329,
-    path: "sync/round.ts",
-    from: "if (!trashed(id)) e.added",
-    to: "e.added",
-  },
   // These are for the server and the order of saving, not in src/.
   "the server refuses what builds on an older version": { seenIn: 131 },
   "the writing is saved before the notes say so": { seenIn: 40 },
+  "the save that stores a batch says so": { seenIn: 11 },
+  "a batch saved with what was typed on it is known too": { seenIn: 3 },
   "a deletion is noted before the file goes": { seenIn: 1 },
-  "what was emptied is fetched, though it keeps its number": { seenIn: 81 },
+  "what was emptied is fetched, though it keeps its number": { seenIn: 44 },
 };
 const DAY = 24 * 60 * 60 * 1000;
 const START = Date.parse("2026-12-01T09:00:00Z");
@@ -384,10 +374,12 @@ function simulate(rules, off, run) {
   // Of its own, so that the rest of a run is the same without it.
   const thinning = numbers(run * 7919 + 2);
   const answering = numbers(run * 7919 + 3);
+  const waiting = numbers(run * 7919 + 4);
   const pick = (list) => list[Math.floor(random() * list.length)];
   const chance = (p) => random() < p;
   let clock = START;
   Date.now = () => clock;
+  let batches = 0;
   let n = 0;
   const fresh = (kind) => `${kind}${++n}`;
   const blankDoc = (extra) => ({
@@ -456,6 +448,9 @@ function simulate(rules, off, run) {
    *  not at once after a crash, and not of a file that was deleted before it
    *  was in common. Of `RULES`, only what was seen there last names these. */
   const hearsLate = [7, 8, 21, 25, 28].includes(run % 29);
+  /** In some the room may be short: a batch stays on the page, and is saved
+   *  with what the writer does next. */
+  const isFull = [3, 12, 17].includes(run % 29);
   /** In some others the writer also does what is rarer. */
   const rarely = run % 14 === 11 && [
     ...["typeTheSame", "emptyPage", "editReply", "resolve"],
@@ -786,6 +781,15 @@ function simulate(rules, off, run) {
       followed: new Map(),
     };
     const saved = { w: d.w, s: d.s, t: d.t };
+    /** The id of the last batch that was stored, as it is on the disk. */
+    let stored;
+    /** The id of one that is on the page only. */
+    let unsaved;
+    const saveWriting = () => {
+      saved.w = d.w;
+      if (unsaved) stored = unsaved;
+      unsaved = undefined;
+    };
     const stop = () => {
       if (d.crashing && chance(0.06)) throw new Crash();
     };
@@ -793,18 +797,24 @@ function simulate(rules, off, run) {
       for (const entry of d.t.values())
         if (!since.has(entry)) since.set(entry, clock);
       stop();
-      saved[store] = d[store];
+      if (store === "w") saveWriting();
+      else saved[store] = d[store];
       if (store === "w") checkSpared();
       stop();
     };
     const now = () => new Date(clock + skew).toISOString();
+    /** Whether the batch the notes expect is in the writing. */
+    d.hasBatch = () =>
+      !!d.s.expecting &&
+      d.s.expecting.batch === stored &&
+      off !== "the save that stores a batch says so";
     /** `isSoon`: before the device syncs again. */
     const settle = (isSoon = false) => {
       const { expecting, ...rest } = d.s;
       let next =
         hearsLate && isSoon && expecting
-          ? { ...rules.settle(rest, d.w.docs), expecting }
-          : rules.settle(d.s, d.w.docs);
+          ? { ...rules.settle(rest, d.w.docs, false), expecting }
+          : rules.settle(d.s, d.w.docs, d.hasBatch());
       if (hearsLate && !isSoon)
         next = rules.withDeletions(next, d.w.docs, [...d.t.values()]);
       if (next === d.s) return;
@@ -894,12 +904,16 @@ function simulate(rules, off, run) {
       // What a device, also this one, last had in common, that one takes for
       // unchanged, and any other text stands: here, or on its page.
       const isOld = (x) =>
-        devices.some(({ name: other, s, w }) => {
+        devices.some(({ name: other, s, w, hasBatch }) => {
           const page = w.docs.find((y) => y.id === doc.id)?.markdown;
           if (other !== name && paragraphs(page).includes(x)) return false;
-          // Be it by its notes, or by what they will say of a batch that was
-          // stored just before a stop.
-          return [s, rules.settle(s, w.docs)].some((notes) => {
+          // Be it by its notes, or by what they will say: of a batch that was
+          // stored just before a stop, or, once the server was restored and
+          // nothing is in common, of the same text there.
+          const there = rowOf(rules.fileKey(doc.id))?.unit.file?.markdown;
+          if (!s.files.has(doc.id) && paragraphs(there).includes(x))
+            return true;
+          return [s, rules.settle(s, w.docs, hasBatch())].some((notes) => {
             const noted = notes.files.get(doc.id);
             const sent = notes.sent.get(doc.id) ?? [];
             return (
@@ -950,6 +964,11 @@ function simulate(rules, off, run) {
         x === d ? [] : x.w.docs.filter((y) => y.id === doc.id),
       );
       leaveInTrash(doc, theirs, name);
+    };
+    /** What only versions of a file in Trash have isn't on a page with it. */
+    const onlyInVersions = (doc) => {
+      const page = paragraphs(doc.markdown);
+      for (const x of without(partsOf(doc).texts, page)) replaced.add(x);
     };
     const throwAway = (entry) => {
       d.t = new Map(d.t);
@@ -1223,7 +1242,8 @@ function simulate(rules, off, run) {
         change(doc.id, (x) => ({
           ...x,
           markdown,
-          updated: now(),
+          // Never in the same millisecond as a batch that came in.
+          updated: new Date(at + 1).toISOString(),
           revisions: revisions.map((y) => {
             if (had.has(y.id) && doc.revisions.includes(y)) return y;
             // The text from before, under a name of its own.
@@ -1473,8 +1493,13 @@ function simulate(rules, off, run) {
         for (const x of (older ? devices : [d]).flatMap((y) => [
           ...y.t.values(),
         ]))
-          if (x !== entry && x.doc.id === entry.doc.id)
+          if (x !== entry && x.doc.id === entry.doc.id) {
             leaveInTrash(x.doc, [comes], name);
+            // It gives way on every other device too.
+            const page = paragraphs(comes.markdown);
+            for (const t of without(paragraphs(x.doc.markdown), page))
+              replaced.add(t);
+          }
         for (const key of namedIn(entry.doc))
           if (cleared.has(key)) {
             need.named.delete(key);
@@ -1520,6 +1545,7 @@ function simulate(rules, off, run) {
           for (const [kind, list] of Object.entries(partsOf(doc)))
             for (const x of list)
               if (kind !== "titles" || x.startsWith("File")) need[kind].add(x);
+          onlyInVersions(doc);
           for (const v of doc.revisions ?? [])
             if (v.name) names.set(rules.versionKey(doc.id, v.id), v.name);
           d.w = workspace;
@@ -1708,7 +1734,7 @@ function simulate(rules, off, run) {
     const act = (what) => {
       if (thinning() < 0.2) {
         thin();
-        saved.w = d.w;
+        saveWriting();
         checkSpared();
       }
       const copy = (x) =>
@@ -2014,6 +2040,7 @@ function simulate(rules, off, run) {
         rules.versionsKnown(d.w.docs, d.s).map((key) => [idOf(key), key]),
       );
       const plan = rules.planBatch({
+        batch: `batch ${++batches}`,
         workspace: d.w,
         progress: d.s,
         incoming,
@@ -2076,20 +2103,29 @@ function simulate(rules, off, run) {
       save("s");
       if (d.crashing && chance(0.05)) {
         // Another window saved first: this is dropped and worked out again.
-        const { expecting: _, ...rest } = d.s;
-        d.s = rest;
-        save("s");
+        settle();
         act("write");
         return batch(incoming);
       }
+      let isLate = false;
       const finish = () => {
+        // The round ended with that: the next one has to ask.
+        if (isLate) return settle();
         d.s = rules.finish(d.s, d.w.docs);
         save("s");
       };
       if (off === "the writing is saved before the notes say so") finish();
       const had = new Set(d.w.docs.flatMap(namedIn));
       d.w = plan.workspace;
+      unsaved = plan.progress.expecting.batch;
       try {
+        // No room at first: it is saved with what the writer does next.
+        if (d.crashing && isFull && waiting() < 0.2) {
+          isLate = true;
+          if (off === "a batch saved with what was typed on it is known too")
+            unsaved = undefined;
+          act("write");
+        }
         save("w");
       } finally {
         // From now on a copy the rules made is to be kept like any version.
@@ -2331,6 +2367,7 @@ function simulate(rules, off, run) {
       } catch (e) {
         if (!(e instanceof Crash)) throw e;
         Object.assign(d, saved);
+        unsaved = undefined;
         if (d.s.expecting?.settings) isHalfTaken = true;
         // The list may be in the writing, or on the server, but not in the
         // notes. A folder renamed elsewhere by the time it is taken in again

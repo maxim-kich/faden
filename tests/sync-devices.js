@@ -99,6 +99,7 @@ export function makeServer(rules) {
  *  after it doesn't happen. */
 export function makeDevice(name, server, docs, rules = plain) {
   let sends = 0;
+  let batches = 0;
   const w = { docs, folders: [], settings: {}, activeId: docs[0]?.id };
   const d = {
     name,
@@ -117,6 +118,8 @@ export function makeDevice(name, server, docs, rules = plain) {
     hasSettings: true,
     /** Whether the writer can choose between passages: likewise. */
     hasChoices: true,
+    /** The id of the last batch that was stored with the writing. */
+    stored: null,
     /** Whether it leaves out what it needn't fetch. */
     skips: false,
     fetched: 0,
@@ -210,10 +213,16 @@ export function makeDevice(name, server, docs, rules = plain) {
       if (d.round(stop) === "stopped") return;
       assert.deepEqual(d.s.expecting, undefined);
     },
+    /** As at every start: what the last save stored says whether the batch was. */
+    settle() {
+      const isStored = d.s.expecting?.batch === d.stored;
+      d.s = rules.settle(d.s, d.w.docs, isStored);
+    },
     round(stop) {
-      d.s = rules.settle(d.s, d.w.docs);
+      d.settle();
       const batch = (incoming) => {
         const plan = rules.planBatch({
+          batch: `batch ${++batches}`,
           workspace: d.w,
           progress: d.s,
           incoming,
@@ -241,6 +250,7 @@ export function makeDevice(name, server, docs, rules = plain) {
         d.s = plan.progress;
         if (stop === "before the writing is saved") return "stopped";
         d.w = plan.workspace;
+        d.stored = d.s.expecting.batch;
         if (stop === "after the writing is saved") return "stopped";
         // The writer does something right then.
         d.onSaved?.();

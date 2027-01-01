@@ -47,21 +47,19 @@ export type VersionProgress = {
 };
 /** Changes to `Progress` once the writing they belong to is stored. */
 export type Expecting = {
+  /** The id of the batch. The save that stores its writing stores this too
+   *  (`asBatch`, src/store/saved.ts), and that alone says whether it did. */
+  batch: string;
   /** When it was worked out. */
   at: string;
   cursor: number;
   files: Map<string, CommonFile | DeletedFile>;
   versions: Map<string, VersionProgress>;
-  /** Versions this batch adds: once one is there, all of it was stored. */
-  proof: { file: string; version: string }[];
   /** Versions whose name was cleared here before, and which come with a new
    *  one from another device: that name stays. */
   anew: Set<string>;
   /** Versions whose name was cleared on another device. */
   cleared: Set<string>;
-  /** Files it adds, with their text: once one is there, it was stored. Not
-   *  those in Trash here, which the writer may have brought back instead. */
-  added: Map<string, string>;
   titles: TitleGaveWay[];
   clashes: Map<string, Clash[]>;
   keptAt: Map<string, string>;
@@ -174,8 +172,7 @@ export function afterRestore(
  *  whose name was cleared is there for 30 days from when this device learned
  *  of it, or for as long as it keeps versions (`days`). Where it was cleared,
  *  its text may still have been on the page, and on another device not any
- *  more. What proves an unfinished batch (`Expecting.proof`) stays until that
- *  is finished. To be set at the start, once the notes of a batch are stored
+ *  more. To be set at the start, once the notes of a batch are stored
  *  and before its writing is, after each batch, and with `noteCleared`; not to
  *  be dropped when the writer signs out. */
 export function sparedVersions(
@@ -189,11 +186,7 @@ export function sparedVersions(
     // Its writing may be stored already.
     ...(e?.cleared ?? []),
   ];
-  return [
-    ...keys.map((key) => readVersionKey(key)[1]),
-    // Without it, `settle` can't tell that the writing was stored.
-    ...(e?.proof ?? []).map((v) => v.version),
-  ];
+  return keys.map((key) => readVersionKey(key)[1]);
 }
 
 export const isDeleted = (
@@ -373,54 +366,19 @@ export function finish(p: Progress, docs: readonly WritingDoc[]): Progress {
  * start and whenever a tab has taken over what is stored, before anything is
  * typed, deleted or synced; the result is stored first.
  *
- * What never happened goes. And if a batch was being saved, it is found out
- * whether its writing was stored: then it is in common, and what was written
- * since isn't taken for a clash.
+ * What never happened goes. `isStored`: whether the batch that was being saved
+ * is stored (`Expecting.batch`). Then it is in common, and what was written
+ * since isn't taken for a clash. If not, it is fetched and done again.
  */
-export function settle(p: Progress, docs: readonly WritingDoc[]): Progress {
-  const byId = new Map(docs.map((d) => [d.id, d]));
+export function settle(
+  p: Progress,
+  docs: readonly WritingDoc[],
+  isStored: boolean,
+): Progress {
   const settled = withoutLeftovers(p, docs);
-  const e = p.expecting;
-  if (!e) return settled;
-  if (e.proof.some((v) => versionIn(docs, versionKey(v.file, v.version))))
-    return finish(settled, docs);
-  // Not proven, or it changed nothing that proves it: what isn't noted is
-  // fetched and done again. A new file proves only itself, and so does one
-  // that went to Trash.
-  const gone = [...e.files].filter(
-    ([id, f]) => isDeleted(f) && f.trashed && !byId.has(id),
-  );
-  const added = [...e.added].filter(([id, markdown]) => {
-    const doc = byId.get(id);
-    return (
-      doc &&
-      (doc.markdown === markdown || Date.parse(doc.updated) >= Date.parse(e.at))
-    );
-  });
-  const expecting: Expecting = {
-    ...e,
-    cursor: p.cursor,
-    files: new Map([
-      ...gone,
-      ...added.map(([id]) => [id, e.files.get(id)!] as const),
-    ]),
-    versions: new Map(),
-    anew: new Set(),
-    // Where the old title still is, doing it again finds the clash again.
-    titles: e.titles.filter((t) => byId.get(t.file)?.title !== t.gaveWay),
-    clashes: new Map(),
-    keptAt: new Map(),
-    list: undefined,
-    // They are joined once more. One that was changed back meanwhile on another
-    // device may return: a nuisance, but no writing.
-    settings: undefined,
-    unplaced: new Set([
-      ...p.unplaced,
-      ...[...e.unplaced].filter((id) => byId.has(id)),
-    ]),
-    namedThere: new Set(),
-  };
-  return finish({ ...settled, expecting }, docs);
+  if (!settled.expecting || isStored) return finish(settled, docs);
+  const { expecting: _, ...rest } = settled;
+  return rest;
 }
 
 /** What the writer can still choose in a file. */

@@ -330,6 +330,8 @@ function unlisted(
 }
 
 export type BatchInput = {
+  /** A new id for the batch. */
+  batch: string;
   workspace: Workspace;
   progress: Progress;
   /** None of them twice. All from one page of the list of changes, or all
@@ -378,6 +380,7 @@ export function planBatch(
   /** Files that come from another device. */
   const arrived = new Set<string>();
   const e: Expecting = {
+    batch: input.batch,
     at: now,
     cursor: incoming.reduce(
       (n, i) => Math.max(n, i.listed?.seq ?? 0),
@@ -385,10 +388,8 @@ export function planBatch(
     ),
     files: new Map(),
     versions: new Map(),
-    proof: [],
     anew: new Set(),
     cleared: new Set(),
-    added: new Map(),
     titles: [],
     clashes: new Map(),
     keptAt: new Map(),
@@ -436,8 +437,6 @@ export function planBatch(
     if (!doc) {
       docs.set(id, newDoc(there));
       arrived.add(id);
-      // One in Trash may be back from there by the time it is looked for.
-      if (!trashed(id)) e.added.set(id, there.markdown);
       return;
     }
     // Brought back here, and maybe deleted once more.
@@ -468,9 +467,6 @@ export function planBatch(
         ...(met.clash.choices ? openClashes(p, met.doc) : []),
         met.clash,
       ]);
-    const had = new Set(doc.revisions?.map((v) => v.id));
-    for (const v of met.doc.revisions ?? [])
-      if (!had.has(v.id)) e.proof.push({ file: id, version: v.id });
     if (met.titleGaveWay !== undefined)
       e.titles.push({
         file: id,

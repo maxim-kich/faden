@@ -497,7 +497,7 @@ test("a stop just after another device's clearing was stored: the version is sti
     iPhone.minute = 40 * DAY;
     iPhone.sync("after the writing is saved");
     assert.deepEqual(unnamed(iPhone), ["X."]);
-    if (settles) iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+    if (settles) iPhone.settle();
     iPhone.thin(41 * DAY);
     assert.deepEqual(unnamed(iPhone), ["X."]);
     iPhone.sync();
@@ -515,7 +515,7 @@ test("a name cleared on another device and, after a long stop, here as well: the
   iPhone.minute = 40 * DAY;
   iPhone.clearName("a", "v");
   // It stays offline.
-  iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+  iPhone.settle();
   iPhone.thin(69 * DAY);
   assert.deepEqual(unnamed(iPhone), ["X."]);
 });
@@ -639,7 +639,7 @@ test("a deletion nobody was told of, taken back in two steps: what the writer ch
   iPhone.delete("a");
   iPhone.t.push(older);
   iPhone.bringBack("a");
-  iPhone.s = plain.settle(iPhone.s, iPhone.w.docs);
+  iPhone.settle();
   const last = iPhone.t.shift();
   iPhone.delete("a");
   iPhone.t.push(last);
@@ -685,7 +685,7 @@ test("a stop right after two texts were put together doesn't do it twice", () =>
   const { markdown, revisions } = mac.docs.a;
   assert.equal(markdown, text(ONE, "It rained for five days.", THREE, "New."));
   // The writer goes on before the next round.
-  mac.s = plain.settle(mac.s, mac.w.docs);
+  mac.settle();
   const more = markdown.replace("five", "six");
   mac.write("a", more, 3);
   for (const d of [mac, iPhone]) d.sync();
@@ -871,7 +871,7 @@ test("two devices writing in one file at once don't make two versions a minute",
   mac.sync("after the writing is saved");
   assert.equal(pairs(), 2);
   const { markdown } = mac.docs.a;
-  mac.s = plain.settle(mac.s, mac.w.docs);
+  mac.settle();
   assert.equal(mac.s.files.get("a").markdown, iPhone.docs.a.markdown);
   mac.sync();
   assert.equal(mac.docs.a.markdown, markdown);
@@ -1436,14 +1436,60 @@ test("stopped before the notes are stored, with no room for versions: a text bro
   assert.equal(mac.docs.a.markdown, "Second.");
   // The writer edits something right then, and the history is full.
   mac.thin(3, { room: 0 });
-  assert.equal(mac.docs.a.revisions.length, 1);
+  assert.deepEqual(mac.docs.a.revisions, []);
   iPhone.write("a", "First.", 4);
   iPhone.sync();
   for (const d of [mac, iPhone, mac]) d.sync();
   for (const d of [mac, iPhone]) assert.equal(d.docs.a.markdown, "First.");
-  // Once the notes are stored, it goes like any other.
-  mac.thin(5, { room: 0 });
-  assert.deepEqual(mac.docs.a.revisions, []);
+});
+
+// Each is saved just before a stop, and the writer goes on before the next round.
+test("a text that was put together, and the file deleted right then: what was changed elsewhere comes back with each passage once", () => {
+  const { mac, iPhone } = both([file("a", "One.\n\nTwo.")]);
+  mac.write("a", "One, here.\n\nTwo.", 1);
+  iPhone.write("a", "One.\n\nTwo, there.", 2);
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  const joined = "One, here.\n\nTwo, there.";
+  assert.equal(mac.docs.a.markdown, joined);
+  mac.delete("a");
+  iPhone.write("a", "One.\n\nTwo, there.\n\nThree.", 3);
+  for (const d of [iPhone, mac, iPhone, mac]) d.sync();
+  for (const { docs } of [mac, iPhone])
+    assert.equal(docs.a.markdown, `${joined}\n\nThree.`);
+});
+
+test("a text that only came in, and the file deleted right then: the text from before, brought back elsewhere, stands", () => {
+  const { mac, iPhone } = both([file("a", "First.")]);
+  iPhone.write("a", "Second.", 2);
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  mac.delete("a");
+  iPhone.write("a", "First.", 4);
+  for (const d of [iPhone, mac, iPhone, mac]) d.sync();
+  for (const { docs } of [mac, iPhone]) assert.equal(docs.a.markdown, "First.");
+});
+
+test("a comment that only went, and is brought back elsewhere before the next round: it stays", () => {
+  const comment = {
+    ...{ id: "c", quote: "", text: "Why?", author: "You", resolved: false },
+    ...{ replies: [], created: at(0), updated: at(0) },
+    anchor: { text: "", prefix: "", suffix: "", offset: 0 },
+  };
+  const comments = [comment];
+  const { mac, iPhone } = both([file("a", "One.", { comments })]);
+  iPhone.change("a", { comments: [] });
+  iPhone.sync();
+  mac.sync("after the writing is saved");
+  assert.deepEqual(mac.docs.a.comments, []);
+  // As with an older copy from Trash.
+  iPhone.change("a", { comments });
+  for (const d of [iPhone, mac, iPhone, mac]) d.sync();
+  for (const { docs } of [mac, iPhone])
+    assert.deepEqual(
+      docs.a.comments.map((c) => c.text),
+      ["Why?"],
+    );
 });
 
 /** The writer clears a name; the text is thinned out before the next round. */
