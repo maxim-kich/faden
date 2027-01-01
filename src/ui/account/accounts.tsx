@@ -19,8 +19,11 @@ import {
   type AccountLook,
 } from "../AccountButton";
 import { stateOf, type AccountState } from "./states";
-import { useStanding, useWho } from "./who";
+import { answerSync } from "../../syncNews";
+import { useNews, useStanding, useWho } from "./who";
 import "./menu.css";
+
+export { FilesTool, PanelNews } from "./PanelNews";
 
 const AccountMenu = lazyPart(() => import("./AccountMenu"), {
   name: "The account menu",
@@ -40,6 +43,7 @@ export function AccountButton(look: AccountLook) {
 function SignedInButton(look: AccountLook) {
   const who = useWho();
   const standing = useStanding();
+  const news = useNews();
   const [menu, setMenu] = useState(false);
   // Its place, until it is known who it is.
   if (who === undefined)
@@ -52,7 +56,7 @@ function SignedInButton(look: AccountLook) {
   if (who === null) return <WaitlistButton {...look} signIn={openSignIn} />;
   // Of what a newer Faden keeps, even the address may not be readable.
   const name = who.email.slice(0, who.email.lastIndexOf("@")) || "Account";
-  const state = stateOf(who, standing);
+  const state = stateOf(who, standing, news?.standing);
   const close = () => setMenu(false);
   return (
     <DropdownMenu open={menu} onOpenChange={setMenu}>
@@ -100,6 +104,10 @@ const Adding = lazyPart(() => import("./Adding"), {
 const DeleteAccount = lazyPart(() => import("./DeleteAccount"), {
   name: "The account window",
 });
+const SyncWindow = lazyPart(() => import("./SyncWindow"), {
+  name: "The account window",
+  idle: true,
+});
 /** The section in Settings. */
 export const AccountSettings = lazyPart(() => import("./AccountSettings"), {
   idle: true,
@@ -117,12 +125,15 @@ type Opened =
     }
   | { is: "recovery-key" | "new-key" | "devices" | "sign-out" | "delete" }
   | { is: "add-this" | "add-another" }
+  | { is: "sync"; asks: SyncAsks }
   | {
       is: "forget";
       /** The sign-in can't be read; the address was typed to sign in again. */
       damaged?: boolean;
       email?: string;
     };
+/** A question of sync's, that it is off, or what came in after joining. */
+export type SyncAsks = "join" | "many-deleted" | "off" | "joined";
 let opened: Opened | null = null;
 const listeners = new Set<() => void>();
 const set = (next: Opened | null) => {
@@ -142,6 +153,7 @@ export const openAddThisDevice = () => set({ is: "add-this" });
 export const openAddAnotherDevice = () => set({ is: "add-another" });
 export const openSignOut = () => set({ is: "sign-out" });
 export const openDelete = () => set({ is: "delete" });
+export const openSync = (asks: SyncAsks) => set({ is: "sync", asks });
 export const openForget = (email?: string) =>
   set({ is: "forget", damaged: email !== undefined, email });
 export const useWindowOpen = () =>
@@ -165,6 +177,11 @@ export function act(
   if (does === "sign-in") openSignInAgain(email);
   else if (does === "first-key") openRecoveryKey();
   else if (does === "add-this") openAddThisDevice();
+  else if (does === "join" || does === "many-deleted") openSync(does);
+  else if (does === "switch-on") void answerSync.switchOn().catch(() => {});
+  else if (does === "try-again") answerSync.tryAgain();
+  // The browser asks first if the writing couldn't be saved.
+  else if (does === "reload") void app.prepare().then(() => location.reload());
   else void startUpdate(app.prepare);
 }
 
@@ -217,6 +234,14 @@ export function AccountWindow() {
         <Adding
           key={window.is}
           side={window.is}
+          close={close}
+          onMissing={close}
+        />
+      )}
+      {window?.is === "sync" && (
+        <SyncWindow
+          key={window.asks}
+          asks={window.asks}
           close={close}
           onMissing={close}
         />

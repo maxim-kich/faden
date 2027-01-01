@@ -181,6 +181,7 @@ export function useStillSo(open: boolean, gone: () => void) {
 export function AccountStep({
   title,
   close,
+  aside,
   quiet,
   quietRef,
   main,
@@ -197,6 +198,8 @@ export function AccountStep({
   title: ReactNode;
   /** The X and Escape. Without it they do nothing. */
   close?: () => void;
+  /** A third button, apart from the others: the question stays open. */
+  aside?: [name: string, does: () => void];
   quiet?: [name: string, does: () => void];
   quietRef?: RefObject<HTMLButtonElement | null>;
   main?: [name: string, does: () => void];
@@ -249,6 +252,17 @@ export function AccountStep({
       plain={plain}
       buttons={
         <>
+          {aside && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="mr-auto"
+              onClick={press(aside[1])}
+            >
+              {aside[0]}
+            </Button>
+          )}
           {quiet && (
             <Button
               ref={quietRef}

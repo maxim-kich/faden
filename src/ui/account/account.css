@@ -177,6 +177,75 @@
   }
 }
 
+/* What sync asks and has to say (SyncWindow.tsx). */
+.account-counts {
+  display: grid;
+  margin: 0;
+}
+.account-counts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+.account-counts > div:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.account-counts dt {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.account-counts small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.account-counts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.account-plain h3 {
+  margin: 6px 0 -4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+}
+.account-devices.account-changes {
+  max-height: none;
+}
+.account-devices.account-deleted {
+  max-height: min(234px, 36vh);
+  border-bottom: 1px solid var(--border);
+}
+.account-devices.account-deleted li {
+  justify-content: space-between;
+  padding: 7px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.account-deleted small {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 639px) {
+  .account-counts small,
+  .account-plain h3 {
+    font-size: 13px;
+  }
+  .account-devices.account-deleted li {
+    font-size: 15px;
+  }
+}
+
 /* Adding a device: the digits to compare, and the field for them. */
 .account-window .panel-body .account-digits {
   justify-self: start;

@@ -7,10 +7,12 @@ import { watchKeys } from "../../platform/account/watch";
 import type { Who } from "../../platform/account/who";
 import { focusAccountButton } from "./focus";
 import { AlreadySetUp, FirstKeyWorks, NewerKey, NewKeyWorks } from "./notices";
+import { openSync } from "./accounts";
 import {
   lookAgain,
   saidEnough,
   setStanding,
+  useNews,
   useWho,
   wasToldOfWaiting,
 } from "./who";
@@ -58,6 +60,22 @@ export default function Watch() {
   useEffect(() => {
     if (!notice) setRead(null);
   }, [notice]);
+
+  const sync = useNews()?.standing;
+  const asks =
+    (sync?.is === "join" && !sync.later) ||
+    (sync?.is === "off" && sync.restored === "new")
+      ? sync.is
+      : null;
+  // Once: what couldn't be stored of an answer is asked at the next start.
+  const [asked, setAsked] = useState<typeof asks>(null);
+  useEffect(() => {
+    if (!asks) setAsked(null);
+  }, [asks]);
+  useCalm(!!asks && asks !== asked, async () => {
+    setAsked(asks);
+    if (asks) openSync(asks);
+  });
 
   const [said, setSaid] = useState<Said | null>(null);
   useCalm(!said && !!toSay(who ?? null, works, read), async (free) => {

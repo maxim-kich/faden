@@ -22,6 +22,10 @@ export const NOT_ADDED =
 export const SIX_DIGITS = "Type all six digits.";
 export const NOT_SIGNED_OUT = "Signing out didn’t work. Try again.";
 
+export const FAILED = WORDS.failed;
+export const files = (count: number) =>
+  count === 1 ? "1 file" : `${count} files`;
+
 export const wrongCode = (left: number) =>
   left === 1 ? WORDS.oneLeft : `That isn’t the code. ${left} tries left.`;
 

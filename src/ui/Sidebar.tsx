@@ -18,7 +18,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 import { FdnWordmark } from "@/components/FdnWordmark";
 import { Tool } from "./Tool";
-import { AccountButton } from "./AccountButton";
+import { AccountButton, PanelNews } from "./AccountButton";
 import { TrashRow } from "./TrashRow";
 import { NewFolderIcon, useFolderWords } from "./folderWords";
 
@@ -169,6 +169,7 @@ export function Sidebar({
       </ScrollArea>
       <TrashRow docs={workspace.docs} open={openTrash} mobile={mobile} />
       <footer className="sidebar-footer">
+        <PanelNews />
         <AccountButton />
         <Tool
           className="sidebar-settings"

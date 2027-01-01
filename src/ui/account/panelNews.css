@@ -1,0 +1,126 @@
+/* A short message in the files panel (PanelNews.tsx): a white card that lies
+   over the end of the list and the Trash row, just above the account row.
+   Outside the layers, as the footer's other rules are, so the buttons' own
+   styles give way. */
+.panel-news {
+  --news-gap: 8px;
+  position: absolute;
+  z-index: 1;
+  right: 11px;
+  bottom: calc(100% + var(--news-gap));
+  left: 11px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  padding: 6px 2px 4px 10px;
+  border-radius: var(--corner);
+  background: var(--sidebar-row-selected);
+  /* The menus' and cards' shadow, and one that falls upwards, on the file the
+     card's top edge lies over: the open file's row has only a thin one under
+     it (--shadow-row). */
+  box-shadow:
+    var(--shadow-float),
+    0 -3px 10px -2px color-mix(in srgb, var(--shade) 20%, transparent);
+  color: var(--sidebar-foreground);
+  font-size: 12px;
+  line-height: 16px;
+}
+.panel-news > span {
+  min-width: 0;
+  /* The first line is level with the ×, which is 32px tall. */
+  padding-top: 8px;
+  text-wrap: balance;
+}
+/* Show, Decide: a quiet word, its first letter under the text's. */
+:root .panel-news > [data-slot="button"]:not(.icon-button) {
+  grid-area: 2 / 1;
+  justify-self: start;
+  height: 28px;
+  margin-left: -7px;
+  padding: 0 7px;
+  color: var(--sidebar-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+:root .panel-news > .icon-button {
+  grid-area: 1 / 2;
+}
+:root .panel-news > button:hover {
+  background: var(--sidebar-row-hover);
+}
+/* In the dark, shadows hardly show: a tone lighter than the open file's row. */
+:root.dark .panel-news {
+  background: color-mix(
+    in srgb,
+    var(--sidebar-foreground) 9%,
+    var(--sidebar-row-selected)
+  );
+}
+:root.dark .panel-news > button:hover {
+  background: color-mix(in srgb, var(--sidebar-foreground) 10%, transparent);
+}
+/* Trash lies under it: not to be pressed or reached by Tab. The line above it
+   still shows at the sides of the card. "Your latest changes aren't saved yet."
+   (offline.css) has the same place, and goes first. */
+.sidebar:has(.panel-news):not(:has(.sidebar-update-note)) > .sidebar-trash {
+  visibility: hidden;
+}
+.sidebar:has(> .sidebar-trash) .panel-news::before {
+  content: "";
+  position: absolute;
+  right: -11px;
+  bottom: calc(39px - var(--news-gap));
+  left: -11px;
+  height: 1px;
+  background: linear-gradient(
+    to right,
+    var(--line) 11px,
+    transparent 11px calc(100% - 11px),
+    var(--line) calc(100% - 11px)
+  );
+}
+.sidebar:has(.sidebar-update-note) .panel-news {
+  display: none;
+}
+
+/* The mark on the button that opens the panel: the update button's dot. */
+.icon-button.has-news {
+  position: relative;
+}
+.icon-button.has-news::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--sidebar-foreground);
+}
+
+@media (max-width: 759px) {
+  .panel-news {
+    padding: 4px 0 0 12px;
+    font-size: 14px;
+    line-height: 19px;
+  }
+  .panel-news > span {
+    padding-top: 12px;
+  }
+  :root .panel-news > [data-slot="button"]:not(.icon-button) {
+    height: 44px;
+    margin-left: -10px;
+    padding: 0 10px;
+    font-size: 14px;
+  }
+  :root .panel-news > .icon-button {
+    width: 44px;
+    height: 44px;
+  }
+  .sidebar:has(> .sidebar-trash) .panel-news::before {
+    bottom: calc(47px - var(--news-gap));
+  }
+  .icon-button.has-news::after {
+    top: 11px;
+    right: 12px;
+  }
+}

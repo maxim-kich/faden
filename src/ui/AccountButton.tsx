@@ -87,6 +87,19 @@ export function AccountButton(look: AccountLook) {
   return Own ? <Own {...look} /> : <WaitlistButton {...look} />;
 }
 
+/** What sync has to say, above the account button. */
+export function PanelNews() {
+  const Own = useAccounts()?.PanelNews;
+  return Own && <Own />;
+}
+/** The button that opens the closed file list. */
+export function FilesTool(
+  props: Omit<ComponentProps<typeof Tool>, "title" | "ref">,
+) {
+  const Own = useAccounts()?.FilesTool ?? Tool;
+  return <Own {...props} title="Show files" />;
+}
+
 /** The button before anybody signed in. Before joining, "Join waitlist" opens
  *  the waitlist dialog. Once joined it shows the writer's first name and opens
  *  a small menu: who joined, and whether they are on the waitlist. Until the

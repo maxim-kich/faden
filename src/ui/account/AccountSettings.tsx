@@ -15,11 +15,16 @@ import {
   useWindowOpen,
 } from "./accounts";
 import { stateOf } from "./states";
-import { useStanding, useWho } from "./who";
+import { Switch } from "@/components/ui/switch";
+import { answerSync } from "../../syncNews";
+import { useNews, useStanding, useWho } from "./who";
+import { FAILED } from "./words";
 
 export default function AccountSettings() {
   const who = useWho();
   const standing = useStanding();
+  const sync = useNews()?.standing;
+  const [failed, setFailed] = useState(false);
   const covered = useWindowOpen();
   const [names, setNames] = useState("");
   const signedIn = !!who && !who.signedOut;
@@ -42,8 +47,17 @@ export default function AccountSettings() {
     if (signedIn) void checkNow();
   }, [signedIn]);
   if (!who) return null;
-  const state = stateOf(who, standing);
-  const action = state?.action;
+  const state = stateOf(who, standing, sync);
+  const isOn = sync?.is !== "off";
+  // The switch is right below.
+  const action =
+    state?.action?.does === "switch-on" ? undefined : state?.action;
+  const turn = async () => {
+    setFailed(false);
+    await (isOn ? answerSync.switchOff() : answerSync.switchOn()).catch(() =>
+      setFailed(true),
+    );
+  };
   const button = (name: string, does: () => void) => (
     <Button type="button" variant="outline" size="sm" onClick={does}>
       {name}
@@ -70,6 +84,24 @@ export default function AccountSettings() {
       )}
       {signedIn ? (
         <>
+          {sync && (
+            <SettingsRow
+              title="Sync"
+              description="Keeps your files the same on all your devices. Settings, goals and automatic versions stay on each device. When off, nothing more is sent. What was sent stays on our server, locked."
+              control={
+                <Switch
+                  aria-label="Sync"
+                  checked={isOn}
+                  onCheckedChange={() => void turn()}
+                />
+              }
+            />
+          )}
+          {failed && (
+            <p className="panel-error" role="alert">
+              {FAILED}
+            </p>
+          )}
           <SettingsRow
             title="Devices"
             // Its line is there before the names are.

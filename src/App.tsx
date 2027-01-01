@@ -190,6 +190,7 @@ import { lazyPart, onMissingPart } from "./lazyPart";
 import { followPhoneBars, usePhone } from "./phoneBars";
 import { Panel, PanelFooter, PANEL_FIELD } from "./Panel";
 import { Tool, WriterMenu } from "./ui/Tool";
+import { FilesTool } from "./ui/AccountButton";
 import { RecoveryScreen } from "./ui/RecoveryScreen";
 import { ErrorBanner, RestoreBanner } from "./ui/Banners";
 import { FormatBar, HistoryTools } from "./ui/FormatBar";
@@ -3272,9 +3273,9 @@ export default function App() {
           <header className="topbar">
             <div className="document-location">
               {!sidebar && mobile && (
-                <Tool title="Show files" onClick={() => setSidebar(true)}>
+                <FilesTool onClick={() => setSidebar(true)}>
                   <PanelLeft size={18} />
-                </Tool>
+                </FilesTool>
               )}
               {scroll ? (
                 <span className="title-field" data-value={folderName(scroll)}>

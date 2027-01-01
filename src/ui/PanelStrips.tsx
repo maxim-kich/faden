@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Tool } from "./Tool";
-import { AccountButton } from "./AccountButton";
+import { AccountButton, FilesTool } from "./AccountButton";
 import { useFolderWords } from "./folderWords";
 
 /** How long the pointer rests on a button before what it opens shows, and
@@ -164,15 +164,14 @@ export function FilesStrip({
       {/* The tray, a layer of its own so it can slide as the list closes. */}
       <div className="files-strip-tray" aria-hidden />
       <div className="panel-strip-group">
-        <Tool
+        <FilesTool
           className={look}
-          title="Show files"
           quiet={busy}
           tipSide="right"
           onClick={showFiles}
         >
           <PanelLeft size={16} />
-        </Tool>
+        </FilesTool>
         <Tool
           className={look}
           title="Search files"

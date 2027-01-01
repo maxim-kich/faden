@@ -66,7 +66,7 @@ export function TrashRow({
   return (
     <Button
       variant="ghost"
-      className="flex-none justify-start font-normal hover:bg-sidebar-row-hover"
+      className="sidebar-trash flex-none justify-start font-normal hover:bg-sidebar-row-hover"
       style={{
         height: mobile ? 48 : 40,
         margin: "0 -11px",

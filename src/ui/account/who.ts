@@ -5,6 +5,7 @@ import type { Problem } from "../../core/account/answers";
 import type { Standing } from "../../platform/account/keys";
 import { onKeptChange } from "../../platform/account/store";
 import { whoIsHere, type Who } from "../../platform/account/who";
+import { onSyncNews, syncNews } from "../../syncNews";
 
 /** Undefined until it was looked up; null for nobody, or if it can't be read. */
 let who: Who | null | undefined;
@@ -65,6 +66,8 @@ const subscribe = (tell: () => void) => {
 export const useWho = () => useSyncExternalStore(subscribe, () => who);
 export const useStanding = () =>
   useSyncExternalStore(subscribe, () => standing);
+/** What sync has to say. */
+export const useNews = () => useSyncExternalStore(onSyncNews, syncNews);
 export function setStanding(found: Standing | Problem) {
   // Keys that don't fit together still don't when the server can't be asked.
   const stopped = standing?.is === "ok" && standing.keys === "unsure";
