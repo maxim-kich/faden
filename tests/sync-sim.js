@@ -177,6 +177,21 @@ export const RULES = {
     from: "if (p.files.has(doc.id) || p.sent.has(doc.id))",
     to: "if (false)",
   },
+  "a deleted file that the server has from elsewhere is noted as deleted": {
+    seenIn: 202,
+  },
+  "a name that was cleared is found in the writing": {
+    seenIn: 182,
+    path: "core/sync/sending.ts",
+    from: "if (noted?.named ? noted.print : p.sentVersions.has(key))",
+    to: "if (false)",
+  },
+  "an older entry of Trash keeps the names given since": {
+    seenIn: 16088251,
+    path: "core/bringBack.ts",
+    from: "if (!last?.name) return v;",
+    to: "return v;",
+  },
   "different paragraphs are put together": {
     seenIn: 1499,
     path: "sync/files.ts",
@@ -346,6 +361,7 @@ export async function simulation(off) {
     ...(await load("sync/round.ts")),
     ...(await load("sync/progress.ts")),
     ...(await load("core/sync/sending.ts")),
+    ...(await load("core/sync/notes.ts")),
     ...(await load("sync/settings.ts")),
     ...(await load("sync/units.ts")),
     ...(await load("sync/files.ts")),
@@ -896,6 +912,8 @@ function simulate(rules, off, run) {
       gone: new Set(),
       /** Files the writer deleted here before they were sent anywhere. */
       onlyInTrash: new Set(),
+      /** Versions whose name the writer cleared before they were sent. */
+      onlyHere: new Set(),
       /** Files the writer brought back here, not on the server yet. */
       back: new Set(),
       /** Files the writer wanted back when asked, not on the server yet, and up
@@ -946,8 +964,24 @@ function simulate(rules, off, run) {
           ? { ...rules.settle(rest, d.w.docs, false), expecting }
           : rules.settle(d.s, d.w.docs, d.hasBatch());
       // Of a restore it hears first (`notesAfterRestore`).
-      if (hearsLate && !isSoon && d.s.restored === restored)
+      if (hearsLate && !isSoon && d.s.restored === restored) {
+        // What was sent without an answer is asked for first.
+        for (const file of rules.unsureDeleted(next, d.w.docs, allInTrash())) {
+          const row = rowOf(rules.fileKey(file));
+          if (!row || isLost(row)) continue;
+          const deletion = { sends: [], at: "", device: "" };
+          const out = { kind: "deleted", file, deletion };
+          const unit = rules.ownOf(next, out, row.unit);
+          if (unit) next = rules.accepted(next, { unit, base: 0 }, row.rev);
+          else if (
+            off !==
+            "a deleted file that the server has from elsewhere is noted as deleted"
+          )
+            next = rules.noteDeletion(next, file, now());
+        }
         next = rules.withDeletions(next, d.w.docs, allInTrash());
+        next = rules.withCleared(next, d.w.docs, now());
+      }
       if (next !== d.s) {
         d.s = next;
         save("s");
@@ -1542,8 +1576,18 @@ function simulate(rules, off, run) {
         const onPage = (x) => words(x.markdown) === words(doc.markdown);
         const v = (often && list.find(onPage)) || pick(list);
         if (!v) return;
-        d.s = rules.noteCleared(d.s, doc.id, v.id, now());
-        save("s");
+        // The next round finds it in the writing. One the server never had is
+        // an automatic version at once, as without an account.
+        // Nor is one noted that got its name elsewhere while the file was
+        // deleted here: this device asks for it, and its name comes back.
+        const key = rules.versionKey(doc.id, v.id);
+        const isUnseen = d.s.versions.get(key)?.print === "";
+        if (hearsLate && (isUnseen || !rules.namedThere(d.s).includes(v.id)))
+          d.onlyHere.add(key);
+        if (!hearsLate) {
+          d.s = rules.noteCleared(d.s, doc.id, v.id, now());
+          save("s");
+        }
         spare();
         change(doc.id, (x) => ({
           ...x,
@@ -1586,13 +1630,18 @@ function simulate(rules, off, run) {
           // The next round finds it in Trash. Not one with an earlier date than
           // what was in common, as if a clock was behind: that one comes back.
           const noted = files.get(doc.id);
+          const isBack = noted?.deleted && !sent.has(doc.id);
+          const common = isBack ? noted.was : noted;
+          // Nor one that the server has as deleted, and that was back here
+          // meanwhile: the app doesn't note that one (issue 338).
           if (
             hearsLate &&
-            noted &&
-            !noted.deleted &&
-            [noted, d.s.expecting?.files.get(doc.id)].every(
-              (x) => !(Date.parse(doc.updated) < Date.parse(x?.updated)),
-            )
+            !(isBack && noted.trashed) &&
+            [
+              common,
+              ...(sent.get(doc.id) ?? []),
+              d.s.expecting?.files.get(doc.id),
+            ].every((x) => !(Date.parse(doc.updated) < Date.parse(x?.updated)))
           )
             return;
           d.s = rules.noteDeletion(d.s, doc.id, now());
@@ -1624,24 +1673,20 @@ function simulate(rules, off, run) {
         // was given up on another device meanwhile stays so. The notes may
         // have it already, if an older entry was brought back in between.
         const never =
-          (d.s.deleting.has(entry.doc.id) || d.onlyInTrash.has(entry.doc.id)) &&
+          (d.s.deleting.has(entry.doc.id) ||
+            d.onlyInTrash.has(entry.doc.id) ||
+            // No round came in between that would have noted it.
+            (hearsLate &&
+              (d.s.sent.has(entry.doc.id) || (noted && !noted.deleted)))) &&
           !(noted?.deleted && told.has(`${entry.doc.id} ${noted.rev}`));
         const isStillIn = (kind, x) =>
           entries().some(
             (y) => y !== entry && partsOf(y.doc)[kind].includes(x),
           );
-        // From before a version got its name: that is as if it was cleared.
-        for (const v of entry.doc.revisions ?? []) {
-          const key = rules.versionKey(entry.doc.id, v.id);
-          if (v.name || !names.has(key) || cleared.has(key)) continue;
-          cleared.add(key);
-          for (const x of paragraphs(v.markdown)) inCleared.add(x);
-          need.named.delete(key);
-          inTrash.named.delete(key);
-        }
         // A version whose name was cleared, be it on another device, goes: what
         // only it has isn't brought back.
-        const comes = withoutCleared(entry.doc);
+        const file = rules.withLaterNames(entry, [...d.t.values()]);
+        const comes = withoutCleared(file);
         for (const [kind, list] of Object.entries(partsOf(comes)))
           for (const x of list) {
             const stands = never && gaveUp.get(x) !== name;
@@ -1670,18 +1715,21 @@ function simulate(rules, off, run) {
             for (const t of without(paragraphs(x.doc.markdown), page))
               replaced.add(t);
           }
-        for (const key of namedIn(entry.doc))
+        for (const key of namedIn(file))
           if (cleared.has(key)) {
             need.named.delete(key);
             inTrash.named.delete(key);
           }
-        d.w = rules.withFileBack(d.w, entry.doc, rules.makeDoc).workspace;
+        d.w = rules.withFileBack(d.w, file, rules.makeDoc).workspace;
         beside.delete(entry.doc.id);
         homes.delete(entry.doc.id);
         save("w");
         // A deletion the notes never heard of, before it was taken back, can't
         // be told from none: the file may go with another device's.
-        if (!hearsLate || (noted?.deleted && !d.s.expecting))
+        if (
+          !hearsLate ||
+          (noted?.deleted && !d.s.expecting && !d.s.sent.has(entry.doc.id))
+        )
           d.back.add(entry.doc.id);
         d.onlyInTrash.delete(entry.doc.id);
         d.t = new Map(d.t);
@@ -1827,9 +1875,11 @@ function simulate(rules, off, run) {
     };
     /** Given to the history, as the app does. */
     const spare = () =>
-      rules.setSparedVersions(
-        rules.sparedVersions(d.s, clock + skew, keepDays(d.w)),
-      );
+      rules.setSparedVersions([
+        ...rules.sparedVersions(d.s, clock + skew, keepDays(d.w)),
+        // Until a round has noted that its name was cleared.
+        ...(hearsLate ? rules.namedThere(d.s) : []),
+      ]);
     /** The automatic versions are thinned out, or there is no room for them. */
     const thin = () => {
       spare();
@@ -1866,24 +1916,35 @@ function simulate(rules, off, run) {
           v.name &&
           !has.has(key) &&
           ids.has(rules.readVersionKey(key)[0]) &&
-          !d.gone.has(key)
+          !d.gone.has(key) &&
+          !d.onlyHere.has(key)
         )
           lost.push(`named ${key} vanished on ${name}`);
       for (const [key, v] of has)
         if (v.name) learned.delete(key);
-        else if (had.get(key)?.name)
+        else if (had.get(key)?.name && !d.onlyHere.has(key))
           learned.set(key, { at: clock, markdown: v.markdown });
       for (const [key, { at, markdown }] of learned) {
         const [id] = rules.readVersionKey(key);
         if (!ids.has(id)) continue;
         if (has.get(key)?.markdown === markdown) continue;
+        // The name was cleared while a batch was under way that says the same:
+        // the server had let go of the text, or another device had cleared it,
+        // and the 30 days count from the batch.
+        const { versions, cleared: told } = d.s;
+        const since = told.get(key);
+        const isOver = since
+          ? clock - Date.parse(since) > 29 * DAY
+          : versions.get(key)?.print === "";
         // What came back from Trash may be older than the version.
         const wasHere = before.some((x) => x.id === id);
-        if (wasHere && clock - at < Math.max(30, keepDays(d.w)) * DAY)
+        const isEarly = clock - at < Math.max(30, keepDays(d.w)) * DAY;
+        if (wasHere && isEarly && !(hearsLate && isOver))
           lost.push(`${key} was thinned out`);
         learned.delete(key);
       }
       before = d.w.docs;
+      d.onlyHere.clear();
     };
     /** Without the version from before a link changed, thinned out, dropped
      *  for lack of room, or never made as one with a name had the text, nobody
@@ -2456,6 +2517,16 @@ function simulate(rules, off, run) {
         settle();
         if (d.s.restored !== restored) {
           const asks = d.s.clashes;
+          // A name cleared just before its file was deleted, or of a text that
+          // the server had let go of: nobody can tell any more that the server
+          // had one. It comes back with its name, if it has it now.
+          const here = new Set(d.w.docs.map((x) => x.id));
+          for (const key of hearsLate ? learned.keys() : [])
+            if (
+              !here.has(rules.readVersionKey(key)[0]) ||
+              (d.s.versions.get(key)?.print === "" && !d.s.cleared.has(key))
+            )
+              learned.delete(key);
           d.s = hearsLate
             ? rules.notesAfterRestore(
                 ...[d.s, d.w.docs, allInTrash(), restored, now()],
