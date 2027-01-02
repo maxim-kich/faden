@@ -183,6 +183,36 @@
     display: none;
   }
 }
+/* Over the on-screen keyboard there is too little height for a part that
+   scrolls between others that don't: the whole window scrolls, the photo too
+   (fieldInView.ts). So do the account's windows without it. */
+:root .dialog-panel:is(.waitlist-dialog, .account-plain)[data-keyboard] {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+}
+/* Side by side, both as high as the higher one. */
+:root .dialog-panel.waitlist-dialog[data-keyboard] {
+  flex-wrap: wrap;
+  align-content: flex-start;
+}
+.dialog-panel[data-keyboard] > .waitlist-sheet {
+  min-height: auto;
+}
+:root
+  .dialog-panel:is(.waitlist-dialog, .account-plain)[data-keyboard]
+  :is(.panel-form, .panel-body) {
+  flex: 1 0 auto;
+  min-height: auto;
+  overflow: visible;
+}
+@media (max-width: 639px) {
+  :root .dialog-panel.waitlist-dialog[data-keyboard] {
+    flex-wrap: nowrap;
+  }
+  .dialog-panel[data-keyboard] > .waitlist-sheet {
+    flex: none;
+  }
+}
 /* The way in for somebody who has an account or an invitation. */
 .waitlist-sign-in {
   margin: 0;

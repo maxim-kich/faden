@@ -19,6 +19,7 @@ import {
 import { onKeptChange } from "../../platform/account/store";
 import { checkNow } from "../../platform/account/watch";
 import { whoIsHere } from "../../platform/account/who";
+import { joinedWaitlist } from "../../platform/waitlist";
 import { openAddThisDevice, openForget, openRecoveryKey } from "./accounts";
 import { PRIVACY_NOTICE } from "../WindowPhoto";
 import { AccountFrame, Quiet } from "./AccountFrame";
@@ -43,6 +44,14 @@ export default function SignIn({
   const [given] = useState(() =>
     link === undefined ? (before ?? "") : linkedAddress(link),
   );
+  /** The address that joined the waitlist in this browser: a code is sent there
+   *  at once. Not for a link with another one, which anybody can have made. */
+  const [known] = useState(() => {
+    const joined = joinedWaitlist()?.email;
+    if (!joined) return "";
+    const isMeant = link === undefined ? !before : sameAddress(given, joined);
+    return isMeant ? joined : "";
+  });
   /** None until it is known whether a code is awaited already. */
   const [step, setStep] = useState<"address" | "code" | null>(null);
   const [email, setEmail] = useState(given);
@@ -66,8 +75,8 @@ export default function SignIn({
 
   /** Goes to where things stand for `address`, or for any without one: a code
    *  may be awaited since before the page was closed, and another tab may have
-   *  been first. */
-  const follow = async (address: string) => {
+   *  been first. If none is, `send` is where one goes. */
+  const follow = async (address: string, send?: string) => {
     const now = await whoIsHere();
     if (now.is === "ok" && now.who && !now.who.signedOut) {
       // The account button shows it by the time it gets the focus.
@@ -77,6 +86,7 @@ export default function SignIn({
     const awaited = now.is === "ok" ? now.awaited : null;
     setProblem(null);
     if (!awaited || (address && !sameAddress(address, awaited.email))) {
+      if (send) return sendFirst(send);
       if (address) setEmail(address);
       return setStep("address");
     }
@@ -107,10 +117,13 @@ export default function SignIn({
   };
   const latest = useRef({ follow, changed });
   latest.current = { follow, changed };
+  const looked = useRef(false);
   useEffect(() => {
-    void latest.current.follow(given);
+    // Once: each code counts.
+    if (!looked.current) void latest.current.follow(given, known);
+    looked.current = true;
     return onKeptChange(() => void latest.current.changed());
-  }, [given]);
+  }, [given, known]);
 
   useEffect(() => {
     if (step && !busy) field.current?.focus();
@@ -129,17 +142,36 @@ export default function SignIn({
       setBusy(false);
     }
   }
+  /** Without the step for the address, unless it can't be sent. */
+  async function sendFirst(address: string) {
+    setSent({ attempt: "", email: address });
+    setEmail(address);
+    setStep("code");
+    if (!(await sendCode(address))) setStep("address");
+  }
+  /** Whether it was sent, or another window says more. */
   async function sendCode(address: string) {
-    if (busy) return;
+    if (busy) return false;
     const wrong = emailProblem(address);
-    if (wrong) return setProblem(wrong);
+    if (wrong) {
+      setProblem(wrong);
+      return false;
+    }
     const answer = await run(() => askForCode(address));
     if (answer.is === "ok" || answer.is === "changed") await follow(address);
-    else if (answer.is === "wait") setProblem(NO_MORE_CODES);
     else if (answer.is === "damaged") openForget(address);
-    // The server takes fewer addresses than the check here.
-    else if (answer.is === "bad-request") setProblem(emailProblem("-"));
-    else setProblem(problemWords(answer));
+    else {
+      setProblem(
+        answer.is === "wait"
+          ? NO_MORE_CODES
+          : // The server takes fewer addresses than the check here.
+            answer.is === "bad-request"
+            ? emailProblem("-")
+            : problemWords(answer),
+      );
+      return false;
+    }
+    return true;
   }
   async function enter() {
     if (busy) return;
@@ -199,6 +231,16 @@ export default function SignIn({
       </Button>
     </>
   );
+  const privacy = (
+    <a
+      className="waitlist-link"
+      href={PRIVACY_NOTICE}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Privacy notice
+    </a>
+  );
   if (step === "address")
     return (
       <AccountFrame
@@ -224,14 +266,7 @@ export default function SignIn({
           />
         </div>
         {said}
-        <a
-          className="waitlist-link"
-          href={PRIVACY_NOTICE}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Privacy notice
-        </a>
+        {privacy}
       </AccountFrame>
     );
   return (
@@ -265,6 +300,8 @@ export default function SignIn({
       <p className="account-links">
         <Quiet onClick={() => void sendCode(sent.email)}>Send a new code</Quiet>
         <Quiet onClick={() => void otherAddress()}>Use another address</Quiet>
+        {/* Where the step that has it was skipped. */}
+        {known && sameAddress(sent.email, known) && privacy}
       </p>
     </AccountFrame>
   );

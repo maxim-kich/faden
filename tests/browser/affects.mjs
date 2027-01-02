@@ -394,6 +394,7 @@ export default [
       "account-use-key",
       "account-delete",
       "account-sync",
+      "account-keyboard",
       "sync-driver",
       "sync-taking",
     ],
@@ -464,6 +465,7 @@ export default [
       "account-use-key",
       "account-delete",
       "account-sync",
+      "account-keyboard",
       "sync-driver",
       "sync-taking",
     ],
@@ -480,6 +482,7 @@ export default [
       "account-use-key",
       "account-delete",
       "account-sync",
+      "account-keyboard",
       "sync-driver",
       "sync-taking",
     ],
@@ -487,8 +490,8 @@ export default [
   // The waitlist's dialog and form, loaded when the account button is pressed.
   // The account's screens share its window.
   [
-    /^src\/ui\/(WaitlistDialog\.tsx|WindowPhoto\.tsx|waitlist\.css|waitlist-window-(light|dark)\.webp)$|^src\/(core|platform)\/waitlistForm\.ts$/,
-    ["waitlist", "account-sign-in"],
+    /^src\/ui\/(WaitlistDialog\.tsx|WindowPhoto\.tsx|fieldInView\.ts|waitlist\.css|waitlist-window-(light|dark)\.webp)$|^src\/(core|platform)\/waitlistForm\.ts$/,
+    ["waitlist", "account-sign-in", "account-keyboard"],
   ],
   // The closed panels' strips and what moves the panels and the desk: the
   // spec that tests them and the ones that open those panels.

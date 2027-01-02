@@ -222,7 +222,7 @@ test("after one visit the app opens and edits with no network", async ({
   // The rest, after another start without a network.
   await page.reload();
   await expect(page.locator(".tiptap")).toContainText("Written offline.");
-  await page.getByRole("button", { name: "Join waitlist" }).click();
+  await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByRole("dialog").getByRole("textbox")).not.toHaveCount(
     0,
   );

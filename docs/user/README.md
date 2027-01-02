@@ -32,9 +32,9 @@ any other file; it doesn't come back.
 ## The waitlist
 
 Accounts and sync are coming. To be among the first writers invited, press
-**Join waitlist** at the bottom of the file list and give your first name, last
-name and email. Faden keeps them only to send you the invitation, by email.
-Nothing of your writing goes with them.
+**Join** at the bottom of the file list and give your first name, last name and
+email. Faden keeps them only to send you the invitation, by email. Nothing of
+your writing goes with them.
 
 Afterwards the button shows your first name, on that device only. Pressing
 it shows the name and email you gave, and that you're on the waitlist.

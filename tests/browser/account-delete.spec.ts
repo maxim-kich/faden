@@ -114,7 +114,7 @@ test("the account is deleted from Settings, with a backup before, and the writin
   await press(page, "Your account is deleted", "OK");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await expect(text).toHaveText("What I wrote.");
 });
 
@@ -266,7 +266,7 @@ test("deleted, and it can't be removed from this device: tried again, or forgott
   await refuseToForget(page, false);
   await page.getByRole("menuitem", { name: "Forget on this device" }).click();
   await press(page, "Forget on this device?", "Forget");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
 });
 
 test("key and devices are lost: the account is deleted from the new device", async ({
@@ -292,7 +292,7 @@ test("key and devices are lost: the account is deleted from the new device", asy
   await expect(dialog(fresh, "Your account is deleted")).toBeVisible();
   expect(await accounts(w)).toBe(0);
   await press(fresh, "Your account is deleted", "OK");
-  await expect(account(fresh)).toHaveText("Join waitlist");
+  await expect(account(fresh)).toHaveText("Join");
   await expect(account(fresh)).toBeFocused();
   await fresh.context().close();
 });

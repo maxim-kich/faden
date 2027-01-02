@@ -34,7 +34,7 @@ test("joining the waitlist: an error to try again, then check your email, and th
     footer(page).getByRole("button", { name: "Settings", exact: true }),
   ).toHaveText("");
   const account = footer(page).locator(".account-button");
-  await expect(account).toHaveText("Join waitlist");
+  await expect(account).toHaveText("Join");
   // From the keyboard, so the focus has a place to come back to.
   await account.press("Enter");
   const dialog = page.getByRole("dialog", {
@@ -137,7 +137,7 @@ test("an email already on the list says so, and the closed file list's strip sho
     route.fulfill({ status: 200, json: { status: "already" } }),
   );
   await start(page);
-  await footer(page).getByRole("button", { name: "Join waitlist" }).click();
+  await footer(page).getByRole("button", { name: "Join", exact: true }).click();
   const dialog = page.getByRole("dialog", {
     name: "Accounts are coming",
   });
@@ -177,7 +177,7 @@ test("the menu says when the waitlist entry wasn't found, and once the email is 
     route.fulfill(answer),
   );
   await start(page);
-  await footer(page).getByRole("button", { name: "Join waitlist" }).click();
+  await footer(page).getByRole("button", { name: "Join", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Accounts are coming" });
   await dialog.getByLabel("First name").fill("Ada");
   await dialog.getByLabel("Last name").fill("Lovelace");
@@ -230,7 +230,7 @@ test("when the email goes out later, the dialog says so and the writer counts as
     route.fulfill({ status: 200, json: { status: "pending" } }),
   );
   await start(page);
-  await footer(page).getByRole("button", { name: "Join waitlist" }).click();
+  await footer(page).getByRole("button", { name: "Join", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Accounts are coming" });
   await dialog.getByLabel("First name").fill("Ada");
   await dialog.getByLabel("Last name").fill("Lovelace");

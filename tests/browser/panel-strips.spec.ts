@@ -35,7 +35,7 @@ test("closed panels leave strips of buttons that open them", async ({
     "Search files",
     "New file or folder",
     "Browse files, Untitled open",
-    "Join waitlist",
+    "Join",
     "Settings",
   ]);
   expect(

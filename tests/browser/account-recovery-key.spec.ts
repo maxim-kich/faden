@@ -284,7 +284,7 @@ test("somebody else signs in in another tab: the key shown here goes to nobody",
   await account(other).click();
   await other.getByRole("menuitem", { name: "Sign out" }).click();
   await pressRead(other, "Sign out this device?", "Sign out");
-  await expect(account(other)).toHaveText("Join waitlist");
+  await expect(account(other)).toHaveText("Join");
   await signIn(other, w, "eve@example.org");
   await notNow(other);
   await press(page, "Your recovery key", "I’ve saved it");
@@ -413,7 +413,7 @@ for (const where of ["here", "in another tab"])
     await account(tab).click();
     await tab.getByRole("menuitem", { name: "Sign out" }).click();
     await pressRead(tab, "Sign out this device?", "Sign out");
-    await expect(account(tab)).toHaveText("Join waitlist");
+    await expect(account(tab)).toHaveText("Join");
     await tab.evaluate(() => (location.hash = "#sign-in=eve@example.org"));
     await press(tab, "Sign in", "Send code");
     const code = dialog(tab, "Check your email");
@@ -462,7 +462,7 @@ test("keys that don't fit together: that stays on the button when the server can
   await account(page).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await pressRead(page, "Sign out this device?", "Sign out anyway");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await page.route("**/api/account", (route) => route.abort());
   await w.invite("eve@example.org");
   await page.evaluate(() => (location.hash = "#sign-in=eve@example.org"));

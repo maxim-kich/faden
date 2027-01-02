@@ -17,6 +17,7 @@ import { formProblem, tidyForm, type WaitlistForm } from "../core/waitlistForm";
 import { rememberJoined } from "../platform/waitlist";
 import { newWaitlistKey, sendToWaitlist } from "../platform/waitlistForm";
 import { PanelFooter } from "../Panel";
+import { useFieldInView } from "./fieldInView";
 import { PRIVACY_NOTICE, WindowPhoto } from "./WindowPhoto";
 import "./waitlist.css";
 
@@ -50,6 +51,7 @@ export default function WaitlistDialog({
 }) {
   const ids = useId();
   const first = useRef<HTMLInputElement>(null);
+  const panel = useFieldInView();
   const [form, setForm] = useState<WaitlistForm>(() =>
     joined
       ? {
@@ -127,6 +129,7 @@ export default function WaitlistDialog({
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
+        ref={panel}
         panel
         showCloseButton={false}
         className="waitlist-dialog"
@@ -167,8 +170,8 @@ export default function WaitlistDialog({
               {unkept && (
                 <p className="panel-error" role="alert">
                   This browser didn’t keep your name, so next time the button
-                  says Join waitlist again. Your place on the waitlist doesn’t
-                  depend on it.
+                  says Join again. Your place on the waitlist doesn’t depend on
+                  it.
                 </p>
               )}
             </div>

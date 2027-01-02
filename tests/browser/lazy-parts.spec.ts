@@ -479,7 +479,7 @@ for (const { what, name, file, open, shown } of [
     name: "The waitlist",
     file: /\/WaitlistDialog\b/,
     open: (page: Page) =>
-      page.getByRole("button", { name: "Join waitlist" }).click(),
+      page.getByRole("button", { name: "Join", exact: true }).click(),
     shown: (page: Page) => page.getByRole("dialog"),
   },
   {
@@ -551,7 +551,7 @@ test("on a phone, the file list makes way for the message", async ({
   await page.goto("/");
   await expect(text(page)).toBeVisible();
   await page.getByRole("button", { name: "Show files", exact: true }).click();
-  await page.getByRole("button", { name: "Join waitlist" }).click();
+  await page.getByRole("button", { name: "Join", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(
     page.getByText(/^The waitlist couldn’t be opened/),
@@ -627,7 +627,7 @@ test.describe("the built app", () => {
         await slow;
         await route.continue();
       });
-      await page.getByRole("button", { name: "Join waitlist" }).click();
+      await page.getByRole("button", { name: "Join", exact: true }).click();
       await expect.poll(() => asked).toBe(1);
       // By its class: the other window may open over it.
       const settings = page.locator(".settings-dialog");

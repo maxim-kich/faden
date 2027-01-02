@@ -255,7 +255,7 @@ test("another tab that hangs is in the way: signed out all the same, and the win
   await choose(page, "Sign out");
   await press(page, "Sign out this device?", "Sign out");
   await expect.poll(() => names(w), { timeout: 15_000 }).toEqual([]);
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await expect(dialog(page, "Sign out this device?")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -328,7 +328,7 @@ test("signing out this device: what it says, and while offline", async ({
     "so this device stays in your list.",
   );
   await press(page, "Signed out here", "OK");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await expect(account(page)).toBeFocused();
   expect(await names(w)).toHaveLength(2);
   expect(await put(page)).toEqual({});
@@ -404,7 +404,7 @@ test("signing out while the first recovery key waits: better not now", async ({
   await expect(account(page)).toHaveText("Aada");
   await choose(page, "Sign out");
   await press(page, "Sign out this device?", "Sign out anyway");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await expect.poll(() => names(w)).toEqual([]);
 });
 
@@ -476,7 +476,7 @@ test("signing out takes long: the words and the buttons stay as they were read",
     if (keys) await standing(page, keys);
     await expect(words).toHaveText([...says]);
     await press(page, title, name);
-    await expect(account(page)).toHaveText("Join waitlist");
+    await expect(account(page)).toHaveText("Join");
     await page.waitForTimeout(500);
     await expect(words).toHaveText([...says]);
     await expect(answers(page, title)).toHaveText([...buttons]);
@@ -516,7 +516,7 @@ test("forgetting while a recovery key waits, and with keys that don't fit", asyn
   ]);
   await expect(answers(page, title)).toHaveText(["Forget anyway", "Cancel"]);
   await press(page, title, "Forget anyway");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   expect(await put(page)).toEqual({});
 });
 
@@ -551,7 +551,7 @@ test("signed out by the server: Forget on this device, from Settings and the men
     "To come back, you need your recovery key or another of your devices.",
   ]);
   await press(page, "Forget on this device?", "Forget");
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await expect(account(page)).toBeFocused();
   expect(await put(page)).toEqual({});
 });
@@ -566,7 +566,7 @@ test("only the sign-in is damaged: a new code signs in, and the keys are still t
   expect(Object.keys(keys)).toHaveLength(1);
   await put(page, { session: { ...session, device: 3 } });
   await page.reload();
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   await page.evaluate(() => (location.hash = "#sign-in=ada@example.org"));
   await press(page, "Sign in", "Send code");
   const code = dialog(page, "Check your email");
@@ -587,7 +587,7 @@ test("a key is damaged too: Forget first, then sign in again with the same addre
   await signInLater(page, w);
   const damaged = await put(page, { "key.x": { format: 1 } });
   await page.reload();
-  await expect(account(page)).toHaveText("Join waitlist");
+  await expect(account(page)).toHaveText("Join");
   asked.length = 0;
   await page.evaluate(() => (location.hash = "#sign-in=ada@example.org"));
   await press(page, "Sign in", "Send code");

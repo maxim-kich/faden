@@ -104,7 +104,7 @@ export function FilesTool(
   return <Own {...props} title="Show files" />;
 }
 
-/** The button before anybody signed in. Before joining, "Join waitlist" opens
+/** The button before anybody signed in. Before joining, "Join" opens
  *  the waitlist dialog. Once joined it shows the writer's first name and opens
  *  a small menu: who joined, and whether they are on the waitlist. Until the
  *  email is confirmed, "Send the email again" opens the dialog filled in. Both
@@ -140,7 +140,7 @@ export function WaitlistButton({
         button.current.focus({ preventScroll: true });
     });
   };
-  const name = joined ? joined.firstName : "Join waitlist";
+  const name = joined ? joined.firstName : "Join";
   const trigger = (
     <AccountTrigger
       {...look}

@@ -116,7 +116,10 @@ test("the recovery key adds a device, with the keyboard, and typing mistakes are
     );
     await expect(field(fresh)).toBeFocused();
   }
-  expect(sent).toEqual([]);
+  // The app's own code may still come; that nothing of the key goes with it is
+  // looked at below.
+  const isCode = /^https?:\/\/[^/]+\/(src|node_modules|@[\w-]+)\//;
+  expect(sent.filter((one) => !isCode.test(one))).toEqual([]);
 
   await field(fresh).fill(code.toLowerCase().replaceAll("-", " "));
   await fresh.keyboard.press("Enter");

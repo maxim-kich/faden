@@ -20,6 +20,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Panel, PanelFooter } from "../../Panel";
+import { useFieldInView } from "../fieldInView";
 import { WindowPhoto } from "../WindowPhoto";
 import "../waitlist.css";
 import "./account.css";
@@ -68,6 +69,7 @@ export function AccountFrame({
 }) {
   useWithoutCustomCss();
   const own = {
+    ref: useFieldInView(),
     "aria-describedby": about,
     // `close` gives the focus back: what opened this may be gone.
     onCloseAutoFocus: (event: Event) => event.preventDefault(),
