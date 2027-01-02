@@ -97,7 +97,13 @@ function device() {
           ...options,
         }),
       back: (entry) =>
-        T.bringBack(entry, { session, trash, check: checkTrashed, makeDoc }),
+        T.bringBack(entry, {
+          session,
+          trash,
+          stored: async () => [...stored.values()],
+          check: checkTrashed,
+          makeDoc,
+        }),
       type: (id, markdown) => {
         session.set((w) => ({
           ...w,
@@ -180,6 +186,31 @@ test("the file leaves the writing only once its copy is stored, with what was ty
     ["Typed as it was stored."],
   );
   assert.equal(trash.stored.size, 1);
+});
+
+test("an older state of a file, from before a version was named, is brought back: the version keeps its name", async () => {
+  const { tab, trash } = device();
+  const t = await tab();
+  const entry = (id, deletedAt, names) => {
+    const doc = structuredClone(t.find("chapter"));
+    doc.revisions = names.map((name, i) => ({
+      id: `v${i}`,
+      markdown: `Draft ${i}.`,
+      at: "2026-12-01T10:00:00Z",
+      ...(name && { name }),
+    }));
+    return trash.keep({ version: 1, id, deletedAt, doc });
+  };
+  // Named later, named before and cleared later, and never named.
+  await entry("oldest", NOW - 3000, ["Before", "Before", ""]);
+  await entry("old", NOW - 2000, ["", "", ""]);
+  await entry("newer", NOW - 1000, ["Kept", "Kept", ""]);
+  await entry("newest", NOW, ["Kept", "", ""]);
+  t.session.set((w) => deleteFile(w, "chapter", makeDoc));
+  await t.session.save();
+  await t.back("old");
+  const names = (await tab()).find("chapter").revisions.map((v) => v.name);
+  assert.deepEqual(names, ["Kept", undefined, undefined]);
 });
 
 test("a crash between the two saves of a deletion leaves the file in the writing, and the trash doesn't list it", async () => {

@@ -24,6 +24,7 @@ import {
   fileKey,
   filed,
   readVersionKey,
+  noteDeletion,
   settle,
   versionKey,
   type Progress,
@@ -385,6 +386,10 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     const deletion = { sends: [], at: "", device: "" };
     const found = await takeOwn({ kind: "deleted", file, deletion });
     if (found.is === "failed") failed.push(key);
+    if (found.is === "theirs") {
+      const now = new Date(here.now()).toISOString();
+      await store((p) => noteDeletion(p, file, now));
+    }
   }
 
   // ---- What came in ----

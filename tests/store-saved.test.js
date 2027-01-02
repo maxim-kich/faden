@@ -1186,6 +1186,7 @@ async function backFromTrash(session, doc, during = () => {}) {
       read: async () => ({ id: doc.id, doc: clone(doc) }),
       remove: async () => {},
     },
+    stored: async () => [],
     check: checkTrashed,
     makeDoc,
   });

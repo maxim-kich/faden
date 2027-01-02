@@ -8,7 +8,12 @@
 //   4. The notes say that it is in common.
 // 3 stores the batch's id too: after a stop, that says whether it was stored
 // (`hasBatch`), and `settle` goes by it.
-import { withDeletions, type End, type InTrash } from "../../core/sync/sending";
+import {
+  withCleared,
+  withDeletions,
+  type End,
+  type InTrash,
+} from "../../core/sync/sending";
 import { nothingJoined, settleJoined, withBatch } from "../../core/sync/joined";
 import type { Notes } from "../../core/sync/notes";
 import type { NameOf } from "../../sync/files";
@@ -160,10 +165,12 @@ export async function takeIn(
     if (!trash) return { is: "busy" };
     // Nor may one come back that is only not known to be on the server.
     if (round.isUnsure(notes().progress, docs, trash)) return { is: "busy" };
-    // What the writer deleted here is noted before anything comes.
+    // What the writer deleted here, and the names they cleared, are noted
+    // before anything comes.
     // No batch is under way: each ends below, or the round does.
     const settled = settle(notes().progress, docs, false);
-    const p = withDeletions(settled, docs, trash);
+    const at = new Date(now()).toISOString();
+    const p = withCleared(withDeletions(settled, docs, trash), docs, at);
     let got = await from.next(p, docs);
     if (!got) {
       const keys = missing(docs, p, taken.refused);

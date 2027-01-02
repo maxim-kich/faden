@@ -99,7 +99,10 @@ function goneToTrash(docs: readonly WritingDoc[], trash: readonly InTrash[]) {
   return trash.filter(({ doc }) => !here.has(doc.id));
 }
 /** Files that were sent without an answer and deleted since. Whether the
- *  server has them has to be asked before a deletion can be sent. */
+ *  server has them has to be asked before a deletion can be sent: if what it
+ *  has isn't from here (`ownOf`), the deletion is noted at once. Then a file
+ *  that another device changed comes back with the last words from here, which
+ *  are in Trash, and any other stays deleted. */
 export const unsureDeleted = (
   p: Progress,
   docs: readonly WritingDoc[],
@@ -114,7 +117,10 @@ export const unsureDeleted = (
 /** `p` with the deletions the writer made. One is known by what is in Trash: a
  *  file that is only missing was not deleted by anybody. The entry has to have
  *  the text that is on the server or a later one: else it is of an earlier
- *  deletion. When it was made says nothing, as clocks are put back. */
+ *  deletion. When it was made says nothing, as clocks are put back.
+ *
+ *  Also one that was deleted, here or elsewhere, and was here again before it
+ *  was deleted once more, and the server was sent nothing of that. */
 export function withDeletions(
   p: Progress,
   docs: readonly WritingDoc[],
@@ -122,11 +128,14 @@ export function withDeletions(
 ): Progress {
   for (const { doc, deletedAt } of goneToTrash(docs, trash)) {
     const noted = p.files.get(doc.id);
+    const common = !isDeleted(noted)
+      ? noted
+      : // If it was sent, the server is asked first (`unsureDeleted`).
+        !noted.trashed && !p.sent.has(doc.id) && (noted.was ?? doc);
     if (
-      noted &&
-      !isDeleted(noted) &&
+      common &&
       !p.deleting.has(doc.id) &&
-      Date.parse(doc.updated) >= Date.parse(noted.updated)
+      Date.parse(doc.updated) >= Date.parse(common.updated)
     )
       p = noteDeletion(p, doc.id, new Date(deletedAt).toISOString());
   }
@@ -134,8 +143,10 @@ export function withDeletions(
 }
 
 /** `p` with the names the writer cleared: of versions that are here without
- *  one, while the server has them with one. Until this is stored, they stay
- *  whole (`namedThere`), so that none is gone before it is noted. */
+ *  one, while the server has them with one, or may have. Until this is stored, they stay
+ *  whole (`namedThere`), so that none is gone before it is noted. Not of one
+ *  that got its name elsewhere while the file was deleted here: this device
+ *  asks for it first (`missing`). */
 export function withCleared(
   p: Progress,
   docs: readonly WritingDoc[],
@@ -145,7 +156,9 @@ export function withCleared(
     for (const { id, name } of doc.revisions ?? []) {
       const key = versionKey(doc.id, id);
       if (name || p.clearing.has(key)) continue;
-      if (p.versions.get(key)?.named) p = noteCleared(p, doc.id, id, now);
+      const noted = p.versions.get(key);
+      if (noted?.named ? noted.print : p.sentVersions.has(key))
+        p = noteCleared(p, doc.id, id, now);
     }
   return p;
 }

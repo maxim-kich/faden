@@ -1587,6 +1587,26 @@ test("a cleared name stays cleared, on both devices", async () => {
   assert.deepEqual(clearAndSync(without).mac.named("a"), ["Draft"]);
 });
 
+test("a cleared name is noted only if the server may have it, and this device knows the version as it is there", () => {
+  const { mac } = both([
+    file("a", "Text.", { revisions: [named("v", "Old.")] }),
+  ]);
+  const key = plain.versionKey("a", "v");
+  const { name: _, ...cleared } = named("v", "Old.");
+  const docs = [file("a", "Text.", { revisions: [cleared] })];
+  const isNoted = (changes) =>
+    plain.withCleared({ ...mac.s, ...changes }, docs, at(1)).clearing.has(key);
+  const noted = mac.s.versions.get(key);
+  assert.equal(isNoted({}), true);
+  // Named elsewhere while the file was deleted here: it is asked for.
+  const unseen = new Map([[key, { ...noted, print: "" }]]);
+  assert.equal(isNoted({ versions: unseen }), false);
+  assert.equal(isNoted({ versions: new Map() }), false);
+  // Sent, and no answer.
+  const sentVersions = new Map([[key, ["print"]]]);
+  assert.equal(isNoted({ versions: new Map(), sentVersions }), true);
+});
+
 test("a name cleared here and given anew there stays", () => {
   const { mac, iPhone } = both([
     file("a", "One.", { revisions: [named("v1", "Old.")] }),

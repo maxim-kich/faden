@@ -1545,6 +1545,61 @@ test("a file that was sent without an answer and deleted since doesn't come back
   assert.equal(iPhone.doc("new"), undefined);
 });
 
+test("a file sent without an answer, written in further and deleted, comes back with its last words if another device changed it", async () => {
+  const { w, mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await iPhone.put([iPhone.doc("a"), file("new", "New.")]);
+  iPhone.d.net = async (asked, send) => {
+    const answer = await send();
+    if (asked.startsWith("PUT")) throw new TypeError("Failed to fetch");
+    return answer;
+  };
+  assert.equal(await iPhone.sync(), "not-available");
+  iPhone.d.net = (_asked, send) => send();
+  while ((await mac.sync()) !== "done" || !mac.doc("new"));
+  await mac.change("new", { markdown: "New, on the Mac." });
+  assert.equal(await mac.sync(), "done");
+  await iPhone.change("new", { markdown: "New, and the last words." });
+  iPhone.trash = [{ id: "t1", deletedAt: w.now, doc: iPhone.doc("new") }];
+  await iPhone.put([iPhone.doc("a")]);
+  for (const x of [iPhone, mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.deepEqual(seen(iPhone), seen(mac));
+  const { markdown, versions } = seen(mac).files.find((x) => x.id === "new");
+  const texts = [markdown, ...versions].join();
+  assert.match(texts, /the last words/);
+  assert.match(texts, /on the Mac/);
+});
+
+test("a file brought back, sent and never received, and deleted again: the other device hears of it", async () => {
+  const { w, mac, iPhone } = await start([
+    file("a", "One."),
+    file("b", "Two."),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  const [a, b] = ["a", "b"].map(iPhone.doc);
+  const lost = (asked, send) =>
+    asked.startsWith("PUT") || asked.startsWith("POST")
+      ? new Response("", { status: 503 })
+      : send();
+  iPhone.trash = [{ id: "t1", deletedAt: w.now, doc: a }];
+  await iPhone.put([b]);
+  iPhone.d.net = lost;
+  await iPhone.sync();
+  iPhone.trash = [];
+  const more = {
+    ...a,
+    markdown: "One, and more.",
+    updated: new Date(w.now).toISOString(),
+  };
+  await iPhone.put([more, b]);
+  await iPhone.sync();
+  iPhone.trash = [{ id: "t2", deletedAt: w.now, doc: more }];
+  await iPhone.put([b]);
+  iPhone.d.net = (_asked, send) => send();
+  for (const x of [iPhone, mac]) assert.equal(await x.sync(), "done");
+  for (const x of [iPhone, mac]) assert.equal(x.doc("a"), undefined);
+});
+
 for (const when of ["while Trash can't be read", "during the round"])
   test(`a file sent without an answer and deleted ${when} doesn't come back either`, async () => {
     const { w, iPhone } = await start([file("a", "One.")]);

@@ -10,6 +10,8 @@ import { file, named } from "./sync-devices.js";
 import { loadTs } from "./load-ts.js";
 
 const { deletedFiles, traceOf } = await loadTs("core/trashTrace.ts");
+const { noteDeletion, settle } = await loadTs("sync/progress.ts");
+const { withDeletions } = await loadTs("core/sync/sending.ts");
 
 let held = false;
 Object.defineProperty(globalThis.navigator, "locks", {
@@ -599,6 +601,29 @@ test("a deletion goes after the clock was put back, and an old entry deletes not
   s.writing = { ...s.writing, docs };
   assert.equal((await s.send()).is, "done");
   assert.equal((await s.there()).files.a.markdown, "Written later.");
+});
+
+test("a file brought back in a round that stopped, and deleted again: the server is told", async () => {
+  const s = await start(chapters());
+  await s.send();
+  const before = await s.d.openNotes(s.by.set);
+  // The deletion was noted, and the file is back before it was told.
+  const at = new Date(s.w.now).toISOString();
+  const deleting = noteDeletion(before.progress, "a", at);
+  const progress = settle(deleting, s.writing.docs, false);
+  assert.equal(progress.files.get("a").deleted, true);
+  await s.d.saveNotes(before, { progress, keys: before.keys });
+  s.write("a", "Written since.");
+  s.delete("a");
+  assert.equal((await s.send()).is, "done");
+  assert.deepEqual((await s.there()).deleted, ["a"]);
+  // One that another device deleted, and that this one had only in Trash.
+  const doc = { ...chapters()[1], id: "x" };
+  const noted = { rev: 1, deleted: true, sends: [], trashed: false };
+  const files = new Map([["x", noted]]);
+  const trash = [{ deletedAt: 1, doc }];
+  const told = withDeletions({ ...progress, files }, [], trash);
+  assert.ok(told.deleting.has("x"));
 });
 
 test("deleted for good before a round: the server is told all the same", async () => {

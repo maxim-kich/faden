@@ -5,7 +5,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Panel } from "../Panel";
 import { TRASH_DAYS, trashDaysLeft, type TrashedFile } from "../core/trash";
-import { refreshTrash, removeForGood, trash } from "../platform/trash";
+import {
+  refreshTrash,
+  removeForGood,
+  storedInTrash,
+  trash,
+} from "../platform/trash";
 import type { WritingDoc } from "../types";
 import { bringBack } from "../core/bringBack";
 import type { Session } from "../core/session";
@@ -75,6 +80,7 @@ export default function TrashWindow({
       const doc = await bringBack(file.id, {
         session,
         trash,
+        stored: storedInTrash,
         check: checkTrashed,
         makeDoc,
       });

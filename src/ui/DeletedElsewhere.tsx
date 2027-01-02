@@ -24,6 +24,7 @@ async function keepFile(file: WritingDoc, session: Session) {
     await bringBack(entry.id, {
       session,
       trash,
+      stored: storedInTrash,
       check: checkTrashed,
       makeDoc,
       // If it is in the writing now, only saving failed, which the app says.
