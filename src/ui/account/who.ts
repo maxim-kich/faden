@@ -1,10 +1,12 @@
 // Who signed in here, for the screens: read again after each change, also by
 // another tab.
 import { useSyncExternalStore } from "react";
+import { sameAddress } from "../../core/account/typed";
 import type { Problem } from "../../core/account/answers";
 import type { Standing } from "../../platform/account/keys";
 import { onKeptChange } from "../../platform/account/store";
 import { whoIsHere, type Who } from "../../platform/account/who";
+import { joinedWaitlist } from "../../platform/waitlist";
 import { onSyncNews, syncNews, type Round } from "../../syncNews";
 import type { Offline } from "./states";
 
@@ -26,6 +28,13 @@ const NEWER: Who = {
   state: "newer",
   newer: true,
 };
+/** The name given to the waitlist in this browser, if it is the same person. */
+function nameOf(email: string): Who["name"] {
+  const joined = joinedWaitlist();
+  if (!joined || !sameAddress(joined.email, email)) return;
+  const { firstName, lastName } = joined;
+  return { firstName, lastName };
+}
 let looking: Promise<Who | null | undefined>;
 /** Gives what is kept now: if it changed while looking, what is kept since. */
 export const lookAgain = () => (looking = lookFor(++turn));
@@ -41,6 +50,7 @@ async function lookFor(mine: number) {
       : found.is === "newer"
         ? { ...NEWER, email: found.email ?? "" }
         : null;
+  if (who) who.name ??= nameOf(who.email);
   if (who?.device !== before) standing = null;
   listeners.forEach((tell) => tell());
   return who;

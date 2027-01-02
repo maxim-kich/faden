@@ -8,6 +8,7 @@ import {
   pressRead,
   reach,
   notNow,
+  signIn,
   signInLater,
   readIt,
 } from "./accounts";
@@ -689,7 +690,7 @@ test.describe("with accounts on", () => {
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
     await page.mouse.down();
-    await menu.getByRole("menuitem", { name: "Account settings" }).hover();
+    await menu.getByRole("menuitem", { name: "Account", exact: true }).hover();
     await page.mouse.up();
     await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   });
@@ -905,11 +906,31 @@ test.describe("with accounts on", () => {
     await code.getByRole("button", { name: "Sign in" }).click();
     await notNow(page);
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(account(page)).toHaveText(ADAS);
+    await expect(account(page)).toHaveText("ALAdaNot set up yet");
     // The closed file list's strip has the same menu.
     await page.getByRole("button", { name: "Hide files" }).click();
     const strip = page.getByRole("navigation", { name: "Files" });
-    await strip.getByRole("button", { name: "ada", exact: true }).click();
-    await expect(page.getByRole("menu")).toContainText(ADA);
+    await strip.getByRole("button", { name: "Ada", exact: true }).click();
+    await expect(page.getByRole("menu")).toContainText(`Ada Lovelace${ADA}`);
+    await page.getByRole("menuitem", { name: "Account", exact: true }).click();
+    const section = page.getByRole("region", { name: "Ada Lovelace" });
+    await expect(section.getByText(ADA, { exact: true })).toBeVisible();
+  });
+
+  test("the name given to the waitlist isn't another person's", async ({
+    page,
+  }) => {
+    const { w } = await invited(page);
+    await w.invite("eve@example.org");
+    await joined(page);
+    await signIn(page, w, "eve@example.org");
+    await notNow(page);
+    await expect(account(page)).toHaveText("EeveNot set up yet");
+    await account(page).click();
+    await expect(page.getByRole("menu")).not.toContainText("Lovelace");
+    await page.getByRole("menuitem", { name: "Account", exact: true }).click();
+    await expect(
+      page.getByRole("region", { name: "eve@example.org" }),
+    ).toBeVisible();
   });
 });

@@ -13,6 +13,8 @@ import { emailHere } from "./store";
 
 export type Who = {
   email: string;
+  /** Where it is known. */
+  name?: { firstName: string; lastName: string };
   /** Another one with each sign-in. */
   device: string;
   /** The server has ended it since. */

@@ -78,11 +78,7 @@ test("the first recovery key, with the keyboard: seen, saved, its last group typ
   await expect(account(page)).toHaveText("Aada");
   await account(page).click();
   await expect(page.getByRole("menu")).toContainText("ada@example.org");
-  await expect(page.getByRole("menuitem")).toHaveText([
-    "Devices",
-    "Account settings",
-    "Sign out",
-  ]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Account", "Sign out"]);
 
   // On another device it opens the account's keys.
   const other = await another(browser, w);

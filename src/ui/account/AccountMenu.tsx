@@ -6,14 +6,9 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
+import { fullName } from "../../core/waitlist";
 import type { Who } from "../../platform/account/who";
-import {
-  act,
-  openAccountSettings,
-  openDevices,
-  openForget,
-  openSignOut,
-} from "./accounts";
+import { act, openAccountSettings, openForget, openSignOut } from "./accounts";
 import type { AccountState } from "./states";
 
 /** The press that opened the menu may end on an item that wasn't there: as a
@@ -48,7 +43,16 @@ export default function AccountMenu({
       onPointerUpCapture={notOverButton}
     >
       <DropdownMenuLabel className="grid gap-1.5 [overflow-wrap:anywhere]">
-        {who.email && <span>{who.email}</span>}
+        {who.email && (
+          <span className="grid gap-0.5">
+            {who.name && (
+              <span className="text-[13px] font-medium text-foreground">
+                {fullName(who.name)}
+              </span>
+            )}
+            <span>{who.email}</span>
+          </span>
+        )}
         {state && (
           <span className={state.bad ? "account-state bad" : "account-state"}>
             <b>{state.title}</b>
@@ -68,11 +72,8 @@ export default function AccountMenu({
       {!who.newer && (
         <>
           <DropdownMenuSeparator />
-          {!who.signedOut && (
-            <DropdownMenuItem onSelect={openDevices}>Devices</DropdownMenuItem>
-          )}
           <DropdownMenuItem onSelect={openAccountSettings}>
-            Account settings
+            Account
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           {who.signedOut ? (

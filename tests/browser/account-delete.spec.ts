@@ -39,7 +39,7 @@ async function asked(page: Page) {
 }
 async function openQuestion(page: Page) {
   await account(page).click();
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Settings" })
     .getByRole("button", { name: DELETE })

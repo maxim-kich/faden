@@ -184,8 +184,8 @@ function NewDevice({ leave, email, device, signInFirst }: Side) {
             {digits}
           </p>
           <p>
-            Open Faden there. In the account menu, choose Devices, then Add a
-            device.
+            Open Faden there. In the account menu, choose Account, then Show
+            devices, then Add a device.
           </p>
           <p>
             Type them only into Faden on your other device. Don’t tell them to

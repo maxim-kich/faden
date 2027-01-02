@@ -359,6 +359,7 @@ export default [
     /^src\/(core|platform)\/trash\.ts$|^src\/core\/(bringBack|trashTrace)\.ts$|^src\/ui\/TrashWindow\.tsx$/,
     ["trash", "storage", "sync-driver", "sync-taking"],
   ],
+  [/^src\/ui\/calmRed\.ts$/, ["trash", "account-delete", "account-devices"]],
   // Its row in the file panel, on every page.
   [/^src\/ui\/DeletedElsewhere\.tsx$/, ["two-tabs", "sync-taking"]],
   [/^src\/ui\/TrashRow\.tsx$/, ALL],

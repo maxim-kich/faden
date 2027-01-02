@@ -1,4 +1,6 @@
 import {
+  closeSettings,
+  openDevices,
   account,
   another,
   dialog,
@@ -51,8 +53,7 @@ async function two(page: Page, browser: Browser) {
   return { w, asked, fresh, code };
 }
 const addAnother = async (page: Page) => {
-  await account(page).click();
-  await page.getByRole("menuitem", { name: "Devices" }).click();
+  await openDevices(page);
   await press(page, "Your devices", "Add a device");
 };
 /** Both have pressed, and each knows of the other. Gives the digits. */
@@ -155,7 +156,8 @@ test("a device is added, with the keyboard: the digits typed on the other one, a
   await expect(account(fresh)).toHaveText("Aada");
   await expect(account(fresh)).toBeFocused();
   await press(page, ADDED, "Done");
-  await expect(account(page)).toBeFocused();
+  // The button that opened it went with the list: Settings has it.
+  await expect(page.getByRole("tab", { name: "Account" })).toBeFocused();
   expect(await keysCall(fresh, "check")).toMatchObject({ keys: "ready" });
   await fresh.context().close();
 });
@@ -227,6 +229,7 @@ test("cancelled, and once more: the digits are new, and the old ones count for n
   const { fresh } = await two(page, browser);
   const first = await begin(page, fresh);
   await press(page, FIELD, "Cancel");
+  await closeSettings(page);
   await expect(dialog(fresh, "Not added")).toContainText(
     "Start again on both devices.",
     SOON,
@@ -275,8 +278,8 @@ test("wrong three times, and cancelled: both start again", async ({
   await says(page, FIELD);
   // Closed, it asks for nothing more.
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(account(page)).toBeFocused();
+  await expect(page.getByRole("tab", { name: "Account" })).toBeFocused();
+  await closeSettings(page);
   await quiet(page);
   asked.length = 0;
   await page.waitForTimeout(3000);
@@ -375,14 +378,14 @@ test("a device whose keys aren't confirmed can't add another, and one without ke
 }) => {
   const { w } = await invited(page);
   await signInLater(page, w);
-  await account(page).click();
-  await page.getByRole("menuitem", { name: "Devices" }).click();
+  await openDevices(page);
   const list = dialog(page, "Your devices");
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("button", { name: "Add a device" })).toHaveCount(
     0,
   );
   await press(page, "Your devices", "Done");
+  await closeSettings(page);
   await page.route("**/api/account/keys", (route) => route.abort());
   await keysCall(page, "make");
   await addAnother(page);
@@ -390,7 +393,7 @@ test("a device whose keys aren't confirmed can't add another, and one without ke
     "That didn’t work. Try again later.",
   );
   await press(page, "Not possible yet", "OK");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await closeSettings(page);
 });
 
 test("a double-click doesn't press what comes under it", async ({

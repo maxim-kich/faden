@@ -31,7 +31,7 @@ const again = (page: Page) =>
   row(page).getByRole("button", { name: "Make a new one" });
 async function settings(page: Page) {
   await account(page).click();
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
 }
 /** Signed in with a first recovery key. Gives its code. */
 async function start(page: Page) {

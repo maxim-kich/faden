@@ -15,13 +15,11 @@ import type { WritingDoc } from "../types";
 import { bringBack } from "../core/bringBack";
 import type { Session } from "../core/session";
 import { checkTrashed, makeDoc } from "../workspace";
+import { calmRed } from "./calmRed";
 import { useTrash } from "./TrashRow";
 
 const row =
   "flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 py-2.5";
-/** Red words on the error surface, as in a dialog's footer (dialogs.css). */
-const calmRed =
-  "bg-(--error-surface) text-destructive hover:bg-(--error-surface) hover:shadow-[inset_0_0_0_1px_var(--destructive)]";
 const name = "text-sm [overflow-wrap:anywhere]";
 
 export default function TrashWindow({

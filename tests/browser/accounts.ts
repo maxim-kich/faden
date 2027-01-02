@@ -133,6 +133,23 @@ export async function signIn(page: Page, w: Site, address = ADA) {
   await code.getByRole("button", { name: "Sign in" }).click();
   await expect(code).toHaveCount(0);
 }
+/** Settings on the account, from the menu. */
+export async function openSettings(page: Page) {
+  await account(page).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
+  await expect(page.locator(".account-settings")).toBeVisible();
+}
+export async function closeSettings(page: Page) {
+  // A window over it hides it from this.
+  await expect(dialog(page, "Settings")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}
+/** The list of devices, which opens over Settings. */
+export async function openDevices(page: Page) {
+  await openSettings(page);
+  await press(page, "Settings", "Show devices");
+}
 /** An account without keys is asked to make its first ones: not now. */
 export async function notNow(page: Page) {
   await dialog(page, "Locked before it leaves")

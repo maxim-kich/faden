@@ -384,7 +384,7 @@ test("after a restore: a window that says sync is off, and the switch in Setting
   await expect(account(page)).toHaveText("AadaSync is off");
   await account(page).click();
   await expect(page.getByRole("menuitem", { name: "Switch on" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
   const settings = page.locator(".account-settings");
   await expect(settings).toContainText("You restored a backup.");
   await expect(settings.getByRole("button", { name: "Switch on" })).toHaveCount(
@@ -413,7 +413,7 @@ test("while the files are put together, only the menu and Settings say so", asyn
   await account(page).click();
   await expect(page.getByRole("menu")).toContainText(words);
   await expect(account(page)).toHaveText("Aada");
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
   await expect(page.locator(".account-settings")).toContainText(words);
 });
 
@@ -518,7 +518,7 @@ test("how the rounds go is in the account menu, and under the name only what nee
   await says("Putting your files together");
   // Nothing is said before the first round.
   await tell(page, { standing: ON });
-  await expect(menu).toHaveText(`${ADA}DevicesAccount settingsSign out`);
+  await expect(menu).toHaveText(`${ADA}AccountSign out`);
 });
 
 test("a round is said to send only once it lasts", async ({ page }) => {
@@ -570,7 +570,7 @@ test("what can't be sent is counted in the menu and named in Settings", async ({
   await expect(account(page)).toHaveText("Aada");
   await account(page).click();
   await expect(page.getByRole("menu")).toContainText("Up to date");
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
   const settings = page.locator(".account-settings");
   const row = settings.locator(".settings-row", { hasText: "Can’t be sent" });
   await expect(row).toHaveText(

@@ -59,11 +59,13 @@ export function readEntry(value: unknown): WaitlistEntry | null {
   };
 }
 
-export const fullName = (entry: WaitlistEntry) =>
+export type FullName = Pick<WaitlistEntry, "firstName" | "lastName">;
+
+export const fullName = (entry: FullName) =>
   `${entry.firstName} ${entry.lastName}`.trim();
 
 /** Up to two letters for the round avatar: the first of each name. */
-export function initials(entry: WaitlistEntry) {
+export function initials(entry: FullName) {
   const first = (name: string) => [...name.trim()][0] ?? "";
   return (first(entry.firstName) + first(entry.lastName)).toUpperCase();
 }

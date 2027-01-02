@@ -6,6 +6,7 @@ import {
   DropdownMenu,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { initials } from "../../core/waitlist";
 import type { Session } from "../../core/session";
 import { setSparedVersions } from "../../history";
 import { lazyPart } from "../../lazyPart";
@@ -55,7 +56,10 @@ function SignedInButton(look: AccountLook) {
   // Nobody, or what is kept here can't be read.
   if (who === null) return <WaitlistButton {...look} signIn={openSignIn} />;
   // Of what a newer Faden keeps, even the address may not be readable.
-  const name = who.email.slice(0, who.email.lastIndexOf("@")) || "Account";
+  const name =
+    who.name?.firstName ||
+    who.email.slice(0, who.email.lastIndexOf("@")) ||
+    "Account";
   const state = stateOf(who, standing, news, round);
   const close = () => setMenu(false);
   return (
@@ -64,7 +68,11 @@ function SignedInButton(look: AccountLook) {
         <AccountTrigger
           {...look}
           quiet={look.quiet || menu}
-          avatar={who.email && [...name][0].toUpperCase()}
+          avatar={
+            who.name
+              ? initials(who.name)
+              : who.email && [...name][0].toUpperCase()
+          }
           name={name}
         >
           {state?.bad ? (
@@ -147,8 +155,6 @@ export const openDelete = () => set({ is: "delete" });
 export const openSync = (asks: SyncAsks) => set({ is: "sync", asks });
 export const openForget = (email?: string) =>
   set({ is: "forget", damaged: email !== undefined, email });
-export const useWindowOpen = () =>
-  useSyncExternalStore(subscribe, () => !!opened);
 
 /** What only the app can do. It says how, each time it renders. */
 let app: {

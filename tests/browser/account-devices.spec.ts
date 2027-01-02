@@ -1,4 +1,7 @@
 import {
+  closeSettings,
+  openDevices,
+  openSettings,
   account,
   ADA,
   dialog,
@@ -102,7 +105,7 @@ test("the list: this one first, another one is signed out, and what goes wrong i
     );
   // A name is only ever text.
   await others(w, ["iPad, <b>Safari</b>", 40], ["iPhone, Safari", 1]);
-  await choose(page, "Devices");
+  await openDevices(page);
   const list = dialog(page, "Your devices");
   await expect(list.getByRole("button", { name: "Done" })).toBeFocused();
   await expect(list.getByRole("listitem")).toHaveText([
@@ -132,8 +135,10 @@ test("the list: this one first, another one is signed out, and what goes wrong i
   expect(await names(w)).not.toContain("iPhone, Safari");
   await readIt(page);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(account(page)).toBeFocused();
+  await expect(list).toHaveCount(0);
+  await expect(
+    dialog(page, "Settings").getByRole("button", { name: "Show devices" }),
+  ).toBeFocused();
 });
 
 test("a double click in the list signs nothing out: the question has to be read", async ({
@@ -147,7 +152,7 @@ test("a double click in the list signs nothing out: the question has to be read"
     [2, "Sign out iPad, Safari?"],
     [3, "Sign out Mac?"],
   ] as const) {
-    await choose(page, "Devices");
+    await openDevices(page);
     const button = dialog(page, "Your devices")
       .getByRole("listitem")
       .nth(row)
@@ -161,6 +166,7 @@ test("a double click in the list signs nothing out: the question has to be read"
     await expect(dialog(page, title)).toBeVisible();
     await press(page, title, "Cancel");
     await press(page, "Your devices", "Done");
+    await closeSettings(page);
   }
 });
 
@@ -168,7 +174,7 @@ test("two devices with one name: the question says which", async ({ page }) => {
   const { w } = await invited(page);
   await signInLater(page, w);
   await others(w, ["iPhone, Safari", 1], ["iPhone, Safari", 0], ["Mac", 0]);
-  await choose(page, "Devices");
+  await openDevices(page);
   const rows = dialog(page, "Your devices").getByRole("listitem");
   const ask = dialog(page, "Sign out iPhone, Safari?");
   await rows.filter({ hasText: "yesterday" }).getByRole("button").click();
@@ -182,7 +188,7 @@ test("closing doesn't take back what is under way", async ({ page }) => {
   const { w } = await invited(page);
   await signInLater(page, w);
   await others(w, ["Mac", 1]);
-  await choose(page, "Devices");
+  await openDevices(page);
   await press(page, "Your devices", "Sign out Mac");
   let go = () => {};
   const held = new Promise<void>((done) => (go = done));
@@ -206,14 +212,14 @@ test("another sign-in here by now: the window goes, and signs nothing out", asyn
   const { w } = await invited(page);
   await signInLater(page, w);
   await others(w, ["Mac", 1]);
-  await choose(page, "Devices");
+  await openDevices(page);
   await press(page, "Your devices", "Sign out Mac");
   await expect(dialog(page, "Sign out Mac?")).toBeVisible();
   const { session } = await put(page);
   await put(page, { session: { ...session, device: "e".repeat(32) } });
   // Not told yet: the answer finds it out.
   await press(page, "Sign out Mac?", "Sign out");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await closeSettings(page);
   expect(await names(w)).toHaveLength(2);
 
   await page.reload();
@@ -276,7 +282,7 @@ test("the list while offline, and once the connection is back", async ({
   const { w } = await invited(page);
   await signInLater(page, w);
   await offline(page);
-  await choose(page, "Devices");
+  await openDevices(page);
   const list = dialog(page, "Your devices");
   await expect(list).toContainText(
     "We can’t reach our server. Try again when you’re online.",
@@ -309,7 +315,7 @@ test("signing out this device: what it says, and while offline", async ({
   );
   await press(page, "Sign out this device?", "Cancel");
   await others(w, ["iPhone, Safari", 1]);
-  await choose(page, "Devices");
+  await openDevices(page);
   await dialog(page, "Your devices")
     .getByRole("listitem")
     .first()
@@ -320,6 +326,7 @@ test("signing out this device: what it says, and while offline", async ({
   );
   await press(page, "Sign out this device?", "Cancel");
   await press(page, "Your devices", "Done");
+  await closeSettings(page);
 
   await offline(page);
   await choose(page, "Sign out");
@@ -337,7 +344,7 @@ test("signing out this device: what it says, and while offline", async ({
 test("Settings: the account's own section, and it goes with the sign-in", async ({
   page,
 }) => {
-  const { w } = await invited(page);
+  const { w, asked } = await invited(page);
   await open(page);
   const settings = dialog(page, "Settings");
   const sections = settings.getByRole("tab");
@@ -347,17 +354,17 @@ test("Settings: the account's own section, and it goes with the sign-in", async 
 
   await signInLater(page, w);
   await others(w, ["iPhone, Safari", 1]);
-  await choose(page, "Account settings");
+  await openSettings(page);
   await expect(sections.first()).toHaveText("Account");
   await expect(sections.first()).toHaveAttribute("data-state", "active");
   const section = settings.getByRole("region", { name: ADA });
   await expect(section).toContainText("Not set up yet");
-  await expect(section).toContainText(/, \w+ and iPhone, Safari/);
+  // Nobody is asked for the devices until they are to be seen.
+  expect(asked).not.toContain("/api/account/devices");
   await section.getByRole("button", { name: "Show devices" }).click();
   await press(page, "Your devices", "Sign out iPhone, Safari");
   await press(page, "Sign out iPhone, Safari?", "Sign out");
   await press(page, "Your devices", "Done");
-  await expect(section).not.toContainText("iPhone");
   await expect(
     section.getByRole("button", { name: "Show devices" }),
   ).toBeFocused();
@@ -409,6 +416,7 @@ test("signing out while the first recovery key waits: better not now", async ({
 });
 
 const NEW_WAITS = [
+  "Once signed out, this device keeps your writing but no longer sends changes.",
   "Your new recovery key isn’t confirmed yet. Keep both keys, the new one and the one before.",
   "To come back, you need one of them or another of your devices.",
 ];
@@ -497,8 +505,9 @@ test("forgetting while a recovery key waits, and with keys that don't fit", asyn
   await page.route("**/api/account/keys", (route) => route.abort());
   await makeKeys(page);
   await w.db.prepare("DELETE FROM session").run();
-  await choose(page, "Devices");
+  await openSettings(page);
   await expect(account(page)).toHaveText("AadaSigned out");
+  await closeSettings(page);
   await choose(page, "Forget on this device");
   const title = "Forget on this device?";
   const words = dialog(page, title).locator("p");
@@ -526,17 +535,17 @@ test("signed out by the server: Forget on this device, from Settings and the men
   const { w } = await invited(page);
   await signInLater(page, w);
   await w.db.prepare("DELETE FROM session").run();
-  // The list's request finds it out.
-  await choose(page, "Devices");
+  // Settings asks the server, and finds it out.
+  await openSettings(page);
   await expect(account(page)).toHaveText("AadaSigned out");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await closeSettings(page);
   await account(page).click();
   await expect(page.getByRole("menuitem")).toHaveText([
     "Sign in again",
-    "Account settings",
+    "Account",
     "Forget on this device",
   ]);
-  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  await page.getByRole("menuitem", { name: "Account", exact: true }).click();
   const section = dialog(page, "Settings").getByRole("region", { name: ADA });
   await expect(section.getByRole("button")).toHaveText([
     "Sign in again",
@@ -646,7 +655,7 @@ test("on a phone everything fits, with a long name and many devices", async ({
     ]),
   );
   await page.getByRole("button", { name: "Show files", exact: true }).click();
-  await choose(page, "Devices");
+  await openDevices(page);
   const list = dialog(page, "Your devices");
   await expect(list.getByRole("listitem")).toHaveCount(10);
   const inside = async (window: typeof list) => {

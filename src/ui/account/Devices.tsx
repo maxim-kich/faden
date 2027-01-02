@@ -224,7 +224,7 @@ export default function Devices({
               ? better(["Wait", back], anyway)
               : { main: ["Sign out", signOutHere] })}
         >
-          {!unsure && who?.waiting !== "new" && KEEPS}
+          {!unsure && KEEPS}
           {comeBack !== COME_BACK
             ? comeBack
             : // There is no key to come back with, and nothing to come back to.

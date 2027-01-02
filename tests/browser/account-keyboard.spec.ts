@@ -1,4 +1,5 @@
 import {
+  openDevices,
   account,
   ADA,
   another,
@@ -143,8 +144,7 @@ test("adding a device and using the recovery key", async ({
   const fresh = await another(browser, w);
   await fresh.setViewportSize(PHONE);
   await expect(dialog(fresh, "Add this device")).toBeVisible();
-  await account(page).click();
-  await page.getByRole("menuitem", { name: "Devices" }).click();
+  await openDevices(page);
   await pressRead(fresh, "Add this device", "Add this device");
   await pressRead(page, "Your devices", "Add a device");
   const digits = "Add a device";
