@@ -48,13 +48,28 @@ export default function AccountSettings() {
       {name}
     </Button>
   );
+  // Beside the email or below it. Its place is there before its words.
+  const short = !state?.line && (
+    <span className="account-round">{state?.title}</span>
+  );
   return (
     <SettingsSection
       title={who.name ? fullName(who.name) : who.email}
-      description={who.name && who.email}
+      description={
+        who.name ? (
+          <span className="flex flex-wrap gap-x-5 gap-y-0.5">
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {who.email}
+            </span>
+            {short}
+          </span>
+        ) : (
+          short
+        )
+      }
       className="account-settings"
     >
-      {state && (
+      {state?.line && (
         <div className="account-top">
           <span className={state.bad ? "account-state bad" : "account-state"}>
             <b>{state.title}</b>

@@ -51,9 +51,13 @@ export default function AccountMenu({
               </span>
             )}
             <span>{who.email}</span>
+            {/* Its place, also before there is something to say. */}
+            {!state?.line && (
+              <span className="account-round">{state?.title}</span>
+            )}
           </span>
         )}
-        {state && (
+        {state?.line && (
           <span className={state.bad ? "account-state bad" : "account-state"}>
             <b>{state.title}</b>
             <span>{state.line}</span>

@@ -28,7 +28,14 @@
 .account-state.bad b {
   color: var(--destructive);
 }
-/* The same in Settings (AccountSettings.tsx), above a line. */
+/* How sync goes, in short. As wide as its longest words, so that it stays beside
+   the email or below it, whatever it says. */
+.account-round {
+  display: block;
+  min-width: 11em;
+  min-height: 1lh;
+}
+/* A state with its line in Settings (AccountSettings.tsx), above a rule. */
 :root .settings-card > .account-top {
   display: flex;
   align-items: center;

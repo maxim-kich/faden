@@ -8,7 +8,8 @@ import { files } from "./words";
 
 export type AccountState = {
   title: string;
-  line: string;
+  /** Without one it is only how sync goes: a short line under the email. */
+  line?: string;
   bad?: boolean;
   action?: {
     name: string;
@@ -154,15 +155,14 @@ function roundState(
             line: "Everything else is up to date.",
             bad: true,
           }
-        : { title: "Up to date", line: `Checked at ${clock(round.checked)}` };
+        : { title: `Up to date (${clock(round.checked)})` };
     }
     case "sending":
       return {
         title:
           round.of === undefined
-            ? "Sending"
-            : `Sending ${round.sent} of ${round.of}`,
-        line: GO_ON,
+            ? "Syncing"
+            : `Syncing ${round.sent} of ${round.of}`,
       };
     case "offline":
       return { title: "Offline", line: "Goes on when you’re online again." };
@@ -172,7 +172,7 @@ function roundState(
         line: "Faden tries again by itself.",
       };
     case "other-tab":
-      return { title: "Sending in another tab", line: GO_ON };
+      return { title: "Syncing in another tab" };
     case "wait":
       return {
         title: "Sent enough for now",

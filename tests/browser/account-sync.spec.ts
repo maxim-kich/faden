@@ -456,12 +456,12 @@ test("how the rounds go is in the account menu, and under the name only what nee
   await account(page).click();
   const HERE = "Can’t sync here";
   const cases: [Round, string | RegExp, under?: string][] = [
-    [{ is: "done", checked: at }, /Up to dateChecked at (2|14):20/],
+    [{ is: "done", checked: at }, /Up to date \((2|14):20/],
     [
       { is: "no-answer" },
       "Our server doesn’t answerFaden tries again by itself.",
     ],
-    [{ is: "other-tab" }, "Sending in another tabYou can go on writing."],
+    [{ is: "other-tab" }, "Syncing in another tabAccount"],
     [
       { is: "wait", until: at },
       /Sent enough for nowGoes on by itself at (2|14):20/,
@@ -529,8 +529,14 @@ test("a round is said to send only once it lasts", async ({ page }) => {
   const done = { is: "done", checked: Date.now() } as const;
   const round = (round: Round) => tell(page, { standing: ON, round });
   await page.clock.pauseAt(Date.now() + 60_000);
+  // Its line has its place before there is one.
+  await tell(page, { standing: ON });
+  await expect(menu).toHaveText(`${ADA}AccountSign out`);
+  const height = () => menu.evaluate((e) => (e as HTMLElement).offsetHeight);
+  const before = await height();
   await round(done);
   await expect(menu).toContainText("Up to date");
+  expect(await height()).toBe(before);
   await round({ is: "sending" });
   await page.clock.runFor(1500);
   await round({ is: "sending", sent: 1, of: 12 });
@@ -541,9 +547,13 @@ test("a round is said to send only once it lasts", async ({ page }) => {
   await page.clock.runFor(1500);
   await expect(menu).toContainText("Up to date");
   await page.clock.runFor(600);
-  await expect(menu).toContainText("SendingYou can go on writing.");
+  await expect(menu).toContainText(/Syncing$|SyncingAccount/);
   await round({ is: "sending", sent: 3, of: 12 });
-  await expect(menu).toContainText("Sending 3 of 12You can go on writing.");
+  await expect(menu).toContainText("Syncing 3 of 12Account");
+  expect(await height()).toBe(before);
+  await round({ is: "other-tab" });
+  await expect(menu).toContainText("Syncing in another tab");
+  expect(await height()).toBe(before);
   await round(done);
   await expect(menu).toContainText("Up to date");
   // Signed out, or off: that round is nothing any more.
