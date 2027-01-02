@@ -236,8 +236,8 @@ export default function WaitlistDialog({
                 {/* Last, right before the buttons that send the data, and
                     still the dialog's description. */}
                 <DialogDescription className="waitlist-privacy-line">
-                  Faden keeps your name and email only to confirm your address
-                  and send you the invitation.{" "}
+                  Faden keeps your name and email to confirm your address,
+                  invite you and set up your account.{" "}
                   {/* A new tab on the web; the desktop app hands the address
                       to the system browser (setWindowOpenHandler in
                       desktop/main.js). */}

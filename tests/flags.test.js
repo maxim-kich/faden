@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loadTs } from "./load-ts.js";
 
-const { FLAGS_KEY, flagOn, resolveFlags } = await loadTs("flags.ts");
+const { FLAGS_KEY, flagOn, onSite, resolveFlags } = await loadTs("flags.ts");
 /** What everyone gets. */
 const usual = {
   comments: false,
@@ -23,6 +23,14 @@ test("comments are off unless a list turns them on", () => {
     ...usual,
     comments: true,
   });
+});
+
+test("staging shows accounts to everybody, and no other site does", () => {
+  const shown = (host, ...own) => resolveFlags(onSite(host), ...own).invited;
+  assert.equal(shown("staging.writer.fdn.md"), true);
+  assert.equal(shown("staging.writer.fdn.md", "-invited"), false);
+  for (const host of ["writer.fdn.md", "localhost", "", "x.writer.fdn.md"])
+    assert.equal(shown(host), false, host);
 });
 
 test("dictation is there unless a list turns it off", () => {

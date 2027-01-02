@@ -115,7 +115,7 @@ node scripts/invite.mjs http://localhost:3001 name@example.com
 
 ## Setting it up
 
-Not done for any site yet. Once for each site, staging first, with Wrangler
+Done for both sites. Once for each site, staging first, with Wrangler
 logged in (`npx wrangler login`). For the live site, use `faden-accounts`,
 `'live'` and no `--env staging`.
 
@@ -168,7 +168,8 @@ as it is.
 
 ## Turning it on
 
-"Sign in" and an invitation's link show nothing until `invited` is `true` in `src/flags.ts`
+On staging everybody sees "Sign in". On the live site it and an invitation's
+link show nothing until `invited` is `true` in `src/flags.ts`
 ([Feature flags](../development/architecture.md#feature-flags)). Only the owner
 decides that, in a pull request of its own. Before it is released:
 

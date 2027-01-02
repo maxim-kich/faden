@@ -8,7 +8,7 @@
  *
  * 1. `defaults` below: what everyone gets.
  * 2. FADEN_FLAGS while building (or for `npm run dev`).
- * 3. FADEN_FLAGS when starting the desktop app.
+ * 3. FADEN_FLAGS when starting the desktop app, or `onSite` on staging.
  * 4. This browser's own list, kept in localStorage. It is not part of the
  *    writing, its settings or backups.
  * 5. The list in the address, for this visit only.
@@ -95,6 +95,12 @@ const built = typeof __FADEN_FLAGS__ === "string" ? __FADEN_FLAGS__ : "";
 const launched =
   typeof window === "undefined" ? "" : window.fadenDesktop?.flags;
 
-const flags = resolveFlags(built, launched, ...browserLists());
+/** What only staging shows. Both sites get the very same build, so the address
+ *  tells. */
+export const onSite = (host: string) =>
+  host === "staging.writer.fdn.md" ? "invited" : "";
+const host = typeof location === "undefined" ? "" : location.hostname;
+
+const flags = resolveFlags(built, launched, onSite(host), ...browserLists());
 
 export const flagOn = (flag: Flag): boolean => flags[flag];

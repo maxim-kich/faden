@@ -130,8 +130,8 @@ Accounts have two. `accounts` shows them to whoever turns it on. `invited`
 shows everybody "Sign in", in the waitlist's window and in the menu of who
 joined it. They load only once that is pressed or an invitation's link is
 opened, where somebody is signed in, or where sync has notes
-(`src/platform/account/on.ts`). Everybody else loads and asks nothing of them. It is off
-until the owner [turns it on](../maintainers/accounts.md#turning-it-on). To hide
+(`src/platform/account/on.ts`). Everybody else loads and asks nothing of them. It is on
+on staging, and off on the live site until the owner [turns it on](../maintainers/accounts.md#turning-it-on). To hide
 accounts again in a release, set it back to `false` in `src/flags.ts`. On a
 signed-in device:
 
