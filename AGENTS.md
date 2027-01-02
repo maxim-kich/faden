@@ -156,8 +156,8 @@ changes that would make it seem to disappear:
   Settings → Account asks for the names of the account's devices; and, where
   the keys are ready and sync wasn't switched off, the app sends the
   writing itself, locked on the device with keys the server never has, and
-  every minute asks for what the account's other devices sent
-  (`src/platform/sync/driver.ts`). Never
+  asks for what the account's other devices sent, every 10 seconds while
+  somebody is there and else every minute (`src/platform/sync/driver.ts`). Never
   send the provider's key anywhere else, or put it in the writing, a backup, an
   export, a log or an error message.
 

@@ -36,7 +36,7 @@ export type Clash = {
   /** The passages to choose. None if it is between the whole texts. */
   choices?: Choice[];
 };
-/** Two devices that write in one file at once meet every minute. For so long
+/** Two devices that write in one file at once meet several times a minute. For so long
  *  after two texts were kept, they aren't kept again if all is on the page. */
 const STRETCH = 30 * 60_000;
 

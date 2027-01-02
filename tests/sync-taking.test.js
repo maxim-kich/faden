@@ -663,6 +663,23 @@ test("a file another device sent just before is taken in, and then sent on it", 
   ]);
 });
 
+test("what was sent here comes back with what another device wrote: that waits for a pause", async () => {
+  const { mac, iPhone } = await start([file("a", "One.")]);
+  assert.equal(await iPhone.sync(), "done");
+  await iPhone.change("a", { markdown: "One, on the iPhone." });
+  await iPhone.round();
+  await mac.put([...mac.writing.docs, file("b", "Two.")]);
+  await mac.sync();
+  const { taking } = iPhone.here;
+  const { quiet } = taking;
+  taking.quiet = async () => false;
+  assert.equal(await iPhone.sync(), "busy");
+  assert.equal(iPhone.doc("b"), undefined);
+  taking.quiet = quiet;
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(iPhone.doc("b").markdown, "Two.");
+});
+
 test("what can't be read here is noted, stops nothing, and is asked for again by the next version of the app only", async () => {
   const { w, mac, iPhone } = await start([
     file("a", "One."),

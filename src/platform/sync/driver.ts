@@ -128,13 +128,13 @@ export function keepSending(around: Around, { set, clear } = timers) {
     const ago = leftAt === null ? Infinity : now() - leftAt;
     return ago >= 0 && ago < LEAVING;
   };
-  /** It was left during a round, which may have been cut off by that. */
-  let isCut = false;
+  /** Faden came to the front or online during a round. */
+  let isBack = false;
   let toldAt = -Infinity;
   /** Since when it is another tab's turn. */
   let othersSince: number | null = null;
-  const ending = new AbortController();
-  let isWaiting = false;
+  /** Waits for the other tab to end its round. */
+  let turn: AbortController | null = null;
   let lookedBack = false;
   /** What changed during a round besides the writing: see `other`. */
   let switched: boolean | null = null;
@@ -167,7 +167,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     const sends = isNew && !holds;
     isAll = false;
     running = true;
-    isCut = leftAt !== null;
+    isBack = false;
     when.began(now());
     // Another sign-in begins another one.
     const mine = memory;
@@ -217,9 +217,11 @@ export function keepSending(around: Around, { set, clear } = timers) {
     // Which keys are right is found out there; it tells if any changed.
     if (end.is === "other-keys" || end.is === "unconfirmed") void checkNow();
     let next = when.ended(end, now(), !!taking, sends && !isSame);
-    // A phone breaks off what is under way as it is put away.
-    const isBack = isCut && isSeen() && end.is === "no-answer";
-    if (isBack) next = when.back(now(), true);
+    // It may have failed for what is over by now: a phone breaks off what is
+    // under way as it is put away.
+    const isOver =
+      isBack && isSeen() && /^(no-answer|not-available)$/.test(end.is);
+    if (isOver) next = when.back(now(), true);
     // What came during the round waits as long as the round says.
     isAll ||= end.is === "again";
     // If the saves go on, it comes once they stop.
@@ -229,7 +231,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
       (due !== null || (holds && end.is === "done"));
     due = isMore ? when.saved(now()) : null;
     const wasOthers = othersSince !== null;
-    if (isNews(end, sends) && !isBack) tell(end, mine.by);
+    if (isNews(end, sends) && !isOver) tell(end, mine.by);
     plan(next);
     if (end.is === "elsewhere") void afterOthers(wasOthers);
     if (isLeaving() && (isMore || end.is === "again")) leave();
@@ -250,14 +252,19 @@ export function keepSending(around: Around, { set, clear } = timers) {
   /** A round once the other tab has ended its own. `isAgain`: it was that
    *  one's turn the last time, too. */
   async function afterOthers(isAgain: boolean) {
-    if (isWaiting) return;
-    isWaiting = true;
+    // Out of sight the other one sends the same.
+    if (turn || !isSeen()) return;
+    const mine = (turn = new AbortController());
     const at = now() + (isAgain ? TURNS : 0);
-    const isFree = await nobodySends(ending.signal).catch(() => false);
-    isWaiting = false;
+    const isFree = await nobodySends(mine.signal).catch(() => false);
+    if (turn === mine) turn = null;
     if (isFree && !over && !running && othersSince !== null)
       plan(Math.max(now(), at));
   }
+  const endTurn = () => {
+    turn?.abort();
+    turn = null;
+  };
   /** The notes of earlier keys. What is in Trash counts as here. */
   const forget = async ({ docs }: Workspace) => {
     const trash = await around.trash();
@@ -278,7 +285,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
   const leave = () => {
     if (!wasSeen) return;
     leftAt ??= now();
-    isCut = true;
+    endTurn();
     const at = when.leaving(now());
     if (over || at === null || !isUnsent()) return;
     isAll = true;
@@ -296,11 +303,11 @@ export function keepSending(around: Around, { set, clear } = timers) {
     }
     wasSeen = true;
     leftAt = null;
-    isAll = true;
+    isAll = isBack = true;
     plan(when.back(now(), false));
   };
   const online = () => {
-    isAll = true;
+    isAll = isBack = true;
     plan(when.back(now(), true));
   };
   const inUse = () => {
@@ -363,7 +370,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
   return () => {
     over = true;
     atOnce = null;
-    ending.abort();
+    endTurn();
     saves.cancel();
     plan(null);
     stopLooking();

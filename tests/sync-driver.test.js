@@ -691,7 +691,11 @@ test("where other devices' changes are taken in, it asks for them while it is se
 });
 
 test("where nothing is new, asking reads no notes, stores nothing and tells nobody more than once a minute", async () => {
-  const s = await open([file("a", "It was night.")], { taking: takes });
+  // What was sent from here comes back on the list, and waits for no pause.
+  let pauses = 0;
+  const s = await open([file("a", "It was night.")], {
+    taking: { ...takes, quiet: async () => (pauses++, true) },
+  });
   await s.pass(MINUTE);
   const { bound } = IDBKeyRange;
   let read = 0;
@@ -712,6 +716,8 @@ test("where nothing is new, asking reads no notes, stores nothing and tells nobo
     await s.pass(5 * SECOND);
     assert.deepEqual(told, ["done"]);
     assert.ok(asked(s).includes("PUT"));
+    await s.pass(MINUTE);
+    assert.equal(pauses, 0);
     // Another tab stored notes: they are read again.
     await s.pass(MINUTE);
     const from = await s.d.openNotes(s.by.set);
@@ -795,24 +801,146 @@ test("cut off as Faden is put away, wherever that is, the next opening sends the
   }
 });
 
-test("put away in the middle of a request that fails by that: sent at once in front again", async () => {
+for (const [what, fails] of Object.entries({ PUT: "a sending", "": "all" }))
+  test(`put away, and ${fails} fails by that: sent at once in front again`, async () => {
+    const s = await open([file("a", "It was night.")], { taking: takes });
+    await s.pass(MINUTE);
+    const told = [];
+    const stop = s.driver.onSending(() => told.push(s.is()));
+    let fail;
+    s.d.net = (asked, go) =>
+      asked.startsWith(what) && !fail
+        ? new Promise((_, reject) => (fail = reject))
+        : go();
+    s.write("a", "It was day.");
+    s.see(false);
+    while (!fail) await new Promise((done) => setTimeout(done, 2));
+    s.see(true);
+    asked(s);
+    fail(new TypeError("Failed to fetch"));
+    await s.pass(0);
+    assert.equal(s.is(), "done");
+    assert.ok(asked(s).includes("PUT"));
+    assert.ok(!told.includes("no-answer") && !told.includes("not-available"));
+    stop();
+    s.stop();
+  });
+
+test("online or in front again during a round that then fails: no long wait after it", async () => {
+  const comes = {
+    online: () => window.dispatchEvent(new Event("online")),
+    front: () => window.dispatchEvent(new Event("focus")),
+  };
+  for (const [name, come] of Object.entries(comes)) {
+    const s = await open([file("a", "It was night.")], { taking: takes });
+    await s.pass(MINUTE);
+    // Away for so long that the next wait is 15 minutes.
+    s.d.net = unanswered;
+    await s.pass(9 * MINUTE);
+    let fail;
+    s.d.net = () => new Promise((_, reject) => (fail = reject));
+    s.write("a", "It was day.");
+    for (let i = 0; i < 20 * 60 && !fail; i++) await s.pass(SECOND);
+    assert.ok(fail);
+    come();
+    // Once at once, and if that fails too, as ever.
+    s.d.net = unanswered;
+    fail(new TypeError("Failed to fetch"));
+    asked(s);
+    await s.pass(MINUTE);
+    const { length } = asked(s);
+    assert.ok(length >= 1 && length <= 3, `${name}: ${length}`);
+    come();
+    s.d.net = (_asked, go) => go();
+    await s.pass(3 * SECOND);
+    assert.equal(s.is(), "done", name);
+    s.stop();
+  }
+});
+
+test("online or in front again, what was just written goes without waiting for its time", async () => {
   const s = await open([file("a", "It was night.")], { taking: takes });
+  await s.pass(10 * MINUTE);
+  await s.pass(5 * SECOND);
+  for (const name of ["online", "focus"]) {
+    asked(s);
+    await sendSoon(s);
+    await s.pass(4 * SECOND);
+    asked(s);
+    s.write("a", `As ${name} comes.`);
+    window.dispatchEvent(new Event(name));
+    await s.pass(0);
+    assert.equal(count(asked(s), "PUT"), 1, name);
+    await s.pass(10 * MINUTE);
+  }
+  s.stop();
+});
+
+test("though nothing is new, everything is looked through every 5 minutes", async () => {
+  let looks = 0;
+  const s = await open([file("a", "It was night.")], {
+    taking: takes,
+    trash: async () => (looks++, []),
+  });
+  await s.pass(10 * MINUTE);
+  looks = 0;
+  await s.pass(4 * 5 * MINUTE + 30 * SECOND);
+  // A look reads Trash more than once.
+  const each = looks / 4;
+  assert.ok(each >= 1 && each <= 4, `${looks} times in 20 minutes`);
+  looks = 0;
+  await s.pass(5 * MINUTE);
+  assert.ok(looks);
+  s.stop();
+});
+
+/** Another device has sent a file, and here is nothing yet. */
+async function withNews(taking) {
+  const before = await open([file("a", "It was night.")]);
+  before.stop();
+  await before.d.forgetSync();
+  await before.d.switchSending(before.by.set, before.by.account, true);
+  return open([], {
+    on: false,
+    keep: true,
+    taking: { ...nothingTaken, ...takes, ...taking },
+  });
+}
+
+test("out of sight what comes in waits for no pause, but never goes over what isn't saved", async () => {
+  let asks = 0;
+  let isUnsaved = true;
+  const s = await withNews({
+    quiet: async () => (asks++, false),
+    isUnsaved: () => isUnsaved,
+  });
+  assert.equal(s.is(), "busy");
+  asks = 0;
+  s.see(false);
+  await s.settle();
+  assert.ok(asks, "unsaved");
+  s.see(true);
   await s.pass(MINUTE);
+  asks = 0;
+  isUnsaved = false;
+  s.see(false);
+  await s.settle();
+  assert.equal(asks, 0);
+  s.stop();
+});
+
+test("somebody writes on, and what came in has to wait: nobody is told that all is there", async () => {
+  const s = await withNews({ quiet: async () => false });
+  assert.equal(s.is(), "busy");
   const told = [];
   const stop = s.driver.onSending(() => told.push(s.is()));
-  let fail;
-  s.d.net = () => new Promise((_, reject) => (fail = reject));
-  s.write("a", "It was day.");
-  s.see(false);
-  while (!fail) await new Promise((done) => setTimeout(done, 2));
-  s.see(true);
-  s.d.net = (_asked, go) => go();
-  asked(s);
-  fail(new TypeError("Failed to fetch"));
-  await s.pass(0);
-  assert.equal(s.is(), "done");
-  assert.ok(asked(s).includes("PUT"));
-  assert.ok(!told.includes("no-answer"));
+  for (let i = 0; i < 14; i++) {
+    s.writing = { ...s.writing };
+    s.save();
+    await s.pass(2 * SECOND);
+  }
+  assert.ok(asked(s).length);
+  assert.ok(told.length && !told.includes("done"), told.join());
   stop();
   s.stop();
 });
@@ -858,6 +986,39 @@ test("another tab is at it: this one goes on as soon as that one has ended", asy
   }
   stop();
   s.stop();
+});
+
+test("out of sight it doesn't wait for another tab, and in front again it does", async () => {
+  const s = await open([file("a", "It was night.")], { taking: takes });
+  await s.pass(MINUTE);
+  const { request } = navigator.locks;
+  let waiting = 0;
+  navigator.locks.request = async (_name, { ifAvailable, signal }, run) => {
+    if (ifAvailable) return run(null);
+    waiting++;
+    return new Promise((_, reject) =>
+      signal.addEventListener("abort", () => {
+        waiting--;
+        reject(signal.reason);
+      }),
+    );
+  };
+  try {
+    s.write("a", "It was day.");
+    await s.pass(5 * SECOND);
+    assert.equal(waiting, 1);
+    s.see(false);
+    await s.settle();
+    await s.pass(5 * MINUTE);
+    assert.equal(waiting, 0);
+    s.see(true);
+    await s.pass(3 * SECOND);
+    assert.equal(waiting, 1);
+    s.stop();
+    assert.equal(waiting, 0);
+  } finally {
+    navigator.locks.request = request;
+  }
 });
 
 test("can't it be looked up what stays whole, or not soon, all does, and nothing waits longer", async () => {
