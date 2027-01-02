@@ -107,12 +107,30 @@ named versions and deletions. The settings don't go yet. It reads the writing as
 it was last saved. Only [taking in](#taking-in), which comes first, changes it.
 
 `src/platform/sync/driver.ts` starts the rounds, only where somebody is signed
-in and sending is switched on. A round comes as Faden
-opens, once the saves stop for 10 seconds, and else every minute to ask what is
-new. That is at most once a minute, and only while the tab is seen; only a round
-that left something to do is followed by another at once
-(`src/core/sync/when.ts`). Before the app handles its first edit
-it knows which versions stay whole, or thins out none until it does.
+in and sending is switched on. Before the app handles its first edit
+it knows which versions stay whole, or thins out none until it does. When a round
+comes is in `src/core/sync/when.ts`:
+
+- **Sending:** once the saves stop for 3 seconds, and every 30 seconds while
+  somebody writes on. Five may come soon after each other, and then one each 30
+  seconds.
+- **As Faden goes to the background or is closed,** what isn't sent goes at once.
+  The browser may stop it anywhere: the next round finds out what arrived. Out
+  of sight nothing else is done. A tab that is closed straight after the last
+  key often has no time to send; the next opening does.
+- **Asking what is new:** every 10 seconds while Faden is seen and was used in the
+  last 3 minutes (a key, a press, or something came in), every 30 seconds for 10
+  minutes, and then every minute. Most times there is nothing: then one small
+  record is read here, nothing is stored, and the server is asked once
+  (`src/platform/sync/ask.ts`). All is looked through every 5 minutes. What is
+  being written at that moment isn't sent with it, but at its own time.
+- **In front again, or online:** at once.
+- **Two tabs:** whoever finds another tab at it goes on as soon as that one's
+  round has ended.
+- A round that left something to do is followed by another at once. One that got
+  no further waits, as long as the server says or longer each time.
+
+What that costs is under [Limits](#limits).
 
 - **It goes on by itself** once the server says that the keys are ready, for the
   account's first device and for each that was added (`startSending`). With
@@ -420,6 +438,21 @@ Constants in `cloudflare/sync/limits.js`.
   a request of its own. So a device that joins 1,000 files with the
   account's 1,000, each with three versions, takes about 7,400 requests and at
   least 6 minutes. A round that is refused goes on a minute later.
+- **What writers use,** estimated for one who writes 2 hours a day, with two devices
+  open, and leaves one of them open for 6 more hours: about 160 sendings, each a
+  change, so 1,300 rows written, and 2,000 at most. About 2,300 requests, most of
+  them asking what is new, each of which reads about 5 rows and writes none.
+
+  | Writers a day | Requests | Rows written     | Free plan          |
+  | ------------- | -------- | ---------------- | ------------------ |
+  | 2             | 5,000    | 3,000            | fits               |
+  | 20            | 46,000   | 26,000 to 38,000 | fits               |
+  | 100           | 230,000  | 130,000          | doesn't: paid plan |
+
+  With about 40 writers a day both limits come near. Each sending replaces a whole
+  file, which stays 8 days: for a chapter of 30 kB that is 40 MB a writer, for a
+  book of 500 kB in one file 640 MB. The hourly run takes away 12,000 a day at most,
+  which is what 75 writers replace.
 
 ## Closing it
 

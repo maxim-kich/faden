@@ -72,6 +72,9 @@ export const alone = async <T>(run: () => Promise<T>): Promise<T | null> =>
   navigator.locks.request(LOCK, { ifAvailable: true }, (lock) =>
     lock ? run() : null,
   );
+/** True once no tab sends any more, whoever asked before had its turn. */
+export const nobodySends = (signal: AbortSignal): Promise<boolean> =>
+  navigator.locks.request(LOCK, { signal }, () => true);
 /** How many files are sent at the same time. */
 const AT_ONCE = 4;
 /** For how many ms the page's own thread is kept at once. */
@@ -98,6 +101,8 @@ export type Here = {
   /** What taking in needs. Without it a round only sends, and stops if another
    *  device did. */
   taking?: Taking;
+  /** This round only takes in: what is written here goes with a later one. */
+  holds?: boolean;
 };
 /** A sign-in and the keys it has. */
 export type Sender = Pick<Connection, "set" | "device">;
@@ -237,6 +242,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   let notes = await notesNow(by, memory.notes).catch((error) =>
     error instanceof Over ? over(error.end) : over({ is: "not-kept" }),
   );
+  memory.notes = notes;
   const { taking } = here;
   const { joins } = notes.about;
   // What came in may be on the page and not stored yet: until it is, nothing
@@ -501,6 +507,8 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     // Something may have been deleted meanwhile.
     trash = await here.trash().catch(() => trash);
   }
+
+  if (here.holds) return left.isFull() ?? late ?? { is: "done" };
 
   // ---- The plan ----
 

@@ -221,7 +221,9 @@ export async function takeIn(
       await store((p) => p, also);
       continue;
     }
-    if (!(await quiet())) return { is: "busy" };
+    // What this device sent itself changes nothing on the page.
+    const isOwn = incoming.every(({ unit }) => unit.kind === "skipped");
+    if (!isOwn && !(await quiet())) return { is: "busy" };
     if (stored() !== writing) {
       if (++missed > 2) return { is: "busy" };
       continue;

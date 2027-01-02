@@ -1,6 +1,7 @@
 // Keeps sending while Faden is open: starts the rounds (round.ts) when there is
-// something new, one at a time and only while this tab is seen, and says how
-// it stands. What it needs of the writing it is given, and it writes none.
+// something new, one at a time, and says how it stands. While this tab isn't
+// seen it only sends what it has, and asks for nothing. What it needs of the
+// writing it is given, and it writes none.
 //
 // It loads only once somebody signed in here (src/syncWriting.ts). Without
 // sending switched on, a round ends before anything is asked or stored.
@@ -12,8 +13,16 @@ import { deviceName } from "../../core/account/answers";
 import type { Workspace } from "../../types";
 import { onKeptChange } from "../account/store";
 import { checkNow } from "../account/watch";
+import { askOnly } from "./ask";
 import { forgetEarlier, onNotesChange, sparedHere } from "./notes";
-import { alone, begin, sendRound, type Here, type Sender } from "./round";
+import {
+  alone,
+  begin,
+  nobodySends,
+  sendRound,
+  type Here,
+  type Sender,
+} from "./round";
 
 export type Sending = {
   /** How the last round ended, or that one is under way. */
@@ -48,8 +57,20 @@ let atOnce: (() => void) | null = null;
 /** A round at once, for the writer who asks for it. */
 export const sendNow = () => atOnce?.();
 
-/** How often it is told how far a round is, in ms. */
+/** How often it is told how far a round is, in ms. One that is over before is
+ *  not told of, unless new files go. */
 const TELLS = 1000;
+/** How often it is told that all is as it was, or that it is another tab's
+ *  turn. */
+const SAME = 60_000;
+/** After this tab was left, what is still saved is sent at once for so long. */
+const LEAVING = 10_000;
+/** Two tabs that are seen take turns at least so far apart. */
+const TURNS = 3000;
+/** Out of sight, it waits no longer than that for another try. */
+const TRIES = 60_000;
+/** So often everything is looked through, though nothing is new. */
+const LOOKS = 5 * 60_000;
 /** For how long it is looked up which versions stay whole, in ms. */
 const LOOK_LASTS = 3000;
 const timers: Omit<Clock, "now"> = {
@@ -67,12 +88,25 @@ export function keepSending(around: Around, { set, clear } = timers) {
     for (const id of ids) whole.add(id);
     if (isKnown) around.spare([...whole]);
   };
+  const isSeen = () => document.visibilityState === "visible";
+  const when = whenToSend();
+  const { taking } = around;
   const here: Here = {
     ...around,
     spare,
+    taking: taking && {
+      ...taking,
+      // Nobody types where nobody looks, and there may be little time.
+      quiet: async () => (!isSeen() && !taking.isUnsaved()) || taking.quiet(),
+      async write(...change) {
+        const how = await taking.write(...change);
+        // More may follow: somebody writes on the other device.
+        if (how === "stored") when.used(now());
+        return how;
+      },
+    },
     device: deviceName(navigator.userAgent, navigator.maxTouchPoints),
   };
-  const when = whenToSend();
   let memory = begin();
   let running = false;
   let over = false;
@@ -80,6 +114,27 @@ export function keepSending(around: Around, { set, clear } = timers) {
   let due: number | null = null;
   /** The writing the server has all of. */
   let sent: Workspace | null = null;
+  const isUnsent = () => stored() !== sent;
+  /** The next round sends whatever isn't sent. Else one that comes for asking
+   *  leaves what was just written to its own time. */
+  let isAll = true;
+  /** When all was last looked through with nothing to do. Since then it is
+   *  enough to ask. */
+  let looked: number | null = null;
+  /** When this tab was left. Null if it is seen, or never was. */
+  let leftAt: number | null = null;
+  let wasSeen = isSeen();
+  const isLeaving = () => {
+    const ago = leftAt === null ? Infinity : now() - leftAt;
+    return ago >= 0 && ago < LEAVING;
+  };
+  /** It was left during a round, which may have been cut off by that. */
+  let isCut = false;
+  let toldAt = -Infinity;
+  /** Since when it is another tab's turn. */
+  let othersSince: number | null = null;
+  const ending = new AbortController();
+  let isWaiting = false;
   let lookedBack = false;
   /** What changed during a round besides the writing: see `other`. */
   let switched: boolean | null = null;
@@ -89,48 +144,67 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (at !== null) due = Math.min(due ?? Infinity, at);
     if (timer !== null) clear(timer);
     timer = null;
-    // Hidden, it waits: the next opening sends the same.
-    if (
-      over ||
-      running ||
-      due === null ||
-      document.visibilityState !== "visible"
-    )
-      return;
+    if (over || running || due === null) return;
+    // Out of sight only what isn't sent goes. The rest comes once it is seen.
+    if (!isSeen() && !(wasSeen && isUnsent() && due <= now() + TRIES)) return;
     timer = set(() => void round(), Math.max(0, due - now()));
   };
   const tell = (is: Sending["is"], by?: Sender) => {
     shown = { is, by, left: memory.left.all() };
+    toldAt = now();
     for (const listener of [...listeners]) listener();
   };
 
   async function round() {
+    if (timer !== null) clear(timer);
     due = timer = null;
     const writing = stored();
-    if (!writing || (writing === sent && !around.taking)) return;
+    const isNew = writing !== sent;
+    if (!writing || (!isNew && !taking)) return;
+    const at = when.saved(now());
+    const holds =
+      isNew && !isAll && (saves.waiting() || (at !== null && at > now()));
+    const sends = isNew && !holds;
+    isAll = false;
     running = true;
+    isCut = leftAt !== null;
     when.began(now());
     // Another sign-in begins another one.
     const mine = memory;
     let beat: unknown;
     /** How far it is, and again while the server lacks files. */
-    const tellOn = () => {
+    const tellOn = (isFirst = false) => {
       if (over) return;
       const { notes, left, by } = mine;
       const docs = stored()?.docs ?? [];
       const count = notes && countSent(docs, notes.progress, left.all());
-      if (count || beat === undefined) tell({ is: "sending", ...count }, by);
+      // Changes are on the server before anybody has read that they go.
+      const isLong = isFirst
+        ? !sent && othersSince === null
+        : shown?.is.is !== "sending";
+      if (count || isLong) tell({ is: "sending", ...count }, by);
       beat = set(tellOn, TELLS);
     };
     // Only asking what is new needn't be told.
-    if (writing !== sent) tellOn();
-    // What a round doesn't expect is no reason to hammer at it.
-    const end: End = await sendRound(here, mine).catch(
-      () => ({ is: "not-available" }) as const,
-    );
+    if (sends) tellOn(true);
+    const isLate = looked === null || Math.abs(now() - looked) >= LOOKS;
+    /** It stored nothing, so it sent nothing either. */
+    let isSame = true;
+    let end: End | null = sends || isLate ? null : await askOnly(mine);
+    if (!end) {
+      const { notes } = mine;
+      // What a round doesn't expect is no reason to hammer at it.
+      end = await sendRound({ ...here, holds }, mine).catch(
+        () => ({ is: "not-available" }) as const,
+      );
+      // If it stored something, more may be to note: what was just sent is on
+      // the list, too.
+      isSame = !!notes && mine.notes === notes;
+      looked = end.is === "done" && isSame ? now() : null;
+    }
     clear(beat);
     if (over) return;
-    if (end.is === "done") {
+    if (end.is === "done" && !holds) {
       sent = writing;
       // Before the next round, which would find the lock held.
       if (!lookedBack) await forget(writing).catch(() => {});
@@ -142,13 +216,47 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (over) return;
     // Which keys are right is found out there; it tells if any changed.
     if (end.is === "other-keys" || end.is === "unconfirmed") void checkNow();
-    const next = when.ended(end, now(), !!around.taking);
+    let next = when.ended(end, now(), !!taking, sends && !isSame);
+    // A phone breaks off what is under way as it is put away.
+    const isBack = isCut && isSeen() && end.is === "no-answer";
+    if (isBack) next = when.back(now(), true);
     // What came during the round waits as long as the round says.
-    if (due !== null) due = when.saved(now());
-    tell(end, mine.by);
+    isAll ||= end.is === "again";
+    // If the saves go on, it comes once they stop.
+    const isMore =
+      isUnsent() &&
+      !saves.waiting() &&
+      (due !== null || (holds && end.is === "done"));
+    due = isMore ? when.saved(now()) : null;
+    const wasOthers = othersSince !== null;
+    if (isNews(end, sends) && !isBack) tell(end, mine.by);
     plan(next);
+    if (end.is === "elsewhere") void afterOthers(wasOthers);
+    if (isLeaving() && (isMore || end.is === "again")) leave();
     if (switched !== null) other(switched);
     switched = null;
+  }
+  /** Whether it says more than what was told last. */
+  const isNews = (end: End, sends: boolean) => {
+    const isOthers = end.is === "elsewhere";
+    const before = othersSince;
+    othersSince = isOthers ? (before ?? now()) : null;
+    // For a moment it is often another tab's turn.
+    if (isOthers && before !== null && shown?.is.is !== "sending")
+      return now() - before >= SAME;
+    const isSame = end.is === "done" && !sends && shown?.is.is === "done";
+    return !isSame || Math.abs(now() - toldAt) >= SAME;
+  };
+  /** A round once the other tab has ended its own. `isAgain`: it was that
+   *  one's turn the last time, too. */
+  async function afterOthers(isAgain: boolean) {
+    if (isWaiting) return;
+    isWaiting = true;
+    const at = now() + (isAgain ? TURNS : 0);
+    const isFree = await nobodySends(ending.signal).catch(() => false);
+    isWaiting = false;
+    if (isFree && !over && !running && othersSince !== null)
+      plan(Math.max(now(), at));
   }
   /** The notes of earlier keys. What is in Trash counts as here. */
   const forget = async ({ docs }: Workspace) => {
@@ -165,17 +273,47 @@ export function keepSending(around: Around, { set, clear } = timers) {
     { now, set, clear },
     AFTER_SAVE,
   );
-  const front = () => {
-    if (document.visibilityState === "visible") plan(when.back(now(), false));
-    else plan(null);
+  /** What isn't sent goes at once: the browser may stop this page any time.
+   *  Wherever that is, the next round finds out what arrived. */
+  const leave = () => {
+    if (!wasSeen) return;
+    leftAt ??= now();
+    isCut = true;
+    const at = when.leaving(now());
+    if (over || at === null || !isUnsent()) return;
+    isAll = true;
+    if (!running && at > now()) return;
+    saves.cancel();
+    if (running) due = at;
+    else void round();
   };
-  const online = () => plan(when.back(now(), true));
+  /** As this tab is left, its last words are only just being saved. */
+  const saved = () => (isLeaving() ? leave() : saves.changed());
+  const front = () => {
+    if (!isSeen()) {
+      plan(null);
+      return leave();
+    }
+    wasSeen = true;
+    leftAt = null;
+    isAll = true;
+    plan(when.back(now(), false));
+  };
+  const online = () => {
+    isAll = true;
+    plan(when.back(now(), true));
+  };
+  const inUse = () => {
+    const at = when.used(now());
+    if (at !== null && !running) plan(at);
+  };
   /** Sending was switched on or off, or the sign-in or its keys changed. */
   const other = (isSwitch: boolean) => {
     // Another account has room of its own.
     if (!isSwitch) memory = begin();
     if (running) return void (switched = isSwitch || !!switched);
-    sent = null;
+    sent = looked = null;
+    isAll = true;
     plan(when.changed(now(), isSwitch));
   };
   atOnce = () => {
@@ -184,12 +322,18 @@ export function keepSending(around: Around, { set, clear } = timers) {
     other(true);
   };
   const stops = [
-    around.onSaved(saves.changed),
+    around.onSaved(saved),
     onKeptChange(() => other(false)),
     onNotesChange(() => other(true)),
   ];
   document.addEventListener("visibilitychange", front);
-  window.addEventListener("online", online);
+  // Without `capture`, or each field that gets the focus would count.
+  const events = { focus: front, pagehide: leave, online };
+  for (const [name, does] of Object.entries(events))
+    window.addEventListener(name, does);
+  const uses = ["keydown", "pointerdown"];
+  const first = { capture: true };
+  for (const name of uses) window.addEventListener(name, inUse, first);
 
   // Also where nobody is signed in any more: the notes stay. Until then, and
   // if they can't be read, all versions stay whole. A round adds what it sends;
@@ -214,15 +358,19 @@ export function keepSending(around: Around, { set, clear } = timers) {
     });
   const stopLooking = around.onRead(lookUp);
   void lookUp();
+  when.used(now());
   plan(now());
   return () => {
     over = true;
     atOnce = null;
+    ending.abort();
     saves.cancel();
     plan(null);
     stopLooking();
     stops.forEach((stop) => stop());
     document.removeEventListener("visibilitychange", front);
-    window.removeEventListener("online", online);
+    for (const [name, does] of Object.entries(events))
+      window.removeEventListener(name, does);
+    for (const name of uses) window.removeEventListener(name, inUse, first);
   };
 }

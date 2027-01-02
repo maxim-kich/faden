@@ -70,8 +70,20 @@ const ends = (page: Page, how: string) =>
 /** The server has all of what is here. */
 const sendAll = async (page: Page) => {
   await waitForSave(page);
-  await online(page);
-  await ends(page, "done");
+  await page.evaluate(async () => {
+    const path = "/src/platform/sync/driver.ts";
+    const driver = await import(/* @vite-ignore */ path);
+    await new Promise<void>((done) => {
+      // The end of a round that was under way already says nothing of it.
+      let isOwn = false;
+      const stop = driver.onSending(() => {
+        const { is } = driver.sending().is;
+        if (is === "sending") isOwn = true;
+        else if (is === "done" && isOwn) done(stop());
+      });
+      driver.sendNow();
+    });
+  });
 };
 /** Deletes the open file. */
 async function deleteFile(page: Page) {
@@ -754,4 +766,58 @@ test("a restore in a tab where accounts are off switches sync off too, and doesn
   await expect(writing(other)).toHaveText("Old.");
   await online(page);
   await ends(page, "off");
+});
+
+// ---- How long it takes ----
+
+/** Faden goes to the background on `page`, or comes back. */
+const show = (page: Page, visible: boolean) =>
+  page.evaluate((visible) => {
+    const state = visible ? "visible" : "hidden";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visible);
+
+test("what is written comes to the other page by itself within seconds, also if Faden is left right after the last word", async ({
+  page: mac,
+  browser,
+}) => {
+  test.slow();
+  const { w, iPhone } = await two(mac, browser);
+  await openFile(mac, "Beginning");
+  await openFile(iPhone, "Beginning");
+  await sendAll(mac);
+  await sendAll(iPhone);
+  const write = async (text: string) => {
+    await writing(mac).press(keys.documentEnd);
+    await mac.keyboard.insertText(text);
+  };
+  // 3 seconds after the last save, and at most 10 until it is asked for. A busy
+  // machine takes longer for all of it.
+  const soon = { timeout: 30_000 };
+  await write(" Soon there.");
+  await expect(writing(iPhone)).toContainText("Soon there.", soon);
+
+  // Put away at once: it is sent before anybody comes back to it.
+  const sent = async () =>
+    (await w.rows("item")).map((row: any) => row.version).join();
+  const before = await sent();
+  await write(" Last word.");
+  await show(mac, false);
+  await expect.poll(sent, { timeout: 15_000 }).not.toBe(before);
+  await expect(writing(iPhone)).toContainText("Last word.", soon);
+
+  // And what was written meanwhile is there as soon as somebody looks.
+  await writing(iPhone).press(keys.documentEnd);
+  await iPhone.keyboard.insertText(" From the iPhone.");
+  await waitForSave(iPhone);
+  const since = await sent();
+  await show(iPhone, false);
+  await expect.poll(sent, { timeout: 15_000 }).not.toBe(since);
+  await show(mac, true);
+  await expect(writing(mac)).toContainText("From the iPhone.", soon);
+  await iPhone.context().close();
 });

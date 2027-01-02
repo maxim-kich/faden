@@ -54,7 +54,7 @@ export function roundAfter(
     case "wait":
       if (end.seconds * 1000 <= MINUTE) return "same";
       return { is: "wait", until: now + end.seconds * 1000 };
-    // Rounds are a minute apart: with two tabs that is nothing once.
+    // It is told once a minute at most: with two tabs that is nothing once.
     case "elsewhere":
       return last === "elsewhere" ? { is: "other-tab" } : before;
     case "not-kept":
