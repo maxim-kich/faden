@@ -394,7 +394,8 @@ test("a server that changes a message gets nowhere", async () => {
       const last = (s) => s.shown.at(-1);
       const { digits } = await b.until("digits");
       // The right ones, as often as they may be typed.
-      for (let i = 0; i < 2000 && last(b).is !== "ended"; i++) {
+      const end = performance.now() + WAIT;
+      while (performance.now() < end && last(b).is !== "ended") {
         if (last(a)?.is === "ready") a.type(digits);
         if (last(a)?.is === "ended") b.stop();
         await new Promise((resolve) => setImmediate(resolve));
