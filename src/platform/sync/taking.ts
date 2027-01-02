@@ -176,7 +176,9 @@ export async function takeIn(
     // No batch is under way: each ends below, or the round does.
     const settled = settle(notes().progress, docs, false);
     const at = new Date(now()).toISOString();
-    const p = withCleared(withDeletions(settled, docs, trash), docs, at);
+    const isAnew = !!joining() && !!notes().about.joins?.again;
+    const noted = withDeletions(settled, docs, trash, isAnew);
+    const p = withCleared(noted, docs, at);
     let got = await from.next(p, docs);
     if (!got) {
       const keys = missing(docs, p, taken.refused);

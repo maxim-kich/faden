@@ -143,16 +143,21 @@ export function isDeletedSince(
  *  was deleted once more, and the server was sent nothing of that. One
  *  that this device only ever had in Trash looks the same and counts too: if it
  *  comes back from elsewhere, it has the text from Trash as a version. That is
- *  one too many, but else the last words of one that was back would be missing. */
+ *  one too many, but else the last words of one that was back would be missing.
+ *
+ *  `isAnew`: the server was put back, and not all is joined again. Then nothing
+ *  is in common with it, and it may have any file in Trash, with an older text.
+ *  Of one it doesn't have it is told nothing. */
 export function withDeletions(
   p: Progress,
   docs: readonly WritingDoc[],
   trash: readonly InTrash[],
+  isAnew = false,
 ): Progress {
-  for (const { doc, deletedAt } of goneToTrash(docs, trash)) {
+  for (const { doc, deletedAt, trace } of goneToTrash(docs, trash)) {
     const noted = p.files.get(doc.id);
     const common = !isDeleted(noted)
-      ? noted
+      ? (noted ?? (isAnew && !trace && doc))
       : // If it was sent, the server is asked first (`unsureDeleted`).
         !noted.trashed && !p.sent.has(doc.id) && (noted.was ?? doc);
     if (

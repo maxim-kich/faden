@@ -3010,6 +3010,74 @@ test("put back: what the tab knows of the server from before doesn't hold, also 
   assert.equal(memory.putBack, undefined);
 });
 
+test("put back, and a file is changed and deleted before all is joined: it comes back with its last words", async () => {
+  const text = "As it was, and a week of new writing.";
+  for (const why of ["no room for the copy", "no connection", "in between"]) {
+    const { w, mac, iPhone, rows } = await since();
+    const deleteIt = async () => {
+      await iPhone.change("old", { markdown: text });
+      await iPhone.remove("old");
+    };
+    // Never in common with anything: it stays in Trash, and nobody is told.
+    await iPhone.session.set((q) => ({
+      ...q,
+      docs: [...q.docs, file("own", "Only here.")],
+    }));
+    await iPhone.remove("own");
+    await serverPutBack(w, rows, [mac, iPhone]);
+    assert.deepEqual(await iPhone.round(), { is: "again" });
+    if (why === "no room for the copy") {
+      iPhone.refusesCopy = () => full();
+      assert.equal(await iPhone.sync(), "no-room");
+      await deleteIt();
+    } else if (why === "no connection") {
+      iPhone.d.net = () => Promise.reject(new TypeError("Failed to fetch"));
+      assert.equal(await iPhone.sync(), "no-answer");
+      await deleteIt();
+    } else {
+      // The round has begun, and nothing has come yet.
+      let isDone = false;
+      iPhone.d.net = async (_asked, send) => {
+        if (!isDone) {
+          isDone = true;
+          await deleteIt();
+        }
+        return send();
+      };
+    }
+    if (why !== "in between") iPhone.d.net = (_asked, send) => send();
+    iPhone.refusesCopy = () => null;
+    w.now += 60_000;
+    for (const x of [iPhone, mac, iPhone, mac])
+      assert.equal(await x.sync(), "done", why);
+    for (const x of [mac, iPhone]) isAfter(x, why);
+    assert.deepEqual(seen(iPhone), seen(mac), why);
+    const { markdown, versions } = seen(mac).files.find((d) => d.id === "old");
+    assert.ok([markdown, ...versions].join().includes(text), why);
+    assert.ok(
+      iPhone.trash.some(({ doc }) => doc.id === "own"),
+      why,
+    );
+    assert.ok(!mac.trash.some(({ doc }) => doc.id === "own"), why);
+  }
+});
+
+test("the question about many deletions says for which state of the server it is", async () => {
+  const { w, mac, iPhone, ids, question, answer } = await asked();
+  const rows = await savedRows(w);
+  await serverPutBack(w, rows, [mac, iPhone]);
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  await mac.remove(...ids);
+  assert.equal(await mac.sync(), "done");
+  const next = await iPhone.round();
+  assert.equal(next.is, "many-deleted");
+  assert.ok(next.restored > question.restored);
+  const late = { upTo: next.upTo, restored: question.restored };
+  assert.equal(await answer("delete", late), false);
+  assert.equal(await answer("delete", next), true);
+});
+
 test("put back while the writer types: it waits, and nothing is noted yet", async () => {
   const { w, mac, iPhone, rows } = await since();
   await serverPutBack(w, rows, [mac, iPhone]);
