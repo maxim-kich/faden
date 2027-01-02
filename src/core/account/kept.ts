@@ -4,6 +4,8 @@
 // transaction, so that what a rule looks at is what it changes, whatever other
 // tabs do. docs/development/encryption.md says what the keys are for.
 
+import { NAME_MAX } from "../waitlistForm";
+
 /** Of every record here. A higher number is from a newer Faden. */
 const FORMAT = 1;
 /** How long the code from an email works. */
@@ -21,7 +23,11 @@ export type Session = {
   set: string | null;
   /** About the recovery key, for as long as the writer wasn't told. */
   notice: Notice | null;
+  /** The writer's, once the server has told it. */
+  name?: Name;
 };
+/** As the writer gave it when they joined the waitlist: plain text. */
+export type Name = { firstName: string; lastName: string };
 export type Notice =
   /** The code the writer saved last on this device isn't valid: another device
    *  was first. */
@@ -68,6 +74,16 @@ const isBytes = (value: unknown, length: number) =>
   value instanceof Uint8Array && value.length === length;
 const orNull = (value: unknown, is: boolean) => value === null || is;
 
+/** A name as the waitlist takes it, or undefined. */
+export function readName(value: unknown): Name | undefined {
+  const { firstName, lastName } = (value ?? {}) as Record<string, unknown>;
+  const isOne = (name: unknown): name is string =>
+    typeof name === "string" && !!name.trim() && name.trim().length <= NAME_MAX;
+  return isOne(firstName) && isOne(lastName)
+    ? { firstName: firstName.trim(), lastName: lastName.trim() }
+    : undefined;
+}
+
 const isSession = (v: Record<string, unknown>) =>
   isHex(v.account, 16) &&
   isHex(v.device, 16) &&
@@ -100,9 +116,12 @@ export function readKept(
     if (typeof format === "number" && format > FORMAT) return "newer";
     const set = name.startsWith(KEYS) ? name.slice(KEYS.length) : null;
     const ok = format === FORMAT;
-    if (ok && name === SESSION && isSession(record))
-      kept.session = record as Session;
-    else if (ok && isHex(set, 16) && isKeys(record))
+    if (ok && name === SESSION && isSession(record)) {
+      // The sign-in is no less good without it.
+      const { name: own, ...session } = record;
+      const known = readName(own);
+      kept.session = { ...session, ...(known && { name: known }) } as Session;
+    } else if (ok && isHex(set, 16) && isKeys(record))
       keys.set(set, record as Keys);
     else if (ok && name === ASKED && isAsked(record))
       kept.asked = record as Asked;
@@ -230,17 +249,20 @@ export const signedIn =
       device,
       token,
       email,
-    }: Omit<Session, "set" | "notice"> & { token: string },
+    }: Omit<Session, "set" | "notice" | "name"> & { token: string },
   ): Rule<Changed> =>
   (kept) => {
     if (kept.session?.token || (kept.asked?.attempt ?? null) !== attempt)
       return "changed";
-    const notice =
-      kept.session?.account === account ? kept.session.notice : null;
+    const before = kept.session?.account === account ? kept.session : null;
+    const notice = before?.notice ?? null;
     return {
       ...kept,
       asked: null,
-      session: { account, device, token, email, set: null, notice },
+      session: {
+        ...{ account, device, token, email, set: null, notice },
+        ...(before?.name && { name: before.name }),
+      },
     };
   };
 
@@ -277,6 +299,15 @@ export const serverNamed =
       },
       keys,
     };
+  };
+
+/** The server told the writer's name. Without one, what is known stays. */
+export const nameCame =
+  (token: string, name: Name | undefined): Rule<Changed> =>
+  (kept) => {
+    const { session } = kept;
+    if (session?.token !== token) return "changed";
+    return name ? { ...kept, session: { ...session, name } } : kept;
   };
 
 /** The first keys of an account, once the writer has saved the code that

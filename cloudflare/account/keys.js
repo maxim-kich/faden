@@ -6,6 +6,7 @@
 import { answer, refuse } from "./answers.js";
 import { sha256 } from "./hashes.js";
 import { hexOf } from "./input.js";
+import { nameOfAccount } from "./name.js";
 import { signedInDevice } from "./sign-in.js";
 
 export const SQL = {
@@ -31,10 +32,17 @@ function numberOf(recovery) {
 /** GET /api/account */
 export async function readAccount(context) {
   const { account, id } = await signedInDevice(context);
-  const row = await context.env.ACCOUNTS.prepare(SQL.read)
-    .bind(account)
-    .first();
-  return answer({ account, device: id, keys: keysOf(row) });
+  const { env } = context;
+  const [row, name] = await Promise.all([
+    env.ACCOUNTS.prepare(SQL.read).bind(account).first(),
+    nameOfAccount(env, account),
+  ]);
+  return answer({
+    account,
+    device: id,
+    keys: keysOf(row),
+    ...(name && { name }),
+  });
 }
 
 /** PUT /api/account/keys: { set, recovery, proof } */

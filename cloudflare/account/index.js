@@ -2,10 +2,11 @@
 // in with a code sent by email. Nothing in the app uses this yet.
 //
 // A signed-in device has a random token and sends it in the Authorization
-// header. There is no cookie. The database has the address of each account,
-// its signed-in devices, its locked account key, the messages of a device
-// being added and, as hashes only, codes, invited addresses, tokens and
-// network addresses. Nothing about a request is logged.
+// header. There is no cookie. The database has the address of each account, the
+// writer's name if they joined the waitlist, the signed-in devices, the locked
+// account key, the messages of a device being added and, as hashes only, codes,
+// invited addresses, tokens and network addresses. Nothing about a request is
+// logged.
 //
 // docs/maintainers/accounts.md has every request, the limits and the set-up.
 //
@@ -13,6 +14,7 @@
 // - ACCOUNTS: the D1 database, with the tables in
 //   cloudflare/migrations-accounts/. The deploy adds it from the variable
 //   ACCOUNTS_DATABASE_ID (scripts/wrangler.mjs, accountsBinding).
+// - WAITLIST: the waitlist's database, only for that name.
 // - ACCOUNT_SECRET, a Worker secret of at least 32 bytes: for the hashes.
 // - OPERATOR_KEY, a Worker secret, 32 random bytes in hex: for invitations.
 // - AHASEND_ACCOUNT_ID, AHASEND_API_KEY: for the emails (cloudflare/email.js).

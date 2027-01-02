@@ -85,6 +85,8 @@ export const SQL = {
   // entry is never changed.
   join: "INSERT INTO waitlist (email, first_name, last_name, added_at, source) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (email) DO UPDATE SET first_name = excluded.first_name, last_name = excluded.last_name, added_at = excluded.added_at, source = excluded.source WHERE waitlist.confirmed_at IS NULL",
   find: "SELECT confirmed_at, sent_at FROM waitlist WHERE email = ?1",
+  // For an account with this address (cloudflare/account/name.js).
+  name: "SELECT first_name, last_name FROM waitlist WHERE email = ?1 AND confirmed_at IS NOT NULL",
   // Each join's key, so every device that joined can ask; only the newest
   // KEYS_KEPT of an email are kept.
   addKey:
@@ -351,6 +353,15 @@ export async function sendWaiting(env, clock = Date.now) {
     if (outcome === "sent") sent++;
   }
   return sent;
+}
+
+/** The name of the confirmed entry with this address, or null. */
+export async function confirmedName(env, email) {
+  if (!env.WAITLIST || !(await ownDatabase(env))) return null;
+  const row = await env.WAITLIST.prepare(SQL.name).bind(email).first();
+  const firstName = nameOf(row?.first_name);
+  const lastName = nameOf(row?.last_name);
+  return firstName && lastName ? { firstName, lastName } : null;
 }
 
 /** Whether the bound database names this site (see the top of this file). */

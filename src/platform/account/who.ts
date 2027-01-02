@@ -6,6 +6,7 @@ import {
   inUse,
   numberOf,
   type Asked,
+  type Name,
   type Notice,
 } from "../../core/account/kept";
 import { look } from "./requests";
@@ -13,8 +14,8 @@ import { emailHere } from "./store";
 
 export type Who = {
   email: string;
-  /** Where it is known. */
-  name?: { firstName: string; lastName: string };
+  /** The writer's, where it is known. */
+  name?: Name;
   /** Another one with each sign-in. */
   device: string;
   /** The server has ended it since. */
@@ -54,6 +55,7 @@ export async function whoIsHere(
     is: "ok",
     who: session && {
       email: session.email,
+      name: session.name,
       device: session.device,
       signedOut: !session.token,
       waiting,

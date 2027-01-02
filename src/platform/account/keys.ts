@@ -13,7 +13,9 @@ import {
   inUse,
   isHex,
   keysCame,
+  nameCame,
   newRecovery,
+  readName,
   same,
   serverHas,
   serverNamed,
@@ -97,7 +99,7 @@ const withCrypto = async <T>(run: () => Promise<T>): Promise<T | Problem> => {
   }
 };
 
-/** Asks which keys the account has, and notes their name. */
+/** Asks which keys the account has, and notes their name, and the writer's. */
 async function askWhich(only?: string) {
   const answer = await askSignedIn("GET", "", undefined, only);
   if (answer.is !== "ok") return answer;
@@ -109,7 +111,11 @@ async function askWhich(only?: string) {
     set: set as string,
     recovery: bytesOf(recovery as string),
   };
-  const noted = await keep(serverNamed(token, server && server.set));
+  const name = readName(answer.body.name);
+  const noted = await keep((kept) => {
+    const named = serverNamed(token, server && server.set)(kept);
+    return named === "changed" ? named : nameCame(token, name)(named);
+  });
   return noted.is === "ok" ? { ...noted, token, server } : noted;
 }
 

@@ -65,6 +65,19 @@ test("what is kept comes back as it was", () => {
   assert.deepEqual(again(nothing), nothing);
 });
 
+test("the writer's name is kept with the sign-in, which is as good without one or with a damaged one", () => {
+  const name = { firstName: "Ada", lastName: "Lovelace" };
+  const named = run(ready, K.nameCame(TOKEN, name));
+  assert.deepEqual(again(named), named);
+  assert.deepEqual(run(named, K.nameCame(TOKEN, undefined)), named);
+  assert.equal(K.nameCame(TOKEN_2, name)(named), "changed");
+  for (const bad of [5, null, { firstName: "Ada" }, { ...name, lastName: "" }])
+    assert.deepEqual(
+      again({ ...ready, session: { ...ready.session, name: bad } }),
+      ready,
+    );
+});
+
 test("a newer Faden's records and damaged ones are told apart", () => {
   const good = new Map(
     [...K.recordsOf(ready)].map(([name, r]) => [name, K.stored(r)]),

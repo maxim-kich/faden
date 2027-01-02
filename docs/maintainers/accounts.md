@@ -16,17 +16,23 @@ says who they are; it never opens their writing, which will be
 In a D1 database of its own, apart from the waitlist's
 (`cloudflare/migrations-accounts/`):
 
-| Table     | What                                                                                                                                                                                                                                 | Until                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `account` | The email address, a random id, when it was made. For the keys: the name of the key set, the account key locked with the recovery key, its number, and a hash of the [proof](../development/encryption.md#keys) that a device has it | The account is deleted                                                     |
-| `session` | A signed-in device: what it calls itself, when it was added, the day it was last seen, a hash of its token                                                                                                                           | It signs out, or 180 days without contact, the last of them still counting |
-| `pairing` | While a device is added: the two devices and their four messages. The first has the new device's name; the last has the account key, locked so that the server can't open it                                                         | Ten minutes, or sooner                                                     |
-| `attempt` | One for each code asked for: hashes of the address, the network, the code                                                                                                                                                            | A day                                                                      |
-| `gone`    | The id of an account that was deleted                                                                                                                                                                                                | 31 days                                                                    |
-| `invite`  | A hash of the invited address, and which account was made with it                                                                                                                                                                    | 30 days                                                                    |
+| Table     | What                                                                                                                                                                                                                                                                                                | Until                                                                      |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `account` | The email address, a random id, when it was made. The writer's first and last name, if they joined the waitlist. For the keys: the name of the key set, the account key locked with the recovery key, its number, and a hash of the [proof](../development/encryption.md#keys) that a device has it | The account is deleted                                                     |
+| `session` | A signed-in device: what it calls itself, when it was added, the day it was last seen, a hash of its token                                                                                                                                                                                          | It signs out, or 180 days without contact, the last of them still counting |
+| `pairing` | While a device is added: the two devices and their four messages. The first has the new device's name; the last has the account key, locked so that the server can't open it                                                                                                                        | Ten minutes, or sooner                                                     |
+| `attempt` | One for each code asked for: hashes of the address, the network, the code                                                                                                                                                                                                                           | A day                                                                      |
+| `gone`    | The id of an account that was deleted                                                                                                                                                                                                                                                               | 31 days                                                                    |
+| `invite`  | A hash of the invited address, and which account was made with it                                                                                                                                                                                                                                   | 30 days                                                                    |
 
 - An address is kept only once it has an account. One that somebody typed is
   kept as a hash.
+- The name is copied from the [waitlist's database](deploying-web.md#the-waitlist)
+  since `0004_names.sql`: from the confirmed entry with the same address, the
+  first time a device of the account asks about it. From then on the account has
+  its own, also once the entry is deleted. It can't be changed. Only the
+  account's own devices are told, and no email or error has it. Without an entry,
+  or if the waitlist can't be asked, there is none.
 - Codes, addresses and network addresses are hashed with the
   secret `ACCOUNT_SECRET`, because they are short enough to be guessed from a
   plain hash. Tokens are 32 random bytes and hashed with plain SHA-256.
@@ -48,7 +54,7 @@ ask: there are no CORS headers, and any other `Origin` is refused.
 | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `POST /api/account/code` `{ email }`                                          | `200 { attempt }`, whether an email goes out or not.                                                                                                                        |
 | `POST /api/account/sign-in` `{ attempt, email, code, name }`                  | `201 { token, account, device }`. `401 wrong-code` with `left`; `410 code-over`: ask for a new one                                                                          |
-| `GET /api/account`                                                            | `200 { account, device, keys }`; `keys` is `null` or `{ set, recovery }`                                                                                                    |
+| `GET /api/account`                                                            | `200 { account, device, keys }`; `keys` is `null` or `{ set, recovery }`. With `name: { firstName, lastName }` if there is one                                              |
 | `GET /api/account/devices`                                                    | `200 { devices }`, each `{ id, name, added, seenDay, this }`                                                                                                                |
 | `PATCH /api/account/devices/{id}` `{ name }`                                  | `204`                                                                                                                                                                       |
 | `DELETE /api/account/devices/{id}`, or `/this`                                | `204`: signed out, also if it was already. A pairing it was part of ends                                                                                                    |
@@ -128,8 +134,12 @@ logged in (`npx wrangler login`). For the live site, use `faden-accounts`,
    npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0001_accounts.sql
    npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0002_devices.sql
    npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0003_items.sql
+   npx wrangler d1 execute faden-accounts-staging --remote --file cloudflare/migrations-accounts/0004_names.sql
    npx wrangler d1 execute faden-accounts-staging --remote --command "INSERT INTO site (name) VALUES ('staging')"
    ```
+
+   A database from before one of these files needs only those that are newer, in
+   this order and once each. Run them before the server that uses them is deployed.
 
 3. Give the Worker its two secrets, different ones for each site. Make each
    with `openssl rand -hex 32`:
