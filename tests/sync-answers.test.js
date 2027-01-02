@@ -146,9 +146,12 @@ test("how a round ended is told of the sign-in it was for, and of no other", asy
   await signIn(id);
   await settled();
   assert.deepEqual(t.news.standing, { is: "on" });
-  ends(many(50, 11), { ...signedIn, device: other });
-  await settled();
-  assert.deepEqual(t.news.standing, { is: "on" });
+  // Or one with the keys of before.
+  for (const by of [{ device: other }, { set: "5e".repeat(16) }]) {
+    ends(many(50, 11), { ...signedIn, ...by });
+    await settled();
+    assert.deepEqual(t.news.standing, { is: "on" });
+  }
   assert.equal(await t.answers.deletions("delete"), false);
   t.stop();
 });

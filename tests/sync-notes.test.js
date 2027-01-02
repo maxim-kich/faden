@@ -423,6 +423,15 @@ test("sync goes on by itself once for an account, and never where it was switche
   d.syncDb().stored.set(`${OTHER}.about`, about);
   assert.equal(await isOn(OTHER, ACCOUNT), false);
   assert.deepEqual(d.syncDb().stored.get(`${OTHER}.about`), about);
+  // The writer switches off there: that holds for the next keys.
+  for (const broken of [about, { format: 1, account: ACCOUNT }]) {
+    await d.forgetNotes(ACCOUNT, new Map());
+    d.syncDb().stored.set(`${OTHER}.about`, broken);
+    const said = await d.switchSending(OTHER, ACCOUNT, false);
+    assert.equal(typeof said, "string");
+    assert.deepEqual(d.syncDb().stored.get(`${OTHER}.about`), broken);
+    assert.equal(await isOn(SET, ACCOUNT), false);
+  }
   await d.forgetSync();
   assert.equal(await isOn(OTHER, ACCOUNT), false);
 });
@@ -844,7 +853,11 @@ test("a newer Faden's notes and damaged ones are told apart, and left alone", as
     assert.equal(await d.openAbout(SET), says);
     assert.equal(await d.switchSending(SET, ACCOUNT, false), says);
     assert.equal(await d.saveNotes(notes, notes), "changed");
-    assert.deepEqual(stored(d), before);
+    // Only that the writer switched it off, which isn't in the notes.
+    const now = stored(d);
+    assert.deepEqual(now.get("off").accounts, new Map([[ACCOUNT, "writer"]]));
+    now.delete("off");
+    assert.deepEqual(now, before);
   }
 });
 

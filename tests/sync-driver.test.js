@@ -710,3 +710,69 @@ test("sync goes on by itself once the server says that the keys are ready, and n
   s.stop();
   t.stop();
 });
+
+test("keys that don't fit, or wait for the server, start no sync", async () => {
+  const before = await open([file("a", "It was night.")]);
+  before.stop();
+  const { d, w } = before;
+  const { set, account } = before.by;
+  const { checkNow } = await d.watch();
+  const more = { on: false, keep: true, taking: nothingTaken };
+  const startsNone = async (keys) => {
+    await d.forgetNotes(account, new Map());
+    const s = await open([file("a", "It was night.")], more);
+    const t = await telling(s);
+    await s.pass(MINUTE);
+    assert.equal((await checkNow()).keys, keys);
+    await s.pass(0);
+    assert.equal(await d.openAbout(set), "nothing", keys);
+    s.stop();
+    t.stop();
+  };
+  const [{ recovery }] = await w.rows("account");
+  const store = (recovery) =>
+    w.db.prepare("UPDATE account SET recovery = ?").bind(recovery).run();
+  // The recovery key of other keys.
+  await store(`01000000ff${recovery.slice(10)}`);
+  await startsNone("unsure");
+  await store(recovery);
+
+  // A newer recovery key that the server hasn't confirmed.
+  const { fetchOf } = globalThis;
+  const [[name, ask]] = Object.entries(fetchOf);
+  fetchOf[name] = (path, init) =>
+    init.method === "PUT" && path.endsWith("/keys")
+      ? Promise.reject(new TypeError("Failed to fetch"))
+      : ask(path, init);
+  const made = await d.newRecoveryKey("new");
+  assert.equal((await made.save()).keys, "waiting");
+  await startsNone("waiting");
+  fetchOf[name] = ask;
+  assert.equal((await checkNow()).keys, "ready");
+});
+
+test("a new sign-in during a round: its end says whose it was", async () => {
+  const s = await open([file("a", "It was night.")]);
+  const { d, by } = s;
+  const { session } = await d.readStore();
+  const signIn = (device) =>
+    d.change((kept) => ({ ...kept, session: { ...kept.session, device } }));
+  const other = [...session.device].reverse().join("");
+  const ends = [];
+  const stop = s.driver.onSending(() => {
+    const { is, by } = s.driver.sending();
+    if (is.is !== "sending") ends.push(by);
+  });
+  d.net = async (_asked, go) => {
+    d.net = (_asked, go) => go();
+    await signIn(other);
+    return go();
+  };
+  s.write("a", "It was day.");
+  await s.pass(3 * MINUTE);
+  assert.deepEqual(ends[0], { set: by.set, device: session.device });
+  assert.deepEqual(ends.at(-1), { set: by.set, device: other });
+  await signIn(session.device);
+  stop();
+  s.stop();
+});

@@ -82,18 +82,18 @@ export const openAbout = (set: string): Promise<About | Unread | "nothing"> =>
 
 /** Switches sending on or off, also for the first time. Off, what other tabs
  *  are in the middle of stores nothing more. The notes stay: without them,
- *  all that is on the server would be of nobody known. */
+ *  all that is on the server would be of nobody known. Where they can't be read
+ *  they are left alone, and off holds for later keys. */
 export async function switchSending(set: string, account: string, on: boolean) {
   const result = await transaction(
     "readwrite",
     (s) => [s.get(aboutName(set)), s.get(OFF)],
     ([value, was], s): About | Unread => {
       const before = readAbout(value);
-      if (before === "newer" || before === "damaged") return before;
       const off = offIn(was);
-      if (on) {
-        if (off.delete(account)) putOffs(s, off);
-      } else if (!off.has(account)) putOffs(s, off.set(account, "writer"));
+      if (!on && !off.has(account)) putOffs(s, off.set(account, "writer"));
+      if (before === "newer" || before === "damaged") return before;
+      if (on && off.delete(account)) putOffs(s, off);
       if (typeof before === "object" && before.on === on) return before;
       const about: About =
         before === "nothing"

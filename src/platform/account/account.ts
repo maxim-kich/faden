@@ -172,6 +172,8 @@ export async function signOut(
  *
  * `first` goes before the keys: what else lies here of the account, sync's
  * notes. They hold words of the writer, and only the keys say whose they are.
+ * And once more after them: sync may have begun in between, by an answer from
+ * before the deletion.
  */
 export async function deleteAccount(
   first: (account: string, keys: Kept["keys"]) => Promise<void>,
@@ -196,8 +198,10 @@ export async function deleteAccount(
   const remove = async () => {
     try {
       const now = await look();
-      await first(account, now.is === "ok" ? now.kept.keys : new Map());
+      const keys: Kept["keys"] = now.is === "ok" ? now.kept.keys : new Map();
+      await first(account, keys);
       await forgetAll(account);
+      await first(account, keys);
       return true;
     } catch {
       return false;

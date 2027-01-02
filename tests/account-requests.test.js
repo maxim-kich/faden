@@ -394,8 +394,22 @@ test("deleting takes sync's notes first: without the keys nothing says whose the
   assert.ok(await session(d), "the keys are still there");
   assert.equal(await answer.remove(), true);
   const each = [before.account, [...keys.keys()], true];
-  assert.deepEqual(seen, [each, each]);
+  // And once more when they are gone.
+  assert.deepEqual(seen, [each, each, [each[0], each[1], false]]);
   assert.equal((await d.readStore()).keys.size, 0);
+});
+
+test("deleting, and sync begins by an answer from before: nothing of it stays", async () => {
+  const { d } = await start();
+  await (await d.newRecoveryKey()).save();
+  const [set] = (await d.readStore()).keys.keys();
+  let times = 0;
+  const answer = await d.deleteAccount(async (account, keys) => {
+    await d.forgetNotes(account, keys);
+    if (!times++) await d.startSending(set, account);
+    assert.equal(await d.hasSets(), times === 1);
+  });
+  assert.deepEqual([answer, times], [ok, 2]);
 });
 
 test("deleting on a device that was signed out: it says so, and keeps the keys", async () => {
