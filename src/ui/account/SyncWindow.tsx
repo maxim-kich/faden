@@ -8,10 +8,7 @@ import type { SyncAsks } from "./accounts";
 import { focusAccountButton } from "./focus";
 import { RESTORED } from "./states";
 import { useNews, useWho } from "./who";
-import { FAILED, files } from "./words";
-
-/** What the app calls a file without a title. */
-const UNTITLED = "Untitled";
+import { FAILED, files, UNTITLED } from "./words";
 
 /** What `asks` is about, while it still holds. */
 function found(news: SyncNews | null, asks: SyncAsks) {

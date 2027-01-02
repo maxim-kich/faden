@@ -3,7 +3,7 @@
 import type { Problem } from "../../core/account/answers";
 import type { Standing } from "../../platform/account/keys";
 import type { Who } from "../../platform/account/who";
-import type { Standing as Sync } from "../../syncNews";
+import type { Left, Round, SyncNews } from "../../syncNews";
 import { files } from "./words";
 
 export type AccountState = {
@@ -29,15 +29,10 @@ export type AccountState = {
 export function stateOf(
   who: Who,
   standing: Standing | Problem | null,
-  sync?: Sync,
+  news: SyncNews | null,
+  round?: Round | Offline,
 ): AccountState | null {
-  if (who.newer)
-    return {
-      title: "Stopped",
-      line: "Faden needs an update to go on.",
-      bad: true,
-      action: { name: "Update Faden", does: "update" },
-    };
+  if (who.newer) return NEWER;
   if (who.signedOut)
     return {
       title: "Signed out",
@@ -72,15 +67,25 @@ export function stateOf(
         action: { name: "Add this device", does: "add-this" },
       };
     default:
-      return sync ? syncState(sync) : null;
+      return news && syncState(news, round);
   }
 }
+
+const NEWER: AccountState = {
+  title: "Stopped",
+  line: "Faden needs an update to go on.",
+  bad: true,
+  action: { name: "Update Faden", does: "update" },
+};
 
 const WAITS = "Until you decide, this device gets and sends no changes.";
 const TRY_AGAIN = { name: "Try again", does: "try-again" } as const;
 /** What sync waits for. A question is under the name on the button only once it
  *  was put off: until then its window or the card in the file list asks. */
-function syncState(sync: Sync): AccountState | null {
+function syncState(
+  { standing: sync, left }: SyncNews,
+  round?: Round | Offline,
+): AccountState | null {
   switch (sync.is) {
     case "off":
       return sync.restored
@@ -117,15 +122,100 @@ function syncState(sync: Sync): AccountState | null {
       };
     }
     case "joining":
-      return {
-        title: "Putting your files together",
-        line: "You can go on writing.",
-      };
+      // Of its rounds only what holds them up.
+      return !round || /^(done|sending|other-tab)$/.test(round.is)
+        ? { title: "Putting your files together", line: GO_ON }
+        : roundState(round, left);
     case "stopped":
       return { title: "Stopped", bad: true, ...STOPPED[sync.why] };
     default:
-      return null;
+      return round ? roundState(round, left) : null;
   }
+}
+
+/** The browser says that it is offline (`useRound`). */
+export type Offline = { is: "offline" };
+const GO_ON = "You can go on writing.";
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString(undefined, { timeStyle: "short" });
+const megabytes = (bytes: number) => `${Math.round(bytes / 1_000_000)} MB`;
+/** How the last round went, or the one that goes on. */
+function roundState(
+  round: Round | Offline,
+  left: SyncNews["left"] = [],
+): AccountState {
+  switch (round.is) {
+    case "done": {
+      // One that only misses a version was sent itself.
+      const count = left.filter(({ what }) => what === "file").length;
+      return count
+        ? {
+            title: `${files(count)} can’t be sent`,
+            line: "Everything else is up to date.",
+            bad: true,
+          }
+        : { title: "Up to date", line: `Checked at ${clock(round.checked)}` };
+    }
+    case "sending":
+      return {
+        title:
+          round.of === undefined
+            ? "Sending"
+            : `Sending ${round.sent} of ${round.of}`,
+        line: GO_ON,
+      };
+    case "offline":
+      return { title: "Offline", line: "Goes on when you’re online again." };
+    case "no-answer":
+      return {
+        title: "Our server doesn’t answer",
+        line: "Faden tries again by itself.",
+      };
+    case "other-tab":
+      return { title: "Sending in another tab", line: GO_ON };
+    case "wait":
+      return {
+        title: "Sent enough for now",
+        line: `Goes on by itself at ${clock(round.until)}.`,
+      };
+    case "full":
+      return {
+        title: "Your space is full",
+        line: `${megabytes(round.used)} of ${megabytes(round.limit)} used. New files stay on this device only.`,
+        bad: true,
+      };
+    case "not-kept":
+      return {
+        title: "Can’t sync here",
+        line: "This browser can’t keep what sync needs. It may be a private window.",
+        bad: true,
+      };
+    case "no-crypto":
+      return {
+        title: "Can’t sync here",
+        line: "This browser can’t lock your writing. Try a newer one.",
+        bad: true,
+      };
+    case "newer":
+      return NEWER;
+    case "damaged":
+      return {
+        title: "Stopped",
+        line: "Faden can’t go on by itself. Your writing is safe on this device.",
+        bad: true,
+      };
+  }
+}
+/** What Settings says of a file that can't go, around its name. */
+export function whyLeft({ why, what }: Left): [before: string, after: string] {
+  const safe = "can’t be sent. It is safe on this device.";
+  if (what === "version") return ["A named version of ", ` ${safe}`];
+  if (why === "too-large") return ["", " is too large."];
+  if (why === "refused") return ["", " wasn’t accepted by our server."];
+  return [
+    "Our server’s copy of ",
+    " can’t be read. Your text is safe on this device.",
+  ];
 }
 export const RESTORED =
   "You restored a backup. Its older texts shouldn’t replace newer ones on your other devices.";
@@ -134,7 +224,7 @@ const NO_ROOM = {
   action: TRY_AGAIN,
 };
 const STOPPED: Record<
-  Extract<Sync, { is: "stopped" }>["why"],
+  Extract<SyncNews["standing"], { is: "stopped" }>["why"],
   Pick<AccountState, "line" | "action">
 > = {
   "no-copy": {

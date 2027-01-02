@@ -20,7 +20,7 @@ import {
 } from "../AccountButton";
 import { stateOf, type AccountState } from "./states";
 import { answerSync } from "../../syncNews";
-import { useNews, useStanding, useWho } from "./who";
+import { useNews, useRound, useStanding, useWho } from "./who";
 import "./menu.css";
 
 export { FilesTool, PanelNews } from "./PanelNews";
@@ -43,6 +43,7 @@ function SignedInButton(look: AccountLook) {
   const who = useWho();
   const standing = useStanding();
   const news = useNews();
+  const round = useRound();
   const [menu, setMenu] = useState(false);
   // Its place, until it is known who it is.
   if (who === undefined)
@@ -55,7 +56,7 @@ function SignedInButton(look: AccountLook) {
   if (who === null) return <WaitlistButton {...look} signIn={openSignIn} />;
   // Of what a newer Faden keeps, even the address may not be readable.
   const name = who.email.slice(0, who.email.lastIndexOf("@")) || "Account";
-  const state = stateOf(who, standing, news?.standing);
+  const state = stateOf(who, standing, news, round);
   const close = () => setMenu(false);
   return (
     <DropdownMenu open={menu} onOpenChange={setMenu}>

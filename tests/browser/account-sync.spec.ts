@@ -1,4 +1,4 @@
-import type { SyncNews } from "../../src/syncNews";
+import type { Left, Round, SyncNews } from "../../src/syncNews";
 import {
   account,
   ADA,
@@ -441,6 +441,160 @@ test("what stopped sync is in the account menu, with what helps", async ({
   const loaded = page.waitForEvent("load");
   await page.getByRole("menuitem", { name: "Reload" }).click();
   await loaded;
+});
+
+test("how the rounds go is in the account menu, and under the name only what needs the writer", async ({
+  page,
+}) => {
+  await alone(page);
+  const at = new Date(2027, 0, 2, 14, 20).getTime();
+  const menu = page.getByRole("menu");
+  const says = async (words: string | RegExp, under = "") => {
+    await expect(menu).toContainText(words);
+    await expect(account(page)).toHaveText(`Aada${under}`);
+  };
+  await account(page).click();
+  const HERE = "Can’t sync here";
+  const cases: [Round, string | RegExp, under?: string][] = [
+    [{ is: "done", checked: at }, /Up to dateChecked at (2|14):20/],
+    [
+      { is: "no-answer" },
+      "Our server doesn’t answerFaden tries again by itself.",
+    ],
+    [{ is: "other-tab" }, "Sending in another tabYou can go on writing."],
+    [
+      { is: "wait", until: at },
+      /Sent enough for nowGoes on by itself at (2|14):20/,
+    ],
+    [
+      { is: "full", used: 99_990_000, limit: 100_000_000 },
+      "Your space is full100 MB of 100 MB used. New files stay on this device only.",
+      "Your space is full",
+    ],
+    [
+      { is: "not-kept" },
+      `${HERE}This browser can’t keep what sync needs. It may be a private window.`,
+      HERE,
+    ],
+    [
+      { is: "no-crypto" },
+      `${HERE}This browser can’t lock your writing. Try a newer one.`,
+      HERE,
+    ],
+    [{ is: "newer" }, "StoppedFaden needs an update to go on.", "Stopped"],
+    [
+      { is: "damaged" },
+      "StoppedFaden can’t go on by itself. Your writing is safe on this device.",
+      "Stopped",
+    ],
+  ];
+  for (const [round, words, under] of cases) {
+    await tell(page, { standing: ON, round });
+    await says(words, under);
+  }
+
+  const online = (is: boolean) =>
+    page.evaluate((is) => {
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: is,
+      });
+      window.dispatchEvent(new Event(is ? "online" : "offline"));
+    }, is);
+  // What can't go on by itself is still said offline.
+  await online(false);
+  await says("Faden can’t go on by itself.", "Stopped");
+  const offline = "OfflineGoes on when you’re online again.";
+  await tell(page, { standing: ON, round: { is: "no-answer" } });
+  await says(offline);
+  await tell(page, { standing: { is: "joining" } });
+  await says(offline);
+  await online(true);
+  await says("Putting your files together");
+  await tell(page, {
+    standing: { is: "joining" },
+    round: { is: "done", checked: at },
+  });
+  await says("Putting your files together");
+  // Nothing is said before the first round.
+  await tell(page, { standing: ON });
+  await expect(menu).toHaveText(`${ADA}DevicesAccount settingsSign out`);
+});
+
+test("a round is said to send only once it lasts", async ({ page }) => {
+  await page.clock.install();
+  await alone(page);
+  await account(page).click();
+  const menu = page.getByRole("menu");
+  const done = { is: "done", checked: Date.now() } as const;
+  const round = (round: Round) => tell(page, { standing: ON, round });
+  await page.clock.pauseAt(Date.now() + 60_000);
+  await round(done);
+  await expect(menu).toContainText("Up to date");
+  await round({ is: "sending" });
+  await page.clock.runFor(1500);
+  await round({ is: "sending", sent: 1, of: 12 });
+  await expect(menu).toContainText("Up to date");
+  await round(done);
+  await page.clock.runFor(1500);
+  await round({ is: "sending" });
+  await page.clock.runFor(1500);
+  await expect(menu).toContainText("Up to date");
+  await page.clock.runFor(600);
+  await expect(menu).toContainText("SendingYou can go on writing.");
+  await round({ is: "sending", sent: 3, of: 12 });
+  await expect(menu).toContainText("Sending 3 of 12You can go on writing.");
+  await round(done);
+  await expect(menu).toContainText("Up to date");
+  // Signed out, or off: that round is nothing any more.
+  await round({ is: "sending" });
+  await tell(page, { standing: { is: "off" } });
+  await page.clock.runFor(3000);
+  await expect(menu).toContainText("Sync is off");
+});
+
+test("what can't be sent is counted in the menu and named in Settings", async ({
+  page,
+}) => {
+  await alone(page);
+  const round = { is: "done", checked: Date.now() } as const;
+  const file = (title: string, why: Left["why"], what: Left["what"]) => ({
+    id: title || "none",
+    title,
+    folder: "",
+    why,
+    what,
+  });
+  const version = file("Ferry", "too-large", "version");
+  await tell(page, { standing: ON, round, left: [version] });
+  await expect(account(page)).toHaveText("Aada");
+  await account(page).click();
+  await expect(page.getByRole("menu")).toContainText("Up to date");
+  await page.getByRole("menuitem", { name: "Account settings" }).click();
+  const settings = page.locator(".account-settings");
+  const row = settings.locator(".settings-row", { hasText: "Can’t be sent" });
+  await expect(row).toHaveText(
+    "Can’t be sentA named version of Ferry can’t be sent. It is safe on this device.",
+  );
+  await expect(settings).toContainText("Up to date");
+
+  const one = file("The harbour", "too-large", "file");
+  await tell(page, { standing: ON, round, left: [one, version] });
+  const rest = "Everything else is up to date.";
+  await expect(settings).toContainText(`1 file can’t be sent${rest}`);
+  await expect(account(page)).toHaveText("Aada1 file can’t be sent");
+  const left = [
+    one,
+    file("Old opening", "refused", "file"),
+    file("", "unreadable", "file"),
+  ];
+  await tell(page, { standing: ON, round, left });
+  await expect(settings).toContainText(`3 files can’t be sent${rest}`);
+  await expect(row).toHaveText(
+    "Can’t be sentThe harbour is too large. Old opening wasn’t accepted by our server. Our server’s copy of Untitled can’t be read. Your text is safe on this device.",
+  );
+  await tell(page, { standing: ON, round });
+  await expect(row).toHaveCount(0);
 });
 
 test("a second device joins for real, and is told once what came in", async ({

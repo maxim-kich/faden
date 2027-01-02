@@ -241,7 +241,9 @@ notes.
 - **How the rounds go** (`src/core/sync/rounds.ts`) is told beside that, and
   stored nowhere: when all was there, how many files have gone, why it waits, and
   what can't go. What is over within a minute isn't told, such as another tab
-  that has its turn.
+  that has its turn. The screens say that a round sends only once it has lasted
+  two seconds, and ask the browser whether it is offline
+  (`src/ui/account/who.ts`); the words are in `states.ts` beside it.
 - **Writing that couldn't be moved to records** ends each round with
   `old-storage`: nothing comes in and nothing is sent. Each start tries the move
   again.

@@ -5,7 +5,8 @@ import type { Problem } from "../../core/account/answers";
 import type { Standing } from "../../platform/account/keys";
 import { onKeptChange } from "../../platform/account/store";
 import { whoIsHere, type Who } from "../../platform/account/who";
-import { onSyncNews, syncNews } from "../../syncNews";
+import { onSyncNews, syncNews, type Round } from "../../syncNews";
+import type { Offline } from "./states";
 
 /** Undefined until it was looked up; null for nobody, or if it can't be read. */
 let who: Who | null | undefined;
@@ -68,6 +69,45 @@ export const useStanding = () =>
   useSyncExternalStore(subscribe, () => standing);
 /** What sync has to say. */
 export const useNews = () => useSyncExternalStore(onSyncNews, syncNews);
+
+/** How sync's rounds go, as it is shown: one that sends is over in a moment most
+ *  of the time, and until it isn't, what was said before it stays. */
+let round: Round | undefined;
+const LASTS = 2000;
+let soon: ReturnType<typeof setTimeout> | undefined;
+const roundListeners = new Set<() => void>();
+function showRound() {
+  clearTimeout(soon);
+  soon = undefined;
+  round = syncNews()?.round;
+  roundListeners.forEach((tell) => tell());
+}
+onSyncNews(() => {
+  if (syncNews()?.round?.is !== "sending" || round?.is === "sending")
+    showRound();
+  else soon ??= setTimeout(showRound, LASTS);
+});
+function onRound(tell: () => void) {
+  roundListeners.add(tell);
+  window.addEventListener("online", tell);
+  window.addEventListener("offline", tell);
+  return () => {
+    roundListeners.delete(tell);
+    window.removeEventListener("online", tell);
+    window.removeEventListener("offline", tell);
+  };
+}
+const OFFLINE: Offline = { is: "offline" };
+/** Offline is for what goes on by itself once there is a connection again. */
+const shownRound = () =>
+  navigator.onLine ||
+  (round &&
+    (/^(full|not-kept|no-crypto|newer|damaged)$/.test(round.is) ||
+      (round.is === "done" && syncNews()?.left)))
+    ? round
+    : OFFLINE;
+export const useRound = () => useSyncExternalStore(onRound, shownRound);
+
 export function setStanding(found: Standing | Problem) {
   // Keys that don't fit together still don't when the server can't be asked.
   const stopped = standing?.is === "ok" && standing.keys === "unsure";

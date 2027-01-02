@@ -41,3 +41,6 @@ export const wrongDigits = (left?: number) =>
 
 export const files = (count: number) =>
   count === 1 ? "1 file" : `${count} files`;
+
+/** A file without a title. */
+export const UNTITLED = "Untitled";

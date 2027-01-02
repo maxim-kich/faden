@@ -1,5 +1,5 @@
 // The section "Account" in Settings. Loads on demand (accounts.tsx).
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inOrder } from "../../core/account/devices";
 import { listDevices } from "../../platform/account/account";
@@ -14,16 +14,18 @@ import {
   openSignOut,
   useWindowOpen,
 } from "./accounts";
-import { stateOf } from "./states";
+import { stateOf, whyLeft } from "./states";
 import { Switch } from "@/components/ui/switch";
 import { answerSync } from "../../syncNews";
-import { useNews, useStanding, useWho } from "./who";
-import { FAILED } from "./words";
+import { useNews, useRound, useStanding, useWho } from "./who";
+import { FAILED, UNTITLED } from "./words";
 
 export default function AccountSettings() {
   const who = useWho();
   const standing = useStanding();
-  const sync = useNews()?.standing;
+  const news = useNews();
+  const sync = news?.standing;
+  const round = useRound();
   const [failed, setFailed] = useState(false);
   const covered = useWindowOpen();
   const [names, setNames] = useState("");
@@ -47,7 +49,7 @@ export default function AccountSettings() {
     if (signedIn) void checkNow();
   }, [signedIn]);
   if (!who) return null;
-  const state = stateOf(who, standing, sync);
+  const state = stateOf(who, standing, news, round);
   const isOn = sync?.is !== "off";
   // The switch is right below.
   const action =
@@ -101,6 +103,21 @@ export default function AccountSettings() {
             <p className="panel-error" role="alert">
               {FAILED}
             </p>
+          )}
+          {news?.left && (
+            <SettingsRow
+              title="Can’t be sent"
+              description={news.left.map((file) => {
+                const [before, after] = whyLeft(file);
+                return (
+                  <Fragment key={file.id}>
+                    {before}
+                    <bdi>{file.title || UNTITLED}</bdi>
+                    {after}{" "}
+                  </Fragment>
+                );
+              })}
+            />
           )}
           <SettingsRow
             title="Devices"
