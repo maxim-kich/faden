@@ -22,35 +22,16 @@ test("a round that got no further waits longer each time, and an answer begins a
   assert.equal(miss(), 1);
 });
 
-test("a few sendings may come soon, then one each 30 seconds, and none before the server said", () => {
+test("nothing is sent before the server said, however much is written, and Faden left", () => {
   const when = whenToSend();
-  assert.equal(when.saved(5), 5);
-  const send = (now) => {
-    when.began(now);
-    when.ended({ is: "done" }, now, true, true);
-  };
-  for (let i = 0; i < 5; i++) {
-    assert.equal(when.saved(5), 5, i);
-    send(5);
-  }
-  assert.equal(when.saved(20), 5 + 30 * SECOND);
-  // Rounds that only ask count for nothing, nor does another tab's turn.
-  when.began(20);
-  when.ended({ is: "done" }, 20, true, false);
-  when.ended({ is: "elsewhere" }, 20, true, true);
-  assert.equal(when.saved(20), 5 + 30 * SECOND);
-  // As Faden is left it may be more, and is made up for later.
-  for (let i = 0; i < 9; i++) {
-    assert.equal(when.leaving(30), 30);
-    send(30);
-  }
-  assert.equal(when.saved(30), 30 + 30 * SECOND);
-  assert.equal(when.saved(10 * MINUTE), 10 * MINUTE);
+  assert.equal(when.toSend(5), 5);
+  when.began(5);
+  assert.equal(when.ended({ is: "done" }, 5), null);
+  assert.equal(when.toSend(5), 5);
   const until = when.ended({ is: "wait", seconds: 3600 }, 30);
   assert.equal(until, 30 + 60 * MINUTE);
   for (const next of [
-    when.saved(30),
-    when.leaving(30),
+    when.toSend(30),
     when.back(30, true),
     when.back(30, false),
     when.changed(30, false),
@@ -60,7 +41,7 @@ test("a few sendings may come soon, then one each 30 seconds, and none before th
   assert.equal(when.changed(30, true), 30);
 });
 
-test("it asks often while Faden is used, and less and less when nobody does anything", () => {
+test("it asks often once somebody came or something came in, then less and less, and while they write every minute", () => {
   const when = whenToSend();
   const every = (now) => (when.ended({ is: "done" }, now, true) - now) / SECOND;
   assert.equal(when.used(0), null);
@@ -69,12 +50,24 @@ test("it asks often while Faden is used, and less and less when nobody does anyt
   assert.equal(every(3 * MINUTE), 30);
   when.began(10 * MINUTE);
   assert.equal(every(10 * MINUTE), 60);
-  // A key: it was asked a while ago, so now.
+  // A key after a while: it was asked some time ago, so now.
   assert.equal(when.used(10 * MINUTE + 5), 10 * MINUTE + 10 * SECOND);
   assert.equal(when.used(10 * MINUTE + 6), null);
   assert.equal(every(11 * MINUTE), 10);
+  // They write: what there was is here. More keys change nothing.
+  when.wrote();
+  assert.equal(when.used(11 * MINUTE), null);
+  assert.equal(every(11 * MINUTE), 60);
+  // Somebody writes on the other device, too.
+  when.cameIn(12 * MINUTE);
+  when.wrote();
+  assert.equal(every(12 * MINUTE), 30);
+  assert.equal(every(21 * MINUTE), 30);
+  assert.equal(every(22 * MINUTE), 60);
+  when.back(23 * MINUTE, false);
+  assert.equal(every(23 * MINUTE), 10);
   // Not where a round has to wait for something else.
-  when.ended({ is: "full", used: 1, limit: 1 }, 11 * MINUTE, true);
+  when.ended({ is: "full", used: 1, limit: 1 }, 24 * MINUTE, true);
   assert.equal(when.used(30 * MINUTE), null);
   when.ended({ is: "off" }, 30 * MINUTE, true);
   assert.equal(when.used(60 * MINUTE), null);
@@ -84,8 +77,7 @@ test("online again, or in front again: no more waiting for a server that was awa
   const when = whenToSend();
   when.began(0);
   for (let i = 0; i < 4; i++) when.ended({ is: "no-answer" }, 0);
-  assert.equal(when.saved(10), 15 * MINUTE);
-  assert.equal(when.leaving(10), 15 * MINUTE);
+  assert.equal(when.toSend(10), 15 * MINUTE);
   assert.equal(when.back(10, false), 3 * SECOND);
   assert.equal(when.back(10, true), 10);
   assert.equal(when.back(MINUTE, false), MINUTE);
@@ -96,23 +88,20 @@ test("a clock that was put back holds up nothing", () => {
   let when = whenToSend();
   when.began(day);
   when.used(day);
-  for (let i = 0; i < 9; i++)
-    assert.equal(
-      when.ended({ is: "done" }, day, true, true),
-      day + 10 * SECOND,
-    );
-  assert.equal(when.saved(1000), 1000 + 30 * SECOND);
+  when.cameIn(day);
+  assert.equal(when.ended({ is: "done" }, day, true), day + 10 * SECOND);
+  assert.equal(when.toSend(1000), 1000);
   assert.equal(
     when.ended({ is: "done" }, 1000 + 3 * MINUTE, true),
     1000 + 3.5 * MINUTE,
   );
-  for (const next of ["saved", "leaving", "back", "changed"]) {
+  for (const next of ["toSend", "back", "changed"]) {
     when = whenToSend();
     when.began(day);
     when.ended({ is: "wait", seconds: 600 }, day);
     assert.equal(when[next](1000, false), 1000 + 10 * MINUTE, next);
     // And goes on as usual.
-    assert.equal(when.saved(1000 + MINUTE), 1000 + 10 * MINUTE, next);
+    assert.equal(when.toSend(1000 + MINUTE), 1000 + 10 * MINUTE, next);
   }
 });
 
@@ -127,11 +116,10 @@ test("what only the writer can change stops it, whatever is saved", () => {
     const when = whenToSend();
     when.began(0);
     assert.equal(when.ended({ is }, 0), null, is);
-    assert.equal(when.saved(MINUTE), null, is);
-    assert.equal(when.leaving(MINUTE), null, is);
+    assert.equal(when.toSend(MINUTE), null, is);
     assert.equal(when.back(MINUTE, true), null, is);
     assert.equal(when.changed(10, true), 10, is);
-    assert.equal(when.saved(MINUTE), MINUTE, is);
+    assert.equal(when.toSend(MINUTE), MINUTE, is);
   }
 });
 
@@ -156,7 +144,7 @@ test("each other end has a time after which it goes on", () => {
   // Only what came in has no room: what is written goes on being sent.
   const when = whenToSend();
   assert.equal(when.ended({ is: "no-room", toTake: true }, 0), 15 * MINUTE);
-  assert.equal(when.saved(MINUTE), MINUTE);
+  assert.equal(when.toSend(MINUTE), MINUTE);
 });
 
 // ---- The driver ----
@@ -346,6 +334,7 @@ test("it sends as Faden opens, after a pause in saving, and nothing without need
     s.write("a", `It was day ${i}.`);
     await s.pass(2 * SECOND);
   }
+  await s.pass(7 * SECOND);
   assert.equal(s.d.asked.length, 0);
   await s.pass(SECOND);
   assert.equal(s.d.asked.length, 1);
@@ -379,82 +368,41 @@ const count = (all, what) => all.filter((one) => one === what).length;
 /** What was asked of the server since the last time. */
 const asked = (s) => s.d.asked.splice(0).map((one) => one.split(" ")[0]);
 
-test("who writes on without a pause sends about every 30 seconds", async () => {
+test("who writes on without a pause sends about every 2 minutes", async () => {
   const s = await open([file("a", "It was night.")]);
-  await s.pass(10 * MINUTE);
-  asked(s);
-  for (let i = 0; i < 300; i++) {
-    s.write("a", `It was day ${i}.`);
-    await s.pass(2 * SECOND);
-  }
-  const { length } = asked(s);
-  assert.ok(length >= 18 && length <= 20, `${length} in ten minutes`);
-  // With a pause after each sentence it is no more, but for the first few.
-  await s.pass(10 * MINUTE);
-  asked(s);
-  for (let i = 0; i < 150; i++) {
-    s.write("a", `It was night ${i}.`);
-    await s.pass(4 * SECOND);
-  }
-  const more = asked(s).length;
-  assert.ok(more >= 18 && more <= 26, `${more} in ten minutes`);
-  s.stop();
-});
-
-/** Sends as often as it may soon after each other. Gives when it began. */
-async function sendSoon(s) {
-  const from = s.w.now + 3 * SECOND;
-  for (let i = 0; i < 5; i++) {
-    s.write("a", `Soon ${i}.`);
-    await s.pass(3 * SECOND);
-  }
-  assert.equal(count(asked(s), "PUT"), 5);
-  return from;
-}
-
-test("what has to wait for its time goes then, and not only with the next asking", async () => {
-  const s = await open([file("a", "It was night.")], { taking: takes });
-  await s.pass(10 * MINUTE);
-  for (const late of [1, 4, 7]) {
-    asked(s);
-    window.dispatchEvent(new Event("keydown"));
-    await s.pass(late * SECOND);
-    asked(s);
-    const from = await sendSoon(s);
-    s.write("a", `And then, ${late}.`);
-    await s.pass(from + 30 * SECOND - s.w.now - 1);
-    assert.equal(count(asked(s), "PUT"), 0);
-    await s.pass(2);
-    assert.equal(count(asked(s), "PUT"), 1, `${late} seconds`);
+  // Also with a short one after each sentence.
+  for (const pause of [2, 8]) {
     await s.pass(10 * MINUTE);
+    asked(s);
+    for (let i = 0; i < 600 / pause; i++) {
+      s.write("a", `It was day ${i}, ${pause}.`);
+      await s.pass(pause * SECOND);
+    }
+    const { length } = asked(s);
+    assert.ok(length >= 4 && length <= 5, `${length} in ten minutes`);
   }
   s.stop();
 });
 
-test("asking often sends nothing before its time, and doesn't put it off", async () => {
+test("who writes asks every minute, which sends nothing before its time and doesn't put it off", async () => {
   const s = await open([file("a", "It was night.")], { taking: takes });
   await s.pass(MINUTE);
   asked(s);
-  for (let i = 0; i < 300; i++) {
+  for (let i = 0; i < 290; i++) {
+    window.dispatchEvent(new Event("keydown"));
     s.write("a", `It was day ${i}.`);
     await s.pass(2 * SECOND);
   }
   const all = asked(s);
   const puts = count(all, "PUT");
-  assert.ok(puts >= 18 && puts <= 20, `${puts} sendings in ten minutes`);
-  // With a pause after each sentence: the first few soon, then the same.
-  await s.pass(10 * MINUTE);
-  asked(s);
-  for (let i = 0; i < 150; i++) {
-    s.write("a", `It was night ${i}.`);
-    await s.pass(4 * SECOND);
-  }
-  const more = count(asked(s), "PUT");
-  assert.ok(more >= 18 && more <= 26, `${more} sendings in ten minutes`);
-  await s.pass(30 * SECOND);
-  assert.ok(count(asked(s), "PUT") <= 1);
+  assert.ok(puts >= 4 && puts <= 5, `${puts} sendings in ten minutes`);
+  const gets = all.length - puts;
+  assert.ok(gets >= 9 && gets <= 20, `${gets} times asked`);
+  // They stop.
+  await s.pass(10 * SECOND);
+  assert.equal(count(asked(s), "PUT"), 1);
   const { progress } = await s.d.openNotes(s.by.set);
-  assert.equal(progress.files.get("a").markdown, "It was night 149.");
+  assert.equal(progress.files.get("a").markdown, "It was day 289.");
   s.stop();
 });
 
@@ -475,7 +423,7 @@ test("as Faden goes to the background, what isn't sent goes at once, also what i
   assert.deepEqual(asked(s), []);
   // Somebody else saves in this tab, out of sight: that goes, too.
   s.write("a", "It was evening.");
-  await s.pass(3 * SECOND);
+  await s.pass(10 * SECOND);
   assert.deepEqual(asked(s), ["PUT"]);
   s.see(true);
   await s.pass(0);
@@ -491,14 +439,10 @@ test("as Faden goes to the background, what isn't sent goes at once, also what i
 test("left during a round: what was written since goes right after it", async () => {
   const s = await open([file("a", "It was night.")]);
   await s.pass(MINUTE);
-  // Also if it is not its time yet.
-  asked(s);
-  await sendSoon(s);
-  await s.pass(20 * SECOND);
   let go;
   s.d.net = (_asked, ask) => new Promise((done) => (go = () => done(ask())));
   s.write("a", "It was day.");
-  const passing = s.pass(3 * SECOND);
+  const passing = s.pass(10 * SECOND);
   while (!go) await new Promise((done) => setTimeout(done, 2));
   asked(s);
   s.write("a", "It was day, and then.");
@@ -668,7 +612,7 @@ test("where other devices' changes are taken in, it asks for them while it is se
   }
   s.write("a", "It was day.");
   asked(s);
-  await s.pass(3 * SECOND);
+  await s.pass(10 * SECOND);
   assert.ok(asked(s).includes("PUT"));
   await s.pass(MINUTE);
   asked(s);
@@ -744,7 +688,7 @@ test("where nothing is new, asking reads no notes, stores nothing and tells nobo
     // What is written in between is sent without a word, if that is quick.
     told.length = 0;
     s.write("a", "It was day.");
-    await s.pass(5 * SECOND);
+    await s.pass(12 * SECOND);
     assert.deepEqual(told, ["done"]);
     assert.ok(asked(s).includes("PUT"));
     await s.pass(MINUTE);
@@ -754,7 +698,7 @@ test("where nothing is new, asking reads no notes, stores nothing and tells nobo
     const from = await s.d.openNotes(s.by.set);
     await s.d.saveNotes(from, from);
     read = 0;
-    await s.pass(30 * SECOND);
+    await s.pass(MINUTE);
     assert.ok(read);
     // The list has something: that is looked at, and noted.
     await s.pass(MINUTE);
@@ -765,7 +709,7 @@ test("where nothing is new, asking reads no notes, stores nothing and tells nobo
         "UPDATE item SET seq = (SELECT seq FROM account) WHERE seq = (SELECT max(seq) FROM item)",
       )
       .run();
-    await s.pass(30 * SECOND);
+    await s.pass(MINUTE);
     assert.notEqual(notes(), were);
     assert.equal(s.is(), "done");
   } finally {
@@ -896,9 +840,9 @@ test("online or in front again, what was just written goes without waiting for i
   await s.pass(5 * SECOND);
   for (const name of ["online", "focus"]) {
     asked(s);
-    await sendSoon(s);
-    await s.pass(4 * SECOND);
-    asked(s);
+    s.write("a", `Before ${name}.`);
+    await s.pass(5 * SECOND);
+    assert.equal(count(asked(s), "PUT"), 0);
     s.write("a", `As ${name} comes.`);
     window.dispatchEvent(new Event(name));
     await s.pass(0);
@@ -992,7 +936,7 @@ test("another tab is at it: this one goes on as soon as that one has ended", asy
   try {
     asked(s);
     s.write("a", "It was day.");
-    await s.pass(5 * SECOND);
+    await s.pass(12 * SECOND);
     assert.deepEqual(told, ["elsewhere"]);
     assert.ok(!asked(s).includes("PUT"));
     free();
@@ -1037,7 +981,7 @@ test("out of sight it doesn't wait for another tab, and in front again it does",
   };
   try {
     s.write("a", "It was day.");
-    await s.pass(5 * SECOND);
+    await s.pass(12 * SECOND);
     assert.equal(waiting, 1);
     s.see(false);
     await s.settle();

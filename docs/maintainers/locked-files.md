@@ -111,16 +111,18 @@ in and sending is switched on. Before the app handles its first edit
 it knows which versions stay whole, or thins out none until it does. When a round
 comes is in `src/core/sync/when.ts`:
 
-- **Sending:** once the saves stop for 3 seconds, and every 30 seconds while
-  somebody writes on. Five may come soon after each other, and then one each 30
-  seconds.
+- **Sending:** once the saves stop for 10 seconds, and every 2 minutes while
+  somebody writes on. Hardly anybody writes on two devices at once: who changes
+  the device leaves Faden here first, or comes to it there.
 - **As Faden goes to the background or is closed,** what isn't sent goes at once.
   The browser may stop it anywhere: the next round finds out what arrived. Out
   of sight nothing else is done. A tab that is closed straight after the last
   key often has no time to send; the next opening does.
-- **Asking what is new:** every 10 seconds while Faden is seen and was used in the
-  last 3 minutes (a key, a press, or something came in), every 30 seconds for 10
-  minutes, and then every minute. Most times there is nothing: then one small
+- **Asking what is new:** at once when somebody comes to Faden: it is opened, or
+  there is a key or a press after a minute without. Then every 10 seconds for 3
+  minutes, every 30 seconds until 10 are over, and then every minute. Once they
+  write here, every minute. If something comes in, somebody may be writing there:
+  then it is every 30 seconds for 10 minutes, also for who writes here. Most times there is nothing: then one small
   record is read here, nothing is stored, and the server is asked once
   (`src/platform/sync/ask.ts`). All is looked through every 5 minutes. What is
   being written at that moment isn't sent with it, but at its own time.
@@ -438,21 +440,26 @@ Constants in `cloudflare/sync/limits.js`.
   a request of its own. So a device that joins 1,000 files with the
   account's 1,000, each with three versions, takes about 7,400 requests and at
   least 6 minutes. A round that is refused goes on a minute later.
-- **What writers use,** estimated for one who writes 2 hours a day, with two devices
-  open, and leaves one of them open for 6 more hours: about 160 sendings, each a
-  change, so 1,300 rows written, and 2,000 at most. About 2,300 requests, most of
-  them asking what is new, each of which reads about 5 rows and writes none.
+- **What writers use,** measured for one who writes 2 hours a day, with pauses and
+  two devices open, and leaves one of them open for 6 more hours
+  (`tests/sync-day.test.js`): 76 sendings, each a change, so about 600 rows
+  written. About 1,040 requests, most of them asking what is new, each of which
+  reads about 5 rows and writes none. Three quarters come from the other device:
+  during the 2 hours something keeps coming in there, and then it is only open. Who stops for 10 seconds
+  after each sentence sends more: up to 4 times a minute.
 
-  | Writers a day | Requests | Rows written     | Free plan          |
-  | ------------- | -------- | ---------------- | ------------------ |
-  | 2             | 5,000    | 3,000            | fits               |
-  | 20            | 46,000   | 26,000 to 38,000 | fits               |
-  | 100           | 230,000  | 130,000          | doesn't: paid plan |
+  | Writers a day | Requests | Rows written | Free plan          |
+  | ------------- | -------- | ------------ | ------------------ |
+  | 2             | 2,100    | 1,200        | fits               |
+  | 20            | 21,000   | 12,000       | fits               |
+  | 100           | 104,000  | 61,000       | doesn't: paid plan |
 
-  With about 40 writers a day both limits come near. Each sending replaces a whole
-  file, which stays 8 days: for a chapter of 30 kB that is 40 MB a writer, for a
-  book of 500 kB in one file 640 MB. The hourly run takes away 12,000 a day at most,
-  which is what 75 writers replace.
+  From about 95 writers a day it no longer fits: their requests reach the free
+  plan's 100,000, and the rows for sync their 60,000.
+
+  Each sending replaces a whole file, which stays 8 days: for a chapter of 30 kB
+  that is 18 MB a writer, for a book of 500 kB in one file 300 MB. The hourly run
+  takes away 12,000 a day at most, which is what about 160 writers replace.
 
 ## Closing it
 

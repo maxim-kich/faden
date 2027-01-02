@@ -796,7 +796,7 @@ test("what is written comes to the other page by itself within seconds, also if 
     await writing(mac).press(keys.documentEnd);
     await mac.keyboard.insertText(text);
   };
-  // 3 seconds after the last save, and at most 10 until it is asked for. A busy
+  // 10 seconds after the last save, and at most 10 until it is asked for. A busy
   // machine takes longer for all of it.
   const soon = { timeout: 30_000 };
   await write(" Soon there.");

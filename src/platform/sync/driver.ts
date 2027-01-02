@@ -101,7 +101,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
       async write(...change) {
         const how = await taking.write(...change);
         // More may follow: somebody writes on the other device.
-        if (how === "stored") when.used(now());
+        if (how === "stored") when.cameIn(now());
         return how;
       },
     },
@@ -161,9 +161,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     const writing = stored();
     const isNew = writing !== sent;
     if (!writing || (!isNew && !taking)) return;
-    const at = when.saved(now());
-    const holds =
-      isNew && !isAll && (saves.waiting() || (at !== null && at > now()));
+    const holds = isNew && !isAll && saves.waiting();
     const sends = isNew && !holds;
     isAll = false;
     running = true;
@@ -188,8 +186,6 @@ export function keepSending(around: Around, { set, clear } = timers) {
     // Only asking what is new needn't be told.
     if (sends) tellOn(true);
     const isLate = looked === null || Math.abs(now() - looked) >= LOOKS;
-    /** It stored nothing, so it sent nothing either. */
-    let isSame = true;
     let end: End | null = sends || isLate ? null : await askOnly(mine);
     if (!end) {
       const { notes } = mine;
@@ -199,7 +195,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
       );
       // If it stored something, more may be to note: what was just sent is on
       // the list, too.
-      isSame = !!notes && mine.notes === notes;
+      const isSame = !!notes && mine.notes === notes;
       looked = end.is === "done" && isSame ? now() : null;
     }
     clear(beat);
@@ -216,7 +212,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (over) return;
     // Which keys are right is found out there; it tells if any changed.
     if (end.is === "other-keys" || end.is === "unconfirmed") void checkNow();
-    let next = when.ended(end, now(), !!taking, sends && !isSame);
+    let next = when.ended(end, now(), !!taking);
     // It may have failed for what is over by now: a phone breaks off what is
     // under way as it is put away.
     const isOver =
@@ -225,11 +221,8 @@ export function keepSending(around: Around, { set, clear } = timers) {
     // What came during the round waits as long as the round says.
     isAll ||= end.is === "again";
     // If the saves go on, it comes once they stop.
-    const isMore =
-      isUnsent() &&
-      !saves.waiting() &&
-      (due !== null || (holds && end.is === "done"));
-    due = isMore ? when.saved(now()) : null;
+    const isMore = isUnsent() && !saves.waiting() && due !== null;
+    due = isMore ? when.toSend(now()) : null;
     const wasOthers = othersSince !== null;
     if (isNews(end, sends) && !isOver) tell(end, mine.by);
     plan(next);
@@ -276,7 +269,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
   };
 
   const saves = afterPause(
-    () => plan(when.saved(now())),
+    () => plan(when.toSend(now())),
     { now, set, clear },
     AFTER_SAVE,
   );
@@ -286,7 +279,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (!wasSeen) return;
     leftAt ??= now();
     endTurn();
-    const at = when.leaving(now());
+    const at = when.toSend(now());
     if (over || at === null || !isUnsent()) return;
     isAll = true;
     if (!running && at > now()) return;
@@ -294,8 +287,16 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (running) due = at;
     else void round();
   };
+  /** Who only opens another file saves, too, and writes nothing. */
+  let docs = stored()?.docs;
   /** As this tab is left, its last words are only just being saved. */
-  const saved = () => (isLeaving() ? leave() : saves.changed());
+  const saved = () => {
+    const were = docs;
+    docs = stored()?.docs;
+    if (docs !== were) when.wrote();
+    if (isLeaving()) leave();
+    else saves.changed();
+  };
   const front = () => {
     if (!isSeen()) {
       plan(null);
