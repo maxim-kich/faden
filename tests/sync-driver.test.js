@@ -186,11 +186,22 @@ globalThis.document = new EventTarget();
 document.visibilityState = "visible";
 globalThis.window = new EventTarget();
 
+/** Most rounds aren't told of, so the driver says here whether one goes on. */
+globalThis.isRound = false;
+const says = [
+  ["true", "isBack = false;"],
+  ["false", "if (over) return;"],
+].map(([is, after]) => ({
+  path: "platform/sync/driver.ts",
+  from: `    running = ${is};\n    ${after}`,
+  to: `    running = globalThis.isRound = ${is};\n    ${after}`,
+}));
+
 /** One device for all of these: each takes a second and much memory. */
 let shared;
 async function make() {
   const w = await site();
-  const d = await device(w);
+  const d = await device(w, says);
   await w.invite(ADA);
   await d.askForCode(ADA, w.now);
   await d.enterCode(codeIn((await w.sent()).at(-1).text), w.now);
@@ -199,12 +210,17 @@ async function make() {
   by.end();
   return { w, d, by, driver: await d.rounds() };
 }
+const { request: ownLock } = navigator.locks;
+/** Stops the last one that was opened: a test that fails may not have. */
+let stopLast = () => {};
 /** Faden is open, with a clock that `pass` moves. */
 async function open(
   docs,
   { on = true, notes = new Map(), keep = false, seen = true, ...more } = {},
 ) {
   const { w, d, by, driver } = await (shared ??= make());
+  stopLast();
+  navigator.locks.request = ownLock;
   await d.openAbout(by.set);
   if (!keep) d.syncDb().stored = notes;
   if (on) await d.switchSending(by.set, by.account, true);
@@ -224,6 +240,8 @@ async function open(
     driver,
     trash: [],
     spared: null,
+    /** An answer is held back, and the round isn't waited for. */
+    isHeld: false,
     writing: { version: 1, docs, folders: [], settings: {}, sources: [] },
     write(id, markdown) {
       const updated = new Date(w.now).toISOString();
@@ -233,11 +251,17 @@ async function open(
       s.writing = { ...s.writing, docs };
       saved.forEach((tell) => tell());
     },
-    /** Lets what is under way end: the next timer, or nothing at all. */
+    /** Lets what is under way end, however long it takes: then there is the
+     *  next timer, or nothing at all. */
     async settle() {
+      const from = performance.now();
       for (let quiet = 0; quiet < 10;) {
         await new Promise((done) => setTimeout(done, 2));
-        quiet = driver.sending()?.is.is === "sending" ? 0 : quiet + 1;
+        const isSending = driver.sending()?.is.is === "sending";
+        const isOn = globalThis.isRound || d.waiting.size > 0;
+        const isBusy = isSending || (isOn && !s.isHeld);
+        quiet = isBusy ? 0 : quiet + 1;
+        assert.ok(performance.now() - from < MINUTE, "a round never ends");
       }
     },
     async pass(ms) {
@@ -271,7 +295,7 @@ async function open(
       return rows.length;
     },
   };
-  s.stop = driver.keepSending(
+  const stop = driver.keepSending(
     {
       isBehind: async () => false,
       stored: () => s.writing,
@@ -296,6 +320,13 @@ async function open(
       clear: (timer) => timers.delete(timer),
     },
   );
+  s.stop = stopLast = () => {
+    stopLast = () => {};
+    stop();
+    // One that is stopped doesn't say that it ended.
+    globalThis.isRound = false;
+    d.waiting.clear();
+  };
   await s.pass(0);
   return s;
 }
@@ -767,10 +798,7 @@ test("the server was put back, or the writer answers, between two asks: a round 
 test("cut off as Faden is put away, wherever that is, the next opening sends the rest and finds no other device", async () => {
   // What had gone out by then: it never left, or it arrived unnoticed.
   const never = new Promise(() => {});
-  const cuts = {
-    before: () => never,
-    after: async (_asked, go) => (await go(), never),
-  };
+  const cuts = { before: async () => {}, after: (go) => go() };
   for (const [name, cut] of Object.entries(cuts)) {
     let s = await open([file("a", "It was night.")], { taking: takes });
     await s.pass(MINUTE);
@@ -778,8 +806,8 @@ test("cut off as Faden is put away, wherever that is, the next opening sends the
       let isCut = false;
       s.d.net = async (asked, go) => {
         if (!asked.startsWith("PUT")) return go();
-        void cut(asked, go).catch(() => {});
-        setTimeout(() => (isCut = true), 5);
+        await cut(go);
+        isCut = true;
         return never;
       };
       s.write("a", `It was day ${i}.`);
@@ -838,13 +866,17 @@ test("online or in front again during a round that then fails: no long wait afte
     s.d.net = unanswered;
     await s.pass(9 * MINUTE);
     let fail;
-    s.d.net = () => new Promise((_, reject) => (fail = reject));
+    s.d.net = () => {
+      s.isHeld = true;
+      return new Promise((_, reject) => (fail = reject));
+    };
     s.write("a", "It was day.");
     for (let i = 0; i < 20 * 60 && !fail; i++) await s.pass(SECOND);
     assert.ok(fail);
     come();
     // Once at once, and if that fails too, as ever.
     s.d.net = unanswered;
+    s.isHeld = false;
     fail(new TypeError("Failed to fetch"));
     asked(s);
     await s.pass(MINUTE);

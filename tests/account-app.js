@@ -158,6 +158,8 @@ export async function device(w, more = []) {
     /** The site it asks. */
     w,
     asked: [],
+    /** What it asked and has no answer to yet. */
+    waiting: new Set(),
     net: (_asked, send) => send(),
     db: () => databases.get(name),
     syncDb: () => databases.get(`${name}-sync`),
@@ -187,7 +189,12 @@ export async function device(w, more = []) {
       signal.addEventListener("abort", () => reject(signal.reason)),
     );
     stopped.catch(() => {});
-    const answer = await Promise.race([d.net(asked, send, init), stopped]);
+    const one = {};
+    d.waiting.add(one);
+    const answer = await Promise.race([
+      (async () => d.net(asked, send, init))(),
+      stopped,
+    ]).finally(() => d.waiting.delete(one));
     const text = () => Promise.race([answer.text(), stopped]);
     const body = answer.body && {
       getReader() {
