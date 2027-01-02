@@ -13,7 +13,7 @@ const J = await loadTs("core/sync/joined.ts");
 
 const PHONE = "d1";
 const about = { account: "a", on: true, started: true, counter: 1 };
-const kept = (more = {}) => ({ about, cursor: 5, ...more });
+const kept = (more = {}) => ({ about, cursor: 5, restored: 0, ...more });
 const standing = (more, end = null, docs = []) =>
   newsOf(kept(more), PHONE, end, docs)?.standing;
 const fresh = { ...about, started: false };
@@ -21,6 +21,7 @@ const JOIN = { is: "join", here: 5, there: 14, same: 1 };
 const many = (upTo, ...files) => ({
   is: "many-deleted",
   upTo,
+  restored: 0,
   files: files.map((file) => ({ file, device: "Mac, Safari" })),
 });
 
@@ -67,6 +68,12 @@ test("the question before joining: until it is answered in this sign-in, and put
   assert.deepEqual(standing({ about: { ...fresh, joins } }, JOIN), {
     is: "joining",
   });
+  // Joined before, and the server was put back since: whatever the sign-in.
+  const again = { copy: "c", device: "d2", again: true };
+  for (const end of [JOIN, null])
+    assert.deepEqual(standing({ about: { ...about, joins: again } }, end), {
+      is: "joining",
+    });
   // Joined in another tab.
   assert.deepEqual(standing({}, JOIN), { is: "on" });
 });
@@ -96,6 +103,13 @@ test("many deleted: the files as they are named here, until it is answered; what
     assert.deepEqual(standing(more, question, docs), { is: "on" });
   const before = { answered: { upTo: 8, is: "back" } };
   assert.deepEqual(standing(before, question, docs), open);
+  // The server was put back since: its places stand for something else. Also
+  // where the question was put off.
+  const putBack = { restored: 1, cursor: 0 };
+  for (const more of [putBack, { ...putBack, later: { question } }]) {
+    assert.deepEqual(standing(more, question, docs), { is: "on" });
+    assert.deepEqual(standing(more, null, docs), { is: "on" });
+  }
 });
 
 test("what stops it, and that it goes on", () => {

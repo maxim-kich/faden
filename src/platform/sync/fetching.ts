@@ -220,7 +220,7 @@ export function fetching(by: Connection, ids: Ids, most = ITEMS) {
       files.push({ file, ...(device && { device }) });
     }
     const upTo = Math.max(...all.map(({ entry }) => entry.seq));
-    return { is: "many-deleted", upTo, files };
+    return { is: "many-deleted", upTo, restored: p.restored, files };
   }
 
   return {

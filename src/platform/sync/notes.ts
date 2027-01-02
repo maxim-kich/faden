@@ -23,6 +23,7 @@ import {
   readAbout,
   readKept,
   readNotes,
+  isAgreed,
   isUndecided,
   OFF,
   offIn,
@@ -131,7 +132,10 @@ export async function startSending(set: string, account: string) {
 /** Stores the writer's answer to `many-deleted`, and the next round, which
  *  starts at once, goes by it. One that is under way stores nothing more.
  *  False if nothing was stored: whoever asked looks at the question again. */
-export async function answerDeletions(set: string, answered: Answered) {
+export async function answerDeletions(
+  set: string,
+  answered: Answered & { restored: number },
+) {
   const isStored = await transaction(
     "readwrite",
     (s) => [s.get(aboutName(set)), s.get(restName(set))],
@@ -164,7 +168,7 @@ export async function answerJoin(set: string, copy: string) {
       const about = readAbout(value);
       if (typeof about === "string" || !about.on) return false;
       // Joining is under way, or there is nothing to join.
-      if (about.started && (!about.joins || about.joins.device === device))
+      if (about.started && (!about.joins || isAgreed(about, device)))
         return false;
       const counter = about.counter + 1;
       // One that is there from a yes before is replaced, if it may be.

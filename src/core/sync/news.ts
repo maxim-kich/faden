@@ -4,7 +4,7 @@
 import type { Answered } from "../../sync/progress";
 import type { WritingDoc } from "../../types";
 import type { Joined } from "./joined";
-import { isUndecided, type About, type Unread } from "./notes";
+import { isAgreed, isUndecided, type About, type Unread } from "./notes";
 import { leftIn, type Left, type Round } from "./rounds";
 import type { End, Join, ManyDeleted, Why } from "./sending";
 
@@ -82,6 +82,8 @@ export type Kept = {
   /** How far it has read, and what was answered of many deletions. */
   cursor: number;
   answered?: Answered;
+  /** The server's number, as it is known here. */
+  restored: number;
   joined?: Joined;
   later?: Later;
   off?: Off;
@@ -97,17 +99,19 @@ export const says = ({ is }: End | { is: "sending" }) =>
 /** The question that is open, as it was last asked. After a reload that is the
  *  one that was put off, until a round ends. */
 export function questionOf(
-  { about, cursor, answered, later }: Kept,
+  { about, cursor, answered, restored, later }: Kept,
   device: string,
   end: End | null,
 ): Join | ManyDeleted | null {
   if (typeof about === "string" || !about.on) return null;
   const last = end ?? later?.question;
   if (last?.is === "many-deleted") {
-    const isOver = Math.max(cursor, answered?.upTo ?? 0) >= last.upTo;
+    const isOver =
+      last.restored !== restored ||
+      Math.max(cursor, answered?.upTo ?? 0) >= last.upTo;
     return isOver ? null : last;
   }
-  if (last?.is !== "join" || about.joins?.device === device) return null;
+  if (last?.is !== "join" || isAgreed(about, device)) return null;
   // That of another sign-in: this one is asked anew.
   if (!end && later?.device !== device) return null;
   return about.started && !about.joins ? null : last;
@@ -160,7 +164,7 @@ export function newsOf(
     if (end?.is === "no-room")
       return { is: "stopped", why: end.toJoin ? "no-room-to-join" : end.is };
     const isJoining =
-      (typeof about === "object" && about.joins?.device === device) ||
+      (typeof about === "object" && isAgreed(about, device)) ||
       (kept.joined && !kept.joined.done);
     return { is: isJoining ? "joining" : "on" };
   };

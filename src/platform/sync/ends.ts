@@ -14,9 +14,8 @@ export function endOf(said: Refusal | Unsaid): End {
     case "today":
       return { is: "wait", seconds: said.seconds };
     case "full":
-      return said;
     case "restored":
-      return { is: "restored" };
+      return said;
     case "newer":
       // Of what is kept here: written by a newer Faden.
       return { is: "newer" };

@@ -999,7 +999,7 @@ test("a restored server stops it, and one restored before doesn't", async () => 
   await s.send();
   await restore(s);
   s.write("a", "Later.");
-  assert.deepEqual(await s.send(), { is: "restored" });
+  assert.deepEqual(await s.send(), { is: "restored", restored: 1 });
   const fresh = await start(chapters(), [], true);
   await restore(fresh);
   assert.deepEqual(await fresh.send(), { is: "done" });

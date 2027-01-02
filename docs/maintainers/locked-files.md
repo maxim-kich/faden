@@ -211,6 +211,15 @@ sent, before the round sends anything. What it needs of the app it gets from
   their folders and versions, and are sent again, so every device gets them back.
   If two devices answer differently, "bring back" wins. What is deleted later is
   counted anew.
+- **After the server was put back** to an older state (the number `restored` is
+  higher), the device goes on by itself and asks nobody. It forgets what was the
+  same on both sides and reads the list from its start, as when joining: with a
+  copy of all the writing first, and a stop if there is no room for it. What the
+  server lacks is sent, and where both have another text, both are kept. Nothing
+  is deleted by it: what was deleted since the backup, or not told the server yet,
+  comes back, with the text that Trash has. So it waits while Trash can't be read.
+  A question about many deletions from before is over, and so is its answer. Who
+  was asked about joining and hadn't joined yet is still asked.
 - **A file that comes back after its folder was deleted here** is at the top level
   until the list of the device that sent it tells its place.
 - **A restore in Settings** switches sync off here, before the writing changes:
@@ -484,8 +493,7 @@ site, use `faden-accounts`, `live` and no `--env staging`.
    from then on.
 6. Open it again. Every writer has to sign in again on each device. The devices
    then hear that the site was restored, keep everything they have, and send what
-   the server is missing. **The app can't do that yet, so nobody may use sync
-   before it can.**
+   the server is missing. What was deleted since the backup comes back.
 
 The script uses Wrangler's login on your computer. It shows ids and times, never
 an address.

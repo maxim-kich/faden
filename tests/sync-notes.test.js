@@ -813,6 +813,13 @@ test("a newer Faden's notes and damaged ones are told apart, and left alone", as
     "a part of the rest": less("rest", "deleting"),
     "no account": less("about", "account"),
     "no format": less("rest", "format"),
+    "joined again, or not": [
+      name("about"),
+      {
+        ...good.get(name("about")),
+        joins: { copy: "c", device: "d", again: "yes" },
+      },
+    ],
     "an unknown name": [name("other"), { format: 1 }],
   };
   for (const [what, [at, value]] of Object.entries(damaged)) {
@@ -872,7 +879,10 @@ test("an answer is stored with the notes, and stops who goes on from the ones be
   let told = 0;
   const stop = d.onNotesChange(() => told++);
   const answered = { upTo: 14, is: "delete" };
-  assert.equal(await d.answerDeletions(SET, answered), true);
+  const { restored } = notes.progress;
+  const answer = (set, answered) =>
+    d.answerDeletions(set, { restored, ...answered });
+  assert.equal(await answer(SET, answered), true);
   await Promise.resolve();
   assert.equal(told, 1);
   assert.equal(await d.saveNotes(notes, { progress: full(), keys }), "changed");
@@ -882,9 +892,11 @@ test("an answer is stored with the notes, and stops who goes on from the ones be
   // Too late, to an older question, of a set without notes, switched off, or from a newer Faden.
   const before = stored(d);
   const isLeft = async (set, answered) => {
-    assert.equal(await d.answerDeletions(set, answered), false);
+    assert.equal(await answer(set, answered), false);
     assert.deepEqual(stored(d), before);
   };
+  // Asked before the server was put back.
+  await isLeft(SET, { upTo: 20, is: "back", restored: restored + 1 });
   await isLeft(SET, { upTo: 7, is: "back" });
   await isLeft(SET, { upTo: 13, is: "back" });
   await isLeft(OTHER, answered);
@@ -893,5 +905,5 @@ test("an answer is stored with the notes, and stops who goes on from the ones be
   await isLeft(SET, answered);
   stop();
   await d.switchSending(SET, ACCOUNT, false);
-  assert.equal(await d.answerDeletions(SET, answered), false);
+  assert.equal(await answer(SET, answered), false);
 });

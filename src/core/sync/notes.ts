@@ -37,9 +37,14 @@ export type About = {
   /** The writer agreed to join the writing here with that of the account, and
    *  nothing here has changed by it yet. `copy`: the id that the copy of the
    *  writing from before gets. `device`: the sign-in that it was said in. With
-   *  any other, or once sending was switched off, the yes is over. */
-  joins?: { copy: string; device: string | null };
+   *  any other, or once sending was switched off, the yes is over. `again`: it
+   *  was joined before, and the server was put back since. Nobody is asked
+   *  then, whatever the sign-in. */
+  joins?: { copy: string; device: string | null; again?: true };
 };
+/** Whether `joins` holds in this sign-in. */
+export const isAgreed = ({ joins }: About, device: string) =>
+  !!joins && (!!joins.again || joins.device === device);
 export type Notes = {
   /** The name of the set of keys they belong to. */
   set: string;
@@ -230,7 +235,10 @@ const isAbout = (v: Stored) =>
   isNumber(v.counter) &&
   maybe(
     (j) =>
-      isObject(j) && isText(j.copy) && (j.device === null || isText(j.device)),
+      isObject(j) &&
+      isText(j.copy) &&
+      (j.device === null || isText(j.device)) &&
+      (j.again === undefined || j.again === true),
   )(v.joins);
 
 /** Read, or why it can't be. Neither may be written over. */
@@ -389,12 +397,13 @@ export function readKept(
 ): Kept {
   const known = (value: unknown) =>
     (numberOf(value) === FORMAT ? value : {}) as Stored;
-  const { cursor, answered } = known(rest) as Partial<Rest>;
+  const { cursor, restored, answered } = known(rest) as Partial<Rest>;
   const { question, device } = known(later) as Partial<Later>;
   const why = offIn(off).get(account);
   return {
     about: readAbout(about),
     cursor: cursor ?? 0,
+    restored: restored ?? 0,
     ...(answered && { answered }),
     ...(isJoined(known(joined)) && { joined: joined as Joined }),
     ...(question && device && { later: { question, device } }),
@@ -419,15 +428,19 @@ export const goesOn = (from: Notes, now: About | Unread | "nothing") =>
 
 /** The record `restName` with the writer's answer. Null if it can't be read, or
  *  if it is too late: all that was asked about was read meanwhile, or this
- *  question or a newer one was answered, maybe in another tab. */
-export function withAnswer(rest: unknown, answered: Answered) {
+ *  question or a newer one was answered, maybe in another tab, or the server was
+ *  put back. */
+export function withAnswer(
+  rest: unknown,
+  { upTo, is, restored }: Answered & Pick<Progress, "restored">,
+) {
   if (numberOf(rest) !== FORMAT) return null;
   const { format: _, ...record } = rest as Stored;
   if (!isRest(record)) return null;
-  const { cursor, answered: before } = record as Rest;
-  if (cursor >= answered.upTo || (before && before.upTo >= answered.upTo))
+  const { cursor, answered: before, restored: now } = record as Rest;
+  if (restored !== now || cursor >= upTo || (before && before.upTo >= upTo))
     return null;
-  return stored({ ...record, answered });
+  return stored({ ...record, answered: { upTo, is } });
 }
 
 /** Another one each time: once the notes were deleted and begun anew, what

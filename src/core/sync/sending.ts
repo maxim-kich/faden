@@ -16,10 +16,13 @@ import type { WritingDoc } from "../../types";
 
 /** What the writer is asked before many files go that other devices deleted.
  *  The answer (`answerDeletions`, platform/sync/notes.ts) goes for all of
- *  them, so it needs `upTo`: what is deleted later is another question. */
+ *  them, so it needs `upTo`: what is deleted later is another question. And
+ *  `restored`, the server's number at that time: once it was put back, its
+ *  places stand for something else. */
 export type ManyDeleted = {
   is: "many-deleted";
   upTo: number;
+  restored: number;
   /** By their ids. `device`: the name of the one it was deleted on, if that can
    *  be read. */
   files: { file: string; device?: string }[];
@@ -83,7 +86,10 @@ export type End =
   /** The same where it does. Nothing is taken in or sent without an answer. */
   | Join
   | { is: "another-device" }
-  | { is: "restored" };
+  /** The server was put back to an older state, and has this number since. A
+   *  device that takes in goes on by itself; it ends so only if the number isn't
+   *  higher than the one it knew. */
+  | { is: "restored"; restored: number };
 
 // ---- What the writer deleted ----
 

@@ -9,6 +9,7 @@
 import {
   doneTraces,
   leftOut,
+  notesAfterRestore,
   ownOf,
   isDeletedSince,
   unsureDeleted,
@@ -19,7 +20,7 @@ import type { End, InTrash, Join, LeftOut } from "../../core/sync/sending";
 import type { Page } from "../../core/sync/answers";
 import { allJoined, settleJoined } from "../../core/sync/joined";
 import { newItemKey, openUnit, serverId } from "../../core/sync/items";
-import { namedThere, type Notes } from "../../core/sync/notes";
+import { isAgreed, namedThere, type Notes } from "../../core/sync/notes";
 import { KeysError } from "../../keys/index";
 import {
   fileKey,
@@ -45,6 +46,7 @@ import {
   noRoom,
   nothingTaken,
   takeIn,
+  takenAgain,
   type Taken,
   type Taking,
 } from "./taking";
@@ -110,6 +112,10 @@ export type Memory = {
   /** The last round had no answer: what it sent may have arrived. */
   unanswered?: boolean;
   taken: Taken;
+  /** The server's number that all of this goes by. */
+  restored?: number;
+  /** A higher one that the server said since: it was put back. */
+  putBack?: number;
 };
 export const begin = (): Memory => ({
   left: leftOut(),
@@ -134,13 +140,30 @@ export async function sendRound(here: Here, memory: Memory): Promise<End> {
   memory.by = { set: by.set, device: by.device };
   try {
     // Two that send at once would each take the other for another device.
-    return (await alone(() => round(by, here, memory))) ?? { is: "elsewhere" };
-  } catch (error) {
-    if (error instanceof Over) return error.end;
-    throw error;
+    const end = await alone(() =>
+      round(by, here, memory).catch((error): End => {
+        if (error instanceof Over) return error.end;
+        throw error;
+      }),
+    );
+    if (end?.is !== "restored" || !here.taking)
+      return end ?? { is: "elsewhere" };
+    // By no lower number can anything be told from what was before.
+    if (end.restored <= (memory.restored ?? 0)) return end;
+    memory.putBack = end.restored;
+    return { is: "again" };
   } finally {
     by.end();
   }
+}
+/** Goes by the server's number `restored` from now on. What the tab knows of the
+ *  server from before another one doesn't hold. */
+function goBy(memory: Memory, restored: number) {
+  if (memory.restored !== undefined && memory.restored !== restored) {
+    memory.left = leftOut();
+    memory.taken = takenAgain(memory.taken);
+  }
+  memory.restored = restored;
 }
 
 /** The notes as they are stored, read again only if they changed. */
@@ -211,7 +234,6 @@ async function askToJoin(
 }
 
 async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
-  const { left } = memory;
   let notes = await notesNow(by, memory.notes).catch((error) =>
     error instanceof Over ? over(error.end) : over({ is: "not-kept" }),
   );
@@ -219,7 +241,8 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   const { joins } = notes.about;
   // What came in may be on the page and not stored yet: until it is, nothing
   // can tell what becomes of it, or of the writer's yes.
-  const isOpen = !!taking && !!(joins || notes.progress.expecting);
+  const isOpen =
+    !!taking && !!(joins || notes.progress.expecting || memory.putBack);
   if (isOpen && !(await taking.quiet())) return { is: "busy" };
   await lookAtVersions(here.stored(), notes.progress, memory.prints);
   if (isOpen && taking.isUnsaved()) return { is: "busy" };
@@ -281,7 +304,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   let isOver = false;
   const copies = taking?.copies;
   if (joins && copies) {
-    isOver = joins.device !== by.device;
+    isOver = !isAgreed(notes.about, by.device);
     // Something came in just before the last round was stopped.
     if (isStored) {
       await copies.count(joins.copy);
@@ -292,6 +315,36 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   // Asked once, and then it is noted.
   if (notes.progress.expecting) await store((p) => p);
 
+  const isEmpty = docs.every(isUntouched) && !writing.folders.length;
+
+  // ---- Was the server put back? ----
+
+  // Another tab may have heard of it first. What never was on the server needs
+  // nothing.
+  const { putBack } = memory;
+  if (putBack && notes.about.started && putBack > p.restored) {
+    // What is in there would come back with an older text.
+    const trash = await here.trash().catch(() => null);
+    if (!trash) return { is: "busy" };
+    // All of it is joined anew, with a copy from before. Nobody is asked: it was
+    // joined once. But for a yes that was over before it came to that. Without
+    // writing here there is nothing to join.
+    if (!isOver && (notes.about.joins || !isEmpty)) {
+      const { joins = { copy: copies!.newId(), device: by.device } } =
+        notes.about;
+      const about = {
+        ...notes.about,
+        joins: { ...joins, again: true as const },
+      };
+      notes = { ...notes, about };
+      isJoined = false;
+    }
+    const at = new Date(here.now()).toISOString();
+    await store((p) => notesAfterRestore(p, docs, trash, putBack, at));
+  }
+  delete memory.putBack;
+  goBy(memory, p.restored);
+
   // ---- Is anybody there? ----
 
   if (!notes.about.started || isOver) {
@@ -300,7 +353,6 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     const { started } = notes.about;
     const page = await askChanges(by, 0, started ? p.restored : null);
     if (page.is !== "ok") return endOf(page);
-    const isEmpty = docs.every(isUntouched) && !writing.folders.length;
     const isNew = !page.changes.length && !page.more;
     if (!isNew && !here.taking) return { is: "not-empty" };
     if (!isNew && !isEmpty && (!joins || isOver)) {
@@ -314,6 +366,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     // The first notes of new keys go on sparing what the earlier ones did.
     const cleared = await clearedBefore(by.account).catch(() => p.cleared);
     p = { ...p, restored: page.restored, cleared };
+    goBy(memory, p.restored);
   } else if (memory.unanswered) {
     // Each plan may note another send of a file that was changed: none is made
     // while nobody answers.
@@ -322,6 +375,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
   }
   memory.unanswered = false;
 
+  const { left } = memory;
   left.look(docs, here.now());
 
   // ---- What the server has already ----

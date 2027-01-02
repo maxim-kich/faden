@@ -142,7 +142,8 @@ export function keepTelling(
     deletions: (is) =>
       answer(async ({ set }) => {
         if (asked?.is !== "many-deleted") return false;
-        return answerDeletions(set, { upTo: asked.upTo, is });
+        const { upTo, restored } = asked;
+        return answerDeletions(set, { upTo, restored, is });
       }),
     later: () =>
       answer(async ({ set, device }) => {

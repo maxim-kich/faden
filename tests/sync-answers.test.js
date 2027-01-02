@@ -43,6 +43,7 @@ const docs = Array.from({ length: 15 }, (_, i) => file(`f${i}`, "x"));
 const many = (upTo, n) => ({
   is: "many-deleted",
   upTo,
+  restored: 0,
   files: docs.slice(0, n).map(({ id }) => ({ file: id })),
 });
 const kept = () => d.openNews(by.set, by.account);

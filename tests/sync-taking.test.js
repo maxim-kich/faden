@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { ADA, codeIn } from "./account-site.js";
 import { device } from "./account-app.js";
 import { loadTs } from "./load-ts.js";
-import { site } from "./locked-files-site.js";
+import { putBack, savedRows, site } from "./locked-files-site.js";
+import { restore } from "../scripts/restore-accounts.mjs";
 import { clone, memory, size, tab } from "./store-memory.js";
 import { file, named } from "./sync-devices.js";
 
@@ -260,6 +261,8 @@ async function start(docs, folders) {
   const { w, first, second } = shared;
   for (const d of [first, second]) d.net = (_asked, send) => send();
   await w.db.prepare("DELETE FROM item").run();
+  for (const name of [...w.files.keys()])
+    if (name.startsWith("files/")) w.files.delete(name);
   const none = "used = 0, rows_until = 0, bytes_until = 0";
   await w.db.prepare(`UPDATE account SET ${none}`).run();
   const mac = await app(first, "Mac", shared);
@@ -1202,8 +1205,8 @@ async function asked() {
   const { set } = await iPhone.notes();
   const question = await iPhone.round();
   assert.equal(question.is, "many-deleted");
-  const answer = (is, { upTo } = question) =>
-    iPhone.d.answerDeletions(set, { upTo, is });
+  const answer = (is, { upTo, restored } = question) =>
+    iPhone.d.answerDeletions(set, { upTo, restored, is });
   return { w, mac, iPhone, ids, all, question, answer };
 }
 
@@ -1413,9 +1416,10 @@ for (const how of ["many, wanted back", "few, changed here"])
       await mac.put(mac.writing.docs, []);
       assert.equal(await mac.sync(), "done");
       if (ids === all) {
-        const { upTo } = await iPhone.round();
+        const { upTo, restored } = await iPhone.round();
         const { set } = await iPhone.notes();
-        assert.ok(await iPhone.d.answerDeletions(set, { upTo, is: "back" }));
+        const back = { upTo, restored, is: "back" };
+        assert.ok(await iPhone.d.answerDeletions(set, back));
       } else
         for (const id of ids)
           await iPhone.change(id, { markdown: `Changed, ${id}.` });
@@ -1856,6 +1860,36 @@ test("a version whose name was cleared here is spared before anything that comes
   assert.ok(sparedThen.includes("v1"), String(sparedThen));
 });
 
+/** The server is put back to `rows` as its operator does it, and the writer
+ *  signs in again on each of `all`. */
+async function serverPutBack(w, rows, all) {
+  w.env.ACCOUNTS_CLOSED = "1";
+  await putBack(w, rows);
+  await restore(w.env, {
+    answers: { delete: new Set(), keep: new Set() },
+    isClosed: async () => true,
+    now: () => w.now,
+    pause: async (ms) => (w.now += ms),
+    say: () => {},
+    yes: true,
+  });
+  delete w.env.ACCOUNTS_CLOSED;
+  for (const { d } of all) {
+    assert.equal((await d.checkKeys()).is, "signed-out");
+    w.now += 5 * 60_000;
+    await d.askForCode(ADA, w.now);
+    await d.enterCode(codeIn((await w.sent()).at(-1).text), w.now);
+    assert.equal((await d.checkKeys()).keys, "ready");
+  }
+}
+/** The server says `n` from now on, and nothing else of it changes. */
+async function restoredIs(w, n) {
+  // It looks at it once a minute.
+  w.now += 2 * 60_000;
+  await w.db.prepare(`UPDATE site SET restored = ${n}`).run();
+  const bytes = Buffer.from(`{"site":"live","restored":${n}}`);
+  w.files.set("site", { ...w.files.get("site"), bytes });
+}
 /** The writer of `x` agrees to join. */
 async function agree(x, copy = "copy") {
   const { set } = (await x.d.readStore()).session;
@@ -2481,25 +2515,22 @@ test("a round where nobody can tell whether a batch is stored takes nothing in a
   }
 });
 
-test("while it is being joined there is nothing to answer, and after a server was put back nobody is asked", async () => {
+test("while it is being joined there is nothing to answer; a yes that is over isn't one for a server that was put back", async () => {
   const { w, iPhone } = await closedAt("before the writing");
   const { set } = (await iPhone.d.readStore()).session;
   assert.equal(await iPhone.d.answerJoin(set, "late"), false);
   await offAndOn(iPhone);
-  const putBack = async (n) => {
-    // The server looks at it once a minute.
-    w.now += 2 * 60_000;
-    await w.db.prepare(`UPDATE site SET restored = ${n}`).run();
-    const bytes = Buffer.from(`{"site":"live","restored":${n}}`);
-    w.files.set("site", { ...w.files.get("site"), bytes });
-  };
-  await putBack(1);
+  const { restored } = (await iPhone.notes()).progress;
+  await restoredIs(w, restored + 1);
   try {
+    // Also when it looks again.
+    for (let i = 0; i < 2; i++) assert.equal(await iPhone.sync(), "join");
+    // By no lower number can it go on.
+    await restoredIs(w, restored);
     assert.equal(await iPhone.sync(), "restored");
   } finally {
-    await putBack(0);
+    await restoredIs(w, restored);
   }
-  assert.equal(await iPhone.sync(), "join");
 });
 
 test("another tab saves as the first is about to join: the copy has what that one wrote", async () => {
@@ -2612,7 +2643,7 @@ test("what came in had no room a minute ago: who agrees to join doesn't wait for
 
 /** Writing, closing the page, lost requests, saves that fail: at random, and the
  *  same for the same `seed`. */
-async function atRandom(seed, isApart = false) {
+async function atRandom(seed, isApart = false, isPutBack = false) {
   let n = seed * 7919;
   const r = () => (n = (n * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   const pick = (all) => all[Math.floor(r() * all.length)];
@@ -2693,7 +2724,20 @@ async function atRandom(seed, isApart = false) {
     }));
   }
   const why = () => `seed ${seed}\n${log.join("\n")}`;
+  // The yes of the sign-in from before the server was put back is over, if it had
+  // changed nothing yet: the writer says it again.
+  const joinAgain = async (x, end) => {
+    if (end !== "join") return;
+    assert.ok(isPutBack && isApart && x === iPhone, why());
+    await agree(x);
+  };
+  let rows;
   for (let i = 0; i < 12; i++) {
+    if (isPutBack && i === 2) rows = await savedRows(w);
+    if (isPutBack && (i === 6 || i === 9)) {
+      log.push("The server is put back.");
+      await serverPutBack(w, rows, both);
+    }
     const x = pick(both);
     for (let times = Math.floor(r() * 3); times > 0; times--) await act(x);
     if (r() < 0.35) {
@@ -2735,22 +2779,24 @@ async function atRandom(seed, isApart = false) {
       for (const text of written.keys())
         if (before.includes(text) && !now.includes(text)) written.delete(text);
     } else assert.equal(await x.session.save(), true, why());
+    await joinAgain(x, end);
     w.now += 60_000;
   }
   w.now += 16 * 60_000;
   for (let i = 0; i < 4; i++)
     for (const x of both) {
       const end = await x.sync();
+      await joinAgain(x, end);
       if (i > 1) assert.equal(end, "done", why());
       w.now += 60_000;
     }
   assert.deepEqual(seen(iPhone), seen(mac), why());
   // Of what was only on the Mac nothing is in it.
   const copies = [...iPhone.copies.values()];
-  assert.equal(copies.length, isApart ? 1 : 0, why());
+  if (!isPutBack) assert.equal(copies.length, isApart ? 1 : 0, why());
   for (const [, state] of copies) assert.equal(state, "counts", why());
   const isOfMac = copies[0]?.[0].docs.some(({ id }) => id === "c");
-  assert.ok(!isOfMac, why());
+  assert.ok(isPutBack || !isOfMac, why());
   const trashed = JSON.stringify(both.map((one) => one.trash));
   for (const [text, id] of written) {
     const there = seen(mac).files.find((x) => x.id === id);
@@ -2774,4 +2820,260 @@ test("at random: both end with the same writing, and nothing that was saved is l
 test("at random, with writing on both devices before: the same", async () => {
   const { RUNS = 40, SEED = 1 } = process.env;
   for (let i = 0; i < Number(RUNS); i++) await atRandom(Number(SEED) + i, true);
+});
+test("at random, with a server that is put back twice: the same", async () => {
+  const { RUNS = 40, SEED = 1 } = process.env;
+  for (let i = 0; i < Number(RUNS); i++) {
+    const seed = Number(SEED) + i;
+    await atRandom(seed, seed % 2 > 0, true);
+  }
+});
+
+// ---- The server was put back ----
+
+/** Two devices that had all in common, the rows of the server then, and what
+ *  was written since. The iPhone hasn't told all of it. */
+async function since() {
+  const both = await start(
+    [
+      file("a", "One.", { revisions: [named("v", "Draft.")] }),
+      file("b", "Two.", { folder: "Novel" }),
+      file("c", "Three."),
+      file("told", "Deleted, and told."),
+      file("untold", "Deleted, and not told."),
+      file("old", "As it was."),
+    ],
+    ["Novel"],
+  );
+  const { w, mac, iPhone } = both;
+  for (const x of [iPhone, mac]) assert.equal(await x.sync(), "done");
+  const rows = await savedRows(w);
+  await mac.change("a", { markdown: "One, written anew." });
+  await mac.change("b", { title: "Second" });
+  await mac.remove("told");
+  await mac.session.set((q) => ({
+    ...q,
+    docs: [...q.docs, file("new", "Only since then.")],
+  }));
+  assert.equal(await mac.session.save(), true);
+  for (const x of [mac, iPhone, mac]) assert.equal(await x.sync(), "done");
+  await iPhone.change("c", { markdown: "Three, on the way." });
+  await iPhone.change("untold", { markdown: "Changed, and then deleted." });
+  await iPhone.remove("untold");
+  return { ...both, rows };
+}
+const isAfter = (x, where) => {
+  const files = Object.fromEntries(seen(x).files.map((one) => [one.id, one]));
+  // Nobody can tell whether what was deleted since is wanted: it comes back.
+  const names = ["a", "b", "c", "new", "old", "told", "untold"];
+  assert.deepEqual(Object.keys(files), names, where);
+  assert.equal(files.told.markdown, "Deleted, and told.", where);
+  const { markdown, versions } = files.untold;
+  const all = [markdown, ...versions].join();
+  assert.ok(all.includes("Changed, and then deleted."), where);
+  assert.equal(files.a.markdown, "One, written anew.", where);
+  assert.equal(files.b.title, "Second", where);
+  assert.equal(files.c.markdown, "Three, on the way.", where);
+  assert.equal(files.new.markdown, "Only since then.", where);
+};
+
+test("the server was put back: nobody is asked, nothing written since is lost, and what was deleted since comes back, with a copy from before", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  const before = clone(iPhone.writing);
+  await serverPutBack(w, rows, [mac, iPhone]);
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
+  assert.deepEqual(seen(iPhone), seen(mac));
+  for (const [copy, state] of iPhone.copies.values())
+    assert.deepEqual([copy, state], [before, "counts"]);
+  assert.ok(iPhone.copies.size < 2 && mac.copies.size < 2);
+  for (const x of [mac, iPhone])
+    assert.equal((await x.notes()).about.joins, undefined);
+  const { standing, joined } = await told(iPhone);
+  assert.deepEqual(standing, { is: "on" });
+  assert.equal(joined.came, 2);
+  // It goes on as always.
+  await mac.change("old", { markdown: "And on it goes." });
+  for (const x of [mac, iPhone]) assert.equal(await x.sync(), "done");
+  assert.equal(iPhone.doc("old").markdown, "And on it goes.");
+});
+
+test("closed at any moment after the server was put back: always the same end", async () => {
+  let isOver = false;
+  const places = new Set();
+  for (let n = 1; !isOver; n++) {
+    assert.ok(n < 120, "every moment was tried");
+    const { w, mac, iPhone, rows } = await since();
+    await serverPutBack(w, rows, [mac, iPhone]);
+    // Something only the Mac has comes in.
+    await mac.change("a", { markdown: "One, written anew." });
+    assert.equal(await mac.sync(), "done");
+    iPhone.moments = 0;
+    iPhone.closeAt = n;
+    const end = await iPhone.sync();
+    isOver = end === "done";
+    assert.ok(isOver || end === "closed", end);
+    if (!isOver) places.add(iPhone.at);
+    await iPhone.open();
+    const where = `closed at moment ${n}, ${[...places].at(-1)}`;
+    for (const x of [iPhone, mac, iPhone, mac])
+      assert.equal(await x.sync(), "done", where);
+    for (const x of [mac, iPhone]) isAfter(x, where);
+    assert.deepEqual(seen(iPhone), seen(mac), where);
+    assert.ok(iPhone.copies.size < 2, where);
+    for (const [, state] of iPhone.copies.values())
+      assert.equal(state, "counts", where);
+  }
+  assert.ok(places.has("before the notes") && places.has("after the notes"));
+});
+
+test("put back again before all was joined: one copy, and nobody is asked, also after signing in again", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  await serverPutBack(w, rows, [mac, iPhone]);
+  assert.equal(await mac.sync(), "done");
+  const before = clone(iPhone.writing);
+  iPhone.refusesCopy = () => full();
+  assert.deepEqual(await iPhone.round(), { is: "again" });
+  assert.deepEqual(await iPhone.round(), { is: "no-room", toJoin: true });
+  const { joins } = (await iPhone.notes()).about;
+  assert.equal(joins.again, true);
+  assert.deepEqual((await told(iPhone)).standing, { is: "joining" });
+  await serverPutBack(w, rows, [mac, iPhone]);
+  assert.equal(await iPhone.sync(), "no-room");
+  assert.equal((await iPhone.notes()).about.joins.copy, joins.copy);
+  iPhone.refusesCopy = () => null;
+  w.now += 60_000;
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
+  for (const [id, copy] of iPhone.copies)
+    assert.deepEqual([id, copy], [joins.copy, [before, "counts"]]);
+});
+
+test("put back, and Trash can't be read, or there is no room: nothing is changed or sent", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  await serverPutBack(w, rows, [mac, iPhone]);
+  const before = clone(iPhone.writing);
+  const there = await w.rows("item");
+  const { trash } = iPhone.here;
+  iPhone.here.trash = () => Promise.reject(new Error("Not now."));
+  const { restored } = (await iPhone.notes()).progress;
+  assert.equal(await iPhone.sync(), "busy");
+  const notes = structuredClone(iPhone.d.syncDb().stored);
+  assert.equal((await iPhone.notes()).progress.restored, restored);
+  iPhone.here.trash = trash;
+  iPhone.d.syncDb().refused = true;
+  assert.equal(await iPhone.sync(), "no-room");
+  iPhone.d.syncDb().refused = false;
+  assert.deepEqual(iPhone.d.syncDb().stored, notes);
+  assert.deepEqual(clone(iPhone.writing), before);
+  assert.deepEqual(await w.rows("item"), there);
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
+});
+
+test("put back: what the tab knows of the server from before doesn't hold, also if another tab heard of it", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  const { memory } = iPhone;
+  assert.equal(await iPhone.sync(), "done");
+  const stale = () => {
+    memory.taken.none.add("none");
+    memory.taken.refused.set("refused", 9);
+    memory.left.add(JSON.stringify(["left"]), "refused");
+  };
+  const isGone = () =>
+    assert.deepEqual(
+      [memory.taken.none.size, memory.taken.refused.size],
+      [0, 0],
+    ) ?? assert.equal(memory.left.all().size, 0);
+  stale();
+  assert.ok(memory.taken.ids.size);
+  await serverPutBack(w, rows, [mac, iPhone]);
+  assert.equal(await iPhone.sync(), "done");
+  isGone();
+  assert.ok(memory.taken.ids.size);
+  stale();
+  await serverPutBack(w, rows, [mac, iPhone]);
+  // Both heard of it; the other goes on first.
+  assert.deepEqual(await iPhone.round(), { is: "again" });
+  iPhone.memory = iPhone.rules.begin();
+  assert.equal(await iPhone.sync(), "done");
+  iPhone.memory = memory;
+  const copies = iPhone.copies.size;
+  const from = iPhone.d.asked.length;
+  assert.equal(await iPhone.sync(), "done");
+  isGone();
+  assert.ok(!iPhone.d.asked.slice(from).some((a) => a.endsWith("after=0")));
+  assert.equal(iPhone.copies.size, copies);
+  assert.equal(memory.putBack, undefined);
+});
+
+test("put back while the writer types: it waits, and nothing is noted yet", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  await serverPutBack(w, rows, [mac, iPhone]);
+  assert.deepEqual(await iPhone.round(), { is: "again" });
+  const notes = structuredClone(iPhone.d.syncDb().stored);
+  const { taking } = iPhone.here;
+  const { quiet } = taking;
+  taking.quiet = async () => false;
+  assert.deepEqual(await iPhone.round(), { is: "busy" });
+  assert.deepEqual(iPhone.d.syncDb().stored, notes);
+  taking.quiet = quiet;
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
+});
+
+test("put back just after joining changed the writing: the copy from before stays, and there is one more", async () => {
+  const { w, mac, iPhone } = await apart();
+  const before = clone(iPhone.writing);
+  const { restored } = (await mac.notes()).progress;
+  await agree(iPhone);
+  const { taking } = iPhone.here;
+  const { write } = taking;
+  taking.write = async (...change) => {
+    taking.write = write;
+    const end = await write(...change);
+    await restoredIs(w, restored + 1);
+    return end;
+  };
+  try {
+    for (const x of [iPhone, mac, iPhone, mac])
+      assert.equal(await x.sync(), "done");
+    assert.deepEqual(iPhone.copies.get("copy"), [before, "counts"]);
+    assert.equal(iPhone.copies.size, 2);
+    for (const [, state] of iPhone.copies.values())
+      assert.equal(state, "counts");
+    assert.deepEqual(seen(iPhone), seen(mac));
+  } finally {
+    await restoredIs(w, restored);
+  }
+});
+
+test("put back, and the newest text of a file is missing in the bucket: a device still has it", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  const row = (await w.rows("item")).sort((a, b) => b.seq - a.seq);
+  for (const { id, save } of row.slice(0, 3))
+    for (const name of [...w.files.keys()])
+      if (name.includes(id) && name.includes(save)) w.files.delete(name);
+  await serverPutBack(w, rows, [mac, iPhone]);
+  for (const x of [iPhone, mac, iPhone, mac])
+    assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
+  assert.deepEqual(seen(iPhone), seen(mac));
+});
+
+test("put back, and there is no writing on the device: it takes in all without a copy", async () => {
+  const { w, mac, iPhone, rows } = await since();
+  for (const { id } of iPhone.writing.docs) await iPhone.remove(id);
+  await iPhone.session.set((q) => ({ ...q, docs: [], folders: [] }));
+  assert.equal(await iPhone.session.save(), true);
+  await serverPutBack(w, rows, [mac, iPhone]);
+  assert.equal(await iPhone.sync(), "done");
+  assert.equal(iPhone.copies.size, 0);
+  assert.equal((await iPhone.notes()).about.joins, undefined);
+  for (const x of [mac, iPhone]) assert.equal(await x.sync(), "done");
+  for (const x of [mac, iPhone]) isAfter(x);
 });

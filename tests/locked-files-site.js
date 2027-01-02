@@ -183,3 +183,29 @@ export async function site(more = {}) {
   return w;
 }
 export { sha256 };
+
+const TABLES = [
+  "pairing",
+  "session",
+  "attempt",
+  "invite",
+  "item",
+  "old_copy",
+  "gone",
+  "account",
+  "site",
+];
+/** All rows of the database, and the database as it was with them. */
+export const savedRows = async (w) =>
+  Promise.all(TABLES.map(async (table) => [table, await w.rows(table)]));
+export async function putBack(w, tables) {
+  for (const table of TABLES) await w.sql(`DELETE FROM ${table}`);
+  for (const [table, rows] of tables.toReversed())
+    for (const row of rows) {
+      const names = Object.keys(row);
+      await w.sql(
+        `INSERT INTO ${table} (${names}) VALUES (${names.map((_, n) => `?${n + 1}`)})`,
+        ...Object.values(row),
+      );
+    }
+}

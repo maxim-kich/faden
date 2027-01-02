@@ -97,6 +97,12 @@ export const nothingTaken = (): Taken => ({
   none: new Set(),
   until: 0,
 });
+/** What still holds once the server was put back: its versions and what it has
+ *  are others. */
+export const takenAgain = ({ ids }: Taken): Taken => ({
+  ...nothingTaken(),
+  ids,
+});
 /** For how long it waits then, in ms. */
 const NO_ROOM_LASTS = 15 * 60_000;
 /** Only what comes in finds no room. */

@@ -6,38 +6,21 @@ import test from "node:test";
 import { cleanUp } from "../cloudflare/sync/clean-up.js";
 import { readArgs, restore } from "../scripts/restore-accounts.mjs";
 import { ADA, DAY, HOUR, START } from "./account-site.js";
-import { id, KEY, site, some } from "./locked-files-site.js";
+import {
+  id,
+  KEY,
+  putBack,
+  savedRows,
+  site,
+  some,
+} from "./locked-files-site.js";
 
 const equal = assert.deepEqual;
 const FILE = id(1);
 const STEP = 2 ** 32;
 const word = ([status, body]) => [status, body.error];
-const TABLES = [
-  "pairing",
-  "session",
-  "attempt",
-  "invite",
-  "item",
-  "old_copy",
-  "gone",
-  "account",
-  "site",
-];
 const row = async (w, item) =>
   (await w.sql("SELECT * FROM item WHERE id = ?1", item))[0];
-const saved = async (w) =>
-  Promise.all(TABLES.map(async (table) => [table, await w.rows(table)]));
-async function putBack(w, tables) {
-  for (const table of TABLES) await w.sql(`DELETE FROM ${table}`);
-  for (const [table, rows] of tables.toReversed())
-    for (const row of rows) {
-      const names = Object.keys(row);
-      await w.sql(
-        `INSERT INTO ${table} (${names}) VALUES (${names.map((_, n) => `?${n + 1}`)})`,
-        ...Object.values(row),
-      );
-    }
-}
 /** Runs the script: { said, error }. */
 async function run(w, options = {}) {
   const said = [];
@@ -55,7 +38,7 @@ async function run(w, options = {}) {
   );
   return { said: said.join("\n"), error };
 }
-const everything = async (w) => [await saved(w), [...w.files.entries()]];
+const everything = async (w) => [await savedRows(w), [...w.files.entries()]];
 async function deleteAccount(w, device) {
   const { token, account } = device;
   equal((await w.ask("POST", "/delete", { account }, { token }))[0], 204);
@@ -77,7 +60,7 @@ test("a site put back to yesterday: deleted accounts stay deleted, and devices g
     mac.account,
     w.now,
   );
-  const yesterday = await saved(w);
+  const yesterday = await savedRows(w);
   w.now += DAY;
   // Since then: two saves, an account that was deleted, and a new one.
   await mac.save(FILE, 1, some(3000));
@@ -153,7 +136,7 @@ test("what was saved after that time is there again as it was, also if no device
   for (const item of ids) await mac.save(item, 0);
   await mac.delete(ids[2], 1);
   await mac.delete(ids[3], 1);
-  const then = await saved(w);
+  const then = await savedRows(w);
   w.now += DAY;
   const key = "cd".repeat(61);
   await mac.save(ids[0], 1, some(2000));
@@ -231,7 +214,7 @@ test("a file that was brought back since keeps its versions, for 30 more days", 
   for (const n of [1, 2, 3]) await mac.save(id(n), 0);
   await mac.delete(FILE, 1, [id(2)]);
   w.now += 29.5 * DAY;
-  const then = await saved(w);
+  const then = await savedRows(w);
   w.now += DAY;
   w.env.ACCOUNTS_CLOSED = "1";
   await putBack(w, then);
@@ -249,7 +232,7 @@ test("more items from the bucket than one transaction takes", async () => {
   const w = await site();
   const mac = await w.start();
   const eve = await w.start(EVE);
-  const then = await saved(w);
+  const then = await savedRows(w);
   for (let n = 1; n <= 1001; n++) await mac.save(id(n), 0, some(29));
   await eve.save(FILE, 0);
   w.env.ACCOUNTS_CLOSED = "1";
@@ -281,7 +264,7 @@ test("it waits longer than an hourly run can last", async () => {
 test("an account that was used after a failed deletion doesn't look deleted", async () => {
   const w = await site();
   const mac = await w.start();
-  const then = await saved(w);
+  const then = await savedRows(w);
   w.now += 2 * DAY;
   await w.env.FILES.put(
     `deleted/${mac.account}`,
@@ -301,7 +284,7 @@ test("a finished deletion can't be kept", async () => {
   const w = await site();
   const mac = await w.start();
   await mac.save(FILE, 0);
-  const then = await saved(w);
+  const then = await savedRows(w);
   await deleteAccount(w, mac);
   const keep = [mac.account];
   assert.match((await run(w, { keep })).error, /was finished/);
