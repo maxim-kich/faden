@@ -89,9 +89,17 @@ export async function bringBack(
 ): Promise<WritingDoc> {
   const entry = await trash.read(id);
   if (!entry) throw new Error("That file is no longer in the trash.");
-  const entries = (await stored().catch((): unknown[] => [])).filter(
-    isTrashEntry,
-  );
+  const entries = (await stored().catch((): unknown[] => []))
+    .filter(isTrashEntry)
+    .flatMap((e) => {
+      if (e.doc.id !== entry.doc.id) return [];
+      try {
+        return [{ ...e, doc: check(e.doc) }];
+      } catch {
+        // A damaged one says nothing of this one.
+        return [];
+      }
+    });
   const file = withLaterNames({ ...entry, doc: check(entry.doc) }, entries);
   // The deletion itself is stored first: until then the storage still holds
   // the file as this tab knew it, and would refuse the one from the trash.

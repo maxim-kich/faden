@@ -10,6 +10,7 @@ import {
   doneTraces,
   leftOut,
   ownOf,
+  isDeletedSince,
   unsureDeleted,
   withCleared,
   withDeletions,
@@ -386,7 +387,7 @@ async function round(by: Connection, here: Here, memory: Memory): Promise<End> {
     const deletion = { sends: [], at: "", device: "" };
     const found = await takeOwn({ kind: "deleted", file, deletion });
     if (found.is === "failed") failed.push(key);
-    if (found.is === "theirs") {
+    if (found.is === "theirs" && isDeletedSince(p, file, trash)) {
       const now = new Date(here.now()).toISOString();
       await store((p) => noteDeletion(p, file, now));
     }

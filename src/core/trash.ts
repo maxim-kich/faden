@@ -106,6 +106,10 @@ export const inWriting = (
     return (["revisions", "comments", "proposals", "chat"] as const).every(
       (key) => {
         const has = new Set((d[key] ?? []).map(plain));
+        // Brought back, it may have a name that it got only later.
+        if (key === "revisions")
+          for (const v of d.revisions ?? [])
+            has.add(plain({ ...v, name: undefined, description: undefined }));
         const all: unknown = file[key] ?? [];
         return Array.isArray(all) && all.every((x) => has.has(plain(x)));
       },

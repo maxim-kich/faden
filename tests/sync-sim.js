@@ -975,7 +975,8 @@ function simulate(rules, off, run) {
           if (unit) next = rules.accepted(next, { unit, base: 0 }, row.rev);
           else if (
             off !==
-            "a deleted file that the server has from elsewhere is noted as deleted"
+              "a deleted file that the server has from elsewhere is noted as deleted" &&
+            rules.isDeletedSince(next, file, allInTrash())
           )
             next = rules.noteDeletion(next, file, now());
         }

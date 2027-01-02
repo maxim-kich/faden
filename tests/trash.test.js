@@ -213,6 +213,67 @@ test("an older state of a file, from before a version was named, is brought back
   assert.deepEqual(names, ["Kept", undefined, undefined]);
 });
 
+for (const [what, revisions] of [
+  ["a version that is none", [null]],
+  ["a name that is no text", [{ name: 7 }]],
+])
+  test(`a later entry with ${what} doesn't keep an older one from coming back, and nothing of it gets into the writing`, async () => {
+    const { tab, trash } = device();
+    const t = await tab();
+    const version = {
+      id: "v1",
+      markdown: "Draft.",
+      at: "2026-12-01T10:00:00Z",
+    };
+    const entry = (id, deletedAt, revisions) => {
+      const doc = { ...structuredClone(t.find("chapter")), revisions };
+      return trash.keep({ version: 1, id, deletedAt, doc });
+    };
+    await entry("old", NOW - 1000, [version]);
+    const damaged = revisions.map((v) => v && { ...version, ...v });
+    await entry("new", NOW, damaged);
+    t.session.set((w) => deleteFile(w, "chapter", makeDoc));
+    await t.session.save();
+    await t.back("old");
+    const [back] = (await tab()).find("chapter").revisions;
+    assert.equal(back.markdown, "Draft.");
+    assert.equal(back.name, undefined);
+  });
+
+test("a crash as a file comes back whose version got its name later: Trash doesn't list it, and a second press makes no second file", async () => {
+  const { tab, trash } = device();
+  const t = await tab();
+  const entry = (id, deletedAt, markdown, name) => {
+    const doc = structuredClone(t.find("chapter"));
+    const version = {
+      id: "v1",
+      markdown: "Draft.",
+      at: "2026-12-01T10:00:00Z",
+    };
+    doc.revisions = [{ ...version, ...(name && { name, description: "Why" }) }];
+    return trash.keep({ version: 1, id, deletedAt, doc: { ...doc, markdown } });
+  };
+  await entry("old", NOW - 1000, "Text.");
+  await entry("new", NOW, "Later text.", "Kept");
+  t.session.set((w) => deleteFile(w, "chapter", makeDoc));
+  await t.session.save();
+  const { remove } = trash;
+  trash.remove = async () => {
+    throw new Error("cut short");
+  };
+  await t.back("old");
+  trash.remove = remove;
+  const next = await tab();
+  assert.equal(next.find("chapter").revisions[0].name, "Kept");
+  assert.deepEqual(
+    next.listed().map((e) => e.id),
+    ["new"],
+  );
+  trash.stored.delete("new");
+  await next.back("old");
+  assert.equal(next.session.get().docs.length, t.session.get().docs.length);
+});
+
 test("a crash between the two saves of a deletion leaves the file in the writing, and the trash doesn't list it", async () => {
   const { tab, trash } = device();
   const t = await tab();

@@ -617,7 +617,8 @@ test("a file brought back in a round that stopped, and deleted again: the server
   s.delete("a");
   assert.equal((await s.send()).is, "done");
   assert.deepEqual((await s.there()).deleted, ["a"]);
-  // One that another device deleted, and that this one had only in Trash.
+  // One that another device deleted, and that this one had only in Trash: it
+  // may have been back in between.
   const doc = { ...chapters()[1], id: "x" };
   const noted = { rev: 1, deleted: true, sends: [], trashed: false };
   const files = new Map([["x", noted]]);

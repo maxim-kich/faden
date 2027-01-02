@@ -1570,6 +1570,48 @@ test("a file sent without an answer, written in further and deleted, comes back 
   assert.match(texts, /on the Mac/);
 });
 
+for (const [what, change] of [
+  ["a paragraph", (d) => d.markdown.replace("One.", "One, on the Mac.")],
+  ["only the title", (d) => d.markdown],
+  ["nothing, but saved it anew", (d) => d.markdown],
+])
+  test(`a file sent without an answer that only went missing comes back whole, though Trash has an older entry of it, if another device changed ${what}`, async () => {
+    const { w, mac, iPhone } = await start([file("a", "A.")]);
+    assert.equal(await iPhone.sync(), "done");
+    const updated = () => new Date(w.now).toISOString();
+    const old = file("new", "One.\n\nTwo.", { updated: updated() });
+    const entry = { id: "t1", deletedAt: w.now, doc: old };
+    w.now += 60 * 60_000;
+    const markdown = `${old.markdown}\n\nThree, written later.`;
+    const sent = { ...old, markdown, updated: updated() };
+    await iPhone.put([iPhone.doc("a"), sent]);
+    iPhone.d.net = async (asked, send) => {
+      const answer = await send();
+      if (asked.startsWith("PUT")) throw new TypeError("Failed to fetch");
+      return answer;
+    };
+    assert.equal(await iPhone.sync(), "not-available");
+    iPhone.d.net = (_asked, send) => send();
+    while ((await mac.sync()) !== "done" || !mac.doc("new"));
+    if (what.startsWith("nothing")) {
+      await mac.change("new", { markdown: `${markdown}\n\nFour.` });
+      assert.equal(await mac.sync(), "done");
+    }
+    await mac.change("new", {
+      markdown: change(sent),
+      ...(what === "only the title" && { title: "Other" }),
+    });
+    assert.equal(await mac.sync(), "done");
+    iPhone.trash = [entry];
+    await iPhone.put([iPhone.doc("a")]);
+    for (const x of [iPhone, mac, iPhone, mac])
+      assert.equal(await x.sync(), "done");
+    for (const x of [iPhone, mac]) {
+      assert.equal(x.doc("new")?.markdown, change(sent));
+      assert.deepEqual(seen(x).files.find((f) => f.id === "new").versions, []);
+    }
+  });
+
 test("a file brought back, sent and never received, and deleted again: the other device hears of it", async () => {
   const { w, mac, iPhone } = await start([
     file("a", "One."),
@@ -1789,6 +1831,29 @@ test("the versions that prove a batch, and those whose name another device clear
   assert.ok(sparedThen.includes(version), String(sparedThen));
   assert.deepEqual(seen(iPhone), seen(mac));
   assert.deepEqual(seen(iPhone).files[0].versions, []);
+});
+
+test("a version whose name was cleared here is spared before anything that comes in changes the writing", async () => {
+  const { mac, iPhone } = await start([
+    file("a", "One.", { revisions: [named("v1", "First.")] }),
+  ]);
+  assert.equal(await iPhone.sync(), "done");
+  await mac.change("a", { markdown: "One, on the Mac." });
+  assert.equal(await mac.sync(), "done");
+  const revisions = iPhone.doc("a").revisions;
+  await iPhone.change("a", {
+    updated: iPhone.doc("a").updated,
+    revisions: revisions.map((v) => ({ ...v, name: undefined })),
+  });
+  iPhone.spared.length = 0;
+  let sparedThen;
+  const { write } = iPhone.here.taking;
+  iPhone.here.taking.write = (...change) => {
+    sparedThen ??= [...iPhone.spared];
+    return write(...change);
+  };
+  assert.equal(await iPhone.sync(), "done");
+  assert.ok(sparedThen.includes("v1"), String(sparedThen));
 });
 
 /** The writer of `x` agrees to join. */

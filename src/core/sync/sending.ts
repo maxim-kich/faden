@@ -100,9 +100,10 @@ function goneToTrash(docs: readonly WritingDoc[], trash: readonly InTrash[]) {
 }
 /** Files that were sent without an answer and deleted since. Whether the
  *  server has them has to be asked before a deletion can be sent: if what it
- *  has isn't from here (`ownOf`), the deletion is noted at once. Then a file
- *  that another device changed comes back with the last words from here, which
- *  are in Trash, and any other stays deleted. */
+ *  has isn't from here (`ownOf`), the deletion is noted at once, if there was
+ *  one (`isDeletedSince`). Then a file that another device changed comes back
+ *  with the last words from here, which are in Trash, and any other stays
+ *  deleted. */
 export const unsureDeleted = (
   p: Progress,
   docs: readonly WritingDoc[],
@@ -114,13 +115,29 @@ export const unsureDeleted = (
     return gone.has(id) && (!noted || isDeleted(noted));
   });
 };
+/** Whether the writer deleted `file` since it was last sent, without an answer.
+ *  An entry with an older text is of an earlier deletion: then the file is only
+ *  missing, and comes back whole. */
+export function isDeletedSince(
+  p: Progress,
+  file: string,
+  trash: readonly InTrash[],
+) {
+  const since = Date.parse(p.sent.get(file)?.at(-1)?.updated ?? "");
+  return trash.some(
+    ({ doc }) => doc.id === file && Date.parse(doc.updated) >= since,
+  );
+}
 /** `p` with the deletions the writer made. One is known by what is in Trash: a
  *  file that is only missing was not deleted by anybody. The entry has to have
  *  the text that is on the server or a later one: else it is of an earlier
  *  deletion. When it was made says nothing, as clocks are put back.
  *
  *  Also one that was deleted, here or elsewhere, and was here again before it
- *  was deleted once more, and the server was sent nothing of that. */
+ *  was deleted once more, and the server was sent nothing of that. One
+ *  that this device only ever had in Trash looks the same and counts too: if it
+ *  comes back from elsewhere, it has the text from Trash as a version. That is
+ *  one too many, but else the last words of one that was back would be missing. */
 export function withDeletions(
   p: Progress,
   docs: readonly WritingDoc[],
