@@ -76,13 +76,13 @@ async function add(all) {
   const [a, b] = both(all);
   const { digits } = await b.until("digits");
   await a.until("ready");
-  assert.equal(await a.type(digits), null);
+  assert.equal(a.type(digits), true);
   await a.until("added");
-  await b.until("question");
-  await b.yes();
   await b.until("added");
   return [a, b];
 }
+/** Other digits than these. */
+const other = (digits) => String((Number(digits) + 1) % 1e6).padStart(6, "0");
 const keys = async (d) => [...(await d.readStore()).keys.values()];
 /** The longest anything here is waited for. */
 const WAIT = 10_000;
@@ -117,8 +117,8 @@ test("a device is added, and can add another", async () => {
   const all = await start();
   const { w, old, fresh } = all;
   const [a, b] = await add(all);
-  assert.deepEqual(a.kinds(), ["ready", "finishing", "added"]);
-  assert.deepEqual(b.kinds(), ["digits", "question", "finishing", "added"]);
+  assert.deepEqual(a.kinds(), ["ready", "checking", "finishing", "added"]);
+  assert.deepEqual(b.kinds(), ["digits", "finishing", "added"]);
   assert.equal(a.shown[0].name, "Device, browser");
   assert.deepEqual(await keys(fresh), await keys(old));
   assert.deepEqual(await fresh.checkKeys(), ready);
@@ -130,25 +130,67 @@ test("a device is added, and can add another", async () => {
   assert.deepEqual(await keys(third), await keys(old));
 });
 
-test("without a yes nothing is kept, and a yes too early is nothing", async () => {
+test("the digits show before the other device is there, and can be typed there before it knows of this one", async () => {
+  const all = await start();
+  const b = screen(all.fresh, "addThisDevice");
+  const { digits } = await b.until("digits");
+  assert.match(digits, /^\d{6}$/);
+  const a = screen(all.old, "addAnotherDevice");
+  assert.equal(a.type("12345"), false);
+  assert.equal(a.type(`${digits.slice(0, 3)} ${digits.slice(3)}`), true);
+  // Once is enough.
+  assert.equal(a.type(other(digits)), true);
+  await b.until("added");
+  await a.until("added");
+  assert.deepEqual(a.kinds(), ["checking", "finishing", "added"]);
+});
+
+test("without the digits typed on the other device nothing comes", async () => {
   const all = await start();
   const [a, b] = both(all);
-  await b.yes();
-  const { digits } = await b.until("digits");
-  await b.yes();
+  await b.until("digits");
   await a.until("ready");
-  await a.type(digits);
-  await a.until("added");
-  await b.until("question");
   await settled();
-  assert.deepEqual(b.kinds(), ["digits", "question"]);
-  assert.deepEqual(await keys(all.fresh), []);
+  const [{ message_2: answer }] = await all.w.rows("pairing");
+  assert.equal(answer, null);
   b.stop();
-  await b.yes();
   assert.deepEqual(b.shown.at(-1), { is: "ended", why: "stopped" });
-  await settled();
+  assert.equal(await ending(a), "gone");
   assert.deepEqual(await keys(all.fresh), []);
-  assert.deepEqual(a.kinds().at(-1), "added", "this stays");
+});
+
+test("neither the digits nor the key are in a request, a log or an error", async (t) => {
+  const all = await start();
+  const sent = [];
+  for (const d of [all.old, all.fresh])
+    d.net = (asked, go, init) => {
+      sent.push(asked, JSON.stringify(init));
+      return go();
+    };
+  const said = ["log", "info", "warn", "error", "debug"].map((name) =>
+    t.mock.method(console, name, () => {}),
+  );
+  const [a, b] = both(all);
+  const { digits } = await b.until("digits");
+  await a.until("ready");
+  a.type(other(digits));
+  while (a.shown.at(-1).left !== 2) await settled();
+  a.type(digits);
+  await b.until("added");
+  const [{ key }] = await keys(all.old);
+  const hex = (bytes) => Buffer.from(bytes).toString("hex");
+  const secrets = [digits, other(digits)].flatMap((d) => [
+    `"${d}"`,
+    hex(Buffer.from(d)),
+    Buffer.from(d).toString("base64"),
+  ]);
+  for (const secret of [...secrets, hex(key)])
+    assert.ok(!sent.join("\n").includes(secret));
+  assert.ok(sent.length > 10);
+  assert.deepEqual(
+    said.flatMap(({ mock }) => mock.calls),
+    [],
+  );
 });
 
 test("each request lost, unanswered, twice or refused for now: it goes on", async () => {
@@ -191,11 +233,9 @@ test("the old device reads by id only once the server knows it", async () => {
   await add(all);
 });
 
-test("the answer to the key is missing and the pairing goes: not added", async () => {
+test("the answer to the key is missing and the pairing goes: it doesn't say added", async () => {
   const page = (status, body) => async () => new Response(body, { status });
   const nets = {
-    // The writer sees no "Added" and so says No.
-    "taken, the answer lost": unanswered,
     lost,
     wait: page(429, '{"error":"too-many"}'),
     closed: page(503, '{"error":"not-available"}'),
@@ -207,18 +247,38 @@ test("the answer to the key is missing and the pairing goes: not added", async (
     const [a, b] = both(all);
     const { digits } = await b.until("digits");
     await a.until("ready");
-    all.old.net = once("PUT ", async (asked, go) => {
+    all.old.net = async (asked, go) => {
+      if (!asked.endsWith("/4")) return go();
+      all.old.net = send;
       const answer = await net(asked, go).catch(() => null);
-      if (net === unanswered) await b.until("question");
       b.stop();
       await cleared(all.w);
       return answer ?? lost();
-    });
-    await a.type(digits);
+    };
+    a.type(digits);
     assert.equal(await ending(a), "gone", name);
-    assert.deepEqual(a.kinds(), ["ready", "finishing", "ended"], name);
+    assert.deepEqual(a.kinds(), ["ready", "checking", "finishing", "ended"]);
     assert.deepEqual(await keys(all.fresh), [], name);
   }
+});
+
+test("the new device has the key and is done before the other knows that it was sent: that one doesn't say added", async () => {
+  const all = await start();
+  const [a, b] = both(all);
+  const { digits } = await b.until("digits");
+  await a.until("ready");
+  all.old.net = async (asked, go) => {
+    if (!asked.endsWith("/4")) return go();
+    all.old.net = send;
+    await go();
+    await b.until("added");
+    await cleared(all.w);
+    return lost();
+  };
+  a.type(digits);
+  // The screen then says to go by what the new device says.
+  assert.equal(await ending(a), "gone");
+  assert.deepEqual(await keys(all.fresh), await keys(all.old));
 });
 
 test("the server's ten minutes are over before the key gets there: not added", async () => {
@@ -229,16 +289,18 @@ test("the server's ten minutes are over before the key gets there: not added", a
   const a = screen(all.old, "addAnotherDevice");
   const { digits } = await b.until("digits");
   await a.until("ready");
-  all.old.net = once("PUT ", () => {
+  all.old.net = async (asked, go) => {
+    if (!asked.endsWith("/4")) return go();
+    all.old.net = send;
     all.w.now += 8 * MINUTE;
     return lost();
-  });
-  await a.type(digits);
+  };
+  a.type(digits);
   assert.equal(await ending(a), "gone");
   assert.ok(!a.kinds().includes("added"));
 });
 
-test("right digits show at once, also while a request is under way", async () => {
+test("what was typed shows at once, also while a request is under way", async () => {
   const all = await start();
   const [a, b] = both(all);
   const { digits } = await b.until("digits");
@@ -253,8 +315,8 @@ test("right digits show at once, also while a request is under way", async () =>
     });
   });
   await under;
-  await a.type(digits);
-  assert.deepEqual(a.kinds(), ["ready", "finishing"]);
+  a.type(digits);
+  assert.deepEqual(a.kinds(), ["ready", "checking"]);
   go();
   await a.until("added");
 });
@@ -288,60 +350,166 @@ test("gone before the key was sent: not added", async () => {
       await all.w.db.prepare("DELETE FROM pairing").run();
     return go();
   };
-  await a.type(digits);
+  a.type(digits);
   assert.equal(await ending(a), "gone");
   assert.ok(!a.kinds().includes("added"));
   assert.deepEqual(await keys(all.fresh), []);
 });
 
 test("a server that changes a message gets nowhere", async () => {
-  for (const number of [1, 2, 3, 4]) {
-    const all = await start();
-    const change = async (_asked, go) => {
-      const answer = await go();
-      const body = await answer
-        .clone()
-        .json()
-        .catch(() => ({}));
-      const other = (hex) => hex.slice(0, -1) + (hex.endsWith("0") ? "1" : "0");
-      if (body.message && number === 1) body.message = other(body.message);
-      if (body.messages?.[number - 1])
-        body.messages[number - 1] = other(body.messages[number - 1]);
-      return new Response(answer.status === 204 ? null : JSON.stringify(body), {
-        status: answer.status,
-      });
-    };
-    all.old.net = all.fresh.net = change;
-    const [a, b] = both(all);
-    const over = () => [a, b].every((s) => s.shown.at(-1)?.is === "ended");
-    for (let i = 0; i < 200 && !over(); i++) {
-      const shown = b.shown.find((v) => v.is === "digits");
-      if (shown && a.shown.at(-1)?.is === "ready") await a.type(shown.digits);
-      if (a.shown.at(-1)?.is === "added" && b.shown.at(-1).is === "ended")
-        break;
-      await settled();
+  for (const number of [1, 2, 3, 4])
+    // In the middle, and the last byte.
+    for (const at of [20, -1]) {
+      const all = await start();
+      const change = async (_asked, go) => {
+        const answer = await go();
+        const body = await answer
+          .clone()
+          .json()
+          .catch(() => ({}));
+        const other = (hex) => {
+          const list = [...hex];
+          const i = at < 0 ? list.length + at : at;
+          list[i] = list[i] === "0" ? "1" : "0";
+          return list.join("");
+        };
+        if (body.message && number === 1) body.message = other(body.message);
+        if (body.messages?.[number - 1])
+          body.messages[number - 1] = other(body.messages[number - 1]);
+        return new Response(
+          answer.status === 204 ? null : JSON.stringify(body),
+          { status: answer.status },
+        );
+      };
+      all.old.net = all.fresh.net = change;
+      const [a, b] = both(all);
+      const last = (s) => s.shown.at(-1);
+      const { digits } = await b.until("digits");
+      // The right ones, as often as they may be typed.
+      for (let i = 0; i < 2000 && last(b).is !== "ended"; i++) {
+        if (last(a)?.is === "ready") a.type(digits);
+        if (last(a)?.is === "ended") b.stop();
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      assert.equal(last(b).is, "ended", `${number}`);
+      if (number !== 4) assert.ok(!a.kinds().includes("finishing"));
+      assert.deepEqual(await keys(all.fresh), [], `${number}`);
     }
-    assert.equal(b.shown.at(-1).is, "ended", `${number}`);
-    const whys = [a, b].map((s) => s.shown.at(-1).why);
-    // Another second message makes other digits, and those are wrong.
-    if (number !== 2) assert.ok(whys.includes("changed"), `${number}: ${whys}`);
-    assert.deepEqual(await keys(all.fresh), [], `${number}`);
-  }
 });
 
-test("wrong digits: told, and the third time it is over on both", async () => {
+test("wrong digits: told, and the new device goes on with the same ones", async () => {
   const all = await start();
   const [a, b] = both(all);
-  assert.deepEqual(await a.type("123456"), { is: "not-yet" });
   const { digits } = await b.until("digits");
   await a.until("ready");
-  const wrong = String((Number(digits) + 1) % 1e6).padStart(6, "0");
-  assert.deepEqual(await a.type("12"), { is: "not-six" });
-  assert.deepEqual(await a.type(wrong), { is: "wrong", left: 2 });
-  assert.deepEqual(await a.type(wrong), { is: "wrong", left: 1 });
-  await a.type(wrong);
-  assert.deepEqual(a.shown.at(-1), { is: "ended", why: "wrong-digits" });
+  assert.equal(a.type("12"), false);
+  const wrong = async (left) => {
+    a.type(other(digits));
+    while (a.shown.at(-1).left !== left) {
+      assert.notEqual(a.shown.at(-1).is, "ended");
+      await settled();
+    }
+    assert.equal(a.shown.at(-1).name, "Device, browser");
+  };
+  const ids = new Set();
+  const note = async () => {
+    for (const end = performance.now() + WAIT; performance.now() < end;) {
+      const [row] = await all.w.rows("pairing");
+      if (row && !ids.has(row.id)) return ids.add(row.id);
+      await settled();
+    }
+    assert.fail("no other run");
+  };
+  await note();
+  await wrong(2);
+  await note();
+  await wrong(1);
+  await note();
+  a.type(digits);
+  await b.until("added");
+  await a.until("added");
+  assert.deepEqual(b.kinds(), ["digits", "finishing", "added"]);
+  assert.deepEqual(await keys(all.fresh), await keys(all.old));
+});
+
+test("wrong digits for the third time: it is over on both", async () => {
+  const all = await start();
+  const [a, b] = both(all);
+  const { digits } = await b.until("digits");
+  await a.until("ready");
+  for (const left of [2, 1]) {
+    a.type(other(digits));
+    while (a.shown.at(-1).left !== left) await settled();
+  }
+  a.type(other(digits));
+  assert.equal(await ending(a), "wrong-digits");
+  assert.equal(await ending(b), "wrong-digits");
+  await cleared(all.w);
+  assert.deepEqual(await keys(all.fresh), []);
+});
+
+test("a server that plays either device has three tries, whatever it says of them", async () => {
+  // To the new one: any answer, and then the pairing is gone, again and again.
+  const all = await start();
+  const { fresh } = all;
+  const b = screen(fresh, "addThisDevice");
+  await b.until("digits");
+  const answer = (proof) => `0202${"ab".repeat(16)}${proof.slice(36, 166)}`;
+  let begun = 0;
+  let proofs = 0;
+  let first;
+  fresh.net = async (asked, _go, init) => {
+    const said = (status, body) =>
+      new Response(body && JSON.stringify(body), { status });
+    if (asked.startsWith("POST")) {
+      begun++;
+      first = JSON.parse(init.body).message;
+      return said(201, { pairing: "cd".repeat(16) });
+    }
+    if (asked.startsWith("PUT")) proofs++;
+    if (asked.startsWith("GET /pairing/") && first) {
+      // Its own share, as one that is on the curve.
+      const messages = [first, answer(first)];
+      return said(200, { messages });
+    }
+    return said(404, { error: "not-found" });
+  };
+  // The one from before is gone: it begins anew only if it has given a proof.
   assert.equal(await ending(b), "gone");
+  const c = screen(fresh, "addThisDevice");
+  assert.equal(await ending(c), "wrong-digits");
+  assert.deepEqual([begun, proofs], [3, 3]);
+  assert.deepEqual(await keys(fresh), []);
+});
+
+test("a stranger signed in to the account who begins as well gets no more than a try", async () => {
+  const all = await start();
+  const { w, old, fresh } = all;
+  const stranger = await device(w);
+  await signIn(w, stranger);
+  const [a, b] = both(all);
+  const { digits } = await b.until("digits");
+  await a.until("ready");
+  // It takes the place of the new device, just before the digits are typed.
+  const c = screen(stranger, "addThisDevice");
+  await c.until("digits");
+  const from = old.asked.length;
+  while (old.asked.length < from + 3) await settled();
+  a.type(digits);
+  while (a.shown.at(-1).left !== 2) {
+    assert.notEqual(a.shown.at(-1).is, "ended");
+    await settled();
+  }
+  assert.equal(await ending(b), "gone");
+  c.stop();
+  a.stop();
+  assert.deepEqual(await keys(stranger), []);
+  assert.deepEqual(await keys(fresh), []);
+  // And it can't answer one, without the keys.
+  const no = screen(stranger, "addAnotherDevice");
+  assert.equal(await ending(no), "not-ready");
+  await cleared(w);
+  await add({ old, fresh });
 });
 
 test(
@@ -355,13 +523,12 @@ test(
       ["old", "GET /pairing", 1],
       ["old", "/2", 1],
       ["old", id, 1],
-      ["old", id, 4],
       ["old", "/4", 1],
       ["fresh", "", 0],
       ["fresh", "POST /pairing", 1],
       ["fresh", id, 1],
       ["fresh", "/3", 1],
-      ["fresh", id, 4],
+      ["fresh", id, 2],
       ["fresh", "GET ", 1],
     ])
       for (const [how, late] of [
@@ -390,8 +557,7 @@ test(
         while (last(mine) !== "ended") {
           assert.notEqual(last(b), "added", at);
           const shown = b.shown.find((v) => v.is === "digits");
-          if (shown && last(a) === "ready") await a.type(shown.digits);
-          if (last(a) === "added" && last(b) === "question") await b.yes();
+          if (shown && last(a) === "ready") a.type(shown.digits);
           await new Promise((resolve) => setImmediate(resolve));
         }
         assert.equal(await ending(mine), "stopped", at);
@@ -402,20 +568,18 @@ test(
   },
 );
 
-test("stopped after yes, just before the key is stored: it isn't", async () => {
+test("stopped with the right digits typed, just before the key is stored: it isn't", async () => {
   const all = await start();
   const [a, b] = both(all);
   const { digits } = await b.until("digits");
   await a.until("ready");
-  await a.type(digits);
-  await b.until("question");
   all.fresh.net = async (asked, go) => {
     const answer = await go();
     // After the look that follows the answer: two transactions each.
     if (asked === "GET ") all.fresh.db().before.push(null, null, b.stop);
     return answer;
   };
-  await b.yes();
+  a.type(digits);
   assert.equal(await ending(b), "stopped");
   await cleared(all.w);
   assert.deepEqual(await keys(all.fresh), []);
@@ -428,12 +592,12 @@ test("the new device gives up while the other waits for its digits", async () =>
   all.fresh.net = async (asked, go) => {
     const answer = await go();
     await settled();
-    if (asked.endsWith("/3")) there = true;
+    if (asked === "POST /pairing") there = true;
     else if (!there) assert.deepEqual(b.shown, []);
     return answer;
   };
-  await a.until("ready");
   await b.until("digits");
+  await a.until("ready");
   assert.ok(there, "not shown before the server has it");
   b.stop();
   assert.equal(await ending(a), "gone");
@@ -503,7 +667,7 @@ test("the server has the key in time, and says so too late: over on both", async
     if (asked.endsWith("/4")) all.w.now += 10 * MINUTE;
     return answer;
   };
-  await a.type(digits);
+  a.type(digits);
   assert.equal(await ending(a), "late");
   assert.ok(!a.kinds().includes("added"));
   await ending(b);
@@ -518,8 +682,6 @@ test("signed out or in as another meanwhile: no key is kept", async () => {
     const [a, b] = both(all);
     const { digits } = await b.until("digits");
     await a.until("ready");
-    await a.type(digits);
-    await b.until("question");
     fresh.net = async (asked, go) => {
       if (asked !== "GET ") return go();
       fresh.net = send;
@@ -528,7 +690,7 @@ test("signed out or in as another meanwhile: no key is kept", async () => {
       if (next) await signIn(w, fresh, next);
       return answer;
     };
-    await b.yes();
+    a.type(digits);
     assert.equal(await ending(b), "changed");
     assert.deepEqual(await keys(fresh), []);
   }
@@ -547,9 +709,6 @@ test("a locked key older than the old device's, or another's: nothing is kept", 
     const [a, b] = both(all);
     const { digits } = await b.until("digits");
     await a.until("ready");
-    await a.type(digits);
-    await a.until("added");
-    await b.until("question");
     const put = (row) =>
       w.db
         .prepare(
@@ -557,9 +716,13 @@ test("a locked key older than the old device's, or another's: nothing is kept", 
         )
         .bind(row.key_set, row.recovery, row.recovery_number)
         .run();
-    await put({ ...first, ...set });
-    await b.yes();
+    all.fresh.net = async (asked, go) => {
+      if (asked === "GET ") await put({ ...first, ...set });
+      return go();
+    };
+    a.type(digits);
     assert.equal(await ending(b), why);
+    all.fresh.net = send;
     assert.deepEqual(await keys(all.fresh), []);
     await put(now);
   }
@@ -586,7 +749,13 @@ test("a device without the keys can't add one, and only one can answer", async (
   const b = screen(fresh, "addThisDevice");
   await b.until("digits");
   while (!answers.some((s) => s.kinds().includes("ready"))) await settled();
-  const kinds = answers.map((s) => s.kinds());
-  assert.equal(kinds.filter((k) => k.includes("ready")).length, 1);
+  // Both show what waits there. Who types first is the one who answers.
+  const { digits } = b.shown[0];
+  for (const s of answers) await s.until("ready");
+  answers[0].type(digits);
+  await answers[0].until("checking");
+  while (!(await w.rows("pairing"))[0]?.message_2) await settled();
+  answers[1].type(digits);
+  assert.ok(["taken", "gone"].includes(await ending(answers[1])));
   [...answers, b].forEach((s) => s.stop());
 });

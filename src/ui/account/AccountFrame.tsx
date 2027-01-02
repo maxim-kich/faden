@@ -218,7 +218,6 @@ export function AccountStep({
   first,
   unasked,
   readFirst,
-  tooSoon,
   photo,
   plain,
   children,
@@ -242,9 +241,6 @@ export function AccountStep({
   /** It may come under a finger that is about to press what was there before:
    *  a button counts only once its words can have been read. */
   readFirst?: boolean;
-  /** With it, a press on the main button that came so soon that it was meant
-   *  for what stood there before does this. */
-  tooSoon?: () => void;
   photo?: boolean;
   plain?: boolean;
   children: ReactNode;
@@ -260,10 +256,6 @@ export function AccountStep({
   const press = (does?: () => void) => () => {
     if (!readFirst || read.current === "read") does?.();
   };
-  const submit = () => {
-    if (tooSoon && read.current === "new") tooSoon();
-    else press(main?.[1])();
-  };
   useEffect(() => {
     focus.current?.focus();
     // With each step.
@@ -273,7 +265,7 @@ export function AccountStep({
       title={title}
       heading={heading}
       close={close}
-      submit={busy ? () => {} : submit}
+      submit={busy ? () => {} : press(main?.[1])}
       first={focus}
       about={about}
       tall

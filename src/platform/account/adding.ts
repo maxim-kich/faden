@@ -18,12 +18,12 @@ import {
   accountKeyFrom,
   checkRecovery,
   idFromHex,
+  sixDigits,
   startNewDevice,
   startOldDevice,
   toHex,
   type AccountKey,
   type Ended,
-  type Typed,
   type Why,
 } from "../../keys/index";
 import { checkKeys } from "./keys";
@@ -43,23 +43,25 @@ type Over = {
 };
 /** What the new device shows. */
 export type NewView =
-  /** Once the old device can take them. */
+  /** Once the server knows of it. They are a secret. They stay until this ends,
+   *  also while the other device says that they were wrong. */
   | { is: "digits"; digits: string }
-  /** Does the other device say that this one was added? */
-  | { is: "question" }
-  /** After Yes: the key is on its way into the store. */
+  /** The digits were right, and the key is on its way into the store. */
   | { is: "finishing" }
   /** It is stored. */
   | { is: "added" }
   | Over;
 /** What the old device shows. */
 export type OldView =
-  /** The digits can be typed. `name` is what the new device calls itself, or
-   *  what the server wrote: plain text on one line, apart from other words. */
-  | { is: "ready"; name: string }
-  /** The digits were right: the key is on its way to the server. */
+  /** The new device has begun. `name` is what the new device calls itself, or
+   *  what the server wrote: plain text on one line, apart from other words.
+   *  `left`: the last ones were wrong, and so many tries are left. */
+  | { is: "ready"; name: string; left?: number }
+  /** They were typed. Only the new device can tell whether they are right. */
+  | { is: "checking" }
+  /** They were right: the key is on its way to the server. */
   | { is: "finishing" }
-  /** The server has it for the new device, whose question can be answered. */
+  /** The server has it for the new device. */
   | { is: "added" }
   | Over;
 
@@ -171,14 +173,16 @@ class Way<View> {
   }
 
   /** Asks with this sign-in and no other, and again until the server has
-   *  decided. Anything but its yes ends the pairing. Null once it is over. */
-  async ask(method: string, path: string, body?: object) {
+   *  decided. Anything but its yes ends the pairing. Null once it is over. With
+   *  `gone`, the caller sees to a pairing that isn't there any more. */
+  async ask(method: string, path: string, body?: object, gone?: () => void) {
     while (this.goesOn()) {
       if (method !== "GET" || !this.around.hidden()) {
         const answer = await askSignedIn(method, path, body, this.token);
         if (answer.is === "ok") return answer.body;
         if (!undecided(answer)) {
-          this.end(answer.is);
+          if (answer.is === "gone" && gone) gone();
+          else this.end(answer.is);
           return null;
         }
       }
@@ -187,19 +191,20 @@ class Way<View> {
     return null;
   }
   /** Asks until the server has message `number`. */
-  async message(number: number) {
+  async message(number: number, gone?: () => void) {
     for (;;) {
-      const found = await this.ask("GET", `/pairing/${this.pairing}`);
+      const path = `/pairing/${this.pairing}`;
+      const found = await this.ask("GET", path, undefined, gone);
       if (!found || this.over) return null;
       const message = messageOf(found.messages, number);
       if (message) return message;
       if (!(await this.pause())) return null;
     }
   }
-  pass(number: number, message: Uint8Array, more?: object) {
+  pass(number: number, message: Uint8Array, more = {}, gone?: () => void) {
     const path = `/pairing/${this.pairing}/${number}`;
     const body = { message: toHex(message), ...more };
-    return this.ask("PUT", path, body);
+    return this.ask("PUT", path, body, gone);
   }
 
   /** The sign-in this is for. */
@@ -215,21 +220,17 @@ class Way<View> {
   }
 }
 
-/** The new device's side: for a press of Add this device. `yes` is for the
- *  writer's press alone, after they saw "Added" on the other device. */
+/** The new device's side: for a press of Add this device. */
 export function addThisDevice(
   tell: (view: NewView) => void,
   around: Around = page,
 ) {
   const way = new Way<NewView>(tell, around);
-  let side: Awaited<ReturnType<typeof startNewDevice>> | null = null;
-  let handed: { account: AccountKey; recovery: number } | null = null;
-  way.forget = () => (handed = null);
 
   way.go(async () => {
     const kept = await way.signedIn();
     if (!kept || way.over) return;
-    side = await startNewDevice({
+    const side = await startNewDevice({
       account: idFromHex(kept.session!.account),
       name: deviceName(navigator.userAgent, navigator.maxTouchPoints),
       now: around.now(),
@@ -237,36 +238,55 @@ export function addThisDevice(
     way.side = side;
     // Stopped while it was made.
     if (way.over) return void side.stop();
-    const message = toHex(side.send);
-    const begun = await way.ask("POST", "/pairing", { message });
-    if (!begun) return;
-    const { pairing } = begun;
-    if (!isHex(pairing, 16)) return way.end("not-available");
-    way.pairing = pairing;
-    if (way.over) return way.remove();
+    for (let first = side.send; ;) {
+      const begun = await way.ask("POST", "/pairing", {
+        message: toHex(first),
+      });
+      if (!begun) return;
+      const { pairing } = begun;
+      if (!isHex(pairing, 16)) return way.end("not-available");
+      // Each run is a pairing of its own on the server.
+      const isFirst = !way.pairing;
+      way.pairing = pairing;
+      if (way.over) return way.remove();
+      if (isFirst) tell({ is: "digits", digits: side.digits });
 
-    const second = await way.message(2);
-    if (!second) return;
-    const shown = await side.receive(second, around.now());
-    if (shown.is === "ended") return way.end(shown.why);
-    if (shown.is !== "digits") return way.end("changed");
-    if (!(await way.pass(3, shown.send)) || way.over) return;
-    tell({ is: "digits", digits: shown.digits });
-
-    const fourth = await way.message(4);
-    if (!fourth) return;
-    const asks = await side.receive(fourth, around.now());
-    if (asks.is === "ended") return way.end(asks.why);
-    if (way.over) return;
-    tell({ is: "question" });
-    while (!handed) if (!(await way.pause())) return;
-    tell({ is: "finishing" });
-    await store(handed);
+      const second = await way.message(2);
+      if (!second) return;
+      const proof = await side.receive(second, around.now());
+      if (proof.is === "ended") return way.end(proof.why);
+      if (proof.is !== "proof") return way.end("changed");
+      // The other device ends a run as it finds the digits wrong.
+      let isGone = false;
+      const gone = () => (isGone = true);
+      const fourth =
+        (await way.pass(3, proof.send, {}, gone)) &&
+        (await way.message(4, gone));
+      if (way.over) return;
+      if (fourth) {
+        const handed = await side.receive(fourth, around.now());
+        if (handed.is === "ended") return way.end(handed.why);
+        if (handed.is !== "added") return way.end("changed");
+        if (way.over) return;
+        tell({ is: "finishing" });
+        return store(handed);
+      }
+      if (!isGone) return;
+      const next = await side.again(around.now());
+      if (next.is === "ended") return way.end(next.why);
+      first = next.send;
+    }
   });
 
   /** Keeps the key, with the locked one the server has: without that this
    *  device couldn't add another. */
-  async function store({ account, recovery }: NonNullable<typeof handed>) {
+  async function store({
+    account,
+    recovery,
+  }: {
+    account: AccountKey;
+    recovery: number;
+  }) {
     const found = await way.ask("GET", "");
     if (!found || way.over) return;
     const keys = found.keys as { set: unknown; recovery: unknown } | null;
@@ -290,15 +310,7 @@ export function addThisDevice(
   }
 
   return {
-    async yes() {
-      const said = await side?.yes(around.now());
-      if (said?.is === "added") {
-        if (way.over) return;
-        handed = said;
-        way.wake();
-      } else if (said?.is === "ended" && said.why !== "done") way.end(said.why);
-    },
-    /** For No, Cancel and leaving the screen. */
+    /** For Cancel and leaving the screen. */
     stop: () => way.end("stopped"),
   };
 }
@@ -310,8 +322,10 @@ export function addAnotherDevice(
   around: Around = page,
 ) {
   const way = new Way<OldView>(tell, around);
-  let side: Awaited<ReturnType<typeof startOldDevice>> | null = null;
-  let handover: Uint8Array | null = null;
+  /** What the writer typed. It waits here until the new device has begun. */
+  let typed: string | null = null;
+  let isChecked = false;
+  way.forget = () => (typed = null);
 
   way.go(async () => {
     // Its recovery key has to be the one the server has, as the new device
@@ -328,7 +342,7 @@ export function addAnotherDevice(
     const keys = inUse(kept)?.[1];
     if (stands.keys !== "ready" || !keys?.recovery) return way.end("not-ready");
     const key = await accountKeyFrom(keys.key);
-    side = await startOldDevice({
+    const side = await startOldDevice({
       account: idFromHex(keys.account),
       key,
       recovery: keys.recovery,
@@ -337,58 +351,75 @@ export function addAnotherDevice(
     way.side = side;
     if (way.over) return void side.stop();
 
-    let first: Uint8Array | null = null;
-    while (!first) {
-      const found = await way.ask("GET", "/pairing");
-      if (!found || way.over) return;
-      const { pairing, message } = found;
-      first = isHex(pairing, 16) ? messageOf([message], 1) : null;
-      if (first) way.pairing = pairing as string;
-      else if (!(await way.pause())) return;
-    }
-    const reply = await side.receive(first, around.now());
-    if (reply.is === "ended") return way.end(reply.why);
-    if (reply.is !== "answer") return way.end("changed");
     // Until the server has this, it doesn't know this device as part of it, and
     // wouldn't show it the messages.
     const proof = toHex(key.proofForServer());
-    if (!(await way.pass(2, reply.send, { proof })) || way.over) return;
-
-    const third = await way.message(3);
-    if (!third) return;
-    const ready = await side.receive(third, around.now());
-    if (ready.is === "ended") return way.end(ready.why);
-    if (ready.is !== "ready") return way.end("changed");
-    if (way.over) return;
-    tell(ready);
-    // Meanwhile the new device may give up.
-    while (!handover) {
-      if (!(await way.pause())) return;
-      if (!handover && !(await way.message(3))) return;
+    let name = "";
+    let left: number | undefined;
+    const ready = () => tell({ is: "ready", name, ...(left && { left }) });
+    for (;;) {
+      // What the new device began last, until the digits for it are typed.
+      for (let isThere = false; !isThere || !typed;) {
+        const found = await way.ask("GET", "/pairing");
+        if (!found || way.over) return;
+        const { pairing, message } = found;
+        const first = isHex(pairing, 16) ? messageOf([message], 1) : null;
+        // The new device gave up.
+        if (!first && isThere) return way.end("gone");
+        if (first && pairing !== way.pairing) {
+          way.pairing = pairing as string;
+          const begun = await side.receive(first, around.now());
+          if (begun.is === "ended") return way.end(begun.why);
+          if (begun.is !== "ready") return way.end("changed");
+          if (way.over) return;
+          isThere = true;
+          const isOther = name !== begun.name;
+          name = begun.name;
+          // The digits may be typed already.
+          if (isOther && !typed) ready();
+        }
+        if ((!isThere || !typed) && !(await way.pause())) return;
+      }
+      isChecked = true;
+      const answer = await side.type(typed, around.now());
+      typed = null;
+      if (answer.is === "ended") return way.end(answer.why);
+      if (answer.is !== "answer") return way.end("changed");
+      if (!(await way.pass(2, answer.send, { proof })) || way.over) return;
+      const third = await way.message(3);
+      if (!third) return;
+      const found = await side.receive(third, around.now());
+      if (found.is === "ended") return way.end(found.why);
+      if (way.over) return;
+      if (found.is === "handed-over") {
+        tell({ is: "finishing" });
+        const passed = await way.pass(4, found.send);
+        // An answer after the ten minutes: the new device may be over by then,
+        // so this ends on both.
+        if (!passed || !way.goesOn()) return;
+        return way.finish({ is: "added" });
+      }
+      if (found.is !== "wrong") return way.end("changed");
+      ({ left } = found);
+      isChecked = false;
+      ready();
+      // The new device then begins another run.
+      if (!(await way.ask("DELETE", `/pairing/${way.pairing}`))) return;
     }
-    const passed = await way.pass(4, handover);
-    // An answer after the ten minutes: the new device may be over by then, so
-    // this ends on both.
-    if (!passed || !way.goesOn()) return;
-    way.finish({ is: "added" });
   });
 
   return {
-    /** The digits as the writer typed them. Gives what was wrong with them;
-     *  what follows if they are right comes through `tell`. */
-    async type(
-      digits: string,
-    ): Promise<Exclude<Typed, { send: unknown }> | null> {
-      const typed = await side?.type(digits, around.now());
-      if (!typed) return { is: "not-yet" };
-      if (typed.is === "ended") way.end(typed.why);
-      else if (typed.is !== "handed-over") return typed;
-      else {
-        handover = typed.send;
-        if (!way.over) tell({ is: "finishing" });
+    /** The digits as the writer typed them, also before `ready`. False if they
+     *  aren't six; what follows comes through `tell`. */
+    type(digits: string) {
+      const six = sixDigits(digits);
+      if (!six) return false;
+      if (!typed && !isChecked && !way.over) {
+        typed = six;
+        tell({ is: "checking" });
         way.wake();
       }
-      return null;
+      return true;
     },
     /** For Cancel and leaving the screen. After `added` it changes nothing. */
     stop: () => way.end("stopped"),

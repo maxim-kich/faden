@@ -51,7 +51,7 @@ export default function Adding({
 const Step = (props: ComponentProps<typeof AccountStep>) => (
   <AccountStep readFirst photo={false} {...props} />
 );
-/** After Yes the server may take longer: then the writer may leave. */
+/** The server may take longer with the keys: then the writer may leave. */
 const LONG = 8_000;
 /** And so long for whether the keys fit, once they are here. */
 const SOON = 3_000;
@@ -82,10 +82,6 @@ const SameAccount = ({ email }: { email: string }) => (
     Both devices must be online and signed in as <b>{email}</b>.
   </p>
 );
-const Said = ({ digits }: { digits: string }) => (
-  <b className="account-said">{digits}</b>
-);
-
 /** This device gets the keys. */
 function NewDevice({ leave, email, device, signInFirst }: Side) {
   const [side, stop] = useSide<ReturnType<typeof addThisDevice>>();
@@ -97,7 +93,6 @@ function NewDevice({ leave, email, device, signInFirst }: Side) {
     | { is: "key" }
   >({ is: "start" });
   const [digits, setDigits] = useState("");
-  const [answered, setAnswered] = useState(false);
   /** The sign-in that it began with. */
   const begun = useRef(device);
   /** Close was pressed while it took long. */
@@ -111,17 +106,11 @@ function NewDevice({ leave, email, device, signInFirst }: Side) {
     return () => clearTimeout(timer);
   }, [finishing]);
   const withKey = () => setView({ is: "key" });
-  const box = (
-    <p className="account-digits" translate="no">
-      {digits}
-    </p>
-  );
 
   function start() {
     stop();
     begun.current = device;
     leaving.current = false;
-    setAnswered(false);
     setView({ is: "wait" });
     const mine = addThisDevice((next) => {
       // Not what an earlier one says, nor after the window is gone.
@@ -180,60 +169,29 @@ function NewDevice({ leave, email, device, signInFirst }: Side) {
       );
     case "wait":
       return (
-        <Step
-          title="Go to your other device"
-          close={leave}
-          quiet={["Cancel", leave]}
-        >
-          <p>
-            Open Faden there. In the account menu, choose Devices, then Add a
-            device.
-          </p>
-          <p>Six digits will then appear here.</p>
-          <SameAccount email={email} />
+        <Step title="One moment" close={leave} quiet={["Cancel", leave]}>
+          <p>Six digits will appear here.</p>
         </Step>
       );
     case "digits":
       return (
         <Step
-          title="Type these digits there"
+          title="Type these on your other device"
           close={leave}
           quiet={["Cancel", leave]}
         >
-          {box}
+          <p className="account-digits" translate="no">
+            {digits}
+          </p>
           <p>
-            Type them into Faden on your other device, and nowhere else. Nobody
-            will ask you for them.
+            Open Faden there. In the account menu, choose Devices, then Add a
+            device.
           </p>
-          <p className="account-quiet">
-            Signed in as <b>{email}</b>
-          </p>
-        </Step>
-      );
-    case "question":
-      return (
-        <Step
-          title="Was this device added?"
-          close={leave}
-          busy={answered}
-          quiet={["No, stop", () => answered || side.current?.stop()]}
-          main={[
-            "Yes",
-            () => {
-              setAnswered(true);
-              void side.current?.yes();
-            },
-          ]}
-          // An Enter that is still held adds nothing. Yes stands where Cancel
-          // was: who just meant that one gets it.
-          unasked
-          tooSoon={leave}
-        >
-          {box}
           <p>
-            Does your other device say that <Said digits={digits} /> was added?
+            Type them only into Faden on your other device. Don’t tell them to
+            anybody.
           </p>
-          <p>If it says to wait, wait.</p>
+          <SameAccount email={email} />
         </Step>
       );
     case "finishing": {
@@ -296,24 +254,16 @@ function OldDevice({ leave, email, signInFirst }: Side) {
     { is: "wait" },
   );
   const [digits, setDigits] = useState("");
-  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  /** The digits that are being checked, whatever is in the field by now. */
-  const checked = useRef("");
-  /** Those that were right: the new device may have the keys. */
-  const [right, setRight] = useState("");
 
   function start() {
     stop();
     setDigits("");
     setProblem(null);
-    setBusy(false);
-    setRight("");
     setView({ is: "wait" });
     const mine = addAnotherDevice((next) => {
       if (side.current !== mine) return;
-      if (next.is === "finishing")
-        setRight(spaced(checked.current, ADDING_GROUP));
+      if (next.is === "ready" && next.left) setProblem(wrongDigits(next.left));
       if (next.is === "ended" && next.why === "not-ready") void notReady(next);
       else setView(next);
     });
@@ -337,43 +287,35 @@ function OldDevice({ leave, email, signInFirst }: Side) {
     return () => clearTimeout(once);
   }, []);
 
-  async function type() {
+  function type() {
     if (!side.current) return;
     setProblem(null);
-    setBusy(true);
-    const mine = side.current;
-    checked.current = digits;
-    const wrong = await mine.type(digits);
-    if (side.current !== mine) return;
-    setBusy(false);
-    if (!wrong) return;
+    if (side.current.type(digits)) return;
+    setProblem(wrongDigits());
     field.current?.select();
-    if (wrong.is !== "not-yet")
-      setProblem(wrongDigits("left" in wrong ? wrong.left : undefined));
   }
+
+  // Wrong digits stand in the field again, ready to be typed over.
+  const isWrong = !!problem && view.is === "ready";
+  useEffect(() => {
+    if (isWrong) field.current?.select();
+  }, [isWrong]);
 
   const again = signInFirst ?? start;
   switch (view.is) {
     case "wait":
-      return (
-        <Step title="Add a device" close={leave} quiet={["Cancel", leave]}>
-          <p>On the new device, sign in to Faden and press Add this device.</p>
-          <p>Then come back here.</p>
-          <SameAccount email={email} />
-        </Step>
-      );
     case "ready":
       return (
         <Step
-          title="Type the six digits"
+          title="Add a device"
           close={leave}
           quiet={["Cancel", leave]}
-          main={["Add", () => void type()]}
-          busy={busy}
+          main={["Add", type]}
           first={field}
         >
+          <p>On the new device, sign in to Faden and press Add this device.</p>
           <p id={`${ids}-where`}>
-            They are on the new device’s screen, and only there. They never come
+            Six digits are then on its screen, and only there. They never come
             by email or message.
           </p>
           <div className="grid gap-1.5">
@@ -397,36 +339,34 @@ function OldDevice({ leave, email, signInFirst }: Side) {
           </div>
           {!problem && (
             <p className="account-quiet">
-              The new device calls itself{" "}
-              <bdi className="account-device">{view.name}</bdi>
-              <br />
+              {view.is === "ready" && (
+                <>
+                  The new device calls itself{" "}
+                  <bdi className="account-device">{view.name}</bdi>
+                  <br />
+                </>
+              )}
               Account: <b>{email}</b>
             </p>
           )}
         </Step>
       );
+    case "checking":
     case "finishing":
       return (
-        <Step title="Please wait" close={leave} quiet={["Cancel", leave]}>
-          <p>
-            The digits <Said digits={right} /> are right. The device is being
-            added.
-          </p>
-          <p>Don’t answer on the new device yet.</p>
+        <Step title="One moment" close={leave} quiet={["Cancel", leave]}>
+          <p>The digits are being checked.</p>
         </Step>
       );
     case "added":
       return (
         <Step
-          title={`${right} was added`}
+          title="The new device is added"
           close={leave}
           main={["Done", leave]}
           unasked
         >
-          <p>
-            The new device asks about these digits. If they are the same there,
-            answer Yes.
-          </p>
+          <p>It can now open your writing.</p>
           <p className="account-quiet">
             Account: <b>{email}</b>
           </p>

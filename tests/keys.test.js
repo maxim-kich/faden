@@ -6,7 +6,7 @@ import { loadTs } from "./load-ts.js";
 import { cases } from "./keys-cases.js";
 import { pairingCases } from "./keys-pairing-cases.js";
 
-const parts = ["bytes", "accountKey", "items", "recovery", "pairing"];
+const parts = ["bytes", "accountKey", "items", "recovery", "cpace", "pairing"];
 const files = [...parts.map((part) => `inner/${part}`), "index"];
 const keys = Object.assign(
   {},
@@ -43,10 +43,14 @@ test("without Web Crypto or packing, it says so", async (t) => {
   const device = { account: new Uint8Array(3), now: 1 };
   const { locked: recovery } = await keys.makeRecovery(account, null);
   const old = await keys.startOldDevice({ ...device, key: account, recovery });
-  const { send } = await keys.startNewDevice({ ...device, name: "iPhone" });
+  const { send, digits } = await keys.startNewDevice({
+    ...device,
+    name: "iPhone",
+  });
+  await old.receive(send, 1);
   // In the middle of a pairing it isn't the message's fault.
   await without("crypto", async () => {
-    t.assert.deepEqual(await old.receive(send, 1), {
+    t.assert.deepEqual(await old.type(digits, 1), {
       is: "ended",
       why: "failed",
     });

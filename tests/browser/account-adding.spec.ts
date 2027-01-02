@@ -26,9 +26,11 @@ test.use({ flags: "accounts" });
 test.setTimeout(90_000);
 const SOON = { timeout: 20_000 };
 
-/** What the new device asks. */
 const LOOK = "Look at the new device";
-const QUESTION = "Was this device added?";
+/** The new device shows the digits, and the other one has the field. */
+const DIGITS = "Type these on your other device";
+const FIELD = "Add a device";
+const ADDED = "The new device is added";
 
 /** The window is there. None of these has the photo. */
 async function says(page: Page, window: string) {
@@ -50,25 +52,28 @@ const addAnother = async (page: Page) => {
   await page.getByRole("menuitem", { name: "Devices" }).click();
   await press(page, "Your devices", "Add a device");
 };
-/** Both have pressed. Gives the digits that the new one shows. */
+/** Both have pressed, and each knows of the other. Gives the digits. */
 async function begin(page: Page, fresh: Page) {
   await press(fresh, "Add this device", "Add this device");
+  await says(fresh, DIGITS);
   await addAnother(page);
-  await says(fresh, "Type these digits there");
-  await says(page, "Type the six digits");
+  await says(page, FIELD);
+  await knows(page);
   return shown(fresh);
 }
-async function shown(fresh: Page) {
-  const digits = dialog(fresh, "Type these digits there").getByText(
-    /^\d{3} \d{3}$/,
+const knows = (page: Page) =>
+  expect(dialog(page, FIELD)).toContainText(
+    /The new device calls itself \w+, \w+/,
+    SOON,
   );
+async function shown(fresh: Page) {
+  const digits = dialog(fresh, DIGITS).getByText(/^\d{3} \d{3}$/);
   return (await digits.textContent())!;
 }
-const field = (page: Page) =>
-  dialog(page, "Type the six digits").getByLabel("Six digits");
+const field = (page: Page) => dialog(page, FIELD).getByLabel("Six digits");
 async function type(page: Page, digits: string) {
   await field(page).fill(digits);
-  await press(page, "Type the six digits", "Add");
+  await press(page, FIELD, "Add");
 }
 /** Other digits than these. */
 const wrong = (digits: string) =>
@@ -80,7 +85,7 @@ const signOutOnServer = async (w: Site, which: "first" | "last") =>
     )
     .run();
 
-test("a device is added, with the keyboard: the digits typed on the other one, then Yes", async ({
+test("a device is added, with the keyboard: the digits typed on the other one, and no more than that", async ({
   page,
   browser,
 }) => {
@@ -96,22 +101,23 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
     start.getByRole("button", { name: "Add this device" }),
   ).toBeFocused();
   await fresh.keyboard.press("Enter");
-  const wait = dialog(fresh, "Go to your other device");
-  await expect(wait).toContainText("signed in as ada@example.org.");
-  await expect(wait.getByRole("heading")).toBeFocused();
+  await says(fresh, DIGITS);
+  const there = dialog(fresh, DIGITS);
+  await expect(there).toContainText(
+    "Type them only into Faden on your other device. Don’t tell them to anybody.",
+  );
+  await expect(there).toContainText("signed in as ada@example.org.");
+  await expect(there.getByRole("heading")).toBeFocused();
+  const digits = await shown(fresh);
 
   await addAnother(page);
-  await expect(dialog(page, "Add a device")).toContainText(
+  await expect(dialog(page, FIELD)).toContainText(
     "On the new device, sign in to Faden and press Add this device.",
   );
-  await says(fresh, "Type these digits there");
-  await says(page, "Type the six digits");
-  const digits = await shown(fresh);
   await expect(field(page)).toBeFocused();
   await expect(field(page)).toHaveAttribute("autocomplete", "off");
-  await expect(dialog(page, "Type the six digits")).toContainText(
-    /The new device calls itself \w+, \w+Account: ada@example\.org/,
-  );
+  await knows(page);
+  await expect(dialog(page, FIELD)).toContainText("Account: ada@example.org");
   await readIt(page);
   // Too few don't count.
   await page.keyboard.type("12");
@@ -125,70 +131,114 @@ test("a device is added, with the keyboard: the digits typed on the other one, t
   await page.keyboard.press("Enter");
   await expect(alert).toHaveText(
     "Those aren’t the digits. Check what the new device shows now. 2 tries left.",
+    SOON,
   );
+  // The new device shows the same ones, and they are typed over the wrong ones.
+  expect(await shown(fresh)).toBe(digits);
   await expect(field(page)).toBeFocused();
-  await page.keyboard.type(digits);
+  await expect(field(page)).toHaveValue(wrong(digits));
+  await readIt(page);
+  await page.keyboard.type(digits.replace(" ", ""));
+  await expect(field(page)).toHaveValue(digits);
   await page.keyboard.press("Enter");
-  const added = dialog(page, `${digits} was added`);
-  await expect(added).toBeVisible(SOON);
+  await expect(dialog(page, ADDED)).toBeVisible(SOON);
   // Not closed by a key that was still pressed.
   await page.keyboard.press("Enter");
-  await expect(added).toBeVisible();
+  await expect(dialog(page, ADDED)).toBeVisible();
   await expect(field(page)).toHaveCount(0);
 
-  const question = dialog(fresh, QUESTION);
-  await expect(question).toBeVisible(SOON);
-  await expect(question.getByRole("button")).toHaveText([
-    "No, stop",
-    "Yes",
-    "",
-  ]);
-  await expect(question.getByRole("heading")).toBeFocused();
-  // The same box as before, and the sentence.
-  await expect(question.getByText(digits)).toHaveCount(2);
-  await expect(question.locator("img")).toHaveCount(0);
-  await fresh.keyboard.press("Enter");
-  await expect(question).toBeVisible();
-  await readIt(fresh);
-  await fresh.keyboard.press("Tab");
-  await fresh.keyboard.press("Tab");
-  await expect(question.getByRole("button", { name: "Yes" })).toBeFocused();
-  await fresh.keyboard.press("Enter");
   await says(fresh, "This device is added");
   await press(fresh, "This device is added", "OK");
   await expect(account(fresh)).toHaveText("Aada");
   await expect(account(fresh)).toBeFocused();
-  await press(page, `${digits} was added`, "Done");
+  await press(page, ADDED, "Done");
   await expect(account(page)).toBeFocused();
   expect(await keysCall(fresh, "check")).toMatchObject({ keys: "ready" });
   await fresh.context().close();
 });
 
-test("No, and once more: the digits are new, and the old ones count for nothing", async ({
+test("the digits are nowhere but on the screen: in no title, address, request, log or store", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  const seen: string[] = [];
+  for (const one of [page, fresh]) {
+    one.on("console", (message) => seen.push(message.text()));
+    one.on("pageerror", (error) => seen.push(String(error)));
+    one.on("request", (request) =>
+      seen.push(request.url(), request.postData() ?? ""),
+    );
+  }
+  const digits = await begin(page, fresh);
+  const look = async () => {
+    for (const one of [page, fresh])
+      seen.push(
+        await one.title(),
+        one.url(),
+        await one.evaluate(() =>
+          JSON.stringify([{ ...localStorage }, { ...sessionStorage }]),
+        ),
+      );
+  };
+  await look();
+  await type(page, digits);
+  await look();
+  await says(fresh, "This device is added");
+  await look();
+  const all = seen.join("\n");
+  const plain = digits.replace(" ", "");
+  // In a longer number it would be by chance.
+  for (const secret of [digits, plain])
+    expect(all).not.toMatch(new RegExp(`(?<![0-9a-f])${secret}(?![0-9a-f])`));
+  await expect(fresh.locator("body")).not.toContainText(digits);
+  await expect(page.locator("body")).not.toContainText(digits);
+  await fresh.context().close();
+});
+
+test("typed before the new device has begun: it waits for it", async ({
+  page,
+  browser,
+}) => {
+  const { fresh } = await two(page, browser);
+  await addAnother(page);
+  await says(page, FIELD);
+  // Nobody can know them yet: these are wrong.
+  await type(page, "123 456");
+  await expect(dialog(page, "One moment")).toContainText(
+    "The digits are being checked.",
+  );
+  await press(fresh, "Add this device", "Add this device");
+  await says(fresh, DIGITS);
+  await expect(page.getByRole("alert")).toContainText("2 tries left.", SOON);
+  await type(page, await shown(fresh));
+  await says(fresh, "This device is added");
+  await says(page, ADDED);
+  await fresh.context().close();
+});
+
+test("cancelled, and once more: the digits are new, and the old ones count for nothing", async ({
   page,
   browser,
 }) => {
   const { fresh } = await two(page, browser);
   const first = await begin(page, fresh);
-  await type(page, first);
-  await says(page, `${first} was added`);
-  await says(fresh, QUESTION);
-  await press(fresh, QUESTION, "No, stop");
+  await press(page, FIELD, "Cancel");
   await expect(dialog(fresh, "Not added")).toContainText(
     "Start again on both devices.",
+    SOON,
   );
   await expect(account(fresh)).toHaveText("AadaNot added yet");
   await press(fresh, "Not added", "Start again");
-  await says(fresh, "Go to your other device");
-  await press(page, `${first} was added`, "Done");
+  await says(fresh, DIGITS);
   await addAnother(page);
-  await says(fresh, "Type these digits there");
-  await says(page, "Type the six digits");
+  await knows(page);
   await expect(field(page)).toHaveValue("");
   const second = await shown(fresh);
+  expect(second).not.toBe(first);
+  await type(page, first);
+  await expect(page.getByRole("alert")).toContainText("2 tries left.", SOON);
   await type(page, second);
-  await says(fresh, QUESTION);
-  await press(fresh, QUESTION, "Yes");
   await says(fresh, "This device is added");
   await fresh.context().close();
 });
@@ -200,24 +250,25 @@ test("wrong three times, and cancelled: both start again", async ({
   const { fresh, asked } = await two(page, browser);
   const digits = await begin(page, fresh);
   await type(page, wrong(digits));
-  await expect(page.getByRole("alert")).toContainText("2 tries left.");
+  await expect(page.getByRole("alert")).toContainText("2 tries left.", SOON);
   await type(page, wrong(digits));
-  await expect(page.getByRole("alert")).toContainText("1 try left.");
+  await expect(page.getByRole("alert")).toContainText("1 try left.", SOON);
   await type(page, wrong(digits));
   await expect(dialog(page, LOOK)).toContainText(
     "Go by what it says. If it wasn’t added, start again on both devices.",
+    SOON,
   );
   await says(fresh, "Not added");
 
   await press(fresh, "Not added", "Start again");
+  await says(fresh, DIGITS);
   await press(page, LOOK, "Start again");
-  await says(page, "Type the six digits");
-  await says(fresh, "Type these digits there");
-  await press(fresh, "Type these digits there", "Cancel");
+  await knows(page);
+  await press(fresh, DIGITS, "Cancel");
   await expect(fresh.getByRole("dialog")).toHaveCount(0);
   await says(page, LOOK);
   await press(page, LOOK, "Start again");
-  await says(page, "Add a device");
+  await says(page, FIELD);
   // Closed, it asks for nothing more.
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -273,16 +324,15 @@ test("the new device can't store the keys: that is said", async ({
 }) => {
   const { fresh } = await two(page, browser);
   const digits = await begin(page, fresh);
-  await type(page, digits);
-  await says(fresh, QUESTION);
   await fresh.evaluate(() => {
     IDBObjectStore.prototype.put = () => {
       throw new DOMException("full", "QuotaExceededError");
     };
   });
-  await press(fresh, QUESTION, "Yes");
+  await type(page, digits);
   await expect(dialog(fresh, "Not added")).toContainText(
     "This browser can’t keep your sign-in. It may be a private window.",
+    SOON,
   );
   await fresh.context().close();
 });
@@ -293,8 +343,6 @@ test("it ends as the keys are being stored: what is said is what is true", async
 }) => {
   const { fresh, code } = await two(page, browser);
   const digits = await begin(page, fresh);
-  await type(page, digits);
-  await says(fresh, QUESTION);
   let held = 0;
   let answer = () => {};
   const slow = new Promise<void>((done) => (answer = done));
@@ -302,9 +350,9 @@ test("it ends as the keys are being stored: what is said is what is true", async
     if (route.request().method() === "GET" && !held++) await slow;
     await route.fallback();
   });
-  await press(fresh, QUESTION, "Yes");
+  await type(page, digits);
   const moment = dialog(fresh, "One moment");
-  await expect(moment).toBeVisible();
+  await expect(moment).toBeVisible(SOON);
   await expect(moment.getByRole("button")).toHaveCount(0);
   await fresh.keyboard.press("Escape");
   await expect(moment).toBeVisible();
@@ -339,73 +387,27 @@ test("a device whose keys aren't confirmed can't add another, and one without ke
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-// Yes stands about where Cancel was; where exactly depends on the font. So it is
-// Yes itself that is pressed here, as soon as it is there.
-test("a press that was meant for Cancel as the question comes closes the window, and never adds the device", async ({
-  page,
-  browser,
-}) => {
-  const { fresh } = await two(page, browser);
-  const digits = await begin(page, fresh);
-  await fresh.evaluate(() => {
-    const its = window as { presses?: number };
-    its.presses = 0;
-    let since = 0;
-    const press = () => {
-      const yes = [...document.querySelectorAll("button")].find(
-        (button) => button.textContent === "Yes",
-      );
-      if (!yes) return;
-      since ||= performance.now();
-      its.presses!++;
-      yes.click();
-    };
-    // For 300 ms, and no more if the page stood still for longer.
-    const again = () => {
-      if (performance.now() - since > 300) return;
-      press();
-      requestAnimationFrame(again);
-    };
-    const coming = new MutationObserver(() => {
-      press();
-      if (!since) return;
-      coming.disconnect();
-      requestAnimationFrame(again);
-    });
-    coming.observe(document, { childList: true, subtree: true });
-  });
-  await type(page, digits);
-  await expect
-    .poll(
-      () => fresh.evaluate(() => (window as { presses?: number }).presses),
-      SOON,
-    )
-    .toBeGreaterThan(0);
-  await expect(fresh.getByRole("dialog")).toHaveCount(0);
-  await expect(account(fresh)).toHaveText("AadaNot added yet");
-  expect(await keysCall(fresh, "check")).toMatchObject({ keys: "needed" });
-  await fresh.context().close();
-});
-
 test("a double-click doesn't press what comes under it", async ({
   page,
   browser,
 }) => {
   const { fresh } = await two(page, browser);
   // The second click is made in the page, as soon as something else is there.
-  const cancels = await tooSoon(fresh, "Go to your other device");
+  const cancels = await tooSoon(fresh, DIGITS);
   await press(fresh, "Add this device", "Add this device");
   await cancels();
-  await says(fresh, "Go to your other device");
+  await says(fresh, DIGITS);
   await addAnother(page);
-  await says(page, "Type the six digits");
-  const digits = await shown(fresh);
-  const closes = await tooSoon(page, `${digits} was added`);
-  await type(page, digits);
+  await knows(page);
+  const [cancelsThere, closes] = [
+    await tooSoon(page, "One moment"),
+    await tooSoon(fresh, "This device is added"),
+  ];
+  await type(page, await shown(fresh));
+  await cancelsThere();
   await closes();
-  await expect(page.getByRole("dialog", { name: "was added" })).toBeVisible(
-    SOON,
-  );
+  await says(fresh, "This device is added");
+  await says(page, ADDED);
   await fresh.context().close();
 });
 
@@ -444,16 +446,15 @@ test("an Enter that is still held after the code starts nothing", async ({
   await context.close();
 });
 
-test("no connection after Yes: the writer can leave, and nothing is stored later", async ({
+test("no connection as the keys arrive: the writer can leave, and nothing is stored later", async ({
   page,
   browser,
 }) => {
   const { fresh } = await two(page, browser);
   const digits = await begin(page, fresh);
-  await type(page, digits);
   const lost = (route: { abort(): Promise<void> }) => route.abort();
   await fresh.route("**/api/account", lost);
-  await press(fresh, QUESTION, "Yes");
+  await type(page, digits);
   await press(fresh, "One moment", "Close");
   await expect(fresh.getByRole("dialog")).toHaveCount(0);
   await fresh.unroute("**/api/account", lost);
@@ -469,7 +470,7 @@ test("another tab got the keys meanwhile: it isn't called not added", async ({
   const { fresh, code } = await two(page, browser);
   await fresh.clock.install();
   await press(fresh, "Add this device", "Add this device");
-  await says(fresh, "Go to your other device");
+  await says(fresh, DIGITS);
   expect(await keysCall(fresh, "open", code)).toMatchObject({ keys: "ready" });
   await fresh.clock.fastForward("10:01");
   await says(fresh, "This device is added");
@@ -489,7 +490,7 @@ test("somebody else signs in meanwhile and has keys: this device isn't called ad
     await route.fallback();
   });
   await press(fresh, "Add this device", "Add this device");
-  await says(fresh, "Go to your other device");
+  await says(fresh, DIGITS);
   const other = await fresh.context().newPage();
   await reach(other, w);
   await open(other);
@@ -507,7 +508,7 @@ test("somebody else signs in meanwhile and has keys: this device isn't called ad
   await fresh.context().close();
 });
 
-test("a message is altered on the way: it is over on both", async ({
+test("a message is altered on the way: even the right digits add nothing", async ({
   page,
   browser,
 }) => {
@@ -521,9 +522,15 @@ test("a message is altered on the way: it is over on both", async ({
     .prepare("UPDATE pairing SET message_1 = ?1")
     .bind(m.slice(0, -1) + (m.endsWith("0") ? "1" : "0"))
     .run();
+  const digits = await shown(fresh);
   await addAnother(page);
-  await expect(dialog(page, LOOK)).toBeVisible(SOON);
-  await says(fresh, "Not added");
+  await knows(page);
+  // The last byte is of the name: the digits no longer count for it.
+  await type(page, digits);
+  await expect(page.getByRole("alert")).toContainText("2 tries left.", SOON);
+  await press(page, FIELD, "Cancel");
+  await press(fresh, DIGITS, "Cancel");
+  await expect(account(fresh)).toHaveText("AadaNot added yet");
   await fresh.context().close();
 });
 
@@ -535,22 +542,26 @@ test("the time is over once the digits were right: it isn't said that no device 
   await page.clock.install();
   const digits = await begin(page, fresh);
   await page.route(/pairing\/\w+\/4$/, (route) => route.abort());
+  const sent = page.waitForRequest(/pairing\/\w+\/4$/, SOON);
   await type(page, digits);
-  await says(page, "Please wait");
+  await sent;
+  await says(page, "One moment");
   await page.clock.fastForward("10:01");
   await says(page, LOOK);
-  // The new one hears of it.
-  await says(fresh, "Not added");
-  // The field is empty again.
+  // The new one still shows its digits, and they can be typed once more.
+  await page.unroute(/pairing\/\w+\/4$/);
+  await says(fresh, DIGITS);
+  expect(await shown(fresh)).toBe(digits);
   await press(page, LOOK, "Start again");
-  await says(page, "Add a device");
-  await press(fresh, "Not added", "Start again");
-  await says(page, "Type the six digits");
+  await knows(page);
   await expect(field(page)).toHaveValue("");
+  await type(page, digits);
+  await says(fresh, "This device is added");
+  await says(page, ADDED);
   await fresh.context().close();
 });
 
-test("what was checked is named, whatever is in the field by then", async ({
+test("the digits count as they were when Add was pressed", async ({
   page,
   browser,
 }) => {
@@ -567,7 +578,7 @@ test("what was checked is named, whatever is in the field by then", async ({
     set.call(input, "999999");
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await says(page, `${digits} was added`);
+  await says(page, ADDED);
   await fresh.context().close();
 });
 
@@ -580,11 +591,7 @@ for (const side of ["new", "other"] as const)
     await begin(page, fresh);
     const [one, other] = side === "new" ? [fresh, page] : [page, fresh];
     // Its own end: the other one gives up.
-    await press(
-      other,
-      side === "new" ? "Type the six digits" : "Type these digits there",
-      "Cancel",
-    );
+    await press(other, side === "new" ? FIELD : DIGITS, "Cancel");
     const ended = side === "new" ? "Not added" : LOOK;
     await says(one, ended);
     await readIt(one);
@@ -599,7 +606,7 @@ for (const side of ["new", "other"] as const)
         button.click();
         button.click();
       });
-    const waits = side === "new" ? "Go to your other device" : "Add a device";
+    const waits = side === "new" ? DIGITS : FIELD;
     await says(one, waits);
     await one.waitForTimeout(1500);
     await expect(dialog(one, waits)).toBeVisible();

@@ -8,7 +8,8 @@ part of the app.
     python3 tests/keys-examples.py --write   # writes them, after adding some
 
 An example that is kept may never change: somebody's files are locked that
-way. A new format gets examples of its own beside them.
+way. A new format gets examples of its own beside them. Only the messages for
+adding a device can change, as they are kept nowhere.
 
 All keys and nonces here are made up and in the open.
 """
@@ -89,9 +90,6 @@ class Pair:
         self.x, self.y = n.x.to_bytes(32, "big"), n.y.to_bytes(32, "big")
         self.public = b"\x04" + self.x + self.y
 
-    def shared(self, other):
-        return self.key.exchange(ec.ECDH(), other.key.public_key())
-
     def jwk(self):
         def text(b):
             return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -106,45 +104,174 @@ class Pair:
         }
 
 
+P = 2**256 - 2**224 + 2**192 + 2**96 - 1
+A = -3
+B = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
+SUITE = b"CPaceP256_XMD:SHA-256_SSWU_NU_"
+
+
+def sha256(*parts):
+    return hashlib.sha256(b"".join(parts)).digest()
+
+
+def lengths(*parts):
+    """CPace's own way to put parts one after another."""
+
+    def length(n):
+        return bytes([n]) if n < 128 else bytes([n % 128 + 128]) + length(n // 128)
+
+    return b"".join(length(len(p)) + p for p in parts)
+
+
+def root(square):
+    y = pow(square, (P + 1) // 4, P)
+    return y if y * y % P == square % P else None
+
+
+def times(secret, x, y):
+    """The x of `secret` times a point."""
+    point = ec.EllipticCurvePublicNumbers(x, y, ec.SECP256R1()).public_key()
+    return ec.derive_private_key(secret, ec.SECP256R1()).exchange(ec.ECDH(), point)
+
+
+def generator(secret, about, session):
+    """RFC 9380, P256_XMD:SHA-256_SSWU_NU_, of CPace's string."""
+    zeros = bytes(max(0, 64 - len(lengths(SUITE, secret)) - 1))
+    text = lengths(SUITE, secret, zeros, about, session)
+    end = SUITE + b"_DST" + bytes([len(SUITE) + 4])
+    first = sha256(bytes(64), text, b"\x00\x30\x00", end)
+    one = sha256(first, b"\x01", end)
+    two = sha256(bytes(a ^ b for a, b in zip(first, one)), b"\x02", end)
+    u = int.from_bytes((one + two)[:48], "big") % P
+    z = -10
+    t = (z * z * pow(u, 4, P) + z * u * u) % P
+    x = (
+        -B * pow(A, -1, P) * (1 + pow(t, -1, P)) % P
+        if t
+        else B * pow(z * A, -1, P) % P
+    )
+    y = root(x**3 + A * x + B)
+    if y is None:
+        x = z * u * u * x % P
+        y = root(x**3 + A * x + B)
+    return x, y if y % 2 == u % 2 else P - y
+
+
+def session_key(session, secret, *said):
+    return sha256(lengths(SUITE + b"_ISK", session, secret), *said)
+
+
+def draft():
+    """The examples in draft-irtf-cfrg-cpace-21, B.5: all that isn't worked out
+    here is from there, and so is what it has to give."""
+    hex = bytes.fromhex
+    about = hex("0b415f696e69746961746f720b425f726573706f6e646572")
+    session = hex("34b36454cab2e7842c389f7d88ecb7df")
+    g = generator(b"Password", about, session)
+    point = b"\x04" + b"".join(n.to_bytes(32, "big") for n in g)
+    assert point == hex(
+        "0439bff2b051701594d3e9c7e93be9213af15db42214dfc4f7ee929a6697f774d7"
+        "ba5fb289b982399e4acd281a988bf058ea7ff6d7ff34fdb72157bb464ff4af87"
+    )
+    first = Pair(0x37574CFBF1B95FF6A8E2D7BE462D4D01E6DDE2618F34F4DE9DF869B24F532C5D)
+    second = Pair(0xE5672FC9EB4E721F41D80181EC4C9FD9886668ACC48024D33C82BB102AECBA52)
+    shares = [
+        hex(
+            "04cf55f0a53a1b4c43002e1be8171f42737cf20b7cd6177b901ef962c2e2d486b2"
+            "f738263c6da5aa902fe185ae2cda587df8d27a16fc19c32a7b31aab097919736"
+        ),
+        hex(
+            "046f538f9b8eb4e628bcace0fbba7d36fea44e98334d233c22101a2f28eb3afc1a"
+            "61b2bd14c0f11b222b5ea34df7756d104e2b5da09c9e8ffa330c150f47e84cef"
+        ),
+    ]
+    for pair, share in zip((first, second), shares):
+        assert times(pair.secret, *g) == share[1:33]
+    x, y = (int.from_bytes(shares[1][i : i + 32], "big") for i in (1, 33))
+    secret = times(first.secret, x, y)
+    assert secret == hex(
+        "9dd152b687ded1e071cc0625bd1ffff4c4ccd7d77cb4987c7d1e4ecb3a0db812"
+    )
+    said = [lengths(s, also) for s, also in zip(shares, (b"ADa", b"ADb"))]
+    key = session_key(session, secret, *said)
+    assert key == hex(
+        "d67704f1c69b85736f273e73198a79fe5e4f60cb405e32f708e0aff5fdb5f9db"
+    )
+    right = "24648eb986c2be0af636455cef0550671d6bcd8aa26e0d72ffa1b1fd12ba4e0f"
+    right_y = "78da2b6d2184f31af39e566aef127014b6936c9a37346d10a4ab2514faef58"
+    return {
+        "secret": b"Password",
+        "about": about,
+        "session": session,
+        "generator": point,
+        "pairs": [first.jwk(), second.jwk()],
+        "shares": shares,
+        "also": [b"ADa", b"ADb"],
+        "shared": secret,
+        "key": key,
+        "times": {
+            "pair": Pair(
+                0xF012501C091FF9B99A123FFFE571D8BC01E8077EE581362E1BD213990835643B
+            ).jwk(),
+            "point": "04" + right + right_y + "31",
+            "x": "f5a191f078c87c36633b78c701751159d56c59f3fe9105b5720673470f303ab9",
+        },
+        "refused": {
+            "not on the curve": "04" + right + right_y + "57",
+            "the neutral element": "00",
+        },
+        # Ours. The first two are right points, in a notation that isn't taken.
+        "refusedHere": {
+            "without its y": "03" + right,
+            "both notations at once": "07" + right + right_y + "31",
+            "zeros": "04" + "00" * 64,
+            "an x that isn't below P": "04"
+            + P.to_bytes(32, "big").hex()
+            + root(B).to_bytes(32, "big").hex(),
+            "a byte short": "04" + right + right_y,
+            "a byte long": "04" + right + right_y + "3100",
+            "nothing": "",
+        },
+    }
+
+
 class Pairing:
     """Both sides of adding a device, and the four messages."""
 
-    def __init__(self, account, account_id, new, new_number, name, old, old_number):
-        commitment = fields("faden/pair-commit/1", new.public, new_number, name)
-        seen = fields(
-            "faden/pair/1",
-            account_id,
-            account.set,
-            new.public,
-            new_number,
-            name,
-            old.public,
-            old_number,
-        )
-        self.seen = hashlib.sha256(seen).digest()
-        number = int.from_bytes(hkdf(self.seen, "faden/pair-digits/1", 8), "big")
-        self.digits = f"{number % 1_000_000:06}"
-        self.secret = old.shared(new)
-        assert self.secret == new.shared(old)
-        self.lock = hkdf(self.secret, "faden/pair-key/1", 32, self.seen)
-        self.account = account
+    def __init__(self, account, account_id, digits, session, name, new, old):
+        g = generator(digits.encode(), fields("faden/pair/2", account_id), session)
+
+        def share(pair):
+            x = int.from_bytes(times(pair.secret, *g), "big")
+            y = root(x**3 + A * x + B)
+            y = P - y if y % 2 else y
+            return x, y, b"\x04" + x.to_bytes(32, "big") + y.to_bytes(32, "big")
+
+        (*new_point, new_share), (*old_point, old_share) = share(new), share(old)
+        self.secret = times(new.secret, *old_point)
+        assert self.secret == times(old.secret, *new_point)
+        first = lengths(new_share, name.encode())
+        second = lengths(old_share, account.set)
+        key = session_key(session, self.secret, first, second)
+        self.session = session
+        self.lock = hkdf(key, "faden/pair-key/2")
         self.messages = [
-            b"\x01\x01" + hashlib.sha256(commitment).digest(),
-            b"\x01\x02" + account.set + old.public + old_number,
-            b"\x01\x03" + new.public + new_number + name.encode(),
+            b"\x02\x01" + session + new_share + name.encode(),
+            b"\x02\x02" + account.set + old_share,
+            b"\x02\x03" + mac(sha256(b"CPaceMac", session, key), first),
         ]
         self.example = {
             "accountId": account_id,
             "name": name,
+            "digits": digits,
+            "session": session,
             "newPair": new.jwk(),
-            "newNumber": new_number,
             "oldPair": old.jwk(),
-            "oldNumber": old_number,
         }
 
     def handover(self, nonce, inside):
-        bound = fields("faden/pair-key/1", self.seen)
-        return b"\x01\x04" + box(self.lock, nonce, bound, inside)
+        bound = fields("faden/pair-key/2", self.session)
+        return b"\x02\x04" + box(self.lock, nonce, bound, inside)
 
 
 def code(recovery_key):
@@ -523,11 +650,9 @@ def examples():
 def pairing_examples():
     a = Account(ACCOUNT_KEY)
 
-    def pairing(new=7, old=11, number=0, name="Früh’s iPhone, Safari"):
-        numbers = [hashlib.sha256(bytes([side, number])).digest() for side in (0, 1)]
-        return Pairing(
-            a, b"account-1", Pair(new), numbers[0], name, Pair(old), numbers[1]
-        )
+    def pairing(digits="271828", old=11, name="Früh’s iPhone, Safari"):
+        session = sha256(b"session")[:16]
+        return Pairing(a, b"account-1", digits, session, name, Pair(7), Pair(old))
 
     def example(p, recovery=3):
         n = struct.pack(">I", recovery)
@@ -535,13 +660,11 @@ def pairing_examples():
             **p.example,
             "recovery": recovery,
             "nonce": NONCE,
-            "digits": p.digits,
             "secret": p.secret,
             "messages": [*p.messages, p.handover(NONCE, a.key + n)],
         }
 
     # Zeros at the start are easily lost: in the digits, and in the secret.
-    digits = next(p for i in range(256) if (p := pairing(number=i)).digits[0] == "0")
     secret = next(
         p for i in range(12, 9999) if (p := pairing(old=i)).secret[0] == 0
     )
@@ -550,8 +673,10 @@ def pairing_examples():
     return {
         "pairings": {
             "ordinary": example(p),
-            "digits with a zero first": example(digits),
+            "digits with zeros first": example(pairing("000042")),
             "a secret with a zero first": example(secret, 2**32 - 1),
+            # Its length takes two bytes.
+            "a long name": example(pairing(name="é" * 100)),
         },
         # Handed over rightly locked in the ordinary pairing, but not right.
         "wrongHandovers": {
@@ -568,7 +693,7 @@ def pairing_examples():
 def main():
     text = (
         json.dumps(
-            {**examples(), **pairing_examples()},
+            {**examples(), "cpace": draft(), **pairing_examples()},
             default=lambda value: value.hex(),
             ensure_ascii=False,
             indent=2,

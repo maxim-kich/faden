@@ -50,9 +50,15 @@ write their own.
   key it was made with. See [below](#the-recovery-key): a new recovery key
   doesn't cancel an old one.
 - Not tell a device that the writer has started over with new keys.
+- Guess the six digits while a device is being added: at most three times on
+  each of the two devices, which is 6 in a million for each time the writer adds
+  one. See [below](#adding-a-device).
 - Pretend to be a device being added, and send the writer six digits by email
   or message, hoping they are typed in. The digits to type stand only on the
   new device's own screen. Whoever types others hands over the key.
+- Ask the writer for the digits that the new device shows. Whoever learns them
+  in time, and controls the server or is signed in to the account, can get the
+  key, or give the new device another one.
 
 **Two limits no encryption removes:**
 
@@ -64,7 +70,8 @@ write their own.
 ## Building blocks
 
 Only the browser's own cryptography (Web Crypto) is used, no library:
-AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256, SHA-256 and ECDH on P-256.
+AES-256-GCM, HKDF-SHA-256, HMAC-SHA-256, SHA-256 and ECDH on P-256. Adding a
+device needs two steps more on that curve, in `src/keys/inner/cpace.ts`.
 
 - **Numbers** are big-endian: `u8`, `u32`, `u64` are 1, 4 and 8 bytes. A
   version number is a `u64` from 1 to 2^53 - 1.
@@ -274,100 +281,122 @@ its name.
 
 The account key gets from a device that has it (the old one) to a new one
 through the server, which must not learn it. The new device shows six digits,
-the writer types them on the old one, and then tells the new one whether the
-old one says "added".
+and the writer types them on the old one. That is all they have to do.
 
-The digits are no secret. They are a fingerprint of what the two devices saw,
-and differ if somebody stands between them and shows each a key of their own.
+**The digits are a secret** that only the two devices and the writer know. With
+CPace, a password-authenticated key exchange, both get the same key if the digits
+were the same. Whoever stands between them without knowing the digits can guess
+once in each run, learns only whether that guess was right, and has nothing to
+try others on afterwards.
 
-Every message starts with the protocol (`u8`, 1) and its type (`u8`):
+It is CPace as in
+[draft-irtf-cfrg-cpace-21](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/21/),
+with the suite `CPACE-P256_XMD:SHA-256_SSWU_NU_-SHA256`, the new device beginning
+(`transcript_ir`), and these parts:
 
-| Type          | From | Then                                                                                      | Bytes      |
-| ------------- | ---- | ----------------------------------------------------------------------------------------- | ---------- |
-| 1, commitment | new  | SHA-256(`F("faden/pair-commit/1", new public key, new number, name)`)                     | 34         |
-| 2, answer     | old  | key set (16), old public key (65), old number (32)                                        | 115        |
-| 3, reveal     | new  | new public key (65), new number (32), name (1 to 200)                                     | 100 to 299 |
-| 4, handover   | old  | a box with the account key (32) and the number of its newest recovery key (`u32`, from 1) | 66         |
+| In CPace | Here                                                                              |
+| -------- | --------------------------------------------------------------------------------- |
+| `PRS`    | The six digits, as ASCII                                                          |
+| `CI`     | `F("faden/pair/2", account id)`. Each side uses the account id of its own sign-in |
+| `sid`    | The session: 16 random bytes from the new device, others in each run              |
+| `ADa`    | The name of the new device                                                        |
+| `ADb`    | The key set                                                                       |
 
-- **Key pairs and numbers** are made for one pairing and never used again: a
-  P-256 pair and 32 random bytes on each side. Public keys are uncompressed.
-- **The transcript** is SHA-256(`F("faden/pair/1", account id, key set, new
-public key, new number, name, old public key, old number)`). Each side uses
-  the account id of its own sign-in.
-- **The digits** are the first 8 bytes of HKDF(transcript,
-  `faden/pair-digits/1`) as a number, modulo 1,000,000, with leading zeros.
-- **The box** is locked with HKDF(ECDH secret, `faden/pair-key/1`, salt:
-  transcript) and bound to `F("faden/pair-key/1", transcript)`. The ECDH secret
-  is the 32 bytes of the x coordinate.
+Every message starts with the protocol (`u8`, 2) and its type (`u8`):
 
-The old device compares the reveal with the commitment, and the typed digits
-with its own. Only if both fit does it hand over the key. The new device
-checks that the key belongs to the key set it was told, and gives it out only
-after the writer's yes.
+| Type        | From | Then                                                                                      | Bytes     |
+| ----------- | ---- | ----------------------------------------------------------------------------------------- | --------- |
+| 1, begin    | new  | session (16), share (65), name (1 to 200)                                                 | 84 to 283 |
+| 2, answer   | old  | key set (16), share (65)                                                                  | 83        |
+| 3, proof    | new  | CPace's `Ta`: HMAC-SHA-256 of share and name, with a key from `ISK`                       | 34        |
+| 4, handover | old  | a box with the account key (32) and the number of its newest recovery key (`u32`, from 1) | 66        |
 
-**Why six digits are enough.** Whoever stands in the middle has to settle on a
-key, a number and a name before learning the other side's number, so they
-can't try until the digits match. Each attempt succeeds once in a million, and
-each needs the writer to press the button again. That holds only while these
-rules do:
+- **The digits** are 8 random bytes as a number, modulo 1,000,000, with leading
+  zeros. They stay the same for as long as the new device shows them.
+- **Key pairs** are P-256 pairs, made for one run and never used again. Shares
+  are uncompressed points.
+- **A share** is the generator times the private key. Web Crypto gives only its x
+  coordinate. Two points have that, and both give the same key; the one with the
+  even y is sent, and either is taken.
+- **The box** is locked with HKDF(`ISK`, `faden/pair-key/2`) and bound to
+  `F("faden/pair-key/2", session)`.
+
+The old device hands over the key only after the proof fits. So it knows by
+itself whether the digits were right. The new device gives out the key it got
+only if the box opens, which shows that the digits were typed where it was
+locked, and if the key belongs to the key set it was told.
+
+**Wrong digits** end the run. The old device says so, and the new one begins
+another, with the same digits. Each side takes part in three runs at most and
+counts them itself, as the server may be the one who guesses. A run counts for
+the old device once digits are typed for it, and for the new one once it got an
+answer.
+
+**Why six digits are enough.** A guess is right once in a million. There are at
+most three on each side for a press of the writer's, and each wrong one shows as
+a failed try. That holds only while these rules do:
 
 - A pairing starts only by a press, and one that ended never goes on.
-- Everything in the transcript is settled on each side before the other
-  side's number is known. The name is therefore part of the commitment.
+- Digits typed once are used in one run only.
 - The same message again gets the same reply. The same type with other bytes,
-  a message out of order, or a wrong one ends the pairing.
-- Three wrong entries end it, and so do ten minutes on either device's own
-  clock.
+  a message out of order, or a wrong one ends the pairing. Only the first message
+  may be another one, as long as no digits were typed for it: the new device may
+  have started again.
+- Three runs end it, and so do ten minutes on either device's own clock.
+- Nobody else learns the digits while they count.
+
+**What takes its time.** Everything with a private key is the browser's. Only the
+step from the digits to a point is worked out in JavaScript, and the time that
+takes may depend on them. It is done once for each run, takes less than a
+millisecond, and the digits are worthless once the pairing is over.
 
 **What each side does with a message or a press,** in this order:
 
 1. The pairing has ended: it stays ended, for the same reason.
 2. Ten minutes or more since this side's start, or a time before the last one
    seen: it ends, `late`.
-3. The message is the same, byte for byte, as one taken before: the same reply
-   again, and nothing changes.
-4. The protocol is higher: it ends, `newer-format`. It is 0, or there is no
+3. The message is the same, byte for byte, as one taken before in this run: the
+   same reply again, and nothing changes.
+4. The protocol is higher: it ends, `newer-format`. It is lower, or there is no
    type: `changed`.
-5. A message of this type was taken before: it ends, `changed`. It isn't the
-   type that comes next: `out-of-order`.
-6. It has the wrong length, a point that isn't on the curve, doesn't fit its
-   commitment, doesn't open, or holds something else than described: it ends,
-   `changed`.
+5. A message of this type was taken before in this run: it ends, `changed`, but
+   for the first one as above. It isn't the type that comes next:
+   `out-of-order`.
+6. It has the wrong length, a point that isn't on the curve or is written in
+   another way, a name that isn't text, doesn't open, or holds something else
+   than described: it ends, `changed`. A proof that doesn't fit is wrong digits.
 
-A press at the wrong moment, digits typed before the reveal has arrived or a yes
-before the handover, is answered "not yet" and changes nothing. Neither that nor
-an entry that isn't six digits counts as wrong. The separators of the recovery
-key may stand between the digits. The third wrong entry ends it,
-`wrong-digits`, and so does the writer or closing the page, `stopped`. After
-the yes the new device's side is over too, `done`. If the browser can't do its
-part, that side ends with `failed`. There are no other reasons.
+Digits typed while there is no run for them are answered "not yet" and change
+nothing. Neither that nor an entry that isn't six digits counts as a try. The
+separators of the recovery key may stand between the digits. The third wrong
+entry ends it, `wrong-digits`, and so does the writer or closing the page,
+`stopped`. Once the new device has the key its side is over too, `done`. If the
+browser can't do its part, that side ends with `failed`. There are no other
+reasons.
 
 "Added" on the old device means that it handed the key over, not that it
-arrived. Digits typed after that are compared with nothing and answered with
-"done", never with "added" again. They could be those of a second new device,
-and somebody who reads "added" would say yes there, although the server may
-have played the old device to it.
+arrived.
 
 **What the code around it has to do.** The two sides can't see to these
 themselves. `adding.ts` sees to those about the server, the time and the
 account; a press, a look and the words are the screens':
 
-- Pass on the yes only when the writer presses Yes, after seeing "Added" on the
-  old device. Never do it by itself because the handover has arrived: without
-  the writer's look, a server that plays the old device could give the new one
-  a key of its own.
-- The question comes when the server says so, perhaps just as the writer presses
-  Cancel. So no press counts before it can have been read, and where Cancel was
-  stands the no.
+- Keep the digits on the screen and nowhere else: not in the page's title, a
+  request, a log or an error.
+- Say beside them to type them only into Faden on the other device, and to tell
+  them to nobody.
 - Start a side only when the writer presses the button for it. Each new device
   needs a new press and a new pairing on the old one.
-- Show the digits once the reveal has reached the server. This isn't for
-  security: digits typed too early are answered "not yet".
-- Never go back to an earlier screen because a reply came again, and never show
-  the old device's "done" as another "Added".
+- Show the digits once the first message has reached the server, and keep what is
+  typed before the old device has it. This isn't for security.
+- Never go back to an earlier screen because a reply came again.
+- After wrong digits, the old device stops the pairing on the server. The new one
+  takes a pairing that is gone after its proof for that, and begins another run.
+  It can't tell them from a writer who stopped on the old device just then: its
+  digits stay on the screen, and count as often as there are tries left.
 - Keep the handover, and send the same bytes again until the server has it. The
   old device gives it out only once.
-- Stop the pairing when the writer says no or cancels, when the page is left,
+- Stop the pairing when the writer cancels, when the page is left,
   and after ten minutes, also if the start is still under way then.
 - Take the account id from the device's own sign-in, the time from its own
   clock, and as the locked account key the newest one the device has stored.
@@ -386,7 +415,8 @@ Once somebody's writing is locked in a format, it has to open for good. So:
   included, gets a new number. Only a new setting and a new field in a day of
   the words don't need one. [Items](#items) says which number it is.
 - The messages for adding a device live for ten minutes and are kept nowhere.
-  They can change, but both devices then need a Faden that knows the change.
+  They can change, but both devices then need a Faden that knows the change. They
+  did once, before anybody had an account: protocol 1 is no longer spoken.
 - The labels of the key set, the id and the proof for the server stay the same
   in every format. Otherwise each file would be there twice, and the server
   would take nothing more for the account.

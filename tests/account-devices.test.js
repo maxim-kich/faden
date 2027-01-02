@@ -217,7 +217,7 @@ test("a device signed out in the middle of its request changes nothing any more"
   before(w, "INTO pairing", () =>
     w.db.prepare("DELETE FROM session WHERE id = ?1").bind(tablet.device).run(),
   );
-  const message = `0101${"0".repeat(64)}`;
+  const message = `0201${"0".repeat(164)}`;
   assert.equal((await w.by(tablet, "POST", "/pairing", { message }))[0], 401);
   assert.deepEqual(await w.rows("pairing"), []);
 });
@@ -255,10 +255,10 @@ async function pair(more = {}) {
 const gone = [404, error("not-found")];
 /** Made-up messages of the right length. */
 const M = {
-  1: `0101${"11".repeat(32)}`,
-  2: (set) => `0102${set}${"22".repeat(97)}`,
-  3: `0103${"33".repeat(98)}`,
-  4: `0104${"44".repeat(64)}`,
+  1: `0201${"11".repeat(82)}`,
+  2: (set) => `0202${set}${"22".repeat(65)}`,
+  3: `0203${"33".repeat(32)}`,
+  4: `0204${"44".repeat(64)}`,
 };
 
 test("adding a device: the app's own code gets the account key across, and every message may come twice", async () => {
@@ -280,18 +280,17 @@ test("adding a device: the app's own code gets the account key across, and every
     assert.deepEqual(await w.put(by, number, message), [204, null]);
     assert.deepEqual(await w.put(by, number, message), [204, null]);
   };
-  const answer = await w.old.receive(bytes(waiting.message), w.now);
-  await twice(w.mac, 2, answer.send);
-  const reveal = await w.fresh.receive(await w.last(w.phone), w.now);
-  await twice(w.phone, 3, reveal.send);
-  const ready = await w.old.receive(await w.last(w.mac), w.now);
+  const ready = await w.old.receive(bytes(waiting.message), w.now);
   assert.deepEqual(ready, { is: "ready", name: "iPhone, Safari" });
-  const typed = await w.old.type(reveal.digits, w.now);
-  assert.equal(typed.is, "handed-over");
-  await twice(w.mac, 4, typed.send);
+  const answer = await w.old.type(w.fresh.digits, w.now);
+  await twice(w.mac, 2, answer.send);
+  const proof = await w.fresh.receive(await w.last(w.phone), w.now);
+  await twice(w.phone, 3, proof.send);
+  const handed = await w.old.receive(await w.last(w.mac), w.now);
+  assert.equal(handed.is, "handed-over");
+  await twice(w.mac, 4, handed.send);
   assert.equal((await w.read(w.phone))[1].messages.length, 4);
-  await w.fresh.receive(await w.last(w.phone), w.now);
-  const added = await w.fresh.yes(w.now);
+  const added = await w.fresh.receive(await w.last(w.phone), w.now);
   assert.equal(added.is, "added");
   assert.deepEqual(added.account.bytesToKeep(), w.key.bytesToKeep());
   // The phone can write now.
@@ -414,9 +413,14 @@ test("adding a device: only messages of the right kind and length", async () => 
   const w = await pair({ begun: true });
   for (const bad of [
     M[1].slice(2),
-    `${M[1]}00`,
-    `0102${M[1].slice(4)}`,
-    `0201${M[1].slice(4)}`,
+    `${M[1]}${"00".repeat(200)}`,
+    `0202${M[1].slice(4)}`,
+    // As it was before the digits were a secret, and as it isn't yet.
+    `0101${M[1].slice(4)}`,
+    `0101${"11".repeat(32)}`,
+    `0301${M[1].slice(4)}`,
+    // Without a name.
+    M[1].slice(0, -2),
     M[1].slice(0, -1),
     `${M[1].slice(0, -1)}g`,
     3,
@@ -424,11 +428,13 @@ test("adding a device: only messages of the right kind and length", async () => 
   ])
     assert.equal((await w.begin(w.phone, bad))[0], 400, String(bad));
   await w.put(w.mac, 2, M[2](w.body.set));
-  const long = (length) => `0103${"00".repeat(length - 2)}`;
-  assert.equal((await w.put(w.phone, 3, long(99)))[0], 400);
-  assert.equal((await w.put(w.phone, 3, long(300)))[0], 400);
-  assert.equal((await w.put(w.phone, 3, `${long(100)}0`))[0], 400);
-  assert.equal((await w.put(w.phone, 3, long(299)))[0], 204);
+  for (const bad of [M[3].slice(2), `${M[3]}00`, `${M[3]}0`])
+    assert.equal((await w.put(w.phone, 3, bad))[0], 400);
+  // A name of 200 bytes, and no more.
+  const long = `${M[1]}${"11".repeat(199)}`;
+  assert.equal((await w.begin(w.phone, `${long}11`))[0], 400);
+  assert.equal((await w.begin(w.phone, long))[0], 201);
+  w.id = (await w.begin(w.phone, M[1]))[1].pairing;
   for (const number of [1, 5, "x", "constructor"])
     assert.deepEqual(await w.put(w.phone, number, M[1]), gone);
 });

@@ -1,12 +1,14 @@
 // Adding a device: how the account key gets from a device that has it to a new
 // one through a server that must not learn it. The new device shows six
-// digits and the writer types them on the old one. The digits are no secret:
-// they are a fingerprint of what both devices saw, and differ when somebody
-// stands between them. docs/development/encryption.md has the messages.
+// digits and the writer types them on the old one. The digits are a secret, and
+// with CPace (cpace.ts) each side finds out whether the other knows them:
+// whoever stands between them has one guess in each run.
+// docs/development/encryption.md has the messages.
 //
 // Two small state machines, one for each side. They send nothing themselves:
 // they take a message or a press and say what to send. One starts only by a
-// press, and one that ended stays ended.
+// press, and one that ended stays ended. Each counts its runs itself, as the
+// server may be the one who guesses.
 import { AccountKey } from "./accountKey";
 import {
   aesKey,
@@ -21,7 +23,6 @@ import {
   readU32,
   refuse,
   same,
-  sha256,
   shortText,
   subtle,
   textOf,
@@ -30,6 +31,15 @@ import {
   type Bytes,
   type Random,
 } from "./bytes";
+import {
+  isProven,
+  POINT,
+  prove,
+  sessionKey,
+  share,
+  type For,
+  type Said,
+} from "./cpace";
 import { NAME_LIMIT } from "./items";
 import { checkRecovery, SEPARATORS } from "./recovery";
 
@@ -39,6 +49,7 @@ export type Why =
   | "stopped"
   /** Ten minutes are over, or the clock was set back. */
   | "late"
+  /** As often as they may be typed. */
   | "wrong-digits"
   | "out-of-order"
   /** A message isn't what it has to be, or came again with other bytes. */
@@ -51,15 +62,22 @@ export type Why =
   | "done";
 export type Ended = { is: "ended"; why: Why };
 
-const PROTOCOL = 1;
-const COMMITMENT = 1;
+const PROTOCOL = 2;
+/** From the new device: a run begins. */
+const BEGIN = 1;
+/** From the old one, once digits were typed. */
 const ANSWER = 2;
-const REVEAL = 3;
+/** From the new one: that it has the same key. */
+const PROOF = 3;
+/** From the old one: the account key. */
 const HANDOVER = 4;
 const TEN_MINUTES = 10 * 60_000;
-const TRIES = 3;
-const POINT = 65;
-const NUMBER = 32;
+/** So many runs each side takes part in: each is one guess for whoever stands
+ *  between them. */
+export const TRIES = 3;
+const SESSION = 16;
+const SET = 16;
+const TAG = 32;
 
 /** Where random bytes and key pairs come from. Only tests pass anything but
  *  the browser's. */
@@ -73,60 +91,25 @@ export const browserPair = () =>
 
 const message = (type: number, ...parts: Uint8Array[]) =>
   join(Uint8Array.of(PROTOCOL, type), ...parts);
-const publicBytes = async (pair: CryptoKeyPair): Promise<Bytes> =>
-  new Uint8Array(await subtle().exportKey("raw", pair.publicKey));
-
-type Seen = {
-  account: Bytes;
-  set: Bytes;
-  newPublic: Bytes;
-  newNumber: Bytes;
-  name: Bytes;
-  oldPublic: Bytes;
-  oldNumber: Bytes;
+/** What the digits are typed for: with another account there is another key. */
+const typedFor = (digits: string, account: Bytes, session: Bytes): For => ({
+  secret: utf8(digits),
+  about: fields("faden/pair/2", account),
+  session,
+});
+const LOCK = "faden/pair-key/2";
+const handoverLock = async (key: Bytes) =>
+  aesKey(await hkdf(key, utf8(LOCK), 32));
+const handoverBound = (session: Bytes) => fields(LOCK, session);
+/** Six digits as they were typed, without what stands between them. */
+export const sixDigits = (typed: string) => {
+  const digits = typed.replace(SEPARATORS, "");
+  return /^[0-9]{6}$/.test(digits) ? digits : null;
 };
-/** The name is part of it: were it left out, a server could choose one after
- *  it saw the old device's number, until the digits are the same. */
-const commitment = (s: Pick<Seen, "newPublic" | "newNumber" | "name">) =>
-  sha256(fields("faden/pair-commit/1", s.newPublic, s.newNumber, s.name));
-const transcript = (s: Seen) =>
-  sha256(
-    fields(
-      "faden/pair/1",
-      s.account,
-      s.set,
-      s.newPublic,
-      s.newNumber,
-      s.name,
-      s.oldPublic,
-      s.oldNumber,
-    ),
-  );
-async function digitsOf(seen: Bytes): Promise<string> {
-  const bytes = await hkdf(seen, utf8("faden/pair-digits/1"), 8);
-  const number = new DataView(bytes.buffer).getBigUint64(0);
+function newDigits(random: Random) {
+  const number = new DataView(random(8).buffer).getBigUint64(0);
   return String(number % 1_000_000n).padStart(6, "0");
 }
-/** What the two key pairs have in common. A point that isn't on the curve is
- *  refused by the browser. */
-export async function sharedSecret(
-  mine: CryptoKey,
-  theirs: Bytes,
-): Promise<Bytes> {
-  if (theirs.length !== POINT || theirs[0] !== 4) refuse("damaged");
-  const curve = { name: "ECDH", namedCurve: "P-256" };
-  const key = await subtle()
-    .importKey("raw", theirs, curve, false, [])
-    .catch(() => refuse("damaged"));
-  return new Uint8Array(
-    await subtle().deriveBits({ name: "ECDH", public: key }, mine, 256),
-  );
-}
-async function handoverLock(mine: CryptoKey, theirs: Bytes, seen: Bytes) {
-  const secret = await sharedSecret(mine, theirs);
-  return aesKey(await hkdf(secret, utf8("faden/pair-key/1"), 32, seen));
-}
-const handoverBound = (seen: Bytes) => fields("faden/pair-key/1", seen);
 
 // ---- What both sides keep to ----
 
@@ -141,7 +124,8 @@ abstract class Side<Reply extends object> {
   #why: Why | null = null;
   #last: number;
   /** The messages taken, with what was said to each. */
-  #taken: { type: number; bytes: Bytes; reply: Reply }[] = [];
+  #taken: { type: number; bytes: Bytes; reply: Reply | Ended }[] = [];
+  #runs = 0;
   #turn: Promise<unknown> = Promise.resolve();
 
   protected constructor(private readonly started: number) {
@@ -151,7 +135,11 @@ abstract class Side<Reply extends object> {
   /** The type of the message that has to come next, if any. */
   protected abstract expected: number | null;
   /** Takes that message; whatever it throws ends the pairing. */
-  protected abstract take(bytes: Bytes): Promise<Reply>;
+  protected abstract take(bytes: Bytes): Promise<Reply | Ended>;
+  /** Whether a message of this type may take the place of the one before. */
+  protected mayRenew(_type: number) {
+    return false;
+  }
   /** Lets go of every key and number. */
   protected abstract drop(): void;
 
@@ -166,6 +154,13 @@ abstract class Side<Reply extends object> {
    *  is being worked out. */
   stop(): Ended {
     return this.end("stopped");
+  }
+
+  /** What was said in this run counts no more: another one begins. */
+  protected anew(expected: number | null) {
+    this.#taken = [];
+    this.#runs++;
+    this.expected = expected;
   }
 
   /** One event after another, so that two at the same moment can't both be
@@ -183,7 +178,9 @@ abstract class Side<Reply extends object> {
         // Refused here means a wrong message; anything else is this
         // browser's own failure. What went wrong isn't passed on.
         const wrong =
-          error instanceof KeysError && error.reason !== "not-available";
+          error instanceof KeysError &&
+          error.reason !== "not-available" &&
+          error.reason !== "failed";
         result = this.end(wrong ? "changed" : "failed");
       }
       // Stopped meanwhile: what was worked out goes nowhere.
@@ -207,10 +204,14 @@ abstract class Side<Reply extends object> {
       if (protocol > PROTOCOL) return this.end("newer-format");
       if (protocol !== PROTOCOL || type === undefined)
         return this.end("changed");
+      if (this.mayRenew(type)) this.anew(type);
       if (this.#taken.some((t) => t.type === type)) return this.end("changed");
       if (type !== this.expected) return this.end("out-of-order");
+      const runs = this.#runs;
       const reply = await this.take(bytes.slice(2));
-      this.#taken.push({ type, bytes, reply });
+      // The last reply of a pairing has the account key: it isn't kept.
+      if (runs === this.#runs && !this.#why)
+        this.#taken.push({ type, bytes, reply });
       return reply;
     });
   }
@@ -219,30 +220,42 @@ abstract class Side<Reply extends object> {
 // ---- The new device ----
 
 export type NewDeviceReply =
-  /** Show the digits once `send` has reached the server. */
-  | { is: "digits"; digits: string; send: Bytes }
-  /** Ask whether the other device says that this one was added. */
-  | { is: "question" };
+  /** What shows the old device that this one has the same key. */
+  | { is: "proof"; send: Bytes }
+  /** The account key, this once. `recovery` is the number of the newest
+   *  recovery key the old device knew. */
+  | { is: "added"; account: AccountKey; recovery: number };
 
-type Mine = Pick<Seen, "account" | "newPublic" | "newNumber" | "name"> & {
-  secret: CryptoKey;
-};
+type Mine = { account: Bytes; name: Bytes; digits: string };
+/** A run, as the side that began it has it. */
+type Begun = { secret: CryptoKey; session: Bytes; first: Said; send: Bytes };
+async function begin({ account, name, digits }: Mine, chance: Chance) {
+  const session = chance.random(SESSION);
+  const { privateKey: secret } = await chance.pair();
+  const mine = await share(secret, typedFor(digits, account, session));
+  const send = message(BEGIN, session, mine, name);
+  return { secret, session, first: { share: mine, also: name }, send };
+}
 export class NewDevice extends Side<NewDeviceReply> {
   #mine: Mine | null;
-  #agreed: { lock: CryptoKey; seen: Bytes; set: Bytes } | null = null;
-  #handed: { account: AccountKey; recovery: number } | null = null;
+  #begun: Begun | null;
+  #agreed: { lock: CryptoKey; session: Bytes; set: Bytes } | null = null;
+  #left = TRIES;
+  #chance: Chance;
   protected expected: number | null = ANSWER;
+  /** To be shown until this side ends, and nowhere else than on the screen:
+   *  not in a title, a log or an error. */
+  readonly digits: string;
+  /** The first message. */
+  readonly send: Bytes;
 
-  #first: Bytes;
-
-  private constructor(now: number, mine: Mine, first: Bytes) {
+  private constructor(now: number, mine: Mine, begun: Begun, chance: Chance) {
     super(now);
     this.#mine = mine;
-    this.#first = first;
-  }
-  /** The first message. */
-  get send(): Bytes {
-    return this.#first.slice();
+    this.#begun = begun;
+    this.#chance = chance;
+    this.digits = mine.digits;
+    this.send = begun.send.slice();
   }
 
   /** The writer pressed Add this device. `account` is the account's id, as
@@ -254,100 +267,81 @@ export class NewDevice extends Side<NewDeviceReply> {
     const { now } = given;
     const account = accountId(given.account);
     const name = shortText(given.name, NAME_LIMIT);
-    const pair = await chance.pair();
-    const mine = {
-      account,
-      name,
-      newPublic: await publicBytes(pair),
-      newNumber: chance.random(NUMBER),
-      secret: pair.privateKey,
-    };
-    const first = message(COMMITMENT, await commitment(mine));
-    return new NewDevice(now, mine, first);
+    const mine = { account, name, digits: newDigits(chance.random) };
+    return new NewDevice(now, mine, await begin(mine, chance), chance);
   }
 
   protected async take(bytes: Bytes): Promise<NewDeviceReply> {
     if (this.expected === ANSWER) {
-      if (bytes.length !== 16 + POINT + NUMBER) refuse("damaged");
-      const { secret, ...mine } = this.#mine!;
-      const set = bytes.slice(0, 16);
-      const oldPublic = bytes.slice(16, 16 + POINT);
-      const oldNumber = bytes.slice(16 + POINT);
-      const seen = await transcript({ ...mine, set, oldPublic, oldNumber });
-      const lock = await handoverLock(secret, oldPublic, seen);
-      const digits = await digitsOf(seen);
-      this.#agreed = { lock, seen, set };
-      this.#mine = null;
+      if (bytes.length !== SET + POINT) refuse("damaged");
+      // Whoever answered gets to know whether their digits are these.
+      this.#left--;
+      const { secret, session, first } = this.#begun!;
+      const set = bytes.slice(0, SET);
+      const second = { share: bytes.slice(SET), also: set };
+      const key = await sessionKey(secret, second, session, first, second);
+      this.#agreed = { lock: await handoverLock(key), session, set };
+      this.#begun = null;
       this.expected = HANDOVER;
-      const { newPublic, newNumber, name } = mine;
-      const send = message(REVEAL, newPublic, newNumber, name);
-      return { is: "digits", digits, send };
+      const proof = await prove(key, session, first);
+      return { is: "proof", send: message(PROOF, proof) };
     }
     if (bytes.length !== BOX + 32 + 4) refuse("damaged");
-    const { lock, seen, set } = this.#agreed!;
-    const inside = await openBox(lock, handoverBound(seen), bytes);
+    const { lock, session, set } = this.#agreed!;
+    // It opens only if the digits were typed where it was locked.
+    const inside = await openBox(lock, handoverBound(session), bytes);
     const account = await AccountKey.from(inside.slice(0, 32));
     const recovery = readU32(inside, 32);
     if (!same(account.set, set) || !recovery) refuse("damaged");
-    this.#handed = { account, recovery };
-    this.#agreed = null;
-    this.expected = null;
-    return { is: "question" };
+    this.end("done");
+    return { is: "added", account, recovery };
   }
 
-  /**
-   * The writer says that the other device shows this one as added. Only this
-   * gives out the account key, and only once: a server that plays the old
-   * device could have handed over a key of its own. `recovery` is the number
-   * of the newest recovery key the old device knew.
-   */
-  yes(now: number) {
-    return this.event(now, () => {
-      if (!this.#handed) return { is: "not-yet" as const };
-      const handed = this.#handed;
-      this.end("done");
-      return { is: "added" as const, ...handed };
+  /** The old device ended the run, as it does after wrong digits: another one,
+   *  with the same digits, as long as there are tries left. */
+  again(now: number): Promise<{ is: "begun"; send: Bytes } | Ended> {
+    return this.event<{ is: "begun"; send: Bytes } | Ended>(now, async () => {
+      if (!this.#left) return this.end("wrong-digits");
+      this.#agreed = null;
+      const begun = await begin(this.#mine!, this.#chance);
+      this.#begun = begun;
+      this.anew(ANSWER);
+      return { is: "begun", send: begun.send };
     });
   }
 
   protected drop() {
-    this.#mine = this.#agreed = this.#handed = null;
+    this.#mine = this.#begun = this.#agreed = null;
   }
 }
 
 // ---- The old device ----
 
 export type OldDeviceReply =
-  | { is: "answer"; send: Bytes }
   /** The digits can be typed. `name` is what the new device calls itself. */
-  | { is: "ready"; name: string };
+  | { is: "ready"; name: string }
+  /** The digits weren't those. They can be typed again once the new device has
+   *  begun another run. */
+  | { is: "wrong"; left: number }
+  /** They were right. Show "Added" once the server has `send`, and keep it
+   *  until then. Whether the key arrived isn't known here. */
+  | { is: "handed-over"; send: Bytes };
 export type Typed =
-  /** Nothing to compare with yet; not counted. */
+  /** No run that they could be for; not counted. */
   | { is: "not-yet" }
   /** Not six digits; not counted. */
   | { is: "not-six" }
-  | { is: "wrong"; left: number }
-  /** Show "Added", and keep `send` until the server has it. Whether the key
-   *  arrived isn't known here. */
-  | { is: "handed-over"; send: Bytes }
-  /** The key was handed over before. These digits were compared with nothing:
-   *  they may be another new device's, which needs a pairing of its own. */
-  | { is: "done" };
+  /** What the new device has to answer. */
+  | { is: "answer"; send: Bytes };
 
 type Given = { accountId: Bytes; key: AccountKey; recovery: number };
 export class OldDevice extends Side<OldDeviceReply> {
   #given: Given | null;
-  #answered: {
-    secret: CryptoKey;
-    oldPublic: Bytes;
-    oldNumber: Bytes;
-    committed: Bytes;
-  } | null = null;
-  #agreed: { lock: CryptoKey; seen: Bytes; digits: string } | null = null;
-  #handedOver = false;
+  #begun: { session: Bytes; first: Said } | null = null;
+  #answered: { key: Bytes; session: Bytes; first: Said } | null = null;
   #left = TRIES;
   #chance: Chance;
-  protected expected: number | null = COMMITMENT;
+  protected expected: number | null = BEGIN;
 
   private constructor(now: number, given: Given, chance: Chance) {
     super(now);
@@ -373,65 +367,72 @@ export class OldDevice extends Side<OldDeviceReply> {
     return new OldDevice(now, { accountId: id, key, recovery }, chance);
   }
 
-  protected async take(bytes: Bytes): Promise<OldDeviceReply> {
-    const { accountId: account, key } = this.#given!;
-    if (this.expected === COMMITMENT) {
-      if (bytes.length !== 32) refuse("damaged");
-      const pair = await this.#chance.pair();
-      const oldPublic = await publicBytes(pair);
-      const oldNumber = this.#chance.random(NUMBER);
-      const secret = pair.privateKey;
-      this.#answered = { secret, oldPublic, oldNumber, committed: bytes };
-      this.expected = REVEAL;
-      const send = message(ANSWER, key.set, oldPublic, oldNumber);
-      return { is: "answer", send };
-    }
-    const { secret, oldPublic, oldNumber, committed } = this.#answered!;
-    const newPublic = bytes.slice(0, POINT);
-    const newNumber = bytes.slice(POINT, POINT + NUMBER);
-    const name = bytes.slice(POINT + NUMBER);
-    if (!name.length || name.length > NAME_LIMIT) refuse("damaged");
-    const theirs = { newPublic, newNumber, name };
-    if (!same(await commitment(theirs), committed)) refuse("damaged");
-    const ours = { account, set: key.set, oldPublic, oldNumber };
-    const seen = await transcript({ ...theirs, ...ours });
-    const lock = await handoverLock(secret, newPublic, seen);
-    this.#agreed = { lock, seen, digits: await digitsOf(seen) };
-    this.#answered = null;
-    this.expected = null;
-    return { is: "ready", name: textOf(name) };
+  /** Until digits were typed for it, a run gives way to the next one: the new
+   *  device may have started again. */
+  protected mayRenew(type: number) {
+    return type === BEGIN && !!this.#begun;
   }
 
-  /** The writer typed the digits the new device shows. They are compared with
-   *  this device's own; only if they are the same is the key handed over. */
+  protected async take(bytes: Bytes): Promise<OldDeviceReply | Ended> {
+    if (this.expected === BEGIN) {
+      const from = SESSION + POINT;
+      const name = bytes.slice(from);
+      if (!name.length || name.length > NAME_LIMIT) refuse("damaged");
+      const first = { share: bytes.slice(SESSION, from), also: name };
+      const read = textOf(name);
+      this.#begun = { session: bytes.slice(0, SESSION), first };
+      this.expected = null;
+      return { is: "ready", name: read };
+    }
+    if (bytes.length !== TAG) refuse("damaged");
+    const { key, session, first } = this.#answered!;
+    this.#answered = null;
+    if (!(await isProven(key, session, first, bytes))) {
+      if (!this.#left) return this.end("wrong-digits");
+      this.anew(BEGIN);
+      return { is: "wrong", left: this.#left };
+    }
+    const { key: account, recovery } = this.#given!;
+    const box = await lockBox(
+      await handoverLock(key),
+      handoverBound(session),
+      join(account.bytesToKeep(), u32(recovery)),
+      this.#chance.random,
+    );
+    this.#given = null;
+    this.expected = null;
+    return { is: "handed-over", send: message(HANDOVER, box) };
+  }
+
+  /** The writer typed the digits the new device shows. Whether they are right
+   *  shows only in its answer: each time is a run of its own. */
   type(typed: string, now: number): Promise<Typed | Ended> {
     return this.event<Typed | Ended>(now, async () => {
-      if (this.#handedOver) return { is: "done" };
-      if (!this.#agreed) return { is: "not-yet" };
-      const digits = typed.replace(SEPARATORS, "");
-      if (!/^[0-9]{6}$/.test(digits)) return { is: "not-six" };
-      const { lock, seen } = this.#agreed;
-      if (digits !== this.#agreed.digits) {
-        this.#left--;
-        return this.#left
-          ? { is: "wrong", left: this.#left }
-          : this.end("wrong-digits");
-      }
-      const { key, recovery } = this.#given!;
-      const box = await lockBox(
-        lock,
-        handoverBound(seen),
-        join(key.bytesToKeep(), u32(recovery)),
-        this.#chance.random,
+      const digits = sixDigits(typed);
+      if (!this.#begun || !this.#given) return { is: "not-yet" };
+      if (!digits) return { is: "not-six" };
+      const { session, first } = this.#begun;
+      const { accountId: account, key } = this.#given;
+      this.#begun = null;
+      this.#left--;
+      const { privateKey } = await this.#chance.pair();
+      const mine = await share(privateKey, typedFor(digits, account, session));
+      const second = { share: mine, also: key.set };
+      const agreed = await sessionKey(
+        privateKey,
+        first,
+        session,
+        first,
+        second,
       );
-      this.#handedOver = true;
-      this.#given = this.#agreed = null;
-      return { is: "handed-over", send: message(HANDOVER, box) };
+      this.#answered = { key: agreed, session, first };
+      this.expected = PROOF;
+      return { is: "answer", send: message(ANSWER, key.set, mine) };
     });
   }
 
   protected drop() {
-    this.#given = this.#answered = this.#agreed = null;
+    this.#given = this.#begun = this.#answered = null;
   }
 }
 

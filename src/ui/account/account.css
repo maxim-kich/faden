@@ -263,9 +263,6 @@
   font-size: 22px !important;
   letter-spacing: 0.08em;
 }
-.account-window .panel-body .account-said {
-  font-weight: 600;
-}
 /* What the new device calls itself: whatever it is, one line. */
 .account-window .account-device {
   display: inline-block;

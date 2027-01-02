@@ -29,6 +29,7 @@ import {
 
 export { idFromHex, KeysError, toHex, type Reason } from "./inner/bytes";
 export type { Content, Deletion, Item, ItemKey, State } from "./inner/items";
+export { sixDigits } from "./inner/pairing";
 export type {
   Ended,
   NewDevice,
@@ -112,6 +113,7 @@ const chance = { random: browserRandom, pair: browserPair };
  *   its own clock.
  * - Call `stop()` for No and Cancel, when the page is left and after ten
  *   minutes. If this start is still running then, stop what it gives.
+ * - The digits are a secret: on the screen, and nowhere else.
  *
  * docs/development/encryption.md has the whole list.
  */

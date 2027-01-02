@@ -1,5 +1,6 @@
-// Adding a device (src/keys/pairing.ts): both devices agree, and a server that
-// cheats never gets the key. Run by the same two runners as keys-cases.js.
+// Adding a device (src/keys/inner/pairing.ts and cpace.ts): both devices agree,
+// and a server that cheats has one guess at the digits in each run, and nothing
+// else. Run by the same two runners as keys-cases.js.
 import { bytes, changed, equal, giving, hex, refused } from "./keys-cases.js";
 
 const CURVE = { name: "ECDH", namedCurve: "P-256" };
@@ -23,41 +24,100 @@ const ended = (result, why, what = why) =>
 const recoveryOf = async (k, key, number) =>
   (await k.makeNumbered(key, number, k.browserRandom)).locked;
 
+const NAME = "iPhone, Safari";
+
 /** Both devices, just after the writer pressed the button on each. */
 async function devices(k, more = {}) {
   const chance = { random: k.browserRandom, pair: k.browserPair };
   const key = more.key ?? (await k.makeAccountKey());
-  const account = more.account ?? ACCOUNT;
   const recovery = await recoveryOf(k, key, more.recovery ?? 1);
-  return {
-    key,
-    fresh: await k.NewDevice.start(
-      { account, name: "iPhone, Safari", now: T },
-      more.chance ?? chance,
-    ),
-    old: await k.OldDevice.start(
-      { account: ACCOUNT, key, recovery, now: T },
-      more.chance ?? chance,
-    ),
-  };
+  const account = more.account ?? ACCOUNT;
+  const fresh = await k.NewDevice.start(
+    { account, name: NAME, now: T },
+    chance,
+  );
+  const given = { account: ACCOUNT, key, recovery, now: T };
+  const old = await k.OldDevice.start(given, chance);
+  return { key, fresh, old, digits: fresh.digits };
 }
-/** As far as `until` messages went, with an honest server. */
+/** As far as `until` messages were taken, with an honest server. */
 async function after(k, until, more) {
   const d = await devices(k, more);
   const messages = [d.fresh.send];
-  if (until >= 1) messages.push((await d.old.receive(messages[0], T)).send);
+  if (until >= 1) d.ready = await d.old.receive(messages[0], T);
   if (until >= 2) {
-    const reply = await d.fresh.receive(messages[1], T);
-    messages.push(reply.send);
-    d.digits = reply.digits;
+    messages.push((await d.old.type(d.digits, T)).send);
+    messages.push((await d.fresh.receive(messages[1], T)).send);
   }
-  if (until >= 3) d.ready = await d.old.receive(messages[2], T);
-  if (until >= 4) {
-    d.typed = await d.old.type(d.digits, T);
-    messages.push(d.typed.send);
-    d.question = await d.fresh.receive(messages[3], T);
+  if (until >= 3) {
+    d.handed = await d.old.receive(messages[2], T);
+    messages.push(d.handed.send);
   }
+  if (until >= 4) d.added = await d.fresh.receive(messages[3], T);
   return { ...d, messages };
+}
+/** Digits that aren't these. */
+const other = (digits, by = 1) =>
+  String((Number(digits) + by) % 1e6).padStart(6, "0");
+
+/** A server that plays a device: it has digits of its own choice, and the
+ *  numbers of a run as that device would. */
+async function play(k, digits, session) {
+  const { privateKey } = await k.browserPair();
+  const about = k.fields("faden/pair/2", ACCOUNT);
+  const secret = k.utf8(digits);
+  const share = await k.share(privateKey, { secret, about, session });
+  return { privateKey, share };
+}
+/** It plays the old device to the new one, with these digits and an account
+ *  key of its own. */
+async function asOld(k, fresh, begin, digits) {
+  const own = await k.makeAccountKey();
+  const session = begin.slice(2, 18);
+  const first = { share: begin.slice(18, 83), also: begin.slice(83) };
+  const mine = await play(k, digits, session);
+  const second = { share: mine.share, also: own.set };
+  const answer = k.join(Uint8Array.of(2, 2), own.set, mine.share);
+  const key = await k.sessionKey(
+    mine.privateKey,
+    first,
+    session,
+    first,
+    second,
+  );
+  const said = await fresh.receive(answer, T);
+  // What the server gets to know: whether its digits were right.
+  const right = await k.isProven(key, session, first, said.send.slice(2));
+  const lock = await k.aesKey(
+    await k.hkdf(key, k.utf8("faden/pair-key/2"), 32),
+  );
+  const box = await k.lockBox(
+    lock,
+    k.fields("faden/pair-key/2", session),
+    k.join(own.bytesToKeep(), k.u32(1)),
+    k.browserRandom,
+  );
+  return { own, right, handover: k.join(Uint8Array.of(2, 4), box) };
+}
+/** It plays the new device to the old one. `typed` is what the writer reads
+ *  from the real one. Gives what the old device says to it. */
+async function asNew(k, old, digits, typed) {
+  const session = k.browserRandom(16);
+  const mine = await play(k, digits, session);
+  const first = { share: mine.share, also: k.utf8(NAME) };
+  const begin = k.join(Uint8Array.of(2, 1), session, mine.share, first.also);
+  equal(await old.receive(begin, T), { is: "ready", name: NAME });
+  const { send } = await old.type(typed, T);
+  const second = { share: send.slice(18), also: send.slice(2, 18) };
+  const key = await k.sessionKey(
+    mine.privateKey,
+    second,
+    session,
+    first,
+    second,
+  );
+  const proof = await k.prove(key, session, first);
+  return old.receive(k.join(Uint8Array.of(2, 3), proof), T);
 }
 
 /** Holds the browser's next call of `method` until it is let go on, or made
@@ -121,7 +181,42 @@ export const pairingCases = [
     },
   },
   {
-    name: "a pairing has the messages and digits of the examples",
+    name: "published examples: CPace on P-256 (draft-irtf-cfrg-cpace-21)",
+    async run(k, { cpace: x }) {
+      const [secret, about, session] = [x.secret, x.about, x.session].map(
+        bytes,
+      );
+      const from = { secret, about, session };
+      equal(await k.generator(from), bytes(x.generator));
+      const shares = x.shares.map(bytes);
+      const pairs = await Promise.all(x.pairs.map(pairOf));
+      for (const i of [0, 1]) {
+        const mine = pairs[i].privateKey;
+        // Of the two points with this x, ours is the one whose y is even.
+        const share = await k.share(mine, from);
+        equal(share.slice(0, 33), shares[i].slice(0, 33));
+        equal(share[64] % 2, 0);
+        for (const theirs of [
+          shares[1 - i],
+          await k.share(pairs[1 - i].privateKey, from),
+        ])
+          equal(await k.sharedSecret(mine, theirs), bytes(x.shared));
+        const said = shares.map((share, at) => ({
+          share,
+          also: bytes(x.also[at]),
+        }));
+        const key = await k.sessionKey(mine, said[1 - i], session, ...said);
+        equal(key, bytes(x.key));
+      }
+      const { privateKey } = await pairOf(x.times.pair);
+      const times = (point) => k.sharedSecret(privateKey, bytes(point));
+      equal(await times(x.times.point), bytes(x.times.x));
+      for (const point of Object.values({ ...x.refused, ...x.refusedHere }))
+        await refused("damaged", () => times(point));
+    },
+  },
+  {
+    name: "a pairing has the messages of the examples",
     async run(k, x) {
       for (const [name, e] of Object.entries(x.pairings)) {
         const key = await k.accountKeyFrom(bytes(x.account.key));
@@ -130,157 +225,197 @@ export const pairingCases = [
           await pairOf(e.oldPair),
         ];
         const account = bytes(e.accountId);
+        const number = k.join(k.u32(0), k.u32(Number(e.digits)));
         const fresh = await k.NewDevice.start(
           { account, name: e.name, now: T },
-          { pair: async () => newPair, random: giving(bytes(e.newNumber)) },
+          {
+            pair: async () => newPair,
+            random: giving(number, bytes(e.session)),
+          },
         );
         const recovery = await recoveryOf(k, key, e.recovery);
         const old = await k.OldDevice.start(
           { account, key, recovery, now: T },
-          {
-            pair: async () => oldPair,
-            random: giving(bytes(e.oldNumber), bytes(e.nonce)),
-          },
+          { pair: async () => oldPair, random: giving(bytes(e.nonce)) },
         );
         const [one, two, three, four] = e.messages.map(bytes);
         equal(
-          await k.sharedSecret(newPair.privateKey, two.slice(18, 83)),
+          await k.sharedSecret(newPair.privateKey, two.slice(18)),
           bytes(e.secret),
           name,
         );
-        equal(fresh.send, one, name);
-        equal((await old.receive(one, T)).send, two, name);
-        const shown = await fresh.receive(two, T);
-        equal([shown.digits, hex(shown.send)], [e.digits, hex(three)], name);
-        equal(await old.receive(three, T), { is: "ready", name: e.name });
-        equal((await old.type(e.digits, T)).send, four, name);
-        equal(await fresh.receive(four, T), { is: "question" });
-        const added = await fresh.yes(T);
+        equal([fresh.digits, hex(fresh.send)], [e.digits, hex(one)], name);
+        equal(await old.receive(one, T), { is: "ready", name: e.name });
+        equal((await old.type(e.digits, T)).send, two, name);
+        equal((await fresh.receive(two, T)).send, three, name);
+        equal((await old.receive(three, T)).send, four, name);
+        const added = await fresh.receive(four, T);
+        equal(added.is, "added", name);
         equal(added.account.bytesToKeep(), key.bytesToKeep(), name);
         equal(added.recovery, e.recovery, name);
       }
     },
   },
   {
-    name: "two honest devices always agree, and the key comes only after Yes",
+    name: "two honest devices always agree, and neither key nor digits are in a message",
     async run(k) {
       const seen = new Set();
       for (let i = 0; i < 20; i++) {
-        const d = await after(k, 3, { recovery: i + 1 });
-        equal(d.ready, { is: "ready", name: "iPhone, Safari" });
-        equal(await d.fresh.yes(T), { is: "not-yet" });
-        const typed = await d.old.type(d.digits, T);
-        const question = await d.fresh.receive(typed.send, T);
-        equal(question, { is: "question" });
-        const added = await d.fresh.yes(T);
-        equal(added.account.bytesToKeep(), d.key.bytesToKeep());
-        equal(added.recovery, i + 1);
+        const d = await after(k, 4, { recovery: i + 1 });
+        equal(d.ready, { is: "ready", name: NAME });
+        equal(d.added.is, "added");
+        equal(d.added.account.bytesToKeep(), d.key.bytesToKeep());
+        equal(d.added.recovery, i + 1);
         // Only once.
-        ended(await d.fresh.yes(T), "done");
-        ended(await d.fresh.receive(typed.send, T), "done");
+        ended(await d.fresh.receive(d.messages[3], T), "done");
         seen.add(d.digits);
-        for (const m of [...d.messages, typed.send])
-          if (hex(m).includes(hex(d.key.bytesToKeep())))
-            throw new Error("the key is in a message");
+        equal(/^\d{6}$/.test(d.digits), true);
+        const secrets = [d.key.bytesToKeep(), k.utf8(d.digits)].map(hex);
+        for (const m of d.messages.map(hex))
+          if (secrets.some((secret) => m.includes(secret)))
+            throw new Error("a secret is in a message");
       }
       if (seen.size < 19) throw new Error("the digits repeat");
     },
   },
   {
-    name: "the digits can be typed with spaces, and three wrong ones end it",
+    name: "wrong digits: the same ones once more in a run of its own, and three end it on both",
     async run(k) {
-      const d = await after(k, 2);
-      // On a slow line the writer is faster than the message.
+      const d = await devices(k);
+      const first = d.fresh.send;
+      // Before there is a run to type them for.
       equal(await d.old.type(d.digits, T), { is: "not-yet" });
-      await d.old.receive(d.messages[2], T);
+      await d.old.receive(first, T);
       for (const no of ["", "12345", "1234567", "12345a", "١٢٣٤٥٦"])
         equal(await d.old.type(no, T), { is: "not-six" }, no);
-      const wrong = d.digits.replace(/.$/, (c) => (Number(c) + 1) % 10);
-      equal(await d.old.type(wrong, T), { is: "wrong", left: 2 });
-      equal(await d.old.type(wrong, T), { is: "wrong", left: 1 });
+      let begin = first;
+      const sent = new Set([hex(begin)]);
+      for (const left of [2, 1]) {
+        const { send } = await d.old.type(other(d.digits), T);
+        // One try for each run.
+        equal(await d.old.type(d.digits, T), { is: "not-yet" });
+        const proof = await d.fresh.receive(send, T);
+        equal(await d.old.receive(proof.send, T), { is: "wrong", left });
+        equal(await d.old.type(d.digits, T), { is: "not-yet" });
+        begin = (await d.fresh.again(T)).send;
+        equal((await d.old.receive(begin, T)).is, "ready");
+        sent.add(hex(begin));
+      }
+      equal(sent.size, 3);
       const spaced = ` ${d.digits.slice(0, 3)} \u2013\u00a0${d.digits.slice(3)}\n`;
-      equal((await d.old.type(spaced, T)).is, "handed-over");
+      const { send } = await d.old.type(spaced, T);
+      const proof = await d.fresh.receive(send, T);
+      const handed = await d.old.receive(proof.send, T);
+      equal((await d.fresh.receive(handed.send, T)).is, "added");
 
-      const e = await after(k, 3);
-      const no = e.digits.replace(/^./, (c) => (Number(c) + 1) % 10);
-      await e.old.type(no, T);
-      await e.old.type(no, T);
-      ended(await e.old.type(no, T), "wrong-digits");
+      const e = await devices(k);
+      begin = e.fresh.send;
+      for (let i = 0; i < 3; i++) {
+        await e.old.receive(begin, T);
+        const typed = await e.old.type(other(e.digits), T);
+        const proof = await e.fresh.receive(typed.send, T);
+        const said = await e.old.receive(proof.send, T);
+        if (i === 2) ended(said, "wrong-digits");
+        const next = await e.fresh.again(T);
+        if (i === 2) ended(next, "wrong-digits");
+        begin = next.send;
+      }
       ended(await e.old.type(e.digits, T), "wrong-digits");
-      ended(await e.old.receive(e.messages[2], T), "wrong-digits");
+      ended(await e.old.receive(e.fresh.send, T), "wrong-digits");
+      ended(await e.fresh.again(T), "wrong-digits");
     },
   },
   {
     name: "the same message again gets the same reply",
     async run(k) {
-      const d = await after(k, 4);
+      const d = await after(k, 3);
       const [one, two, three, four] = d.messages;
-      equal((await d.old.receive(one, T)).send, two);
-      equal(await d.old.receive(three, T), d.ready);
-      // Digits after "Added" may be a second new device's: nothing is said
-      // that could pass for "Added" once more.
-      const second = await after(k, 2);
-      for (const typed of [d.digits, second.digits, ""])
-        equal(await d.old.type(typed, T), { is: "done" });
+      equal(await d.old.receive(one, T), d.ready);
+      equal((await d.old.receive(three, T)).send, four);
+      equal(await d.old.type(d.digits, T), { is: "not-yet" });
       equal((await d.fresh.receive(two, T)).send, three);
-      equal(await d.fresh.receive(four, T), { is: "question" });
-      equal((await d.fresh.yes(T)).is, "added");
+      equal((await d.fresh.receive(four, T)).is, "added");
       // Two at the same moment make one answer, not two.
-      const e = await devices(k);
+      const e = await after(k, 2);
       const [a, b] = await Promise.all([
-        e.old.receive(e.fresh.send, T),
-        e.old.receive(e.fresh.send, T),
+        e.old.receive(e.messages[2], T),
+        e.old.receive(e.messages[2], T),
       ]);
+      equal(a.is, "handed-over");
       equal(a.send, b.send);
       // And of two different ones, the second ends it.
       const f = await devices(k);
+      const g = await after(k, 2, { key: f.key });
       const results = await Promise.all([
-        f.old.receive(f.fresh.send, T),
-        f.old.receive(e.fresh.send, T),
+        f.fresh.receive(g.messages[1], T),
+        f.fresh.receive(e.messages[1], T),
       ]);
-      equal(results[0].is, "answer");
+      equal(results[0].is, "proof");
       ended(results[1], "changed");
+      // Typed twice at the same moment it is one try.
+      const h = await after(k, 1);
+      const typed = await Promise.all([
+        h.old.type(h.digits, T),
+        h.old.type(other(h.digits), T),
+      ]);
+      equal([typed[0].is, typed[1].is], ["answer", "not-yet"]);
+    },
+  },
+  {
+    name: "until the digits are typed, the new device may begin again",
+    async run(k) {
+      const d = await devices(k);
+      const stranger = await devices(k);
+      await d.old.receive(stranger.fresh.send, T);
+      equal((await d.old.receive(d.fresh.send, T)).is, "ready");
+      const { send } = await d.old.type(d.digits, T);
+      const proof = await d.fresh.receive(send, T);
+      // And not after that.
+      const e = await after(k, 1);
+      await e.old.type(e.digits, T);
+      ended(await e.old.receive(stranger.fresh.send, T), "changed");
+      const handed = await d.old.receive(proof.send, T);
+      ended(await d.old.receive(stranger.fresh.send, T), "changed");
+      equal((await d.fresh.receive(handed.send, T)).is, "added");
     },
   },
   {
     name: "every message in every state: the next one, or the end",
     async run(k) {
-      const other = await after(k, 4);
-      const message = (type) => other.messages[type - 1];
-      // Side, messages passed on before, and what each type then does.
+      const others = (await after(k, 4)).messages;
+      // Side, messages taken before, and what each type then does.
+      const late = "out-of-order";
       for (const [side, until, expected] of [
-        ["old", 0, ["answer", "out-of-order", "out-of-order", "out-of-order"]],
-        ["old", 1, ["changed", "out-of-order", "changed", "out-of-order"]],
-        ["old", 3, ["changed", "out-of-order", "changed", "out-of-order"]],
-        [
-          "fresh",
-          0,
-          ["out-of-order", "digits", "out-of-order", "out-of-order"],
-        ],
-        ["fresh", 2, ["out-of-order", "changed", "out-of-order", "changed"]],
-        ["fresh", 4, ["out-of-order", "changed", "out-of-order", "changed"]],
+        ["old", 0, ["ready", late, late, late]],
+        ["old", 1, ["ready", late, late, late]],
+        ["old", 2, ["changed", late, "wrong", late]],
+        ["old", 3, ["changed", late, "changed", late]],
+        ["fresh", 0, [late, "proof", late, late]],
+        ["fresh", 2, [late, "changed", late, "changed"]],
+        ["fresh", 4, ["done", "done", "done", "done"]],
       ])
         for (const type of [1, 2, 3, 4]) {
           const d = await after(k, until);
           const what = `${side} after ${until}, message ${type}`;
-          const result = await d[side].receive(message(type), T);
+          const result = await d[side].receive(others[type - 1], T);
           const want = expected[type - 1];
-          if (want === "answer" || want === "digits")
+          if (["ready", "proof", "wrong"].includes(want))
             equal(result.is, want, what);
           else {
             ended(result, want, what);
             // And it stays ended, whatever comes.
             ended(await d[side].receive(d.messages[0], T), want, what);
+            if (side === "fresh") ended(await d.fresh.again(T), want, what);
+            else ended(await d.old.type(d.digits, T), want, what);
           }
         }
-      const handed = await after(k, 4);
-      ended(await handed.old.receive(message(3), T), "changed");
       for (const [first, why] of [
         [[], "changed"],
         [[0, 1], "changed"],
-        [[1], "changed"],
-        [[1, 9], "out-of-order"],
-        [[2, 1], "newer-format"],
+        [[1, 1], "changed"],
+        [[2], "changed"],
+        [[2, 9], "out-of-order"],
+        [[3, 1], "newer-format"],
       ])
         for (const side of ["old", "fresh"]) {
           const d = await devices(k);
@@ -289,171 +424,187 @@ export const pairingCases = [
     },
   },
   {
-    name: "every single changed byte of a message ends it or changes the digits",
+    name: "every single changed byte of a message: nobody is added",
     async run(k) {
-      const honest = await after(k, 4);
-      // A changed commitment shows once the new device reveals.
-      for (const i of [2, 17, 33]) {
-        const d = await devices(k);
-        const { send } = await d.old.receive(changed(d.fresh.send, i), T);
-        const { send: reveal } = await d.fresh.receive(send, T);
-        ended(await d.old.receive(reveal, T), "changed");
-      }
-      // A changed answer: the key set, the key or the number.
-      for (const i of [2, 17, 18, 19, 60, 82, 83, 114]) {
-        const d = await after(k, 1);
-        const shown = await d.fresh.receive(changed(d.messages[1], i), T);
-        if (i >= 18 && i < 83) {
-          ended(shown, "changed", `byte ${i}`);
+      const key = await k.makeAccountKey();
+      // Once it is typed, a beginning that was changed is as wrong digits. A
+      // share is refused if it isn't on the curve any more.
+      const length = (await devices(k, { key })).fresh.send.length;
+      for (let i = 2; i < length; i += i > 20 && i < 80 ? 20 : 3) {
+        const d = await devices(k, { key });
+        const taken = await d.old.receive(changed(d.fresh.send, i), T);
+        if (taken.is === "ended") {
+          // A name that isn't text any more.
+          ended(taken, "changed");
           continue;
         }
-        await d.old.receive(shown.send, T);
-        const typed = await d.old.type(shown.digits, T);
-        equal(typed, { is: "wrong", left: 2 }, `byte ${i}`);
+        const typed = await d.old.type(d.digits, T);
+        if (i >= 18 && i < 83) {
+          ended(typed, "changed", `byte ${i}`);
+          continue;
+        }
+        const proof = await d.fresh.receive(typed.send, T);
+        equal(await d.old.receive(proof.send, T), { is: "wrong", left: 2 });
       }
-      // A changed reveal: the key, the number or the name.
-      for (let i = 2; i < honest.messages[2].length; i += 7) {
-        const d = await after(k, 2);
-        ended(await d.old.receive(changed(d.messages[2], i), T), "changed");
-      }
-      for (let i = 2; i < honest.messages[3].length; i += 7) {
-        const d = await after(k, 3);
+      for (const i of [2, 9, 17, 18, 19, 50, 51, 82]) {
+        const d = await after(k, 1, { key });
         const { send } = await d.old.type(d.digits, T);
-        ended(await d.fresh.receive(changed(send, i), T), "changed");
-        ended(await d.fresh.yes(T), "changed");
+        const proof = await d.fresh.receive(changed(send, i), T);
+        if (i >= 18) ended(proof, "changed", `byte ${i}`);
+        else
+          equal(await d.old.receive(proof.send, T), { is: "wrong", left: 2 });
+      }
+      for (let i = 2; i < 34; i += 5) {
+        const d = await after(k, 2, { key });
+        const said = await d.old.receive(changed(d.messages[2], i), T);
+        equal(said, { is: "wrong", left: 2 });
+      }
+      for (let i = 2; i < 66; i += 7) {
+        const d = await after(k, 3, { key });
+        ended(await d.fresh.receive(changed(d.messages[3], i), T), "changed");
       }
       // Too short and too long.
       for (const [side, until, at] of [
-        ["old", 0, 0],
-        ["fresh", 1, 1],
+        ["fresh", 2, 1],
+        ["old", 2, 2],
+        ["fresh", 3, 3],
       ])
         for (const cut of [(m) => m.slice(0, -1), (m) => k.join(m, m)]) {
-          const d = await after(k, until);
+          const d = await after(k, until, { key });
+          if (at === 1) await d.fresh.again(T);
           ended(await d[side].receive(cut(d.messages[at]), T), "changed");
         }
-    },
-  },
-  {
-    name: "a server that chooses the name afterwards doesn't get past the commitment",
-    async run(k) {
-      const d = await after(k, 2);
-      const named = k.join(
-        d.messages[2].slice(0, 99),
-        new TextEncoder().encode("iPhone, Safari\u200b"),
-      );
-      ended(await d.old.receive(named, T), "changed");
-    },
-  },
-  {
-    name: "a server in the middle gets the key only if all six digits happen to match",
-    async run(k, x) {
-      // The server plays an old device to the new one and a new device to the
-      // old one, and has its own digits fixed before it
-      // learns the other side's number. Key pairs and
-      // numbers are fixed, so that every run counts the same.
-      const pairs = [];
-      for (const { newPair, oldPair } of Object.values(x.pairings))
-        pairs.push(await pairOf(newPair), await pairOf(oldPair));
-      const digest = await crypto.subtle.importKey(
-        "raw",
-        new Uint8Array(32),
-        { name: "AES-CTR" },
-        false,
-        ["encrypt"],
-      );
-      const RUNS = 1000;
-      const stream = new Uint8Array(
-        await crypto.subtle.encrypt(
-          { name: "AES-CTR", counter: new Uint8Array(16), length: 64 },
-          digest,
-          new Uint8Array(RUNS * 4 * 44),
-        ),
-      );
-      let at = 0;
-      let turn = 0;
-      const chance = {
-        pair: async () => pairs[turn++ % pairs.length],
-        random: (length) => stream.slice(at, (at += length)),
-      };
-      const key = await k.accountKeyFrom(bytes(x.account.key));
-      const own = await k.accountKeyFrom(bytes(x.otherAccount));
-      let last = 0;
-      let lastTwo = 0;
-      for (let i = 0; i < RUNS; i++) {
-        const writer = await devices(k, {
-          key,
-          chance,
-        });
-        const server = await devices(k, {
-          key: own,
-          chance,
-        });
-        const answer = await server.old.receive(writer.fresh.send, T);
-        const shown = await writer.fresh.receive(answer.send, T);
-        const real = await writer.old.receive(server.fresh.send, T);
-        const wanted = await server.fresh.receive(real.send, T);
-        await writer.old.receive(wanted.send, T);
-        const typed = await writer.old.type(shown.digits, T);
-        equal(typed, { is: "wrong", left: 2 }, `run ${i}`);
-        if (shown.digits.slice(-1) === wanted.digits.slice(-1)) last++;
-        if (shown.digits.slice(-2) === wanted.digits.slice(-2)) lastTwo++;
+      for (const begin of [
+        (m) => m.slice(0, 83),
+        (m) => k.join(m, new Uint8Array(200)),
+      ]) {
+        const d = await devices(k, { key });
+        ended(await d.old.receive(begin(d.fresh.send), T), "changed");
       }
-      // With one digit it would win about every tenth time, with two about
-      // every hundredth: so with six, once in a million.
-      if (last < 70 || last > 130 || lastTwo < 3 || lastTwo > 20)
-        throw new Error(`${last} and ${lastTwo} of ${RUNS} matched`);
     },
   },
   {
-    name: "a server that hands over a key of its own gets nowhere without Yes",
+    name: "a server that plays the old device: one guess a run, and no key of its own without the digits",
     async run(k) {
-      const writer = await devices(k);
-      const server = await devices(k);
-      const answer = await server.old.receive(writer.fresh.send, T);
-      const shown = await writer.fresh.receive(answer.send, T);
-      await server.old.receive(shown.send, T);
-      const typed = await server.old.type(shown.digits, T);
-      // The new device can't tell, so it says nothing of a key.
-      equal(await writer.fresh.receive(typed.send, T), { is: "question" });
-      ended(writer.fresh.stop(), "stopped");
-      ended(await writer.fresh.yes(T), "stopped");
+      const { fresh, digits } = await devices(k);
+      let begin = fresh.send;
+      for (const by of [1, 2]) {
+        const { right } = await asOld(k, fresh, begin, other(digits, by));
+        equal(right, false);
+        // It gets another try only with another run.
+        begin = (await fresh.again(T)).send;
+      }
+      const last = await asOld(k, fresh, begin, other(digits, 3));
+      equal(last.right, false);
+      ended(await fresh.receive(last.handover, T), "changed");
+      ended(await fresh.again(T), "changed");
+
+      const three = await devices(k);
+      begin = three.fresh.send;
+      for (let i = 0; i < 3; i++) {
+        await asOld(k, three.fresh, begin, other(three.digits));
+        const next = await three.fresh.again(T);
+        if (i === 2) ended(next, "wrong-digits");
+        else begin = next.send;
+      }
+      // That these would be the keys, if the guess were right: so what keeps
+      // the server out is only that it doesn't know the digits.
+      const known = await devices(k);
+      const { send } = known.fresh;
+      const won = await asOld(k, known.fresh, send, known.digits);
+      equal(won.right, true);
+      const added = await known.fresh.receive(won.handover, T);
+      equal(added.account.set, won.own.set);
+    },
+  },
+  {
+    name: "a server or a stranger that plays the new device: three guesses, and no key",
+    async run(k) {
+      const typed = "271828";
+      const { old } = await devices(k);
+      for (const left of [2, 1]) {
+        const said = await asNew(k, old, other(typed, left), typed);
+        equal(said, { is: "wrong", left });
+      }
+      ended(await asNew(k, old, other(typed, 3), typed), "wrong-digits");
+      const known = await devices(k);
+      equal((await asNew(k, known.old, typed, typed)).is, "handed-over");
+    },
+  },
+  {
+    name: "a server in the middle with both at once gets nowhere",
+    async run(k) {
+      const d = await devices(k);
+      const guess = other(d.digits);
+      const said = await asNew(k, d.old, guess, d.digits);
+      equal(said, { is: "wrong", left: 2 });
+      const { right, handover } = await asOld(k, d.fresh, d.fresh.send, guess);
+      equal(right, false);
+      ended(await d.fresh.receive(handover, T), "changed");
+      // What the new device says, sent back to it.
+      const e = await devices(k);
+      const mirrored = k.join(
+        Uint8Array.of(2, 2),
+        new Uint8Array(16),
+        e.fresh.send.slice(18, 83),
+      );
+      const { send } = await e.fresh.receive(mirrored, T);
+      ended(await e.fresh.receive(send, T), "out-of-order");
+    },
+  },
+  {
+    name: "a message of an earlier run counts for nothing in the next",
+    async run(k) {
+      const d = await after(k, 1);
+      const wrong = await d.old.type(other(d.digits), T);
+      const proof = await d.fresh.receive(wrong.send, T);
+      await d.old.receive(proof.send, T);
+      const { send } = await d.fresh.again(T);
+      await d.old.receive(send, T);
+      const right = await d.old.type(d.digits, T);
+      // The answer from before, and then the proof from before.
+      const e = await d.fresh.receive(wrong.send, T);
+      equal(await d.old.receive(proof.send, T), { is: "wrong", left: 1 });
+      if (hex(e.send) === hex(proof.send)) throw new Error("the same proof");
+      ended(await d.fresh.receive(right.send, T), "changed");
     },
   },
   {
     name: "a handover from another pairing, or a wrong one, ends it",
     async run(k, x) {
       const d = await after(k, 2);
-      const other = await after(k, 4, { key: d.key });
-      ended(await d.fresh.receive(other.messages[3], T), "changed");
+      const more = await after(k, 3, { key: d.key });
+      ended(await d.fresh.receive(more.messages[3], T), "changed");
       const e = x.pairings.ordinary;
       for (const [name, wrong] of Object.entries(x.wrongHandovers)) {
         const pair = await pairOf(e.newPair);
+        const number = k.join(k.u32(0), k.u32(Number(e.digits)));
         const fresh = await k.NewDevice.start(
-          {
-            account: bytes(e.accountId),
-            name: e.name,
-            now: T,
-          },
-          { pair: async () => pair, random: giving(bytes(e.newNumber)) },
+          { account: bytes(e.accountId), name: e.name, now: T },
+          { pair: async () => pair, random: giving(number, bytes(e.session)) },
         );
-        equal((await fresh.receive(bytes(e.messages[1]), T)).digits, e.digits);
+        equal((await fresh.receive(bytes(e.messages[1]), T)).is, "proof");
         ended(await fresh.receive(bytes(wrong), T), "changed", name);
-        ended(await fresh.yes(T), "changed", name);
       }
     },
   },
   {
     name: "two accounts never agree, and the account can't be changed afterwards",
     async run(k) {
-      const d = await after(k, 3, { account: Uint8Array.of(1, 2, 4) });
-      equal(await d.old.type(d.digits, T), { is: "wrong", left: 2 });
+      const d = await after(k, 2, { account: Uint8Array.of(1, 2, 4) });
+      const said = await d.old.receive(d.messages[2], T);
+      equal(said, { is: "wrong", left: 2 });
       const account = ACCOUNT.slice();
-      const e = await after(k, 0, { account });
+      const e = await devices(k, { account });
       account.fill(9);
-      const { send } = await e.old.receive(e.fresh.send, T);
-      const shown = await e.fresh.receive(send, T);
-      await e.old.receive(shown.send, T);
-      equal((await e.old.type(shown.digits, T)).is, "handed-over");
+      for (let i = 0, begin = e.fresh.send; i < 2; i++) {
+        await e.old.receive(begin, T);
+        const typed = await e.old.type(i ? e.digits : other(e.digits), T);
+        const proof = await e.fresh.receive(typed.send, T);
+        const said = await e.old.receive(proof.send, T);
+        equal(said.is, i ? "handed-over" : "wrong");
+        if (!i) begin = (await e.fresh.again(T)).send;
+      }
     },
   },
   {
@@ -462,12 +613,12 @@ export const pairingCases = [
       const late = T + 10 * MINUTES;
       for (const [side, until, event] of [
         ["old", 0, (d, now) => d.old.receive(d.messages[0], now)],
+        ["old", 1, (d, now) => d.old.type(d.digits, now)],
         ["old", 2, (d, now) => d.old.receive(d.messages[2], now)],
-        ["old", 3, (d, now) => d.old.type(d.digits, now)],
-        ["old", 4, (d, now) => d.old.type(d.digits, now)],
-        ["fresh", 1, (d, now) => d.fresh.receive(d.messages[1], now)],
-        ["fresh", 4, (d, now) => d.fresh.receive(d.messages[3], now)],
-        ["fresh", 4, (d, now) => d.fresh.yes(now)],
+        ["old", 3, (d, now) => d.old.receive(d.messages[2], now)],
+        ["fresh", 2, (d, now) => d.fresh.receive(d.messages[1], now)],
+        ["fresh", 2, (d, now) => d.fresh.again(now)],
+        ["fresh", 3, (d, now) => d.fresh.receive(d.messages[3], now)],
       ]) {
         const what = `${side} after ${until}`;
         const inTime = await event(await after(k, until), late - 1);
@@ -480,7 +631,7 @@ export const pairingCases = [
         }
       }
       // Set back, but still after the start.
-      const d = await after(k, 3);
+      const d = await after(k, 1);
       await d.old.type("", T + 5 * MINUTES);
       ended(await d.old.type(d.digits, T + 4 * MINUTES), "late");
     },
@@ -488,82 +639,90 @@ export const pairingCases = [
   {
     name: "stopping counts at once, also for what waits its turn",
     async run(k) {
-      const d = await after(k, 3);
-      const typing = d.old.type(d.digits, T);
+      const d = await after(k, 2);
+      const handing = d.old.receive(d.messages[2], T);
       ended(d.old.stop(), "stopped");
-      ended(await typing, "stopped");
+      ended(await handing, "stopped");
       ended(await d.old.type(d.digits, T), "stopped");
       ended(d.old.stop(), "stopped");
-      const e = await after(k, 4);
-      const yes = e.fresh.yes(T);
+      const e = await after(k, 3);
+      const adding = e.fresh.receive(e.messages[3], T);
       ended(e.fresh.stop(), "stopped");
-      ended(await yes, "stopped");
+      ended(await adding, "stopped");
+      const f = await after(k, 2);
+      const next = f.fresh.again(T);
+      f.fresh.stop();
+      ended(await next, "stopped");
     },
   },
   {
     name: "stopping in the middle of the work, and work that fails, end it",
     async run(k) {
       for (const [side, until, method, failed, event] of [
-        ["old", 0, "exportKey", "failed", (d) => d.messages[0]],
-        ["old", 2, "digest", "failed", (d) => d.messages[2]],
-        ["old", 3, "encrypt", "failed", null],
-        ["fresh", 1, "digest", "failed", (d) => d.messages[1]],
+        ["old", 1, "deriveBits", "failed", (d) => d.old.type(d.digits, T)],
+        ["old", 2, "verify", "failed", (d) => d.old.receive(d.messages[2], T)],
+        ["old", 2, "encrypt", "failed", (d) => d.old.receive(d.messages[2], T)],
+        ["fresh", 1, "sign", "failed", (d) => d.fresh.receive(d.answer, T)],
+        ["fresh", 2, "digest", "failed", (d) => d.fresh.again(T)],
         // A box that doesn't open is a wrong box.
-        ["fresh", 3, "decrypt", "changed", (d) => d.handover],
+        [
+          "fresh",
+          3,
+          "decrypt",
+          "changed",
+          (d) => d.fresh.receive(d.messages[3], T),
+        ],
       ])
         for (const [stop, end, why] of [
           [true, "finish", "stopped"],
           [true, "fail", "stopped"],
           [false, "fail", failed],
         ]) {
-          const what = `${side} after ${until}, ${stop ? "stop, " : ""}${end}`;
+          const what = `${method}: ${stop ? "stop, " : ""}${end}`;
           const d = await after(k, until);
-          if (side === "fresh" && until === 3)
-            d.handover = (await d.old.type(d.digits, T)).send;
+          if (method === "sign")
+            d.answer = (await d.old.type(d.digits, T)).send;
           const held = holdNext(method);
-          const run = () =>
-            event ? d[side].receive(event(d), T) : d.old.type(d.digits, T);
-          const working = run();
+          const working = event(d);
           await held.started;
           if (stop) ended(d[side].stop(), "stopped", what);
           held[end]();
           ended(await working, why, what);
-          ended(await run(), why, what);
+          ended(await event(d), why, what);
         }
     },
   },
   {
     name: "what is given out or taken in can be changed without harm",
     async run(k) {
-      const d = await after(k, 4);
-      const [one, two, three] = d.messages.map((m) => m.slice());
+      const d = await after(k, 3);
+      const [one, two, three, four] = d.messages.map((m) => m.slice());
       const spoil = (given) => {
         given.fill(255);
         // Handing it to a worker empties it.
         structuredClone(given.buffer, { transfer: [given.buffer] });
       };
-      for (let i = 0; i < 3; i++) {
-        const answers = [
-          [d.fresh.send, one],
-          [(await d.old.receive(one, T)).send, two],
+      for (let i = 0; i < 3; i++)
+        for (const [given, expected] of [
           [(await d.fresh.receive(two, T)).send, three],
-        ];
-        for (const [given, expected] of answers) {
+          [(await d.old.receive(three, T)).send, four],
+        ]) {
           equal(given, expected, `round ${i}`);
           spoil(given);
         }
-      }
-      const ready = await d.old.receive(three, T);
+      const ready = await d.old.receive(one, T);
       ready.name = "another";
-      equal((await d.old.receive(three, T)).name, "iPhone, Safari");
+      equal((await d.old.receive(one, T)).name, NAME);
       // A message is taken as it is at the call.
       const e = await devices(k);
-      const given = e.fresh.send;
-      const answer = e.old.receive(given, T);
-      spoil(given);
-      const shown = await e.fresh.receive((await answer).send, T);
-      await e.old.receive(shown.send, T);
-      equal((await e.old.type(shown.digits, T)).is, "handed-over");
+      const begun = e.old.receive(e.fresh.send, T);
+      spoil(e.fresh.send);
+      await begun;
+      const typed = await e.old.type(e.digits, T);
+      const proving = e.fresh.receive(typed.send, T);
+      spoil(typed.send);
+      const proof = await proving;
+      equal((await e.old.receive(proof.send, T)).is, "handed-over");
     },
   },
   {
@@ -576,12 +735,13 @@ export const pairingCases = [
         k.startNewDevice({ account, name, now: T });
       const old = await k.startOldDevice(given);
       const fresh = await start("é".repeat(100));
-      const { send } = await old.receive(fresh.send, T);
-      const shown = await fresh.receive(send, T);
-      equal((await old.receive(shown.send, T)).name, "é".repeat(100));
-      const typed = await old.type(shown.digits, T);
-      await fresh.receive(typed.send, T);
-      equal((await fresh.yes(T)).account.set, key.set);
+      const ready = await old.receive(fresh.send, T);
+      equal(ready.name, "é".repeat(100));
+      const typed = await old.type(fresh.digits, T);
+      const proof = await fresh.receive(typed.send, T);
+      const handed = await old.receive(proof.send, T);
+      const added = await fresh.receive(handed.send, T);
+      equal(added.account.set, key.set);
       const no = (run) => refused("bad-input", run);
       for (const name of ["", "é".repeat(101), "a\ud83d"])
         await no(() => start(name));

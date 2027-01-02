@@ -3,7 +3,8 @@
 // can't open the last, which has the account key, and the devices don't trust
 // it: what is checked here only keeps order.
 //
-// 1 and 3 come from the new device; 2 and 4 from one other, the old one. The
+// 1 and 3 come from the new device; 2 and 4 from one other, the old one. After
+// wrong digits it stops the pairing, and the new one starts the next. The
 // same bytes may come again, as after a lost answer. Other bytes for a
 // message that is there are refused.
 import { answer, refuse } from "./answers.js";
@@ -14,7 +15,7 @@ import { signedInDevice } from "./sign-in.js";
 export const PAIRING_LASTS = 10 * 60_000;
 
 /** The bytes each message has, at least and at most. */
-const LENGTHS = { 1: [34, 34], 2: [115, 115], 3: [100, 299], 4: [66, 66] };
+const LENGTHS = { 1: [84, 283], 2: [83, 83], 3: [34, 34], 4: [66, 66] };
 
 const SIGNED_IN = "EXISTS (SELECT 1 FROM session WHERE token_hash = ?3)";
 const OPEN = `id = ?1 AND account_id = ?2 AND made_at > ?5 - ${PAIRING_LASTS}`;
@@ -49,14 +50,14 @@ export const SQL = {
     WHERE ${OPEN} AND ${SIGNED_IN} AND old_device = ?4 AND message_3 IS NOT NULL AND message_4 IS NULL`,
 };
 
-/** Message `number` as hex: protocol 1, its type, and a length it can have. */
+/** Message `number` as hex: protocol 2, its type, and a length it can have. */
 function messageOf(value, number) {
   const [least, most] = LENGTHS[number];
   const length = typeof value === "string" ? value.length / 2 : 0;
   return Number.isInteger(length) &&
     length >= least &&
     length <= most &&
-    value.startsWith(`010${number}`)
+    value.startsWith(`020${number}`)
     ? hexOf(value, length)
     : null;
 }
@@ -140,7 +141,7 @@ export async function passMessage(context, pairing, number) {
   if (there !== message) refuse(409, "changed");
 }
 
-/** DELETE /api/account/pairing/{id}: No, Cancel, or finished. */
+/** DELETE /api/account/pairing/{id}: wrong digits, Cancel, or finished. */
 export async function stopPairing(context, pairing) {
   const { account } = await signedInDevice(context);
   await context.env.ACCOUNTS.prepare(SQL.stop).bind(pairing, account).run();

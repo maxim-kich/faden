@@ -13,7 +13,14 @@ for (const { name } of [...cases, ...pairingCases])
     await page.goto("/empty");
     const failed = await page.evaluate(async (name) => {
       const load = (path: string) => import(/* @vite-ignore */ path);
-      const parts = ["bytes", "accountKey", "items", "recovery", "pairing"];
+      const parts = [
+        "bytes",
+        "accountKey",
+        "items",
+        "recovery",
+        "cpace",
+        "pairing",
+      ];
       const files = [...parts.map((part) => `inner/${part}`), "index"];
       const keys = Object.assign(
         {},
