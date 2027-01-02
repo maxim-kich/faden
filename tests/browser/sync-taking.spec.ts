@@ -74,12 +74,13 @@ const sendAll = async (page: Page) => {
     const path = "/src/platform/sync/driver.ts";
     const driver = await import(/* @vite-ignore */ path);
     await new Promise<void>((done) => {
-      // The end of a round that was under way already says nothing of it.
-      let isOwn = false;
+      // The first may have begun before the last save. That a round has begun
+      // isn't always told: not if it was another tab's turn just before.
+      let ended = 0;
       const stop = driver.onSending(() => {
-        const { is } = driver.sending().is;
-        if (is === "sending") isOwn = true;
-        else if (is === "done" && isOwn) done(stop());
+        if (driver.sending().is.is !== "done") return;
+        if (++ended === 2) done(stop());
+        else driver.sendNow();
       });
       driver.sendNow();
     });
