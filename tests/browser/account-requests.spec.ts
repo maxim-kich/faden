@@ -96,8 +96,6 @@ test("a second browser is added with the digits it shows", async ({
   expect((await shows(page, "ready")).name).toMatch(/^\w+, \w+$/);
   await page.evaluate((digits) => (window as any).side.type(digits), digits);
   await shows(page, "added");
-  await shows(other, "question");
-  await other.evaluate(() => (window as any).side.yes());
   await shows(other, "added");
   const keys = await other.evaluate(async () => {
     const path = "/src/platform/account/keys.ts";
