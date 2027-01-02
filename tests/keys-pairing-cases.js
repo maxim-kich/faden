@@ -326,6 +326,41 @@ export const pairingCases = [
     },
   },
   {
+    name: "each run has a key pair of its own on both sides, and no private key can be read",
+    async run(k) {
+      const made = { fresh: [], old: [] };
+      const chance = (side) => ({
+        random: k.browserRandom,
+        async pair() {
+          const pair = await k.browserPair();
+          equal(pair.privateKey.extractable, false);
+          made[side].push(pair);
+          return pair;
+        },
+      });
+      const key = await k.makeAccountKey();
+      const recovery = await recoveryOf(k, key, 1);
+      const given = { account: ACCOUNT, now: T };
+      const fresh = await k.NewDevice.start(
+        { ...given, name: NAME },
+        chance("fresh"),
+      );
+      const old = await k.OldDevice.start(
+        { ...given, key, recovery },
+        chance("old"),
+      );
+      let begin = fresh.send;
+      for (let run = 1; run <= 3; run++) {
+        await old.receive(begin, T);
+        const { send } = await old.type(other(fresh.digits), T);
+        equal([made.fresh.length, made.old.length], [run, run]);
+        const proof = await fresh.receive(send, T);
+        await old.receive(proof.send, T);
+        begin = (await fresh.again(T)).send;
+      }
+    },
+  },
+  {
     name: "the same message again gets the same reply",
     async run(k) {
       const d = await after(k, 3);

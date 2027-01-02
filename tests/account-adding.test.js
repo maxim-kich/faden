@@ -87,6 +87,14 @@ const keys = async (d) => [...(await d.readStore()).keys.values()];
 /** The longest anything here is waited for. */
 const WAIT = 10_000;
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** Waits until something is so. */
+async function met(is) {
+  for (const end = performance.now() + WAIT; performance.now() < end;) {
+    if (await is()) return;
+    await settled();
+  }
+  assert.fail(`never: ${is}`);
+}
 /** What a side ended with, once it has. */
 async function ending(s) {
   for (const end = performance.now() + WAIT; performance.now() < end;) {
@@ -174,7 +182,7 @@ test("neither the digits nor the key are in a request, a log or an error", async
   const { digits } = await b.until("digits");
   await a.until("ready");
   a.type(other(digits));
-  while (a.shown.at(-1).left !== 2) await settled();
+  await met(() => a.shown.at(-1).left === 2);
   a.type(digits);
   await b.until("added");
   const [{ key }] = await keys(all.old);
@@ -284,7 +292,7 @@ test("the new device has the key and is done before the other knows that it was 
 test("the server's ten minutes are over before the key gets there: not added", async () => {
   const all = await start();
   const b = screen(all.fresh, "addThisDevice");
-  while (!(await all.w.rows("pairing")).length) await settled();
+  await met(async () => (await all.w.rows("pairing")).length);
   all.w.now += 2 * MINUTE;
   const a = screen(all.old, "addAnotherDevice");
   const { digits } = await b.until("digits");
@@ -439,7 +447,7 @@ test("wrong digits for the third time: it is over on both", async () => {
   await a.until("ready");
   for (const left of [2, 1]) {
     a.type(other(digits));
-    while (a.shown.at(-1).left !== left) await settled();
+    await met(() => a.shown.at(-1).left === left);
   }
   a.type(other(digits));
   assert.equal(await ending(a), "wrong-digits");
@@ -494,7 +502,7 @@ test("a stranger signed in to the account who begins as well gets no more than a
   const c = screen(stranger, "addThisDevice");
   await c.until("digits");
   const from = old.asked.length;
-  while (old.asked.length < from + 3) await settled();
+  await met(() => old.asked.length >= from + 3);
   a.type(digits);
   while (a.shown.at(-1).left !== 2) {
     assert.notEqual(a.shown.at(-1).is, "ended");
@@ -647,7 +655,7 @@ test("hidden before it is ready: the server isn't asked until it is seen again",
   const all = await start();
   all.old.net = lost;
   const a = screen(all.old, "addAnotherDevice");
-  while (!all.old.asked.includes("GET ")) await settled();
+  await met(() => all.old.asked.includes("GET "));
   a.hidden = true;
   await quiet(all.old);
   all.old.net = send;
@@ -732,7 +740,7 @@ test("a device without the keys can't add one, and only one can answer", async (
   const all = await start();
   const { w, fresh } = all;
   const none = screen(fresh, "addAnotherDevice");
-  while (!none.shown.length) await settled();
+  await met(() => none.shown.length);
   assert.deepEqual(none.shown, [{ is: "ended", why: "not-ready" }]);
   assert.deepEqual(await w.rows("pairing"), []);
   // Nor while its recovery key waits to be sent.
@@ -748,14 +756,25 @@ test("a device without the keys can't add one, and only one can answer", async (
   const answers = [all.old, second].map((d) => screen(d, "addAnotherDevice"));
   const b = screen(fresh, "addThisDevice");
   await b.until("digits");
-  while (!answers.some((s) => s.kinds().includes("ready"))) await settled();
-  // Both show what waits there. Who types first is the one who answers.
+  await met(() => answers.some((s) => s.kinds().includes("ready")));
+  // Both show what waits there. The one whose answer comes first is taken.
   const { digits } = b.shown[0];
   for (const s of answers) await s.until("ready");
-  answers[0].type(digits);
-  await answers[0].until("checking");
-  while (!(await w.rows("pairing"))[0]?.message_2) await settled();
+  const answered = async () => (await w.rows("pairing"))[0]?.message_2;
+  // That answer stays there: what the new device says to it is lost.
+  fresh.net = (asked, go) => (asked.endsWith("/3") ? lost() : go());
+  let isSent = false;
+  second.net = async (asked, go) => {
+    if (asked.endsWith("/2")) {
+      isSent = true;
+      await met(answered);
+    }
+    return go();
+  };
   answers[1].type(digits);
-  assert.ok(["taken", "gone"].includes(await ending(answers[1])));
+  await met(() => isSent);
+  answers[0].type(digits);
+  assert.equal(await ending(answers[1]), "taken");
+  assert.equal(answers[0].shown.at(-1).is, "checking");
   [...answers, b].forEach((s) => s.stop());
 });

@@ -147,8 +147,10 @@ test("adding a device and using the recovery key", async ({
   await page.getByRole("menuitem", { name: "Devices" }).click();
   await pressRead(fresh, "Add this device", "Add this device");
   await pressRead(page, "Your devices", "Add a device");
-  const digits = "Type the six digits";
-  await expect(dialog(page, digits)).toBeVisible({ timeout: 20_000 });
+  const digits = "Add a device";
+  await expect(dialog(page, digits)).toContainText("The new device calls", {
+    timeout: 20_000,
+  });
   await page.setViewportSize(PHONE);
   await scrolls(page, digits, "Six digits", "Add");
 

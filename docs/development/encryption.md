@@ -50,9 +50,9 @@ write their own.
   key it was made with. See [below](#the-recovery-key): a new recovery key
   doesn't cancel an old one.
 - Not tell a device that the writer has started over with new keys.
-- Guess the six digits while a device is being added: at most three times on
-  each of the two devices, which is 6 in a million for each time the writer adds
-  one. See [below](#adding-a-device).
+- Guess the six digits while a device is being added: three times for each press
+  of Add a device or Add this device, which is 3 in a million for each press, so
+  6 if each was pressed once. See [below](#adding-a-device).
 - Pretend to be a device being added, and send the writer six digits by email
   or message, hoping they are typed in. The digits to type stand only on the
   new device's own screen. Whoever types others hands over the key.
@@ -402,6 +402,9 @@ account; a press, a look and the words are the screens':
   clock, and as the locked account key the newest one the device has stored.
 - Treat the new device's name as something the server may have written: plain
   text, on one line, set apart from the words around it.
+- Say on the new device, where it wasn't added, that somebody else may have used
+  the digits if the other device says it was. Signing that device out ends what
+  it can get from the server; it makes no new keys, and what it has it keeps.
 - Say on the old device that the digits to type stand only on the new device's
   screen, and never come by email or message.
 

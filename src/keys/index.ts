@@ -111,7 +111,7 @@ const chance = { random: browserRandom, pair: browserPair };
  *   dishonest server one more try.
  * - `account` is the account's id from this device's own sign-in, and `now`
  *   its own clock.
- * - Call `stop()` for No and Cancel, when the page is left and after ten
+ * - Call `stop()` for Cancel, when the page is left and after ten
  *   minutes. If this start is still running then, stop what it gives.
  * - The digits are a secret: on the screen, and nowhere else.
  *

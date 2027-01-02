@@ -9,15 +9,7 @@
 // a share's x. The first is the only one that sees a secret, and BigInt doesn't
 // take the same time for each: it runs once for each try, and the digits are
 // over with the pairing.
-import {
-  exactly,
-  join,
-  refuse,
-  sha256,
-  subtle,
-  utf8,
-  type Bytes,
-} from "./bytes";
+import { join, refuse, sha256, subtle, utf8, type Bytes } from "./bytes";
 
 export const POINT = 65;
 const CURVE = { name: "ECDH", namedCurve: "P-256" };
@@ -60,29 +52,27 @@ const point = (x: bigint, y: bigint) =>
 function mapToCurve(u: bigint) {
   const zu2 = mod(Z * u * u);
   const d = mod(zu2 * zu2 + zu2);
-  let x = d
+  const x = d
     ? mod(mod(-B * inverse(A)) * (1n + inverse(d)))
     : mod(B * inverse(mod(Z * A)));
-  let y = yFor(x);
-  if (y === null) {
-    x = mod(zu2 * x);
-    y = yFor(x) ?? refuse("failed");
-  }
-  return point(x, (y & 1n) === (u & 1n) ? y : P - y);
+  // One of the two is on the curve. Both are worked out each time, or how long
+  // it takes would tell which.
+  const other = mod(zu2 * x);
+  const [y, otherY] = [yFor(x), yFor(other)];
+  const [atX, atY] = y === null ? [other, otherY ?? refuse("failed")] : [x, y];
+  return point(atX, (atY & 1n) === (u & 1n) ? atY : P - atY);
 }
-/** RFC 9380, expand_message_xmd with SHA-256. */
-async function expand(message: Bytes, label: Bytes, length: number) {
+/** What a number modulo P is made from. */
+const WIDE = 48;
+/** RFC 9380, expand_message_xmd with SHA-256, for so many bytes: two blocks. */
+async function expand(message: Bytes, label: Bytes) {
   const end = join(label, Uint8Array.of(label.length));
-  const before = Uint8Array.of(length >> 8, length & 255, 0);
+  const before = Uint8Array.of(0, WIDE, 0);
   const first = await sha256(join(new Uint8Array(BLOCK), message, before, end));
-  let block = await sha256(join(first, Uint8Array.of(1), end));
-  let all = block;
-  for (let i = 2; all.length < length; i++) {
-    const mixed = first.map((byte, at) => byte ^ block[at]);
-    block = await sha256(join(mixed, Uint8Array.of(i), end));
-    all = join(all, block);
-  }
-  return all.slice(0, length);
+  const one = await sha256(join(first, Uint8Array.of(1), end));
+  const mixed = first.map((byte, at) => byte ^ one[at]);
+  const two = await sha256(join(mixed, Uint8Array.of(2), end));
+  return join(one, two).slice(0, WIDE);
 }
 
 // ---- The exchange ----
@@ -109,7 +99,7 @@ export async function generator({ secret, about, session }: For) {
   const filled = parts(suite, secret).length;
   const zeros = new Uint8Array(Math.max(0, BLOCK - filled - 1));
   const message = parts(suite, secret, zeros, about, session);
-  const u = await expand(message, utf8(`${SUITE}_DST`), 48);
+  const u = await expand(message, utf8(`${SUITE}_DST`));
   return mapToCurve(mod(toNumber(u)));
 }
 
@@ -161,7 +151,7 @@ export async function sessionKey(
 const proofKey = async (key: Bytes, session: Bytes) =>
   subtle().importKey(
     "raw",
-    await sha256(join(utf8("CPaceMac"), session, exactly(key, 32))),
+    await sha256(join(utf8("CPaceMac"), session, key)),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign", "verify"],

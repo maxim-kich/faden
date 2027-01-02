@@ -240,10 +240,26 @@ function NewDevice({ leave, email, device, signInFirst }: Side) {
           unasked
         >
           <p>Start again on both devices.</p>
+          {MAYBE_ANOTHER.has(view.why) && (
+            <p>
+              If your other device says it was added, somebody else may have
+              used the digits. Sign out the device you don’t know there.
+            </p>
+          )}
         </Step>
       );
   }
 }
+/** How it ends here if somebody else saw the digits and was quicker. Not where
+ *  this browser failed, or the account has other keys by now. */
+const MAYBE_ANOTHER = new Set<(NewView & { is: "ended" })["why"]>([
+  "gone",
+  "late",
+  "wrong-digits",
+  "changed",
+  "out-of-order",
+  "signed-out",
+]);
 
 /** This device has the keys, and hands them to another one. */
 function OldDevice({ leave, email, signInFirst }: Side) {

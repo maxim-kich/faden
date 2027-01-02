@@ -74,7 +74,7 @@ const HANDOVER = 4;
 const TEN_MINUTES = 10 * 60_000;
 /** So many runs each side takes part in: each is one guess for whoever stands
  *  between them. */
-export const TRIES = 3;
+const TRIES = 3;
 const SESSION = 16;
 const SET = 16;
 const TAG = 32;

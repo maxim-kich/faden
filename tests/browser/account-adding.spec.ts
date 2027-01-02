@@ -27,6 +27,9 @@ test.setTimeout(90_000);
 const SOON = { timeout: 20_000 };
 
 const LOOK = "Look at the new device";
+/** Somebody who saw the digits may have been quicker. */
+const QUICKER =
+  "If your other device says it was added, somebody else may have used the digits. Sign out the device you don’t know there.";
 /** The new device shows the digits, and the other one has the field. */
 const DIGITS = "Type these on your other device";
 const FIELD = "Add a device";
@@ -228,6 +231,7 @@ test("cancelled, and once more: the digits are new, and the old ones count for n
     "Start again on both devices.",
     SOON,
   );
+  await expect(dialog(fresh, "Not added")).toContainText(QUICKER);
   await expect(account(fresh)).toHaveText("AadaNot added yet");
   await press(fresh, "Not added", "Start again");
   await says(fresh, DIGITS);
@@ -294,6 +298,7 @@ test("ten minutes are over: said on both", async ({ page, browser }) => {
   await fresh.clock.fastForward("10:01");
   await says(page, LOOK);
   await says(fresh, "Not added");
+  await expect(dialog(fresh, "Not added")).toContainText(QUICKER);
   // There the other way is open too.
   await press(fresh, "Not added", "Use your recovery key");
   await says(fresh, "Use your recovery key");
@@ -334,6 +339,7 @@ test("the new device can't store the keys: that is said", async ({
     "This browser can’t keep your sign-in. It may be a private window.",
     SOON,
   );
+  await expect(dialog(fresh, "Not added")).not.toContainText(QUICKER);
   await fresh.context().close();
 });
 
