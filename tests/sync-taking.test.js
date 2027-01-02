@@ -2862,7 +2862,7 @@ async function since() {
   await iPhone.remove("untold");
   return { ...both, rows };
 }
-const isAfter = (x, where) => {
+const isAfter = (x, where, title = "Second") => {
   const files = Object.fromEntries(seen(x).files.map((one) => [one.id, one]));
   // Nobody can tell whether what was deleted since is wanted: it comes back.
   const names = ["a", "b", "c", "new", "old", "told", "untold"];
@@ -2872,7 +2872,7 @@ const isAfter = (x, where) => {
   const all = [markdown, ...versions].join();
   assert.ok(all.includes("Changed, and then deleted."), where);
   assert.equal(files.a.markdown, "One, written anew.", where);
-  assert.equal(files.b.title, "Second", where);
+  assert.equal(files.b.title, title, where);
   assert.equal(files.c.markdown, "Three, on the way.", where);
   assert.equal(files.new.markdown, "Only since then.", where);
 };
@@ -3120,16 +3120,19 @@ test("put back just after joining changed the writing: the copy from before stay
   }
 });
 
-test("put back, and the newest text of a file is missing in the bucket: a device still has it", async () => {
+test("put back, and all that was saved since is missing in the bucket: the devices still have it", async () => {
   const { w, mac, iPhone, rows } = await since();
-  const row = (await w.rows("item")).sort((a, b) => b.seq - a.seq);
-  for (const { id, save } of row.slice(0, 3))
+  const saves = new Set(Object.fromEntries(rows).item.map((row) => row.save));
+  const newer = (await w.rows("item")).filter((row) => !saves.has(row.save));
+  assert.ok(newer.length > 3);
+  for (const { id, save } of newer)
     for (const name of [...w.files.keys()])
       if (name.includes(id) && name.includes(save)) w.files.delete(name);
   await serverPutBack(w, rows, [mac, iPhone]);
   for (const x of [iPhone, mac, iPhone, mac])
     assert.equal(await x.sync(), "done");
-  for (const x of [mac, iPhone]) isAfter(x);
+  // Of two titles the server's stands, also an older one.
+  for (const x of [mac, iPhone]) isAfter(x, undefined, "Title of b");
   assert.deepEqual(seen(iPhone), seen(mac));
 });
 
