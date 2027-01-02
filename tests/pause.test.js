@@ -31,6 +31,11 @@ function fakeClock() {
       }
       now = end;
     },
+    /** The clock is put back: timers run when they would have. */
+    putBack(ms) {
+      now -= ms;
+      for (const timer of timers.values()) timer.at -= ms;
+    },
     pending: () => timers.size,
   };
 }
@@ -81,6 +86,19 @@ test("unbroken typing runs at least every two seconds", () => {
   // The last keys wait for the pause after them.
   clock.advance(PAUSE);
   assert.deepEqual(runs, [2000, 4000, 4900 + PAUSE]);
+});
+
+test("a clock that is put back while somebody types holds nothing up", () => {
+  const { clock, runs, pause } = setUp();
+  clock.advance(60_000);
+  pause.changed();
+  clock.advance(100);
+  clock.putBack(50_000);
+  for (let t = 0; t < 2100; t += 100) {
+    pause.changed();
+    clock.advance(100);
+  }
+  assert.deepEqual(runs, [10_100 + LONGEST]);
 });
 
 test("the two seconds count from the first change still waiting", () => {

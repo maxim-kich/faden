@@ -247,7 +247,7 @@ async function open(
         await new Promise((done) => setTimeout(done, 2));
         const isSending = driver.sending()?.is.is === "sending";
         const isOn = globalThis.isRound || d.waiting.size > 0;
-        const isBusy = isSending || (isOn && !s.isHeld);
+        const isBusy = (isSending || isOn) && !s.isHeld;
         quiet = isBusy ? 0 : quiet + 1;
         assert.ok(performance.now() - from < MINUTE, "a round never ends");
       }
@@ -403,6 +403,60 @@ test("who writes asks every minute, which sends nothing before its time and does
   assert.equal(count(asked(s), "PUT"), 1);
   const { progress } = await s.d.openNotes(s.by.set);
   assert.equal(progress.files.get("a").markdown, "It was day 289.");
+  s.stop();
+});
+
+test("what has waited for 2 minutes goes, also if it is just being asked what is new and the saves go on", async () => {
+  const s = await open([file("a", "It was night.")], { taking: takes });
+  await s.pass(10 * MINUTE);
+  asked(s);
+  let answer;
+  let sent = null;
+  for (let i = 0; i < 150 && sent === null; i++) {
+    if (i === 117) {
+      // It is asked now, and the answer takes 8 seconds.
+      s.d.net = async (_asked, go) => {
+        s.isHeld = true;
+        await new Promise((done) => (answer = done));
+        return go();
+      };
+      window.dispatchEvent(new Event("keydown"));
+    }
+    if (i === 125) {
+      s.d.net = (_asked, go) => go();
+      s.isHeld = false;
+      answer();
+    }
+    s.write("a", `It was day ${i}.`);
+    await s.pass(SECOND);
+    if (asked(s).includes("PUT")) sent = i;
+  }
+  s.stop();
+  assert.ok(answer);
+  assert.equal(sent, 125);
+});
+
+test("who only opens another file writes nothing: it is asked as often as before", async () => {
+  const s = await open([file("a", "It was night.")], { taking: takes });
+  asked(s);
+  const opens = () => {
+    window.dispatchEvent(new Event("pointerdown"));
+    s.writing = { ...s.writing };
+    s.save();
+  };
+  opens();
+  await s.pass(MINUTE);
+  assert.ok(count(asked(s), "GET") >= 6);
+  // Another tab wrote something, and this one took it over without a save.
+  s.writing = { ...s.writing, docs: [...s.writing.docs] };
+  opens();
+  await s.pass(MINUTE);
+  assert.ok(count(asked(s), "GET") >= 6);
+  s.write("a", "It was day.");
+  await s.pass(10 * SECOND);
+  asked(s);
+  await s.pass(50 * SECOND);
+  assert.ok(count(asked(s), "GET") <= 1);
   s.stop();
 });
 

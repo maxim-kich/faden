@@ -47,7 +47,8 @@ export function afterPause(
   return {
     changed() {
       const now = clock.now();
-      since ??= now;
+      // If the clock was put back, it counts from then.
+      if (since === null || since > now) since = now;
       stop();
       timer = clock.set(
         flush,

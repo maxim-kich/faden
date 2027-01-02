@@ -122,9 +122,9 @@ comes is in `src/core/sync/when.ts`:
   there is a key or a press after a minute without. Then every 10 seconds for 3
   minutes, every 30 seconds until 10 are over, and then every minute. Once they
   write here, every minute. If something comes in, somebody may be writing there:
-  then it is every 30 seconds for 10 minutes, also for who writes here. Most times there is nothing: then one small
-  record is read here, nothing is stored, and the server is asked once
-  (`src/platform/sync/ask.ts`). All is looked through every 5 minutes. What is
+  then it is every 30 seconds for 10 minutes, also for who writes here. Most
+  times there is nothing: then one small record is read here, nothing is stored,
+  and the server is asked once (`src/platform/sync/ask.ts`). All is looked through every 5 minutes. What is
   being written at that moment isn't sent with it, but at its own time.
 - **In front again, or online:** at once.
 - **Two tabs:** whoever finds another tab at it goes on as soon as that one's
@@ -443,16 +443,17 @@ Constants in `cloudflare/sync/limits.js`.
 - **What writers use,** measured for one who writes 2 hours a day, with pauses and
   two devices open, and leaves one of them open for 6 more hours
   (`tests/sync-day.test.js`): 76 sendings, each a change, so about 600 rows
-  written. About 1,040 requests, most of them asking what is new, each of which
+  written. About 1,050 requests, most of them asking what is new, each of which
   reads about 5 rows and writes none. Three quarters come from the other device:
-  during the 2 hours something keeps coming in there, and then it is only open. Who stops for 10 seconds
-  after each sentence sends more: up to 4 times a minute.
+  during the 2 hours something keeps coming in there, and then it is only open.
+  Who stops for 10 seconds after each sentence sends more: nearly 6 times a minute
+  if the sentences are very short or dictated.
 
   | Writers a day | Requests | Rows written | Free plan          |
   | ------------- | -------- | ------------ | ------------------ |
   | 2             | 2,100    | 1,200        | fits               |
   | 20            | 21,000   | 12,000       | fits               |
-  | 100           | 104,000  | 61,000       | doesn't: paid plan |
+  | 100           | 105,000  | 61,000       | doesn't: paid plan |
 
   From about 95 writers a day it no longer fits: their requests reach the free
   plan's 100,000, and the rows for sync their 60,000.

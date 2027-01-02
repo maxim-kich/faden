@@ -218,8 +218,29 @@ test("a writer's day asks and writes no more than the docs say", async () => {
   const requests = writing.mac + writing.phone + after.phone + after.mac;
   const sent = writing.sent + after.sent;
   const says = JSON.stringify({ requests, sent, writing, after });
-  // 1,042 and 76. Before, with a pause of 3 seconds, 2,611 and 211.
+  // 1,050 and 76. Before, with a pause of 3 seconds, 2,611 and 211.
   assert.ok(requests < 1150 && sent < 90, says);
+});
+
+test("after something came in it is asked every 30 seconds, and as somebody came every 10 all the same", async () => {
+  // The phone was opened a minute ago, and took in what there was.
+  const { mac, phone, pass, asked } = await both("It was night.");
+  await pass(MINUTE);
+  assert.equal(asked().phone, 6);
+  await pass(15 * MINUTE);
+  asked();
+  await pass(5 * MINUTE);
+  const before = asked().phone;
+  assert.ok(before <= 6, `${before} in five minutes`);
+  mac.write("It was day.");
+  await pass(70 * SECOND + MINUTE);
+  assert.equal(phone.text(), "It was day.");
+  asked();
+  await pass(5 * MINUTE);
+  const after = asked().phone;
+  assert.ok(after >= 10 && after <= 12, `${after} in five minutes`);
+  mac.stop();
+  phone.stop();
 });
 
 test("two devices that write at once end with the same text, and no word is lost", async () => {

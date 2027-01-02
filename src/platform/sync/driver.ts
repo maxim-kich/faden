@@ -99,7 +99,10 @@ export function keepSending(around: Around, { set, clear } = timers) {
       // Nobody types where nobody looks, and there may be little time.
       quiet: async () => (!isSeen() && !taking.isUnsaved()) || taking.quiet(),
       async write(...change) {
-        const how = await taking.write(...change);
+        isTaking = true;
+        const how = await taking
+          .write(...change)
+          .finally(() => (isTaking = false));
         // More may follow: somebody writes on the other device.
         if (how === "stored") when.cameIn(now());
         return how;
@@ -108,6 +111,8 @@ export function keepSending(around: Around, { set, clear } = timers) {
     device: deviceName(navigator.userAgent, navigator.maxTouchPoints),
   };
   let memory = begin();
+  /** What comes in is being saved. */
+  let isTaking = false;
   let running = false;
   let over = false;
   let timer: unknown = null;
@@ -219,9 +224,9 @@ export function keepSending(around: Around, { set, clear } = timers) {
       isBack && isSeen() && /^(no-answer|not-available)$/.test(end.is);
     if (isOver) next = when.back(now(), true);
     // What came during the round waits as long as the round says.
-    isAll ||= end.is === "again";
-    // If the saves go on, it comes once they stop.
-    const isMore = isUnsent() && !saves.waiting() && due !== null;
+    const isMore = isUnsent() && due !== null;
+    // What is due has waited as long as it may, also if the saves go on.
+    isAll ||= isMore || end.is === "again";
     due = isMore ? when.toSend(now()) : null;
     const wasOthers = othersSince !== null;
     if (isNews(end, sends) && !isOver) tell(end, mine.by);
@@ -281,7 +286,6 @@ export function keepSending(around: Around, { set, clear } = timers) {
     endTurn();
     const at = when.toSend(now());
     if (over || at === null || !isUnsent()) return;
-    isAll = true;
     if (!running && at > now()) return;
     saves.cancel();
     if (running) due = at;
@@ -293,7 +297,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
   const saved = () => {
     const were = docs;
     docs = stored()?.docs;
-    if (docs !== were) when.wrote();
+    if (docs !== were && !isTaking) when.wrote();
     if (isLeaving()) leave();
     else saves.changed();
   };
@@ -312,6 +316,8 @@ export function keepSending(around: Around, { set, clear } = timers) {
     plan(when.back(now(), true));
   };
   const inUse = () => {
+    // Another tab's writing comes here without a save.
+    docs = stored()?.docs;
     const at = when.used(now());
     if (at !== null && !running) plan(at);
   };
