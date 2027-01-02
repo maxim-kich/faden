@@ -183,6 +183,14 @@ async function open(
       }
       w.now = end;
     },
+    /** A second passes while something is under way. False: nobody waits for
+     *  it. */
+    beat() {
+      const next = [...timers].find(({ at }) => at === w.now + SECOND);
+      if (!timers.delete(next)) return false;
+      next.run();
+      return true;
+    },
     see(visible) {
       document.visibilityState = visible ? "visible" : "hidden";
       document.dispatchEvent(new Event("visibilitychange"));
@@ -242,7 +250,6 @@ test("it sends as Faden opens, after a pause in saving, and nothing without need
   await s.pass(10 * SECOND);
   assert.equal(s.d.asked.length, 1);
   assert.equal(s.driver.sending().is.is, "done");
-  assert.ok(s.driver.sending().checked);
   s.stop();
   s.write("a", "After the end.");
   await s.pass(60 * MINUTE);
@@ -389,7 +396,7 @@ const common = ({ title, updated }) => ({
   ...{ rev: 0, title, updated, editedOn: "", comments: [], sends: ["x"] },
 });
 
-test("where other devices' changes are taken in, it asks for them every minute while it is seen, without telling", async () => {
+test("where other devices' changes are taken in, it asks for them every minute while it is seen, and tells each time that it did", async () => {
   const taking = {
     quiet: async () => true,
     hasBatch: async () => false,
@@ -408,7 +415,9 @@ test("where other devices' changes are taken in, it asks for them every minute w
   const { length } = s.d.asked;
   await s.pass(5 * MINUTE + SECOND);
   assert.equal(s.d.asked.length - length, 5);
-  assert.deepEqual(told, []);
+  // Each time, as the writer is told when that was.
+  const done = told.splice(0);
+  assert.ok(done.length >= 5 && done.every((is) => is === "done"));
   // A real problem is told, and that it is over.
   s.d.net = unanswered;
   await s.pass(MINUTE);
@@ -480,10 +489,14 @@ async function telling(s) {
     {
       stored: () => s.writing,
       onSaved: (tell) => (saved.add(tell), () => saved.delete(tell)),
+      now: () => s.w.now,
       newCopyId: () => "copy",
     },
     (news) => {
-      at.news = news;
+      // How the rounds go has a test of its own.
+      const { round, left, ...rest } = news ?? {};
+      Object.assign(at, { round, left });
+      at.news = news && rest;
       at.told++;
     },
   );
@@ -775,4 +788,52 @@ test("a new sign-in during a round: its end says whose it was", async () => {
   await signIn(session.device);
   stop();
   s.stop();
+});
+
+test("how the rounds go is told: how far, when all was there, and why not", async () => {
+  const docs = ["a", "b", "c"].map((id) => file(id, `Text ${id}.`));
+  const s = await open(docs, { taking: nothingTaken });
+  const t = await telling(s);
+  await s.pass(MINUTE);
+  const { checked } = t.round;
+  assert.equal(t.round.is, "done");
+  await s.pass(MINUTE);
+  assert.equal(t.round.checked, checked + MINUTE);
+  assert.equal(t.left, undefined);
+
+  // More files: while the last of them is on its way, how far it is.
+  const held = [];
+  s.d.net = async (asked, go) => {
+    if (asked.startsWith("PUT") && held.push(asked) === 2)
+      await new Promise((resolve) => (s.goOn = resolve));
+    return go();
+  };
+  s.writing = {
+    ...s.writing,
+    docs: [...docs, file("d", "New."), file("e", "New too.")],
+  };
+  t.answers.tryAgain();
+  const passing = s.pass(0);
+  const waits = async (is) => {
+    for (let i = 0; i < 500 && !is(); i++)
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    assert.ok(is());
+  };
+  await waits(() => t.round.is === "sending");
+  assert.deepEqual(t.round, { is: "sending", sent: 3, of: 5 });
+  await waits(() => s.goOn);
+  await waits(() => (s.beat(), t.round.sent === 4));
+  s.goOn();
+  await passing;
+  assert.equal(t.round.is, "done");
+  assert.equal(s.beat(), false);
+
+  s.d.net = unanswered;
+  await s.pass(MINUTE);
+  assert.deepEqual(t.round, { is: "no-answer" });
+  // Switched off, nothing is said of it, and then not what was before.
+  await t.answers.switchOff();
+  assert.equal(t.round, undefined);
+  s.stop();
+  t.stop();
 });

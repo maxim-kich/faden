@@ -8,6 +8,7 @@ export type {
   Standing,
   SyncNews,
 } from "./core/sync/news";
+export type { Left, Round } from "./core/sync/rounds";
 
 let news: SyncNews | null = null;
 const listeners = new Set<() => void>();

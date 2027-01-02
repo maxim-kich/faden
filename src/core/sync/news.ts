@@ -5,7 +5,8 @@ import type { Answered } from "../../sync/progress";
 import type { WritingDoc } from "../../types";
 import type { Joined } from "./joined";
 import { isUndecided, type About, type Unread } from "./notes";
-import type { End, Join, ManyDeleted } from "./sending";
+import { leftIn, type Left, type Round } from "./rounds";
+import type { End, Join, ManyDeleted, Why } from "./sending";
 
 /** A file as it is named here now. One that is gone since isn't listed. */
 export type FileHere = { id: string; title: string; folder: string };
@@ -40,7 +41,15 @@ export type JoinedNews = {
   /** Deleted in the account, still here: back on all devices. */
   back: FileHere[];
 };
-export type SyncNews = { standing: Standing; joined?: JoinedNews };
+export type SyncNews = {
+  standing: Standing;
+  joined?: JoinedNews;
+  /** Only while sync is on and doesn't wait for an answer. None until a round
+   *  has said something. */
+  round?: Round;
+  /** What can't go, each file once. All else does. Missing if there is none. */
+  left?: (FileHere & Left)[];
+};
 /** Each is done once it is stored, in all tabs. False: that isn't asked any
  *  more, and the news are what is now. Throws if it can't be stored: then
  *  nothing has changed. */
@@ -118,19 +127,20 @@ function isLater(
 }
 
 /** `end`: the last one of this tab that `says` how it stands. Null until sync
- *  goes on by itself. */
+ *  goes on by itself. `round`, `left`: as this tab's rounds have it. */
 export function newsOf(
   kept: Kept,
   device: string,
   end: End | null,
   docs: readonly WritingDoc[],
+  round: Round | null = null,
+  left: ReadonlyMap<string, Why> = new Map(),
 ): SyncNews | null {
   if (isUndecided(kept)) return null;
+  const here = ({ id, title, folder }: WritingDoc) => ({ id, title, folder });
   const filesOf = (ids: Iterable<string>): FileHere[] => {
     const all = new Set(ids);
-    return docs
-      .filter(({ id }) => all.has(id))
-      .map(({ id, title, folder }) => ({ id, title, folder }));
+    return docs.filter(({ id }) => all.has(id)).map(here);
   };
   const standing = (): Standing => {
     const { about, later, off } = kept;
@@ -154,10 +164,17 @@ export function newsOf(
       (kept.joined && !kept.joined.done);
     return { is: isJoining ? "joining" : "on" };
   };
-  if (!kept.joined?.done) return { standing: standing() };
+  const now: SyncNews = { standing: standing() };
+  if (/^(on|joining|stopped)$/.test(now.standing.is)) {
+    if (round) now.round = round;
+    const all = leftIn(docs, left);
+    if (all.length)
+      now.left = all.map(({ doc, ...why }) => ({ ...here(doc), ...why }));
+  }
+  if (!kept.joined?.done) return now;
   const { came, renamed, differed, back } = kept.joined.sum;
   return {
-    standing: standing(),
+    ...now,
     joined: {
       came: came.size,
       renamed: filesOf(renamed.keys()).flatMap((file) => {

@@ -11,6 +11,7 @@ import {
   type SyncNews,
 } from "../../core/sync/news";
 import { isUndecided } from "../../core/sync/notes";
+import { roundAfter, type Round } from "../../core/sync/rounds";
 import { forSync } from "../../core/account/kept";
 import type { Workspace } from "../../types";
 import { signedInHere } from "../account/start";
@@ -35,13 +36,14 @@ export type Around = {
   stored(): Workspace | null;
   /** Calls `tell` after each save of the writing here. */
   onSaved(tell: () => void): () => void;
+  now(): number;
   /** An id for the copy of the writing from before joining. */
   newCopyId(): string;
 };
 /** Calls `tell` each time the news are others. Null: nobody is signed in with
  *  keys that work, or nothing is known yet. */
 export function keepTelling(
-  { stored, onSaved, newCopyId }: Around,
+  { stored, onSaved, now: time, newCopyId }: Around,
   tell: (news: SyncNews | null) => void,
 ) {
   type Who = { set: string; account: string; device: string };
@@ -51,13 +53,27 @@ export function keepTelling(
   /** The last round that said something. Its end counts from the next look on,
    *  if it is about who is signed in then. */
   let last: (Pick<Sending, "by"> & { end: End }) | null = null;
+  /** The same of all rounds, for how it goes: what has to be asked or helped is
+   *  `last`. `round`: how they went so far; `now`: the one under way. */
+  let went: {
+    round: Round | null;
+    now?: Round;
+    is?: End["is"];
+    by?: Sending["by"];
+    left: Sending["left"];
+  } | null = null;
+  const isBy = (by: Sending["by"], who: Omit<Who, "account"> | null) =>
+    by?.set === who?.set && by?.device === who?.device;
   let told = "null";
   /** The question that the writer sees. An answer is to that one, also if
    *  another one is about to be told. */
   let asked: ReturnType<typeof questionOf> = null;
   const show = () => {
     const docs = stored()?.docs ?? [];
-    const news = who && kept && newsOf(kept, who.device, end, docs);
+    const news =
+      who &&
+      kept &&
+      newsOf(kept, who.device, end, docs, went?.now ?? went?.round, went?.left);
     asked = who && kept && questionOf(kept, who.device, end);
     const now = JSON.stringify(news);
     if (now === told) return;
@@ -86,10 +102,9 @@ export function keepTelling(
     const found = now && (await openNews(now.set, now.account));
     if (mine !== turn) return isOver ? undefined : looking;
     const isOn = typeof found?.about === "object" && found.about.on;
-    const isOurs =
-      last?.by?.set === now?.set && last?.by?.device === now?.device;
     // That was said of something else.
-    if (!isOurs || !isOn) last = null;
+    if (!isBy(last?.by, now) || !isOn) last = null;
+    if (!isOn || (went?.by && !isBy(went.by, now))) went = null;
     end = last?.end ?? null;
     who = now;
     kept = found;
@@ -152,10 +167,20 @@ export function keepTelling(
         void startSending(who.set, who.account).catch(() => {});
     }),
     onSending(() => {
-      const { is, by } = sending() ?? {};
-      if (!is || is.is === "sending" || !says(is)) return;
-      last = { end: is, by };
-      look(true).catch(() => {});
+      const said = sending();
+      if (!said) return;
+      const { is, by, left } = said;
+      if (is.is === "sending") {
+        went = { round: null, ...went, now: is, by, left };
+        return again();
+      }
+      const round = roundAfter(went?.round ?? null, is, went?.is, time());
+      went =
+        round === "same"
+          ? { round: null, ...went, is: is.is, by, left }
+          : { round, is: is.is, by, left };
+      if (says(is)) last = { end: is, by };
+      look(says(is)).catch(() => {});
     }),
   ];
   again();

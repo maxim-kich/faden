@@ -111,7 +111,12 @@ export function syncWriting(session: Session) {
     },
   });
   const news = keepTelling(
-    { stored: session.stored, onSaved, newCopyId: newRestoreCopyId },
+    {
+      stored: session.stored,
+      onSaved,
+      now: Date.now,
+      newCopyId: newRestoreCopyId,
+    },
     tellNews,
   );
   answerWith(news.answers);

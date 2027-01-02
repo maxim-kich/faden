@@ -6,6 +6,7 @@
 // sending switched on, a round ends before anything is asked or stored.
 import { afterPause, type Clock } from "../../core/pause";
 import type { End, Why } from "../../core/sync/sending";
+import { countSent } from "../../core/sync/rounds";
 import { AFTER_SAVE, whenToSend } from "../../core/sync/when";
 import { deviceName } from "../../core/account/answers";
 import type { Workspace } from "../../types";
@@ -16,11 +17,9 @@ import { alone, begin, sendRound, type Here, type Sender } from "./round";
 
 export type Sending = {
   /** How the last round ended, or that one is under way. */
-  is: End | { is: "sending" };
+  is: End | { is: "sending"; sent?: number; of?: number };
   /** Who was signed in in that round. Somebody else may be by now. */
   by?: Sender;
-  /** When the server had all there was, by this device's clock. */
-  checked?: number;
   /** Files and versions that don't go for now, by the keys of the rules. */
   left: ReadonlyMap<string, Why>;
 };
@@ -49,6 +48,8 @@ let atOnce: (() => void) | null = null;
 /** A round at once, for the writer who asks for it. */
 export const sendNow = () => atOnce?.();
 
+/** How often it is told how far a round is, in ms. */
+const TELLS = 1000;
 /** For how long it is looked up which versions stay whole, in ms. */
 const LOOK_LASTS = 3000;
 const timers: Omit<Clock, "now"> = {
@@ -99,12 +100,7 @@ export function keepSending(around: Around, { set, clear } = timers) {
     timer = set(() => void round(), Math.max(0, due - now()));
   };
   const tell = (is: Sending["is"], by?: Sender) => {
-    const isDone = is.is === "done";
-    const wasDone = shown?.is.is === "done";
-    const checked = isDone ? now() : shown?.checked;
-    shown = { is, by, left: memory.left.all(), ...(checked && { checked }) };
-    // It only asked, and all is as it was.
-    if (isDone && wasDone) return;
+    shown = { is, by, left: memory.left.all() };
     for (const listener of [...listeners]) listener();
   };
 
@@ -114,14 +110,25 @@ export function keepSending(around: Around, { set, clear } = timers) {
     if (!writing || (writing === sent && !around.taking)) return;
     running = true;
     when.began(now());
-    // Only asking what is new needn't be told.
-    if (writing !== sent) tell({ is: "sending" });
     // Another sign-in begins another one.
     const mine = memory;
+    let beat: unknown;
+    /** How far it is, and again while the server lacks files. */
+    const tellOn = () => {
+      if (over) return;
+      const { notes, left, by } = mine;
+      const docs = stored()?.docs ?? [];
+      const count = notes && countSent(docs, notes.progress, left.all());
+      if (count || beat === undefined) tell({ is: "sending", ...count }, by);
+      beat = set(tellOn, TELLS);
+    };
+    // Only asking what is new needn't be told.
+    if (writing !== sent) tellOn();
     // What a round doesn't expect is no reason to hammer at it.
     const end: End = await sendRound(here, mine).catch(
       () => ({ is: "not-available" }) as const,
     );
+    clear(beat);
     if (over) return;
     if (end.is === "done") {
       sent = writing;

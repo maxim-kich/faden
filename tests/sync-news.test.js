@@ -7,6 +7,8 @@ import { loadTs } from "./load-ts.js";
 import { file } from "./sync-devices.js";
 
 const { newsOf, questionOf, says } = await loadTs("core/sync/news.ts");
+const { roundAfter, countSent, leftIn } = await loadTs("core/sync/rounds.ts");
+const { noProgress, fileKey, versionKey } = await loadTs("sync/progress.ts");
 const J = await loadTs("core/sync/joined.ts");
 
 const PHONE = "d1";
@@ -176,4 +178,84 @@ test("what joining changed: each batch counts once it is stored, and the first n
   // Named as before by the writer, or deleted since.
   const { joined: after } = newsOf(kept({ joined }), PHONE, null, [A[0]]);
   assert.deepEqual([after.renamed, after.back], [[], []]);
+});
+
+test("how the rounds go: what is over in a moment, or is another's matter, changes nothing", () => {
+  const before = { is: "done", checked: 1 };
+  const after = (end, last) => roundAfter(before, end, last, 1000);
+  assert.deepEqual(after({ is: "done" }), { is: "done", checked: 1000 });
+  const full = { is: "full", used: 90, limit: 100 };
+  assert.deepEqual(after(full), full);
+  for (const is of ["no-answer", "not-available"])
+    assert.deepEqual(after({ is }), { is: "no-answer" });
+  assert.deepEqual(after({ is: "wait", seconds: 3600 }), {
+    ...{ is: "wait", until: 3_601_000 },
+  });
+  for (const end of [{ is: "again" }, { is: "wait", seconds: 60 }])
+    assert.equal(after(end), "same");
+  assert.equal(after({ is: "elsewhere" }, "done"), before);
+  assert.deepEqual(after({ is: "elsewhere" }, "elsewhere"), {
+    is: "other-tab",
+  });
+  for (const is of ["not-kept", "no-crypto", "newer"])
+    assert.deepEqual(after({ is }), { is });
+  for (const is of ["damaged", "not-empty", "another-device", "restored"])
+    assert.deepEqual(after({ is }), { is: "damaged" });
+  const rest = "behind changed busy unconfirmed needed other-keys off join";
+  for (const is of `${rest} many-deleted no-room no-copy`.split(" "))
+    assert.equal(after({ is }), before);
+});
+
+test("how many files have gone: none that stays here, and no number once all have", () => {
+  const docs = [
+    file("a", "x"),
+    file("b", "x"),
+    file("c", "x"),
+    file("blank", "", { title: "Untitled" }),
+  ];
+  const p = { ...noProgress(), files: new Map([["a", {}]]) };
+  const none = new Map();
+  assert.deepEqual(countSent(docs, p, none), { sent: 1, of: 3 });
+  const left = new Map([[fileKey("b"), "too-large"]]);
+  assert.deepEqual(countSent(docs, p, left), { sent: 1, of: 2 });
+  p.files.set("c", {});
+  assert.equal(countSent(docs, p, left), null);
+  assert.deepEqual(countSent(docs, p, none), { sent: 2, of: 3 });
+});
+
+test("what can't go: each file once, the whole file before a version of it, and only while sync is on", () => {
+  const revisions = ["v", "w"].map((id) => ({ id, name: id, markdown: "x" }));
+  const docs = [
+    file("a", "x", { title: "Salt", folder: "Stories", revisions }),
+    file("b", "x", { title: "Low water", revisions }),
+    file("c", "x"),
+    file("d", "x"),
+  ];
+  const left = new Map([
+    [versionKey("a", "v"), "refused"],
+    [fileKey("a"), "too-large"],
+    [versionKey("b", "v"), "unreadable"],
+    [versionKey("b", "w"), "refused"],
+    [fileKey("c"), "full"],
+    [fileKey("gone"), "refused"],
+    ["list", "refused"],
+  ]);
+  assert.deepEqual(
+    leftIn(docs, left).map(({ doc, why, what }) => [doc.id, why, what]),
+    [
+      ["a", "too-large", "file"],
+      ["b", "unreadable", "version"],
+    ],
+  );
+  const round = { is: "done", checked: 1 };
+  const news = (more) => newsOf(kept(more), PHONE, null, docs, round, left);
+  assert.deepEqual(news().round, round);
+  assert.deepEqual(news().left[0], {
+    ...{ id: "a", title: "Salt", folder: "Stories" },
+    ...{ why: "too-large", what: "file" },
+  });
+  const off = news({ about: { ...about, on: false } });
+  assert.deepEqual(off, { standing: { is: "off" } });
+  const later = { question: many(9, "a"), device: PHONE };
+  assert.equal(news({ later }).round, undefined);
 });

@@ -226,9 +226,9 @@ sent, before the round sends anything. What it needs of the app it gets from
 
 `src/syncNews.ts` is all that a screen has to know of sync, and it has none of
 sync's code. `syncNews()` says how it stands (off, a question, joining, stopped,
-on) and what came in after joining; `answerSync` has the answers. No screen uses
-it yet. What is said is worked out in `src/core/sync/news.ts`, from how the last
-round ended and from the notes.
+on) and what came in after joining; `answerSync` has the answers. What is said is
+worked out in `src/core/sync/news.ts`, from how the last round ended and from the
+notes.
 
 - **What was put off stays so** after a reload, with the question as it was. It
   goes for the sign-in that was asked, until sync is switched off, and for many
@@ -238,6 +238,10 @@ round ended and from the notes.
   all has come in, and deleted once the writer has read it.
 - **Why sync is off** is known after a reload too: the writer switched it off, or
   a restore did. Before it goes on by itself, nothing is told.
+- **How the rounds go** (`src/core/sync/rounds.ts`) is told beside that, and
+  stored nowhere: when all was there, how many files have gone, why it waits, and
+  what can't go. What is over within a minute isn't told, such as another tab
+  that has its turn.
 - **Writing that couldn't be moved to records** ends each round with
   `old-storage`: nothing comes in and nothing is sent. Each start tries the move
   again.

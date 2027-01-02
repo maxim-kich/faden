@@ -57,6 +57,7 @@ async function tab() {
   const around = {
     stored: () => ({ docs }),
     onSaved: () => () => {},
+    now: () => w.now,
     newCopyId: () => "copy",
   };
   Object.assign(
@@ -102,6 +103,9 @@ test('"Not now" holds while another tab remembers a round that was done', async 
   await settled();
   // Another tab asks since, and the writer puts it off there.
   await d.putOff(by.set, { question: many(50, 11), device: id });
+  await settled();
+  // It has its turn there: that says nothing of the question.
+  ends({ is: "elsewhere" });
   await settled();
   assert.equal((await kept()).later.question.upTo, 50);
   // A round here that ends well says that it is over.
@@ -153,5 +157,39 @@ test("how a round ended is told of the sign-in it was for, and of no other", asy
     assert.deepEqual(t.news.standing, { is: "on" });
   }
   assert.equal(await t.answers.deletions("delete"), false);
+  t.stop();
+});
+
+test("how the rounds go: what is told from one to the next, and of whom", async () => {
+  const t = await tab();
+  const after = async (...is) => {
+    for (const one of is) ends(one);
+    await settled();
+    return t.news.round;
+  };
+  const done = { is: "done", checked: w.now };
+  const sending = { is: "sending", sent: 1, of: 3 };
+  assert.deepEqual(await after({ is: "done" }), done);
+  assert.deepEqual(await after(sending), sending);
+  // It goes on at once, or after a moment.
+  assert.deepEqual(await after({ is: "again" }), sending);
+  assert.deepEqual(await after({ is: "wait", seconds: 9 }), sending);
+  // Another tab has its turn: as it was before, and the second time that is told.
+  assert.deepEqual(await after({ is: "elsewhere" }), done);
+  assert.deepEqual(await after({ is: "elsewhere" }), { is: "other-tab" });
+  assert.deepEqual(await after({ is: "done" }, { is: "elsewhere" }), done);
+
+  // Nothing of it is said of another sign-in, or after it was switched off.
+  const signIn = (device) =>
+    d.change((kept) => ({ ...kept, session: { ...kept.session, device } }));
+  await signIn([...id].reverse().join(""));
+  await settled();
+  assert.deepEqual(t.news, { standing: { is: "on" } });
+  await signIn(id);
+  assert.deepEqual(await after({ is: "done" }), done);
+  await t.answers.switchOff();
+  await t.answers.switchOn();
+  await settled();
+  assert.deepEqual(t.news, { standing: { is: "on" } });
   t.stop();
 });
